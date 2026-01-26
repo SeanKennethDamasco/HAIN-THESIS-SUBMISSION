@@ -38,7 +38,8 @@ const ProfileScreen = () => {
     {
       icon: "nutrition-outline" as const,
       title: "Food Preferences",
-      onPress: () => {},
+      onPress: () => navigation.navigate("FoodPreference" as never),
+      
     },
     {
       icon: "leaf-outline" as const,

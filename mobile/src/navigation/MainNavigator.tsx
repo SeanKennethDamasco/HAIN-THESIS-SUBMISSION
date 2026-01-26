@@ -20,6 +20,7 @@ import ProfileScreen from "../screens/Profile/ProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
 import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
+import FoodPreference from "../screens/Profile/FoodPreference";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
@@ -67,6 +68,12 @@ const ProfileStackNavigator = () => {
         name="Update"
         component={UpdateProfile}
         options={{ title: "Update your profile" }}
+      />
+
+      <ProfileStack.Screen
+        name="FoodPreference"
+        component={FoodPreference}
+        options={{ title: "Food Preference" }}
       />
     </ProfileStack.Navigator>
   );
