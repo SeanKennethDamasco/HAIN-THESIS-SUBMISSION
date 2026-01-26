@@ -1,0 +1,138 @@
+import { create } from 'zustand';
+import {
+  mealPlanApi,
+  MealPlan,
+  GenerateMealPlanRequest,
+  ShoppingListItem,
+} from '../api/mealPlanApi';
+
+interface MealPlanState {
+  currentMealPlan: MealPlan | null;
+  mealPlans: MealPlan[];
+  shoppingList: ShoppingListItem[];
+  isLoading: boolean;
+  error: string | null;
+
+  // Actions
+  generateMealPlan: (request: GenerateMealPlanRequest) => Promise<void>;
+  fetchCurrentMealPlan: () => Promise<void>;
+  fetchMealPlans: () => Promise<void>;
+  updateMeal: (
+    mealPlanId: string,
+    date: string,
+    mealType: 'breakfast' | 'lunch' | 'dinner' | 'snacks',
+    recipeId: string
+  ) => Promise<void>;
+  deleteMealPlan: (id: string) => Promise<void>;
+  generateShoppingList: (mealPlanId: string) => Promise<void>;
+  clearError: () => void;
+}
+
+export const useMealPlanStore = create<MealPlanState>((set) => ({
+  currentMealPlan: null,
+  mealPlans: [],
+  shoppingList: [],
+  isLoading: false,
+  error: null,
+
+  generateMealPlan: async (request) => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await mealPlanApi.generateMealPlan(request);
+      set({
+        currentMealPlan: response.mealPlan,
+        shoppingList: response.shoppingList || [],
+        isLoading: false,
+      });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to generate meal plan',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  fetchCurrentMealPlan: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const mealPlan = await mealPlanApi.getCurrentMealPlan();
+      set({ currentMealPlan: mealPlan, isLoading: false });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to fetch meal plan',
+        isLoading: false,
+      });
+    }
+  },
+
+  fetchMealPlans: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const mealPlans = await mealPlanApi.getMealPlans();
+      set({ mealPlans, isLoading: false });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to fetch meal plans',
+        isLoading: false,
+      });
+    }
+  },
+
+  updateMeal: async (mealPlanId, date, mealType, recipeId) => {
+    set({ isLoading: true, error: null });
+    try {
+      const updatedMealPlan = await mealPlanApi.updateMeal(
+        mealPlanId,
+        date,
+        mealType,
+        recipeId
+      );
+      set({
+        currentMealPlan: updatedMealPlan,
+        isLoading: false,
+      });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to update meal',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  deleteMealPlan: async (id) => {
+    set({ isLoading: true, error: null });
+    try {
+      await mealPlanApi.deleteMealPlan(id);
+      set((state) => ({
+        mealPlans: state.mealPlans.filter((plan) => plan.id !== id),
+        currentMealPlan:
+          state.currentMealPlan?.id === id ? null : state.currentMealPlan,
+        isLoading: false,
+      }));
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to delete meal plan',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  generateShoppingList: async (mealPlanId) => {
+    set({ isLoading: true, error: null });
+    try {
+      const shoppingList = await mealPlanApi.generateShoppingList(mealPlanId);
+      set({ shoppingList, isLoading: false });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to generate shopping list',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  clearError: () => set({ error: null }),
+}));

@@ -1,0 +1,115 @@
+import apiClient from './client';
+import { Recipe } from './recipesApi';
+
+export interface MealPlanDay {
+  date: string;
+  breakfast?: Recipe;
+  lunch?: Recipe;
+  dinner?: Recipe;
+  snacks?: Recipe[];
+}
+
+export interface MealPlan {
+  id: string;
+  userId: string;
+  startDate: string;
+  endDate: string;
+  days: MealPlanDay[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GenerateMealPlanRequest {
+  startDate: string;
+  days: number;
+  preferences?: {
+    dietaryRestrictions?: string[];
+    cuisines?: string[];
+    maxPrepTime?: number;
+    servings?: number;
+  };
+  usePantryItems?: boolean;
+}
+
+export interface GenerateMealPlanResponse {
+  mealPlan: MealPlan;
+  shoppingList?: ShoppingListItem[];
+}
+
+export interface ShoppingListItem {
+  name: string;
+  quantity: number;
+  unit: string;
+  category: string;
+  inPantry: boolean;
+}
+
+export const mealPlanApi = {
+  /**
+   * Generate AI-powered meal plan
+   */
+  generateMealPlan: async (request: GenerateMealPlanRequest): Promise<GenerateMealPlanResponse> => {
+    const response = await apiClient.post<GenerateMealPlanResponse>('/meal-plan/generate', request);
+    return response.data;
+  },
+
+  /**
+   * Get current meal plan
+   */
+  getCurrentMealPlan: async (): Promise<MealPlan | null> => {
+    const response = await apiClient.get<MealPlan | null>('/meal-plan/current');
+    return response.data;
+  },
+
+  /**
+   * Get meal plan by ID
+   */
+  getMealPlanById: async (id: string): Promise<MealPlan> => {
+    const response = await apiClient.get<MealPlan>(`/meal-plan/${id}`);
+    return response.data;
+  },
+
+  /**
+   * Get all meal plans (history)
+   */
+  getMealPlans: async (): Promise<MealPlan[]> => {
+    const response = await apiClient.get<MealPlan[]>('/meal-plan');
+    return response.data;
+  },
+
+  /**
+   * Update a specific meal in the plan
+   */
+  updateMeal: async (
+    mealPlanId: string,
+    date: string,
+    mealType: 'breakfast' | 'lunch' | 'dinner' | 'snacks',
+    recipeId: string
+  ): Promise<MealPlan> => {
+    const response = await apiClient.put<MealPlan>(`/meal-plan/${mealPlanId}/meal`, {
+      date,
+      mealType,
+      recipeId,
+    });
+    return response.data;
+  },
+
+  /**
+   * Delete meal plan
+   */
+  deleteMealPlan: async (id: string): Promise<void> => {
+    await apiClient.delete(`/meal-plan/${id}`);
+  },
+
+  /**
+   * Generate shopping list from meal plan
+   */
+  generateShoppingList: async (mealPlanId: string): Promise<ShoppingListItem[]> => {
+    const response = await apiClient.get<ShoppingListItem[]>(
+      `/meal-plan/${mealPlanId}/shopping-list`
+    );
+    return response.data;
+  },
+};
+
+export default mealPlanApi;

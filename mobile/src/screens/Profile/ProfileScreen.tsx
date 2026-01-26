@@ -1,0 +1,198 @@
+import React from "react";
+import { View, Text, ScrollView, TouchableOpacity, Image } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+import { useAuthStore } from "../../store/authStore";
+import FryingPan from "../../../assets/images/friying_pan.png";
+
+const ProfileScreen = () => {
+  const navigation = useNavigation();
+  const { user } = useAuthStore();
+
+  const accountSettings = [
+    {
+      icon: "person-outline" as const,
+      title: "Update Profile",
+      onPress: () => {},
+    },
+    {
+      icon: "card-outline" as const,
+      title: "Payment Settings",
+      onPress: () => {},
+    },
+    {
+      icon: "lock-closed-outline" as const,
+      title: "Security & Password",
+      onPress: () => {},
+    },
+  ];
+
+  const preferences = [
+    {
+      icon: "language-outline" as const,
+      title: "Language",
+      onPress: () => {},
+    },
+    {
+      icon: "nutrition-outline" as const,
+      title: "Food Preferences",
+      onPress: () => {},
+    },
+    {
+      icon: "leaf-outline" as const,
+      title: "Dietary Choices",
+      onPress: () => {},
+    },
+  ];
+
+  const helpSupport = [
+    {
+      icon: "help-circle-outline" as const,
+      title: "FAQ",
+      onPress: () => {},
+    },
+    {
+      icon: "chatbubble-outline" as const,
+      title: "Contact Support",
+      onPress: () => {},
+    },
+    {
+      icon: "document-text-outline" as const,
+      title: "Terms & Privacy",
+      onPress: () => {},
+    },
+  ];
+
+  const renderMenuItem = (
+    item: {
+      icon: keyof typeof Ionicons.glyphMap;
+      title: string;
+      onPress: () => void;
+    },
+    index: number,
+    isLast: boolean,
+  ) => (
+    <TouchableOpacity
+      key={index}
+      className={`flex-row items-center justify-between py-4 ${
+        !isLast ? "border-b border-gray-100" : ""
+      }`}
+      onPress={item.onPress}
+    >
+      <View className="flex-row items-center">
+        <View className="w-10 h-10 rounded-full bg-gray-100 justify-center items-center mr-3">
+          <Ionicons name={item.icon} size={20} color="#6b7280" />
+        </View>
+        <Text className="text-base text-gray-800">{item.title}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color="#d1d5db" />
+    </TouchableOpacity>
+  );
+
+  return (
+    <SafeAreaView className="flex-1 bg-gray-50">
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
+        {/* Header */}
+        <TouchableOpacity>
+          <Ionicons
+            name="arrow-back"
+            size={24}
+            color="#1f2937"
+            style={{ position: "absolute", left: 20, top: 0 }}
+          />
+        </TouchableOpacity>
+        <View className=" items-center pt-6 pb-4">
+          {/* Avatar */}
+          <View className="w-24 h-24  rounded-full bg-primary-500 justify-center items-center mb-4 border-4 border-white shadow-lg">
+            <Text className="text-4xl font-bold text-white">
+              {user?.name?.charAt(0).toUpperCase() || "U"}
+            </Text>
+          </View>
+
+          <Text className="text-xl font-bold text-gray-800">
+            {user?.name || "User Name"}
+          </Text>
+        </View>
+
+        {/* Pro Card */}
+        <View className="mx-4 mb-6">
+          <View className="bg-white rounded-2xl p-4 shadow-sm flex-row items-center justify-between">
+            <View className="flex-1">
+              <Text className="text-lg font-bold text-gray-800 mb-1">
+                Try HAIN Pro
+              </Text>
+              <Text className="text-sm text-gray-500 mb-3">
+                No ads, unlimited posting,{"\n"}and meal suggestion
+              </Text>
+              <TouchableOpacity className="bg-secondary-500 rounded-lg py-2 px-4 self-start">
+                <Text className="text-white font-semibold">Try Pro</Text>
+              </TouchableOpacity>
+            </View>
+            <View className="w-20 h-20">
+              <Image
+                source={FryingPan}
+                className="w-full h-full"
+                resizeMode="contain"
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* Account Settings */}
+        <View className="mx-4 mb-6">
+          <Text className="text-lg font-bold text-gray-800 mb-3">
+            Account Settings
+          </Text>
+          <View className="bg-white rounded-2xl px-4">
+            {accountSettings.map((item, index) =>
+              renderMenuItem(item, index, index === accountSettings.length - 1),
+            )}
+          </View>
+        </View>
+
+        {/* Preferences */}
+        <View className="mx-4 mb-6">
+          <Text className="text-lg font-bold text-gray-800 mb-3">
+            Preferences
+          </Text>
+          <View className="bg-white rounded-2xl px-4">
+            {preferences.map((item, index) =>
+              renderMenuItem(item, index, index === preferences.length - 1),
+            )}
+          </View>
+        </View>
+
+        {/* Help & Support */}
+        <View className="mx-4 mb-6">
+          <Text className="text-lg font-bold text-gray-800 mb-3">
+            Help & Support
+          </Text>
+          <View className="bg-white rounded-2xl px-4">
+            {helpSupport.map((item, index) =>
+              renderMenuItem(item, index, index === helpSupport.length - 1),
+            )}
+          </View>
+        </View>
+
+        {/* Settings Button */}
+        <View className="mx-4 mb-8">
+          <TouchableOpacity
+            className="bg-white rounded-2xl p-4 flex-row items-center justify-center"
+            onPress={() => navigation.navigate("Settings" as never)}
+          >
+            <Ionicons name="settings-outline" size={24} color="#6b7280" />
+            <Text className="text-base font-semibold text-gray-600 ml-2">
+              App Settings
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+export default ProfileScreen;

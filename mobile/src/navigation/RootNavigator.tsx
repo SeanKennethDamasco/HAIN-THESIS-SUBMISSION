@@ -1,0 +1,120 @@
+import React, { useState, useEffect } from 'react';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { RootStackParamList } from './types';
+import { useAuthStore } from '../store/authStore';
+import { View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Import onboarding screens
+import SplashScreen from '../screens/Onboarding/SplashScreen';
+import OnboardingScreen from '../screens/Onboarding/OnboardingScreen';
+
+// Import navigators
+import AuthNavigator from './AuthNavigator';
+import MainNavigator from './MainNavigator';
+
+// Import modal screens
+import EditPantryItemScreen from '../screens/Pantry/EditPantryItemScreen';
+import GroceryListScreen from '../screens/Grocery/GroceryListScreen';
+import EditGroceryItemScreen from '../screens/Grocery/EditGroceryItemScreen';
+import GenerateMealPlanScreen from '../screens/MealPlan/GenerateMealPlanScreen';
+import CookingAssistantScreen from '../screens/AI/CookingAssistantScreen';
+
+const ONBOARDING_KEY = '@hain_has_seen_onboarding';
+const Stack = createNativeStackNavigator<RootStackParamList>();
+
+export const RootNavigator = () => {
+  const { isAuthenticated } = useAuthStore();
+  const [showSplash, setShowSplash] = useState(true);
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    checkOnboardingStatus();
+  }, []);
+
+  const checkOnboardingStatus = async () => {
+    try {
+      const value = await AsyncStorage.getItem(ONBOARDING_KEY);
+      setHasSeenOnboarding(value === 'true');
+    } catch (error) {
+      setHasSeenOnboarding(false);
+    }
+  };
+
+  const completeOnboarding = async () => {
+    try {
+      await AsyncStorage.setItem(ONBOARDING_KEY, 'true');
+      setHasSeenOnboarding(true);
+    } catch (error) {
+      console.error('Error saving onboarding status:', error);
+    }
+  };
+
+  // Show splash screen while loading
+  if (showSplash || hasSeenOnboarding === null) {
+    return (
+      <View style={{ flex: 1 }}>
+        <SplashScreen onFinish={() => setShowSplash(false)} />
+      </View>
+    );
+  }
+
+  return (
+    <NavigationContainer>
+      <Stack.Navigator
+        screenOptions={{
+          headerShown: false,
+        }}
+      >
+        {!isAuthenticated ? (
+          <>
+            {!hasSeenOnboarding && (
+              <Stack.Screen name="Onboarding">
+                {(props) => (
+                  <OnboardingScreen {...props} onComplete={completeOnboarding} />
+                )}
+              </Stack.Screen>
+            )}
+            <Stack.Screen name="Auth" component={AuthNavigator} />
+          </>
+        ) : (
+          <>
+            <Stack.Screen name="Main" component={MainNavigator} />
+            
+            {/* Modal screens */}
+            <Stack.Group screenOptions={{ presentation: 'modal' }}>
+              <Stack.Screen 
+                name="PantryItem" 
+                component={EditPantryItemScreen}
+                options={{ title: 'Edit Pantry Item', headerShown: true }}
+              />
+              <Stack.Screen 
+                name="GroceryList" 
+                component={GroceryListScreen}
+                options={{ title: 'Grocery List', headerShown: true }}
+              />
+              <Stack.Screen 
+                name="GroceryItem" 
+                component={EditGroceryItemScreen}
+                options={{ title: 'Edit Grocery Item', headerShown: true }}
+              />
+              <Stack.Screen 
+                name="GenerateMealPlan" 
+                component={GenerateMealPlanScreen}
+                options={{ title: 'Generate Meal Plan', headerShown: true }}
+              />
+              <Stack.Screen 
+                name="CookingAssistant" 
+                component={CookingAssistantScreen}
+                options={{ title: 'Cooking Assistant', headerShown: true }}
+              />
+            </Stack.Group>
+          </>
+        )}
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+};
+
+export default RootNavigator;

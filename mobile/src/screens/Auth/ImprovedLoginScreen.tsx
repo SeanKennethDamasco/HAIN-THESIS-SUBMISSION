@@ -1,0 +1,231 @@
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  ScrollView,
+} from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+import { useAuthStore } from "../../store/authStore";
+
+const ImprovedLoginScreen = () => {
+  const navigation = useNavigation();
+  const { login, isLoading } = useAuthStore();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+
+  const handleLogin = async () => {
+    if (!email || !password) {
+      Alert.alert("Error", "Please fill in all fields");
+      return;
+    }
+
+    try {
+      // TODO: Uncomment when backend is ready
+      // await login({ email, password });
+
+      // Mock login for frontend testing (remove when backend is ready)
+      useAuthStore.setState({
+        isAuthenticated: true,
+        user: {
+          id: "1",
+          email: email,
+          name: email.split("@")[0],
+        } as any,
+      });
+    } catch (error: any) {
+      Alert.alert("Login Failed", error.message || "Invalid credentials");
+    }
+  };
+
+  const handleGoogleSignIn = () => {
+    Alert.alert("Coming Soon", "Google sign-in will be available soon!");
+  };
+
+  const handleFacebookSignIn = () => {
+    Alert.alert("Coming Soon", "Facebook sign-in will be available soon!");
+  };
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      className="flex-1 bg-primary-800"
+    >
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Green Header */}
+        <View className="pt-20 pb-10 px-6 items-center">
+          <Text className="text-5xl font-bold text-white tracking-widest mb-2">
+            HAIN
+          </Text>
+          <Text className="text-sm text-primary-100 italic">
+            "Time to create something delicious"
+          </Text>
+        </View>
+
+        {/* White Card Container */}
+        <View className="flex-1 bg-white rounded-t-[32px] pt-10 px-6">
+          <View className="flex-1">
+            <Text className="text-3xl font-bold text-gray-800 mb-2">
+              Sign In
+            </Text>
+            <Text className="text-sm text-gray-500 mb-8">
+              Hi welcome back you've been missed
+            </Text>
+
+            {/* Email Input */}
+            <View className="mb-5">
+              <Text className="text-sm font-semibold text-gray-800 mb-2">
+                Email
+              </Text>
+              <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+                <Ionicons
+                  name="mail-outline"
+                  size={20}
+                  color="#9ca3af"
+                  style={{ marginRight: 12 }}
+                />
+                <TextInput
+                  className="flex-1 h-14 text-base text-gray-800"
+                  placeholder="Enter your email"
+                  placeholderTextColor="#9ca3af"
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  editable={!isLoading}
+                />
+              </View>
+            </View>
+
+            {/* Password Input */}
+            <View className="mb-5">
+              <Text className="text-sm font-semibold text-gray-800 mb-2">
+                Password
+              </Text>
+              <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+                <Ionicons
+                  name="lock-closed-outline"
+                  size={20}
+                  color="#9ca3af"
+                  style={{ marginRight: 12 }}
+                />
+                <TextInput
+                  className="flex-1 h-14 text-base text-gray-800"
+                  placeholder="Enter your password"
+                  placeholderTextColor="#9ca3af"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  editable={!isLoading}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  className="p-1"
+                >
+                  <Ionicons
+                    name={showPassword ? "eye-outline" : "eye-off-outline"}
+                    size={20}
+                    color="#9ca3af"
+                  />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Remember Me & Forgot Password */}
+            <View className="flex-row justify-between items-center mb-6">
+              <TouchableOpacity
+                className="flex-row items-center"
+                onPress={() => setRememberMe(!rememberMe)}
+              >
+                <View
+                  className={`w-5 h-5 rounded border-2 mr-2 justify-center items-center ${
+                    rememberMe
+                      ? "bg-primary-500 border-primary-500"
+                      : "border-gray-300"
+                  }`}
+                >
+                  {rememberMe && (
+                    <Ionicons name="checkmark" size={14} color="#fff" />
+                  )}
+                </View>
+                <Text className="text-sm text-gray-500">Remember me?</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity>
+                <Text className="text-sm text-secondary-500 font-medium">
+                  Forgot password?
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Sign In Button */}
+            <TouchableOpacity
+              className={`bg-amber-500 rounded-xl py-4 items-center mb-6 ${
+                isLoading ? "opacity-60" : ""
+              }`}
+              onPress={handleLogin}
+              disabled={isLoading}
+            >
+              <Text className="text-white text-base font-semibold">
+                {isLoading ? "Signing in..." : "Sign in"}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Divider */}
+            <View className="flex-row items-center mb-6">
+              <View className="flex-1 h-px bg-gray-200" />
+              <Text className="px-4 text-sm text-gray-400">
+                Or sign in with
+              </Text>
+              <View className="flex-1 h-px bg-gray-200" />
+            </View>
+
+            {/* Social Login Buttons */}
+            <View className="flex-row justify-center gap-4 mb-6">
+              <TouchableOpacity
+                className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
+                onPress={handleGoogleSignIn}
+              >
+                <Ionicons name="logo-google" size={24} color="#DB4437" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
+                onPress={handleFacebookSignIn}
+              >
+                <Ionicons name="logo-facebook" size={24} color="#4267B2" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Sign Up Link */}
+            <View className="flex-row justify-center pb-8">
+              <Text className="text-sm text-gray-800">
+                Don't have an account?{" "}
+              </Text>
+              <TouchableOpacity
+                onPress={() => navigation.navigate("Register" as never)}
+              >
+                <Text className="text-sm text-secondary-500 font-semibold">
+                  Sign up
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+};
+
+export default ImprovedLoginScreen;
