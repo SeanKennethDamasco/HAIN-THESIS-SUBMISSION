@@ -1,4 +1,4 @@
-import { NavigatorScreenParams } from '@react-navigation/native';
+import { NavigatorScreenParams } from "@react-navigation/native";
 
 // Auth Stack Params
 export type AuthStackParamList = {
@@ -32,6 +32,7 @@ export type RecipesStackParamList = {
 export type ProfileStackParamList = {
   Profile: undefined;
   Settings: undefined;
+  Update: undefined;
 };
 
 // Root Stack Params

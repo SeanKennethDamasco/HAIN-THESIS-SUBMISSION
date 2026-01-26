@@ -5,6 +5,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import FryingPan from "../../../assets/images/friying_pan.png";
+import { router } from "expo-router";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -13,8 +14,8 @@ const ProfileScreen = () => {
   const accountSettings = [
     {
       icon: "person-outline" as const,
-      title: "Update Profile",
-      onPress: () => {},
+      title: "Update Profiles",
+      onPress: () => navigation.navigate("Update" as never),
     },
     {
       icon: "card-outline" as const,
