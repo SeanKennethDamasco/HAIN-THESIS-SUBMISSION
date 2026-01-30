@@ -35,7 +35,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-// POST /pantry — add or update a pantry item (optimized: 2 queries instead of 4)
+// POST /pantry — add or update a pantry item
 router.post("/", async (req, res) => {
   try {
     const { name, category, quantity, unit, expiryDate, notes } = req.body;
@@ -44,52 +44,42 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "Ingredient name is required." });
     }
 
-    const trimmedName = name.trim();
-    const ingredientCategory = category || "other";
+    // 1. Find ingredient by name (case-insensitive)
+    let ingredientResult = await query(
+      `SELECT ingredient_id FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
+      [name.trim()]
+    );
 
-    // Query 1: Insert ingredient if not exists, then upsert pantry and return joined result
-    const result = await query(
-      `WITH ins_ingredient AS (
-        INSERT INTO ingredients (ingredient_id, name_en, category)
-        VALUES (gen_random_uuid(), $2, $3)
-        ON CONFLICT DO NOTHING
-        RETURNING ingredient_id
-      ),
-      selected_ingredient AS (
-        SELECT ingredient_id FROM ins_ingredient
-        UNION ALL
-        SELECT ingredient_id FROM ingredients WHERE LOWER(name_en) = LOWER($2)
-        LIMIT 1
-      ),
-      pantry_upsert AS (
-        INSERT INTO user_pantry (pantry_id, user_id, ingredient_id, quantity, unit, expiry_date, notes)
-        SELECT gen_random_uuid(), $1, si.ingredient_id, $4, $5, $6, $7
-        FROM selected_ingredient si
-        ON CONFLICT (user_id, ingredient_id)
-        DO UPDATE SET
-          quantity = EXCLUDED.quantity,
-          unit = EXCLUDED.unit,
-          expiry_date = EXCLUDED.expiry_date,
-          notes = EXCLUDED.notes,
-          updated_at = NOW()
-        RETURNING pantry_id, ingredient_id, quantity, unit, expiry_date, purchase_date, notes, created_at
-      )
-      SELECT
-        pu.pantry_id,
-        i.name_en AS ingredient_name,
-        i.category,
-        pu.quantity,
-        pu.unit,
-        pu.expiry_date,
-        pu.purchase_date,
-        pu.notes,
-        pu.created_at
-      FROM pantry_upsert pu
-      JOIN ingredients i ON i.ingredient_id = pu.ingredient_id`,
+    let ingredientId;
+
+    if (ingredientResult.rows.length === 0) {
+      // 2. Insert new ingredient
+      const insertIngredient = await query(
+        `INSERT INTO ingredients (ingredient_id, name_en, category)
+         VALUES (gen_random_uuid(), $1, $2)
+         RETURNING ingredient_id`,
+        [name.trim(), category || "other"]
+      );
+      ingredientId = insertIngredient.rows[0].ingredient_id;
+    } else {
+      ingredientId = ingredientResult.rows[0].ingredient_id;
+    }
+
+    // 3. Upsert into user_pantry
+    const upsertResult = await query(
+      `INSERT INTO user_pantry (pantry_id, user_id, ingredient_id, quantity, unit, expiry_date, notes)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, ingredient_id)
+       DO UPDATE SET
+         quantity = EXCLUDED.quantity,
+         unit = EXCLUDED.unit,
+         expiry_date = EXCLUDED.expiry_date,
+         notes = EXCLUDED.notes,
+         updated_at = NOW()
+       RETURNING pantry_id, created_at`,
       [
         req.user.user_id,
-        trimmedName,
-        ingredientCategory,
+        ingredientId,
         quantity || null,
         unit || null,
         expiryDate || null,
@@ -97,7 +87,27 @@ router.post("/", async (req, res) => {
       ]
     );
 
-    res.status(201).json(result.rows[0]);
+    const pantryRow = upsertResult.rows[0];
+
+    // 4. Return joined result
+    const joined = await query(
+      `SELECT
+        up.pantry_id,
+        i.name_en AS ingredient_name,
+        i.category,
+        up.quantity,
+        up.unit,
+        up.expiry_date,
+        up.purchase_date,
+        up.notes,
+        up.created_at
+      FROM user_pantry up
+      JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+      WHERE up.pantry_id = $1`,
+      [pantryRow.pantry_id]
+    );
+
+    res.status(201).json(joined.rows[0]);
   } catch (err) {
     console.error("POST /pantry error:", err);
     res.status(500).json({ error: "Failed to add pantry item." });
