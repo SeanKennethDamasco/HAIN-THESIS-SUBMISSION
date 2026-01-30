@@ -1,6 +1,3 @@
-import { useEffect, useState } from 'react';
-import { Platform } from 'react-native';
-
 // Optional: Uncomment when ready to use notifications
 // import * as Notifications from 'expo-notifications';
 
@@ -44,21 +41,21 @@ export const useNotifications = () => {
   */
 
   const registerForPushNotifications = async () => {
-    console.log('Notifications not yet configured');
+    console.log("Notifications not yet configured");
     // Implementation commented out - uncomment when ready
   };
 
   const scheduleNotification = async (
     title: string,
     body: string,
-    trigger: any
+    trigger: any,
   ) => {
-    console.log('Notification scheduling not yet configured');
+    console.log("Notification scheduling not yet configured");
     // Implementation commented out - uncomment when ready
   };
 
   const cancelAllNotifications = async () => {
-    console.log('Notification cancellation not yet configured');
+    console.log("Notification cancellation not yet configured");
   };
 
   return {

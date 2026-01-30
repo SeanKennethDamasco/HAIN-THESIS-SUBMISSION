@@ -1,5 +1,11 @@
 import React, { useEffect } from "react";
-import { View, Text, ScrollView, TouchableOpacity, RefreshControl } from "react-native";
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  RefreshControl,
+} from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
@@ -30,7 +36,8 @@ const HomeScreen = () => {
   const expiringItems = pantryItems.filter((item) => {
     if (!item.expiryDate) return false;
     const daysUntilExpiry = Math.floor(
-      (new Date(item.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+      (new Date(item.expiryDate).getTime() - Date.now()) /
+        (1000 * 60 * 60 * 24),
     );
     return daysUntilExpiry <= 7 && daysUntilExpiry >= 0;
   });
@@ -112,7 +119,7 @@ const HomeScreen = () => {
       {currentMealPlan && (
         <View className="px-6 mb-6">
           <Text className="text-xl font-semibold text-gray-800 mb-4">
-            Today's Meal Plan
+            Today&apos;s Meal Plan
           </Text>
           <View className="bg-primary-50 rounded-xl p-4">
             <Text className="text-base font-semibold text-gray-800 mb-1">

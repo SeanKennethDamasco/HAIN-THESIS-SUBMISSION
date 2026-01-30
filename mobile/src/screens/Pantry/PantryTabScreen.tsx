@@ -16,6 +16,13 @@ import {
   ActivityIndicator,
 } from "react-native";
 
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import { useFabStore } from "../../store/fabStore";
+import { usePantryStore } from "../../store/pantryStore";
+import type { PantryItem } from "../../api/pantryApi";
+
 // Enable LayoutAnimation on Android
 if (
   Platform.OS === "android" &&
@@ -23,12 +30,6 @@ if (
 ) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
-import DateTimePicker from "@react-native-community/datetimepicker";
-import { useFabStore } from "../../store/fabStore";
-import { usePantryStore } from "../../store/pantryStore";
-import type { PantryItem } from "../../api/pantryApi";
 
 // ─── Types ───
 const UNIT_OPTIONS = [
@@ -108,6 +109,7 @@ const PantryTabScreen = () => {
   // Load pantry items on mount
   useEffect(() => {
     loadItems();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Animated pill position

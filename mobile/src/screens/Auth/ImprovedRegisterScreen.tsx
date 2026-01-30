@@ -73,7 +73,7 @@ const ImprovedRegisterScreen = () => {
             HAIN
           </Text>
           <Text className="text-sm text-primary-100 italic">
-            "Time to create something delicious"
+            &quot;Time to create something delicious&quot;
           </Text>
         </View>
 

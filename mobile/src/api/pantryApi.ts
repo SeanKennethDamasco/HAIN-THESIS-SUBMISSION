@@ -1,4 +1,4 @@
-import apiClient from "./client";
+import ApiCLient from "./client";
 
 export interface PantryItem {
   pantry_id: string;
@@ -36,21 +36,21 @@ export interface MealSuggestion {
 
 export const pantryApi = {
   getPantryItems: async (): Promise<PantryItem[]> => {
-    const response = await apiClient.get<PantryItem[]>("/pantry");
+    const response = await ApiCLient.get<PantryItem[]>("/pantry");
     return response.data;
   },
 
   createPantryItem: async (data: CreatePantryItemData): Promise<PantryItem> => {
-    const response = await apiClient.post<PantryItem>("/pantry", data);
+    const response = await ApiCLient.post<PantryItem>("/pantry", data);
     return response.data;
   },
 
   deletePantryItem: async (pantryId: string): Promise<void> => {
-    await apiClient.delete(`/pantry/${pantryId}`);
+    await ApiCLient.delete(`/pantry/${pantryId}`);
   },
 
   getMealSuggestions: async (): Promise<MealSuggestion[]> => {
-    const response = await apiClient.post<{ suggestions: MealSuggestion[] }>(
+    const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
       {},
       { timeout: 30000 },

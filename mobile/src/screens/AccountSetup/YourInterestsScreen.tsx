@@ -63,9 +63,7 @@ const YourInterestsScreen = () => {
             onPress={() => navigation.goBack()}
           >
             <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-            <Text className="text-amber-500 text-sm font-medium">
-              Previous
-            </Text>
+            <Text className="text-amber-500 text-sm font-medium">Previous</Text>
           </TouchableOpacity>
         </View>
 
@@ -91,7 +89,7 @@ const YourInterestsScreen = () => {
         {/* Content */}
         <View className="flex-1 px-5">
           <Text className="text-sm text-gray-500 mb-6">
-            Select topics you're interested in so we can recommend great
+            Select topics you&apos;re interested in so we can recommend great
             recipes.
           </Text>
 

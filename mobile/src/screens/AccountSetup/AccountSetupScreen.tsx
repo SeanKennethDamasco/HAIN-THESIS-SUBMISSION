@@ -163,7 +163,7 @@ const AccountSetupScreen = () => {
         Welcome to Hain!
       </Text>
       <Text className="text-base text-gray-500 text-center mb-2">
-        Let's create your profile to help you find meaningful recipe that
+        Let&apos;s create your profile to help you find meaningful recipe that
         matches to your taste.
       </Text>
     </View>
@@ -355,7 +355,8 @@ const AccountSetupScreen = () => {
   const renderInterests = () => (
     <View className="flex-1 px-5">
       <Text className="text-sm text-gray-500 mb-6">
-        Select topics you're interested in so we can recommend great recipes.
+        Select topics you&apos;re interested in so we can recommend great
+        recipes.
       </Text>
       {INTERESTS.map((item) => {
         const isSelected = selectedInterests.includes(item);

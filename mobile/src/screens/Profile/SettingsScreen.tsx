@@ -1,11 +1,16 @@
 import React, { useState } from "react";
-import { View, Text, ScrollView, TouchableOpacity, Switch, Alert } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  Switch,
+  Alert,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 
 const SettingsScreen = () => {
-  const navigation = useNavigation();
   const { logout } = useAuthStore();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -106,12 +111,16 @@ const SettingsScreen = () => {
               <View
                 key={itemIndex}
                 className={`flex-row items-center justify-between p-4 ${
-                  itemIndex < section.items.length - 1 ? "border-b border-gray-100" : ""
+                  itemIndex < section.items.length - 1
+                    ? "border-b border-gray-100"
+                    : ""
                 }`}
               >
                 <View className="flex-row items-center flex-1">
                   <Ionicons name={item.icon} size={24} color="#6b7280" />
-                  <Text className="text-base text-gray-800 ml-4">{item.title}</Text>
+                  <Text className="text-base text-gray-800 ml-4">
+                    {item.title}
+                  </Text>
                 </View>
                 {item.type === "switch" && (
                   <Switch
@@ -123,7 +132,11 @@ const SettingsScreen = () => {
                 )}
                 {item.type === "navigation" && (
                   <TouchableOpacity onPress={item.onPress}>
-                    <Ionicons name="chevron-forward" size={24} color="#d1d5db" />
+                    <Ionicons
+                      name="chevron-forward"
+                      size={24}
+                      color="#d1d5db"
+                    />
                   </TouchableOpacity>
                 )}
               </View>

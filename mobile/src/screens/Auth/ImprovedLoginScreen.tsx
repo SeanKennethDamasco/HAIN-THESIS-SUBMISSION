@@ -8,7 +8,6 @@ import {
   Platform,
   Alert,
   ScrollView,
-  Image,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -62,7 +61,7 @@ const ImprovedLoginScreen = () => {
             HAIN
           </Text>
           <Text className="text-sm text-primary-100 italic">
-            "Time to create something delicious"
+            &ldquo;Time to create something delicious&quot;
           </Text>
         </View>
 
@@ -73,7 +72,7 @@ const ImprovedLoginScreen = () => {
               Sign In
             </Text>
             <Text className="text-xl text-gray-500 mb-8">
-              Hi welcome back you've been missed!
+              Hi welcome back you&apos;ve been missed!
             </Text>
 
             {/* Email Input */}
@@ -204,7 +203,7 @@ const ImprovedLoginScreen = () => {
             {/* Sign Up Link */}
             <View className="flex-row justify-center pb-8">
               <Text className="text-sm text-gray-800">
-                Don't have an account?{" "}
+                Don&apos;t have an account?{" "}
               </Text>
               <TouchableOpacity
                 onPress={() => navigation.navigate("Register" as never)}

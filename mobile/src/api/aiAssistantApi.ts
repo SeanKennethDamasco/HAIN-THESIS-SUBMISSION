@@ -1,8 +1,8 @@
-import apiClient from './client';
+import ApiClient from "./client";
 
 export interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant';
+  role: "user" | "assistant";
   content: string;
   timestamp: string;
 }
@@ -43,8 +43,13 @@ export const aiAssistantApi = {
   /**
    * Send a message to the AI cooking assistant
    */
-  sendMessage: async (request: SendMessageRequest): Promise<SendMessageResponse> => {
-    const response = await apiClient.post<SendMessageResponse>('/ai/chat', request);
+  sendMessage: async (
+    request: SendMessageRequest,
+  ): Promise<SendMessageResponse> => {
+    const response = await ApiClient.post<SendMessageResponse>(
+      "/ai/chat",
+      request,
+    );
     return response.data;
   },
 
@@ -52,7 +57,7 @@ export const aiAssistantApi = {
    * Get chat session history
    */
   getChatSession: async (sessionId: string): Promise<ChatSession> => {
-    const response = await apiClient.get<ChatSession>(`/ai/chat/${sessionId}`);
+    const response = await ApiClient.get<ChatSession>(`/ai/chat/${sessionId}`);
     return response.data;
   },
 
@@ -60,7 +65,7 @@ export const aiAssistantApi = {
    * Get all chat sessions for user
    */
   getChatSessions: async (): Promise<ChatSession[]> => {
-    const response = await apiClient.get<ChatSession[]>('/ai/chat/sessions');
+    const response = await ApiClient.get<ChatSession[]>("/ai/chat/sessions");
     return response.data;
   },
 
@@ -68,14 +73,14 @@ export const aiAssistantApi = {
    * Delete a chat session
    */
   deleteChatSession: async (sessionId: string): Promise<void> => {
-    await apiClient.delete(`/ai/chat/${sessionId}`);
+    await ApiClient.delete(`/ai/chat/${sessionId}`);
   },
 
   /**
    * Get cooking tips based on query
    */
   getCookingTips: async (query: string): Promise<CookingTip[]> => {
-    const response = await apiClient.get<CookingTip[]>('/ai/tips', {
+    const response = await ApiClient.get<CookingTip[]>("/ai/tips", {
       params: { query },
     });
     return response.data;
@@ -85,7 +90,7 @@ export const aiAssistantApi = {
    * Ask for recipe suggestions based on ingredients
    */
   suggestRecipes: async (ingredients: string[]): Promise<any> => {
-    const response = await apiClient.post('/ai/suggest-recipes', {
+    const response = await ApiClient.post("/ai/suggest-recipes", {
       ingredients,
     });
     return response.data;
@@ -94,8 +99,11 @@ export const aiAssistantApi = {
   /**
    * Get substitution suggestions for an ingredient
    */
-  getSubstitutions: async (ingredient: string, context?: string): Promise<string[]> => {
-    const response = await apiClient.get<string[]>('/ai/substitutions', {
+  getSubstitutions: async (
+    ingredient: string,
+    context?: string,
+  ): Promise<string[]> => {
+    const response = await ApiClient.get<string[]>("/ai/substitutions", {
       params: { ingredient, context },
     });
     return response.data;
@@ -107,9 +115,9 @@ export const aiAssistantApi = {
   convertMeasurement: async (
     amount: number,
     fromUnit: string,
-    toUnit: string
+    toUnit: string,
   ): Promise<number> => {
-    const response = await apiClient.get<{ result: number }>('/ai/convert', {
+    const response = await ApiClient.get<{ result: number }>("/ai/convert", {
       params: { amount, fromUnit, toUnit },
     });
     return response.data.result;

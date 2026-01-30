@@ -22,12 +22,13 @@ type RecipeListNavigationProp = NativeStackNavigationProp<
 
 const RecipeListScreen = () => {
   const navigation = useNavigation<RecipeListNavigationProp>();
-  const { recipes, fetchRecipes, isLoading } = useRecipesStore();
+  const { recipes, fetchRecipes } = useRecipesStore();
   const [searchQuery, setSearchQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     loadRecipes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadRecipes = async () => {
@@ -41,7 +42,7 @@ const RecipeListScreen = () => {
   };
 
   const filteredRecipes = recipes.filter((recipe) =>
-    recipe.title.toLowerCase().includes(searchQuery.toLowerCase())
+    recipe.title.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
   const getDifficultyColor = (difficulty: string) => {
@@ -80,7 +81,9 @@ const RecipeListScreen = () => {
             <Ionicons name="people-outline" size={14} color="#6b7280" />
             <Text className="text-xs text-gray-500 ml-1">{item.servings}</Text>
           </View>
-          <View className={`px-2 py-0.5 rounded ${getDifficultyColor(item.difficulty)}`}>
+          <View
+            className={`px-2 py-0.5 rounded ${getDifficultyColor(item.difficulty)}`}
+          >
             <Text className="text-xs font-semibold capitalize">
               {item.difficulty}
             </Text>

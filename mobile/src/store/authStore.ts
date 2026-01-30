@@ -1,5 +1,11 @@
-import { create } from 'zustand';
-import { authApi, User, LoginCredentials, RegisterData, CompleteProfileData } from '../api/authApi';
+import { create } from "zustand";
+import {
+  authApi,
+  User,
+  LoginCredentials,
+  RegisterData,
+  CompleteProfileData,
+} from "../api/authApi";
 
 interface AuthState {
   user: User | null;
@@ -36,7 +42,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || 'Login failed',
+        error: error.response?.data?.error || "Login failed",
         isLoading: false,
       });
       throw error;
@@ -55,7 +61,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || 'Registration failed',
+        error: error.response?.data?.error || "Registration failed",
         isLoading: false,
       });
       throw error;
@@ -73,7 +79,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         isLoading: false,
       });
     } catch (error) {
-      console.error('Logout error:', error);
+      console.error("Logout error:", error);
       set({
         user: null,
         isAuthenticated: false,
@@ -100,6 +106,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         profileCompleted: false,
         isLoading: false,
       });
+      console.error(error);
     }
   },
 
@@ -113,7 +120,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || 'Failed to complete profile',
+        error: error.response?.data?.error || "Failed to complete profile",
         isLoading: false,
       });
       throw error;

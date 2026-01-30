@@ -1,5 +1,5 @@
-import apiClient from './client';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import ApiClient from "./client";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export interface LoginCredentials {
   email: string;
@@ -15,6 +15,7 @@ export interface RegisterData {
 export interface User {
   user_id: string;
   email: string;
+  name: string;
   username: string;
   first_name: string;
   last_name: string | null;
@@ -53,11 +54,14 @@ export const authApi = {
    * Login user
    */
   login: async (credentials: LoginCredentials): Promise<AuthResponse> => {
-    const response = await apiClient.post<AuthResponse>('/auth/login', credentials);
+    const response = await ApiClient.post<AuthResponse>(
+      "/auth/login",
+      credentials,
+    );
 
     // Store token
     if (response.data.token) {
-      await AsyncStorage.setItem('authToken', response.data.token);
+      await AsyncStorage.setItem("authToken", response.data.token);
     }
 
     return response.data;
@@ -67,11 +71,11 @@ export const authApi = {
    * Register new user
    */
   register: async (data: RegisterData): Promise<AuthResponse> => {
-    const response = await apiClient.post<AuthResponse>('/auth/signup', data);
+    const response = await ApiClient.post<AuthResponse>("/auth/signup", data);
 
     // Store token
     if (response.data.token) {
-      await AsyncStorage.setItem('authToken', response.data.token);
+      await AsyncStorage.setItem("authToken", response.data.token);
     }
 
     return response.data;
@@ -81,18 +85,20 @@ export const authApi = {
    * Get current user profile
    */
   me: async (): Promise<{ user: User }> => {
-    const response = await apiClient.get<{ user: User }>('/auth/me');
+    const response = await ApiClient.get<{ user: User }>("/auth/me");
     return response.data;
   },
 
   /**
    * Complete profile setup
    */
-  completeProfile: async (data: CompleteProfileData): Promise<{ message: string; profile_completed: boolean }> => {
-    const response = await apiClient.post<{ message: string; profile_completed: boolean }>(
-      '/auth/complete-profile',
-      data,
-    );
+  completeProfile: async (
+    data: CompleteProfileData,
+  ): Promise<{ message: string; profile_completed: boolean }> => {
+    const response = await ApiClient.post<{
+      message: string;
+      profile_completed: boolean;
+    }>("/auth/complete-profile", data);
     return response.data;
   },
 
@@ -100,7 +106,7 @@ export const authApi = {
    * Logout user
    */
   logout: async (): Promise<void> => {
-    await AsyncStorage.removeItem('authToken');
+    await AsyncStorage.removeItem("authToken");
   },
 };
 

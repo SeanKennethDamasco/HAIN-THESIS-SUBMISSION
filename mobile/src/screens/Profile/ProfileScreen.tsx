@@ -4,8 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
-import FryingPan from "../../../assets/images/friying_pan.png";
-import { router } from "expo-router";
+import FryingPan from "../../../assets/images/frying_pan.png";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -39,7 +38,6 @@ const ProfileScreen = () => {
       icon: "nutrition-outline" as const,
       title: "Food Preferences",
       onPress: () => navigation.navigate("FoodPreference" as never),
-      
     },
     {
       icon: "leaf-outline" as const,
