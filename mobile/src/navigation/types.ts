@@ -43,6 +43,7 @@ export type ProfileStackParamList = {
   Profile: undefined;
   Settings: undefined;
   Update: undefined;
+  FoodPreference: undefined;
 };
 
 // Root Stack Params
@@ -57,6 +58,7 @@ export type RootStackParamList = {
   GroceryItem: { itemId?: string };
   GenerateMealPlan: undefined;
   CookingAssistant: undefined;
+  RecipesTab: undefined | { screen: string; id?: string };
 };
 
 // Navigation Props Helper Types

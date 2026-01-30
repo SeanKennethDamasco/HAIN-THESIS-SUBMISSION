@@ -1,10 +1,10 @@
-import { create } from 'zustand';
+import { create } from "zustand";
 import {
   pantryApi,
   PantryItem,
   CreatePantryItemData,
   MealSuggestion,
-} from '../api/pantryApi';
+} from "../api/pantryApi";
 
 interface PantryState {
   items: PantryItem[];
@@ -34,7 +34,7 @@ export const usePantryStore = create<PantryState>((set) => ({
       set({ items, isLoading: false });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || 'Failed to fetch items',
+        error: error.response?.data?.error || "Failed to fetch items",
         isLoading: false,
       });
     }
@@ -48,7 +48,7 @@ export const usePantryStore = create<PantryState>((set) => ({
       set({ items, isLoading: false });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || 'Failed to add item',
+        error: error.response?.data?.error || "Failed to add item",
         isLoading: false,
       });
       throw error;
@@ -63,7 +63,7 @@ export const usePantryStore = create<PantryState>((set) => ({
       set({ items, isLoading: false });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || 'Failed to delete item',
+        error: error.response?.data?.error || "Failed to delete item",
         isLoading: false,
       });
       throw error;
@@ -77,8 +77,7 @@ export const usePantryStore = create<PantryState>((set) => ({
       set({ mealSuggestions: suggestions, isLoadingSuggestions: false });
     } catch (error: any) {
       set({
-        error:
-          error.response?.data?.error || 'Failed to get meal suggestions',
+        error: error.response?.data?.error || "Failed to get meal suggestions",
         isLoadingSuggestions: false,
       });
       throw error;

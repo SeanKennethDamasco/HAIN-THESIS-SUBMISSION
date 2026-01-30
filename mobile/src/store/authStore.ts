@@ -106,7 +106,6 @@ export const useAuthStore = create<AuthState>((set) => ({
         profileCompleted: false,
         isLoading: false,
       });
-      console.error(error);
     }
   },
 

@@ -1,34 +1,36 @@
-import React, { useState, useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { RootStackParamList } from './types';
-import { useAuthStore } from '../store/authStore';
-import { View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useState, useEffect } from "react";
+import { NavigationContainer } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { RootStackParamList } from "./types";
+import { useAuthStore } from "../store/authStore";
+import { View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // Import onboarding screens
-import SplashScreen from '../screens/Onboarding/SplashScreen';
-import OnboardingScreen from '../screens/Onboarding/OnboardingScreen';
+import SplashScreen from "../screens/Onboarding/SplashScreen";
+import OnboardingScreen from "../screens/Onboarding/OnboardingScreen";
 
 // Import navigators
-import AuthNavigator from './AuthNavigator';
-import AccountSetupNavigator from './AccountSetupNavigator';
-import MainNavigator from './MainNavigator';
+import Auth_Navigator from "./AuthNavigator";
+import Account_SetupNavigator from "./AccountSetupNavigator";
+import Main_Navigator from "./MainNavigator";
 
 // Import modal screens
-import EditPantryItemScreen from '../screens/Pantry/EditPantryItemScreen';
-import GroceryListScreen from '../screens/Grocery/GroceryListScreen';
-import EditGroceryItemScreen from '../screens/Grocery/EditGroceryItemScreen';
-import GenerateMealPlanScreen from '../screens/MealPlan/GenerateMealPlanScreen';
-import CookingAssistantScreen from '../screens/AI/CookingAssistantScreen';
+import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
+import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
+import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
+import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
+import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 
-const ONBOARDING_KEY = '@hain_has_seen_onboarding';
+const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const RootNavigator = () => {
   const { isAuthenticated, profileCompleted } = useAuthStore();
   const [showSplash, setShowSplash] = useState(true);
-  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
+    null,
+  );
 
   useEffect(() => {
     checkOnboardingStatus();
@@ -37,18 +39,19 @@ export const RootNavigator = () => {
   const checkOnboardingStatus = async () => {
     try {
       const value = await AsyncStorage.getItem(ONBOARDING_KEY);
-      setHasSeenOnboarding(value === 'true');
+      setHasSeenOnboarding(value === "true");
     } catch (error) {
       setHasSeenOnboarding(false);
+      console.error(error);
     }
   };
 
   const completeOnboarding = async () => {
     try {
-      await AsyncStorage.setItem(ONBOARDING_KEY, 'true');
+      await AsyncStorage.setItem(ONBOARDING_KEY, "true");
       setHasSeenOnboarding(true);
     } catch (error) {
-      console.error('Error saving onboarding status:', error);
+      console.error("Error saving onboarding status:", error);
     }
   };
 
@@ -73,44 +76,50 @@ export const RootNavigator = () => {
             {!hasSeenOnboarding && (
               <Stack.Screen name="Onboarding">
                 {(props) => (
-                  <OnboardingScreen {...props} onComplete={completeOnboarding} />
+                  <OnboardingScreen
+                    {...props}
+                    onComplete={completeOnboarding}
+                  />
                 )}
               </Stack.Screen>
             )}
-            <Stack.Screen name="Auth" component={AuthNavigator} />
+            <Stack.Screen name="Auth" component={Auth_Navigator} />
           </>
         ) : !profileCompleted ? (
-          <Stack.Screen name="AccountSetup" component={AccountSetupNavigator} />
+          <Stack.Screen
+            name="AccountSetup"
+            component={Account_SetupNavigator}
+          />
         ) : (
           <>
-            <Stack.Screen name="Main" component={MainNavigator} />
+            <Stack.Screen name="Main" component={Main_Navigator} />
 
             {/* Modal screens */}
-            <Stack.Group screenOptions={{ presentation: 'modal' }}>
+            <Stack.Group screenOptions={{ presentation: "modal" }}>
               <Stack.Screen
                 name="PantryItem"
                 component={EditPantryItemScreen}
-                options={{ title: 'Edit Pantry Item', headerShown: true }}
+                options={{ title: "Edit Pantry Item", headerShown: true }}
               />
               <Stack.Screen
                 name="GroceryList"
                 component={GroceryListScreen}
-                options={{ title: 'Grocery List', headerShown: true }}
+                options={{ title: "Grocery List", headerShown: true }}
               />
               <Stack.Screen
                 name="GroceryItem"
                 component={EditGroceryItemScreen}
-                options={{ title: 'Edit Grocery Item', headerShown: true }}
+                options={{ title: "Edit Grocery Item", headerShown: true }}
               />
               <Stack.Screen
                 name="GenerateMealPlan"
                 component={GenerateMealPlanScreen}
-                options={{ title: 'Generate Meal Plan', headerShown: true }}
+                options={{ title: "Generate Meal Plan", headerShown: true }}
               />
               <Stack.Screen
                 name="CookingAssistant"
                 component={CookingAssistantScreen}
-                options={{ title: 'Cooking Assistant', headerShown: true }}
+                options={{ title: "Cooking Assistant", headerShown: true }}
               />
             </Stack.Group>
           </>

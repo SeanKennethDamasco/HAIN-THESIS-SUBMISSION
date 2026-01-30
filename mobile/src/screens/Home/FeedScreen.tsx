@@ -49,10 +49,10 @@ const FeedScreen = () => {
     <TouchableOpacity
       className="bg-white rounded-xl mb-4 shadow-md overflow-hidden"
       onPress={() =>
-        navigation.navigate("RecipesTab" as never, {
+        navigation.getParent()?.navigate("RecipesTab", {
           screen: "RecipeDetail",
           params: { recipeId: item.id },
-        } as never)
+        })
       }
     >
       {item.image ? (

@@ -2,7 +2,7 @@ import axios from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // Tunnel URL for remote access (localtunnel)
-const API_BASE_URL = "http://10.220.228.41:4000";
+const API_BASE_URL = "http://192.168.254.105:4000";
 
 // Create axios instance
 export const apiClient = axios.create({

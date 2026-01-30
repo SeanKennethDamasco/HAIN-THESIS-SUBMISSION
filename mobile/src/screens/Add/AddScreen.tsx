@@ -13,7 +13,8 @@ const AddScreen = () => {
       title: "New Recipe",
       description: "Share your favorite dish with the community",
       color: "bg-primary-500",
-      onPress: () => navigation.navigate("RecipesTab" as never, { screen: "NewRecipe" } as never),
+      onPress: () =>
+        navigation.getParent()?.navigate("RecipesTab", { screen: "NewRecipe" }),
     },
     {
       icon: "cube-outline" as const,
@@ -27,7 +28,8 @@ const AddScreen = () => {
       title: "Create Meal Plan",
       description: "Plan your meals for the week",
       color: "bg-amber-500",
-      onPress: () => navigation.getParent()?.navigate("GenerateMealPlan" as never),
+      onPress: () =>
+        navigation.getParent()?.navigate("GenerateMealPlan" as never),
     },
     {
       icon: "cart-outline" as const,
@@ -64,7 +66,9 @@ const AddScreen = () => {
                 <Text className="text-lg font-semibold text-gray-800 mb-1">
                   {option.title}
                 </Text>
-                <Text className="text-sm text-gray-500">{option.description}</Text>
+                <Text className="text-sm text-gray-500">
+                  {option.description}
+                </Text>
               </View>
               <Ionicons name="chevron-forward" size={24} color="#d1d5db" />
             </TouchableOpacity>

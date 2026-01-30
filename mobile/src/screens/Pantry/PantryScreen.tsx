@@ -7,25 +7,25 @@ import { PantryItem } from "../../api/pantryApi";
 
 const PantryScreen = () => {
   const navigation = useNavigation();
-  const { items, fetchItems, deleteItem, isLoading } = usePantryStore();
+  const { items, loadItems, removeItem } = usePantryStore();
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    loadItems();
+    fetchItems();
   }, []);
 
-  const loadItems = async () => {
-    await fetchItems();
+  const fetchItems = async () => {
+    await loadItems();
   };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadItems();
+    await fetchItems();
     setRefreshing(false);
   };
 
   const handleDelete = async (id: string) => {
-    await deleteItem(id);
+    await removeItem(id);
   };
 
   const getExpiryStatus = (expiryDate?: string) => {
@@ -42,21 +42,21 @@ const PantryScreen = () => {
   const openPantryItem = (id?: string) => {
     navigation
       .getParent()
-      ?.navigate("PantryItem" as never, (id ? { itemId: id } : {}) as never);
+      ?.navigate("PantryItem", id ? { itemId: id } : undefined);
   };
 
   const renderItem = ({ item }: { item: PantryItem }) => {
-    const expiryStatus = getExpiryStatus(item.expiryDate);
+    const expiryStatus = getExpiryStatus(item.expiry_date ?? undefined);
 
     return (
       <TouchableOpacity
         className="flex-row items-center bg-white rounded-xl p-4 mb-3 shadow-sm"
-        onPress={() => openPantryItem(item.id)}
+        onPress={() => openPantryItem(item.pantry_id)}
       >
         <View className="flex-1">
           <View className="flex-row items-center mb-2">
             <Text className="text-lg font-semibold text-gray-800 flex-1">
-              {item.name}
+              {item.ingredient_name}
             </Text>
             {expiryStatus && (
               <View className={`px-2 py-1 rounded ${expiryStatus.color}`}>
@@ -71,12 +71,9 @@ const PantryScreen = () => {
               {item.quantity} {item.unit}
             </Text>
             <Text className="text-sm text-gray-500 mr-2">• {item.category}</Text>
-            {item.location && (
-              <Text className="text-sm text-gray-500">• {item.location}</Text>
-            )}
           </View>
         </View>
-        <TouchableOpacity onPress={() => handleDelete(item.id)}>
+        <TouchableOpacity onPress={() => handleDelete(item.pantry_id)}>
           <Ionicons name="trash-outline" size={20} color="#ef4444" />
         </TouchableOpacity>
       </TouchableOpacity>
@@ -88,7 +85,7 @@ const PantryScreen = () => {
       <FlatList
         data={items}
         renderItem={renderItem}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item.pantry_id}
         contentContainerStyle={{ padding: 16 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />

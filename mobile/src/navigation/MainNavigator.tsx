@@ -4,8 +4,8 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   MainTabParamList,
-  HomeStackParamList,
-  RecipesStackParamList,
+  // HomeStackParamList,
+  // RecipesStackParamList,
   ProfileStackParamList,
 } from "./types";
 import CustomTabBar from "../components/CustomTabBar";
@@ -13,9 +13,9 @@ import CustomTabBar from "../components/CustomTabBar";
 // Import screens
 import FeedScreen from "../screens/Home/FeedScreen";
 import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
-import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
-import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
-import NewRecipeScreen from "../screens/Recipes/NewRecipeScreen";
+// import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
+// import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
+// import NewRecipeScreen from "../screens/Recipes/NewRecipeScreen";
 import MealPlanScreen from "../screens/MealPlan/MealPlanScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
@@ -24,31 +24,31 @@ import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
-const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
+// const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
 
 // Recipes Stack Navigator
-const RecipesStackNavigator = () => {
-  return (
-    <RecipesStack.Navigator>
-      <RecipesStack.Screen
-        name="RecipeList"
-        component={RecipeListScreen}
-        options={{ headerShown: false }}
-      />
-      <RecipesStack.Screen
-        name="RecipeDetail"
-        component={RecipeDetailScreen}
-        options={{ title: "Recipe Details" }}
-      />
-      <RecipesStack.Screen
-        name="NewRecipe"
-        component={NewRecipeScreen}
-        options={{ title: "New Recipe", presentation: "modal" }}
-      />
-    </RecipesStack.Navigator>
-  );
-};
+// const RecipesStackNavigator = () => {
+//   return (
+//     <RecipesStack.Navigator>
+//       <RecipesStack.Screen
+//         name="RecipeList"
+//         component={RecipeListScreen}
+//         options={{ headerShown: false }}
+//       />
+//       <RecipesStack.Screen
+//         name="RecipeDetail"
+//         component={RecipeDetailScreen}
+//         options={{ title: "Recipe Details" }}
+//       />
+//       <RecipesStack.Screen
+//         name="NewRecipe"
+//         component={NewRecipeScreen}
+//         options={{ title: "New Recipe", presentation: "modal" }}
+//       />
+//     </RecipesStack.Navigator>
+//   );
+// };
 
 // Profile Stack Navigator
 const ProfileStackNavigator = () => {

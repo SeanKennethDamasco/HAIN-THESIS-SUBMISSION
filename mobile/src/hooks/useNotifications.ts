@@ -1,5 +1,8 @@
+import { useState } from "react";
+// import { Platform } from 'react-native';
+
 // Optional: Uncomment when ready to use notifications
-// import * as Notifications from 'expo-notifications';
+// import * as Notifications from "expo-notifications";
 
 // TODO: Uncomment when ready to use
 /*
@@ -17,8 +20,8 @@ Notifications.setNotificationHandler({
  * TODO: Uncomment implementation when notifications are ready
  */
 export const useNotifications = () => {
-  const [expoPushToken, setExpoPushToken] = useState<string | null>(null);
-  const [notification, setNotification] = useState<any>(null);
+  const [expoPushToken] = useState<string | null>(null);
+  const [notification] = useState<any>(null);
 
   // TODO: Uncomment when ready to implement notifications
   /*
@@ -40,10 +43,10 @@ export const useNotifications = () => {
   }, []);
   */
 
-  const registerForPushNotifications = async () => {
-    console.log("Notifications not yet configured");
-    // Implementation commented out - uncomment when ready
-  };
+  // const registerForPushNotifications = async () => {
+  //   console.log("Notifications not yet configured");
+  //   // Implementation commented out - uncomment when ready
+  // };
 
   const scheduleNotification = async (
     title: string,

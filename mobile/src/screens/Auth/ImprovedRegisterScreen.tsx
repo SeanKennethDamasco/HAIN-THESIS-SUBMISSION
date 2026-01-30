@@ -41,7 +41,7 @@ const ImprovedRegisterScreen = () => {
     }
 
     try {
-      await register({ fullName: name, email, password });
+      await register({ fullName: name, name, email, password });
     } catch (error: any) {
       Alert.alert(
         "Registration Failed",

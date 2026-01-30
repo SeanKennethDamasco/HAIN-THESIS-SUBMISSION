@@ -153,9 +153,6 @@ const PantryTabScreen = () => {
   const [newItemBestBefore, setNewItemBestBefore] = useState("");
   const [bestBeforeDate, setBestBeforeDate] = useState(new Date());
   const [showBestBeforePicker, setShowBestBeforePicker] = useState(false);
-  const [newItemCategory, setNewItemCategory] = useState<
-    "leftover" | "ingredient"
-  >("ingredient");
 
   // Listen for center FAB press
   const fabTrigger = useFabStore((s) => s.trigger);
@@ -165,20 +162,13 @@ const PantryTabScreen = () => {
     }
   }, [fabTrigger]);
 
-  // Parse notes JSON to get item_category
+  // Parse notes JSON
   const parseNotes = (item: PantryItem) => {
     try {
       if (item.notes) return JSON.parse(item.notes);
     } catch {}
     return {};
   };
-
-  const leftovers = pantryItems.filter(
-    (i) => parseNotes(i).itemCategory === "leftover",
-  );
-  const ingredients = pantryItems.filter(
-    (i) => parseNotes(i).itemCategory !== "leftover",
-  );
 
   const handleRemoveItem = async (pantryId: string) => {
     try {
@@ -209,21 +199,21 @@ const PantryTabScreen = () => {
     } else {
       // Add to pantry via API
       try {
-        const notesObj: Record<string, string> = {
-          itemCategory: newItemCategory,
-        };
+        const notesObj: Record<string, string> = {};
         if (newItemServings) notesObj.servings = newItemServings;
 
         await addItem({
           name: newItemName.trim(),
-          category:
-            newItemCategory === "ingredient" ? newItemVariant : undefined,
+          category: newItemVariant,
           quantity: newItemQuantity || undefined,
           unit: newItemQuantity ? newItemUnit : undefined,
           expiryDate: newItemBestBefore
             ? bestBeforeDate.toISOString().split("T")[0]
             : undefined,
-          notes: JSON.stringify(notesObj),
+          notes:
+            Object.keys(notesObj).length > 0
+              ? JSON.stringify(notesObj)
+              : undefined,
         });
       } catch {
         Alert.alert("Error", "Failed to add item");
@@ -239,7 +229,6 @@ const PantryTabScreen = () => {
     setNewItemBestBefore("");
     setBestBeforeDate(new Date());
     setShowBestBeforePicker(false);
-    setNewItemCategory("ingredient");
     setShowAddModal(false);
   };
 
@@ -257,50 +246,6 @@ const PantryTabScreen = () => {
     if (item.quantity && item.unit) parts.push(`${item.quantity} ${item.unit}`);
     else if (item.quantity) parts.push(String(item.quantity));
     return parts.join(" | ");
-  };
-
-  // ─── Render: Pantry Item Card (horizontal - leftovers) ───
-  const renderPantryCard = (item: PantryItem) => {
-    const info = formatItemInfo(item);
-    const variantImg = getVariantImage(item.category);
-    return (
-      <TouchableOpacity
-        key={item.pantry_id}
-        className="bg-white rounded-2xl border border-gray-200 p-3 mr-3"
-        style={{ width: 160 }}
-        onPress={() => openDetail(item)}
-      >
-        <View className="w-full h-20 bg-gray-100 rounded-xl mb-2 justify-center items-center overflow-hidden">
-          {variantImg ? (
-            <Image
-              source={variantImg}
-              style={{ width: 60, height: 60 }}
-              resizeMode="contain"
-            />
-          ) : (
-            <Ionicons name="fast-food-outline" size={36} color="#194132" />
-          )}
-        </View>
-        <Text className="text-sm font-bold text-gray-800">
-          {item.ingredient_name}
-        </Text>
-        {info ? <Text className="text-xs text-gray-500">{info}</Text> : null}
-        <View className="flex-row items-center mt-1">
-          <Ionicons name="calendar-outline" size={10} color="#6b7280" />
-          <Text className="text-xs text-gray-500 ml-1">
-            Added: {formatDate(item.created_at) || "N/A"}
-          </Text>
-        </View>
-        {item.expiry_date && (
-          <View className="flex-row items-center mt-0.5">
-            <Ionicons name="warning-outline" size={10} color="#f59e0b" />
-            <Text className="text-xs text-amber-600 ml-1">
-              Best before: {formatDate(item.expiry_date)}
-            </Text>
-          </View>
-        )}
-      </TouchableOpacity>
-    );
   };
 
   // ─── Render: Ingredient Grid Card (vertical 2-column) ───
@@ -355,49 +300,28 @@ const PantryTabScreen = () => {
       contentContainerStyle={{ paddingBottom: 120 }}
     >
       {isLoading && pantryItems.length === 0 ? (
-        <View className="items-center justify-center py-16">
+        <View className="items-center  justify-center py-16">
           <ActivityIndicator size="large" color="#194132" />
           <Text className="text-sm text-gray-400 mt-3">Loading pantry...</Text>
         </View>
       ) : (
         <>
-          {/* Leftovers Section */}
-          <View className="px-5 mt-4">
-            <View className="flex-row justify-between items-center mb-3">
-              <Text className="text-base font-bold text-gray-800">
-                Leftovers
-              </Text>
-              <Text className="text-sm text-gray-500">
-                {leftovers.length} items
-              </Text>
-            </View>
-            {leftovers.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {leftovers.map(renderPantryCard)}
-              </ScrollView>
-            ) : (
-              <View className="bg-gray-50 rounded-xl p-6 items-center">
-                <Text className="text-sm text-gray-400">No leftovers yet</Text>
-              </View>
-            )}
-          </View>
-
           {/* Ingredients Section */}
-          <View className="px-5 mt-6">
+          <View className="px-5 mt-4">
             <View className="flex-row justify-between items-center mb-3">
               <Text className="text-base font-bold text-gray-800">
                 Ingredients
               </Text>
               <Text className="text-sm text-gray-500">
-                {ingredients.length} items
+                {pantryItems.length} items
               </Text>
             </View>
-            {ingredients.length > 0 ? (
+            {pantryItems.length > 0 ? (
               <View
                 className="flex-row flex-wrap"
                 style={{ justifyContent: "space-between" }}
               >
-                {ingredients.map(renderIngredientGridCard)}
+                {pantryItems.map(renderIngredientGridCard)}
               </View>
             ) : (
               <View className="bg-gray-50 rounded-xl p-6 items-center">
@@ -519,7 +443,7 @@ const PantryTabScreen = () => {
                       </Text>
                     </View>
                   </View>
-                  <Text className="text-md text-gray-600 mt-1">
+                  <Text className="text-sm text-gray-600 mt-1">
                     {meal.description}
                   </Text>
 
@@ -689,7 +613,7 @@ const PantryTabScreen = () => {
 
       {/* ─── Tab Switcher ─── */}
       <View
-        className="mx-5 rounded-md overflow-hidden mb-4"
+        className="mx-5 rounded-2xl overflow-hidden mb-4"
         style={{ backgroundColor: "#9CB5A5" }}
         onLayout={(e) => setTabBarWidth(e.nativeEvent.layout.width)}
       >
@@ -701,7 +625,7 @@ const PantryTabScreen = () => {
               top: 0,
               bottom: 0,
               width: tabWidth,
-              borderRadius: 9,
+              borderRadius: 15,
               backgroundColor: "#2D5A45",
               transform: [{ translateX: slideAnim }],
             }}
@@ -858,7 +782,7 @@ const PantryTabScreen = () => {
               <Text className="text-sm text-gray-500 mb-5">
                 {activeTab === "shoplist"
                   ? "Add an item to your shopping list."
-                  : "Add an ingredient or leftover to your pantry."}
+                  : "Add an ingredient to your pantry."}
               </Text>
 
               {/* Item Name */}
@@ -997,117 +921,68 @@ const PantryTabScreen = () => {
                     />
                   )}
 
-                  {/* Category Toggle */}
+                  {/* Variant Dropdown */}
                   <View className="mb-4">
-                    <Text className="text-sm font-semibold text-gray-800 mb-2">
+                    <Text className="text-sm font-semibold text-gray-800 mb-1">
                       Category
                     </Text>
-                    <View className="flex-row gap-3">
-                      <TouchableOpacity
-                        className={`flex-1 py-3 rounded-xl border items-center ${
-                          newItemCategory === "leftover"
-                            ? "border-primary-500 bg-primary-50"
-                            : "border-gray-200 bg-gray-50"
-                        }`}
-                        onPress={() => setNewItemCategory("leftover")}
-                      >
-                        <Text
-                          className={`text-sm font-medium ${
-                            newItemCategory === "leftover"
-                              ? "text-primary-700"
-                              : "text-gray-600"
-                          }`}
-                        >
-                          Leftover
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        className={`flex-1 py-3 rounded-xl border items-center ${
-                          newItemCategory === "ingredient"
-                            ? "border-primary-500 bg-primary-50"
-                            : "border-gray-200 bg-gray-50"
-                        }`}
-                        onPress={() => setNewItemCategory("ingredient")}
-                      >
-                        <Text
-                          className={`text-sm font-medium ${
-                            newItemCategory === "ingredient"
-                              ? "text-primary-700"
-                              : "text-gray-600"
-                          }`}
-                        >
-                          Ingredient
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-
-                  {/* Variant Dropdown (only for ingredients) */}
-                  {newItemCategory === "ingredient" && (
-                    <View className="mb-4">
-                      <Text className="text-sm font-semibold text-gray-800 mb-1">
-                        Variant
-                      </Text>
-                      <TouchableOpacity
-                        className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
-                        onPress={() => setShowVariantPicker(!showVariantPicker)}
-                      >
-                        <View className="flex-row items-center">
-                          <Image
-                            source={VARIANT_IMAGES[newItemVariant]}
-                            style={{ width: 24, height: 24, marginRight: 10 }}
-                            resizeMode="contain"
-                          />
-                          <Text className="text-base text-gray-800">
-                            {VARIANT_LABELS[newItemVariant]}
-                          </Text>
-                        </View>
-                        <Ionicons
-                          name={
-                            showVariantPicker ? "chevron-up" : "chevron-down"
-                          }
-                          size={16}
-                          color="#6b7280"
+                    <TouchableOpacity
+                      className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
+                      onPress={() => setShowVariantPicker(!showVariantPicker)}
+                    >
+                      <View className="flex-row items-center">
+                        <Image
+                          source={VARIANT_IMAGES[newItemVariant]}
+                          style={{ width: 24, height: 24, marginRight: 10 }}
+                          resizeMode="contain"
                         />
-                      </TouchableOpacity>
+                        <Text className="text-base text-gray-800">
+                          {VARIANT_LABELS[newItemVariant]}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={showVariantPicker ? "chevron-up" : "chevron-down"}
+                        size={16}
+                        color="#6b7280"
+                      />
+                    </TouchableOpacity>
 
-                      {showVariantPicker && (
-                        <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
-                          {VARIANT_OPTIONS.map((v) => (
-                            <TouchableOpacity
-                              key={v}
-                              className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${
-                                newItemVariant === v ? "bg-primary-50" : ""
-                              }`}
-                              onPress={() => {
-                                setNewItemVariant(v);
-                                setShowVariantPicker(false);
+                    {showVariantPicker && (
+                      <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
+                        {VARIANT_OPTIONS.map((v) => (
+                          <TouchableOpacity
+                            key={v}
+                            className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${
+                              newItemVariant === v ? "bg-primary-50" : ""
+                            }`}
+                            onPress={() => {
+                              setNewItemVariant(v);
+                              setShowVariantPicker(false);
+                            }}
+                          >
+                            <Image
+                              source={VARIANT_IMAGES[v]}
+                              style={{
+                                width: 24,
+                                height: 24,
+                                marginRight: 10,
                               }}
+                              resizeMode="contain"
+                            />
+                            <Text
+                              className={`text-sm ${
+                                newItemVariant === v
+                                  ? "text-primary-700 font-semibold"
+                                  : "text-gray-700"
+                              }`}
                             >
-                              <Image
-                                source={VARIANT_IMAGES[v]}
-                                style={{
-                                  width: 24,
-                                  height: 24,
-                                  marginRight: 10,
-                                }}
-                                resizeMode="contain"
-                              />
-                              <Text
-                                className={`text-sm ${
-                                  newItemVariant === v
-                                    ? "text-primary-700 font-semibold"
-                                    : "text-gray-700"
-                                }`}
-                              >
-                                {VARIANT_LABELS[v]}
-                              </Text>
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                      )}
-                    </View>
-                  )}
+                              {VARIANT_LABELS[v]}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
+                  </View>
                 </>
               )}
 

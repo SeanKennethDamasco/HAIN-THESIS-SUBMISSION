@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useUIStore } from '../store/uiStore';
+import { useEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useUIStore } from "../store/uiStore";
 
 // Optional: Uncomment when ready to use
 // import NetInfo from '@react-native-community/netinfo';
@@ -12,13 +12,14 @@ interface PendingAction {
   timestamp: number;
 }
 
-const PENDING_ACTIONS_KEY = '@pending_actions';
+const PENDING_ACTIONS_KEY = "@pending_actions";
 
 /**
  * Custom hook to handle offline data synchronization
  */
 export const useOfflineSync = () => {
-  const { isOnline, setOnlineStatus } = useUIStore();
+  const { isOnline } = useUIStore();
+  // const { isOnline, setOnlineStatus } = useUIStore();
   const [pendingActions, setPendingActions] = useState<PendingAction[]>([]);
 
   useEffect(() => {
@@ -46,7 +47,7 @@ export const useOfflineSync = () => {
         setPendingActions(JSON.parse(stored));
       }
     } catch (error) {
-      console.error('Failed to load pending actions:', error);
+      console.error("Failed to load pending actions:", error);
     }
   };
 
@@ -54,7 +55,7 @@ export const useOfflineSync = () => {
     try {
       await AsyncStorage.setItem(PENDING_ACTIONS_KEY, JSON.stringify(actions));
     } catch (error) {
-      console.error('Failed to save pending actions:', error);
+      console.error("Failed to save pending actions:", error);
     }
   };
 

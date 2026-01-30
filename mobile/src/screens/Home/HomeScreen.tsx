@@ -15,7 +15,7 @@ import { useMealPlanStore } from "../../store/mealPlanStore";
 const HomeScreen = () => {
   const navigation = useNavigation();
   const { user } = useAuthStore();
-  const { items: pantryItems, fetchItems: fetchPantryItems } = usePantryStore();
+  const { items: pantryItems, loadItems: fetchPantryItems } = usePantryStore();
   const { currentMealPlan, fetchCurrentMealPlan } = useMealPlanStore();
   const [refreshing, setRefreshing] = React.useState(false);
 
@@ -34,9 +34,9 @@ const HomeScreen = () => {
   };
 
   const expiringItems = pantryItems.filter((item) => {
-    if (!item.expiryDate) return false;
+    if (!item.expiry_date) return false;
     const daysUntilExpiry = Math.floor(
-      (new Date(item.expiryDate).getTime() - Date.now()) /
+      (new Date(item.expiry_date).getTime() - Date.now()) /
         (1000 * 60 * 60 * 24),
     );
     return daysUntilExpiry <= 7 && daysUntilExpiry >= 0;
