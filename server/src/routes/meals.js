@@ -73,7 +73,7 @@ async function callMistralAgent(message) {
   return data.choices?.[0]?.message?.content || "";
 }
 
-// ─── Route ───
+// ─── Route ───ok this is route ok ok ok ahahahaha
 
 // POST /meals/suggest — RAG-powered meal suggestions with Mistral Agent
 router.post("/suggest", async (req, res) => {
@@ -132,6 +132,7 @@ STRICT RULES:
 - Do NOT invent or add ingredients the user doesn't have
 - Check each recipe's ingredients against the pantry list carefully
 - A match counts if the pantry item is used in the recipe (e.g., "Pork" matches "pork belly", "pork tenderloin")
+-dont suggest a meal that the user dont have the ingredients
 
 Return ONLY a JSON array sorted by match count (highest first):
 
@@ -172,23 +173,30 @@ IMPORTANT: Return recipes with the MOST matches first. If user has 2 ingredients
         const validMatched = (s.matched_ingredients || []).filter((ing) => {
           const ingLower = ing.toLowerCase();
           return pantryLower.some(
-            (p) => p.includes(ingLower) || ingLower.includes(p)
+            (p) => p.includes(ingLower) || ingLower.includes(p),
           );
         });
 
         // Also check if any pantry items match missing_ingredients (AI might have missed them)
-        const missingLower = (s.missing_ingredients || []).map(m =>
-          typeof m === 'string' ? m.toLowerCase() : m
-        ).join(' ');
+        const missingLower = (s.missing_ingredients || [])
+          .map((m) => (typeof m === "string" ? m.toLowerCase() : m))
+          .join(" ");
 
-        const additionalMatches = ingredientNames.filter((pantryItem) => {
-          const pLower = pantryItem.toLowerCase();
-          // Check if this pantry item appears in missing ingredients (means AI missed it)
-          if (missingLower.includes(pLower)) {
-            return true;
-          }
-          return false;
-        }).filter(item => !validMatched.map(v => v.toLowerCase()).includes(item.toLowerCase()));
+        const additionalMatches = ingredientNames
+          .filter((pantryItem) => {
+            const pLower = pantryItem.toLowerCase();
+            // Check if this pantry item appears in missing ingredients (means AI missed it)
+            if (missingLower.includes(pLower)) {
+              return true;
+            }
+            return false;
+          })
+          .filter(
+            (item) =>
+              !validMatched
+                .map((v) => v.toLowerCase())
+                .includes(item.toLowerCase()),
+          );
 
         const allMatched = [...validMatched, ...additionalMatches];
 
@@ -201,22 +209,32 @@ IMPORTANT: Return recipes with the MOST matches first. If user has 2 ingredients
 
       // Sort by match count (most matches first)
       suggestions.sort((a, b) => (b.match_count || 0) - (a.match_count || 0));
-
     } catch (parseErr) {
       console.error("Failed to parse agent response:", parseErr);
       console.error("Raw response:", agentResponse);
 
       // Fallback: build suggestions directly from DB results
       suggestions = matchedRecipes.map((r) => {
-        const recipeIngNames = r.ingredients.map((ing) => ing.name.toLowerCase());
+        const recipeIngNames = r.ingredients.map((ing) =>
+          ing.name.toLowerCase(),
+        );
         const pantryLower = ingredientNames.map((n) => n.toLowerCase());
 
         const matched = ingredientNames.filter((p) =>
-          recipeIngNames.some((ri) => ri.includes(p.toLowerCase()) || p.toLowerCase().includes(ri))
+          recipeIngNames.some(
+            (ri) =>
+              ri.includes(p.toLowerCase()) || p.toLowerCase().includes(ri),
+          ),
         );
         const missing = r.ingredients
           .map((ing) => ing.name)
-          .filter((ri) => !pantryLower.some((p) => ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase())));
+          .filter(
+            (ri) =>
+              !pantryLower.some(
+                (p) =>
+                  ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+              ),
+          );
 
         return {
           name: r.title,
@@ -238,7 +256,7 @@ IMPORTANT: Return recipes with the MOST matches first. If user has 2 ingredients
     // 9. Enrich with full recipe data from DB
     const enriched = suggestions.map((s) => {
       const dbRecipe = matchedRecipes.find(
-        (r) => r.title.toLowerCase() === s.name.toLowerCase()
+        (r) => r.title.toLowerCase() === s.name.toLowerCase(),
       );
       return {
         ...s,
@@ -250,13 +268,20 @@ IMPORTANT: Return recipes with the MOST matches first. If user has 2 ingredients
     });
 
     // 10. Sort by number of matched ingredients (most matches first), take top 6
-    enriched.sort((a, b) =>
-      (b.matched_ingredients?.length || 0) - (a.matched_ingredients?.length || 0)
+    enriched.sort(
+      (a, b) =>
+        (b.matched_ingredients?.length || 0) -
+        (a.matched_ingredients?.length || 0),
     );
     const finalSuggestions = enriched.slice(0, 6);
 
-    console.log("Final suggestions:",
-      finalSuggestions.map(s => ({ name: s.name, matched: s.matched_ingredients, count: s.matched_ingredients?.length }))
+    console.log(
+      "Final suggestions:",
+      finalSuggestions.map((s) => ({
+        name: s.name,
+        matched: s.matched_ingredients,
+        count: s.matched_ingredients?.length,
+      })),
     );
 
     res.json({ suggestions: finalSuggestions });
