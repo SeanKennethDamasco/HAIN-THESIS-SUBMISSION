@@ -111,6 +111,17 @@ const AccountSetupScreen = () => {
     }
   };
 
+  // Convert MM/DD/YYYY to YYYY-MM-DD for PostgreSQL
+  const formatDateForDB = (dateStr: string): string | undefined => {
+    if (!dateStr) return undefined;
+    const parts = dateStr.split("/");
+    if (parts.length === 3) {
+      const [mm, dd, yyyy] = parts;
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return undefined;
+  };
+
   const handleNext = async () => {
     if (step < TOTAL_STEPS - 1) {
       // Save current step data to store
@@ -127,7 +138,7 @@ const AccountSetupScreen = () => {
       try {
         await completeProfile({
           preferredLanguage: selectedLanguages.join(","),
-          dateOfBirth: birthdate || undefined,
+          dateOfBirth: formatDateForDB(birthdate),
           address: address || undefined,
           gender: gender || undefined,
           interests: selectedInterests,

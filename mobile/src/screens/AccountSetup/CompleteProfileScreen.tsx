@@ -26,13 +26,24 @@ const CompleteProfileScreen = () => {
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
 
+  // Convert MM/DD/YYYY to YYYY-MM-DD for PostgreSQL
+  const formatDateForDB = (dateStr: string): string | undefined => {
+    if (!dateStr) return undefined;
+    const parts = dateStr.split("/");
+    if (parts.length === 3) {
+      const [mm, dd, yyyy] = parts;
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return undefined;
+  };
+
   const handleFinish = async () => {
     profileStore.setProfile({ displayName, bio, profileImageUrl: "" });
 
     try {
       await completeProfile({
         preferredLanguage: profileStore.preferredLanguage.join(","),
-        dateOfBirth: profileStore.dateOfBirth || undefined,
+        dateOfBirth: formatDateForDB(profileStore.dateOfBirth),
         address: profileStore.address || undefined,
         gender: profileStore.gender || undefined,
         interests: profileStore.interests,

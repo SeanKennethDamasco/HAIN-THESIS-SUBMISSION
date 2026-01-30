@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terms of Service - HAIN</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary-50: #fffbeb;
+      --primary-100: #fef3c7;
+      --primary-200: #fde68a;
+      --primary-300: #fcd34d;
+      --primary-400: #fbbf24;
+      --primary-500: #f59e0b;
+      --primary-600: #d97706;
+      --primary-700: #b45309;
+      --primary-800: #92400e;
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --gray-200: #e5e7eb;
+      --gray-300: #d1d5db;
+      --gray-400: #9ca3af;
+      --gray-500: #6b7280;
+      --gray-600: #4b5563;
+      --gray-700: #374151;
+      --gray-800: #1f2937;
+      --gray-900: #111827;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #ffffff;
+      color: var(--gray-800);
+      line-height: 1.6;
+    }
+
+    .header {
+      background: linear-gradient(135deg, var(--primary-500) 0%, var(--primary-600) 100%);
+      padding: 1rem 0;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+    }
+
+    .header-content {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      text-decoration: none;
+    }
+
+    .logo-icon {
+      width: 40px;
+      height: 40px;
+      background: white;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+    }
+
+    .logo-text {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: white;
+      letter-spacing: 1px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.5rem;
+    }
+
+    .nav-links a {
+      color: white;
+      text-decoration: none;
+      font-weight: 500;
+      opacity: 0.9;
+      transition: opacity 0.2s;
+    }
+
+    .nav-links a:hover {
+      opacity: 1;
+    }
+
+    .hero {
+      background: linear-gradient(180deg, var(--primary-50) 0%, white 100%);
+      padding: 4rem 1.5rem;
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      color: var(--gray-900);
+      margin-bottom: 1rem;
+    }
+
+    .hero p {
+      font-size: 1.125rem;
+      color: var(--gray-600);
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .last-updated {
+      display: inline-block;
+      margin-top: 1.5rem;
+      padding: 0.5rem 1rem;
+      background: var(--primary-100);
+      color: var(--primary-700);
+      border-radius: 20px;
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+
+    .main {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 5rem;
+    }
+
+    .section {
+      margin-bottom: 2.5rem;
+    }
+
+    .section h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--gray-900);
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--primary-200);
+    }
+
+    .section h3 {
+      font-size: 1.125rem;
+      font-weight: 600;
+      color: var(--gray-800);
+      margin: 1.5rem 0 0.75rem;
+    }
+
+    .section p {
+      color: var(--gray-600);
+      margin-bottom: 1rem;
+    }
+
+    .section ul, .section ol {
+      margin-bottom: 1rem;
+      padding-left: 0;
+      list-style: none;
+    }
+
+    .section ul li, .section ol li {
+      color: var(--gray-600);
+      padding: 0.5rem 0 0.5rem 1.75rem;
+      position: relative;
+    }
+
+    .section ul li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 8px;
+      height: 8px;
+      background: var(--primary-400);
+      border-radius: 50%;
+    }
+
+    .section ol {
+      counter-reset: item;
+    }
+
+    .section ol li::before {
+      content: counter(item) ".";
+      counter-increment: item;
+      position: absolute;
+      left: 0;
+      color: var(--primary-600);
+      font-weight: 600;
+    }
+
+    .warning-box {
+      background: #fef2f2;
+      border-left: 4px solid #ef4444;
+      padding: 1.25rem;
+      border-radius: 0 8px 8px 0;
+      margin: 1.5rem 0;
+    }
+
+    .warning-box p {
+      margin: 0;
+      color: #991b1b;
+    }
+
+    .info-box {
+      background: var(--primary-50);
+      border-left: 4px solid var(--primary-500);
+      padding: 1.25rem;
+      border-radius: 0 8px 8px 0;
+      margin: 1.5rem 0;
+    }
+
+    .info-box p {
+      margin: 0;
+      color: var(--gray-700);
+    }
+
+    .contact-box {
+      background: var(--gray-50);
+      border-radius: 12px;
+      padding: 2rem;
+      text-align: center;
+      margin-top: 3rem;
+    }
+
+    .contact-box h3 {
+      margin-top: 0;
+      color: var(--gray-900);
+    }
+
+    .contact-email {
+      display: inline-block;
+      margin-top: 0.5rem;
+      padding: 0.75rem 1.5rem;
+      background: var(--primary-500);
+      color: white;
+      text-decoration: none;
+      border-radius: 8px;
+      font-weight: 600;
+      transition: background 0.2s;
+    }
+
+    .contact-email:hover {
+      background: var(--primary-600);
+    }
+
+    .footer {
+      background: var(--gray-900);
+      color: white;
+      padding: 3rem 1.5rem;
+    }
+
+    .footer-content {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .footer-logo {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .footer-logo-icon {
+      width: 32px;
+      height: 32px;
+      background: var(--primary-500);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+    }
+
+    .footer-logo-text {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 2rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .footer-links a {
+      color: var(--gray-400);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .footer-links a:hover {
+      color: white;
+    }
+
+    .footer-copyright {
+      color: var(--gray-500);
+      font-size: 0.875rem;
+    }
+
+    @media (max-width: 640px) {
+      .hero h1 {
+        font-size: 2rem;
+      }
+
+      .section h2 {
+        font-size: 1.25rem;
+      }
+
+      .header-content {
+        flex-direction: column;
+        gap: 1rem;
+      }
+
+      .nav-links {
+        gap: 1rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="header">
+    <div class="header-content">
+      <a href="index.html" class="logo">
+        <div class="logo-icon">🍳</div>
+        <span class="logo-text">HAIN</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html">Privacy Policy</a>
+        <a href="terms.html">Terms of Service</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <h1>Terms of Service</h1>
+    <p>Please read these terms carefully before using HAIN. By using our app, you agree to be bound by these terms.</p>
+    <span class="last-updated">Last Updated: January 31, 2026</span>
+  </section>
+
+  <!-- Main Content -->
+  <main class="main">
+    <!-- Agreement -->
+    <section class="section">
+      <h2>1. Agreement to Terms</h2>
+      <p>By accessing or using HAIN ("the App"), you agree to be bound by these Terms of Service ("Terms"). If you disagree with any part of these terms, you may not access the App.</p>
+      <p>These Terms apply to all visitors, users, and others who access or use the App.</p>
+    </section>
+
+    <!-- Description -->
+    <section class="section">
+      <h2>2. Description of Service</h2>
+      <p>HAIN is a mobile application that provides:</p>
+      <ul>
+        <li>Recipe discovery and meal suggestions based on your pantry ingredients</li>
+        <li>Personalized recommendations based on your dietary preferences</li>
+        <li>Virtual pantry management to track your ingredients</li>
+        <li>AI-powered meal planning assistance</li>
+      </ul>
+      <p>The App is designed to help users discover Filipino cuisine and reduce food waste by suggesting recipes based on available ingredients.</p>
+    </section>
+
+    <!-- Account -->
+    <section class="section">
+      <h2>3. User Accounts</h2>
+      <p>When you create an account with us, you must provide accurate, complete, and current information. Failure to do so constitutes a breach of the Terms.</p>
+      <p>You are responsible for:</p>
+      <ul>
+        <li>Safeguarding the password that you use to access the App</li>
+        <li>Any activities or actions under your account</li>
+        <li>Notifying us immediately of any unauthorized use of your account</li>
+      </ul>
+      <p>You may not use as a username the name of another person or entity that is not lawfully available for use, or a name or trademark that is subject to any rights of another person or entity without authorization.</p>
+    </section>
+
+    <!-- Acceptable Use -->
+    <section class="section">
+      <h2>4. Acceptable Use</h2>
+      <p>You agree not to use the App:</p>
+      <ul>
+        <li>In any way that violates any applicable law or regulation</li>
+        <li>To transmit any advertising or promotional material without our prior consent</li>
+        <li>To impersonate or attempt to impersonate another user or person</li>
+        <li>To engage in any conduct that restricts or inhibits anyone's use of the App</li>
+        <li>To introduce viruses, malware, or other malicious code</li>
+        <li>To attempt to gain unauthorized access to our systems</li>
+      </ul>
+
+      <div class="warning-box">
+        <p><strong>Important:</strong> Violation of these terms may result in immediate termination of your account without notice.</p>
+      </div>
+    </section>
+
+    <!-- Content -->
+    <section class="section">
+      <h2>5. User Content</h2>
+      <p>Our App may allow you to store or input certain information, such as pantry ingredients and preferences ("User Content").</p>
+      <p>You retain ownership of your User Content, but by using the App, you grant us a license to use, store, and process your User Content solely for the purpose of providing the App's services to you.</p>
+      <p>You represent and warrant that:</p>
+      <ul>
+        <li>The User Content is yours or you have the right to use it</li>
+        <li>The User Content does not violate any privacy rights or other rights of any person</li>
+      </ul>
+    </section>
+
+    <!-- Recipes -->
+    <section class="section">
+      <h2>6. Recipe Information</h2>
+      <p>The recipes and meal suggestions provided by HAIN are for informational purposes only.</p>
+
+      <div class="info-box">
+        <p><strong>Allergy Warning:</strong> While we make efforts to include allergen information, we cannot guarantee that all allergens are identified. Always check ingredient labels and consult with a healthcare professional if you have food allergies or dietary restrictions.</p>
+      </div>
+
+      <p>We do not guarantee:</p>
+      <ul>
+        <li>The accuracy, completeness, or nutritional information of recipes</li>
+        <li>That recipes will meet your specific dietary needs</li>
+        <li>The outcome of any recipe you prepare</li>
+      </ul>
+    </section>
+
+    <!-- AI -->
+    <section class="section">
+      <h2>7. AI-Powered Features</h2>
+      <p>HAIN uses artificial intelligence to provide meal suggestions. You acknowledge that:</p>
+      <ul>
+        <li>AI suggestions are generated automatically and may not always be accurate</li>
+        <li>Suggestions should be reviewed before use</li>
+        <li>We are not liable for any issues arising from AI-generated content</li>
+      </ul>
+    </section>
+
+    <!-- Intellectual Property -->
+    <section class="section">
+      <h2>8. Intellectual Property</h2>
+      <p>The App and its original content, features, and functionality are and will remain the exclusive property of HAIN and its licensors. The App is protected by copyright, trademark, and other laws.</p>
+      <p>Our trademarks may not be used in connection with any product or service without prior written consent.</p>
+    </section>
+
+    <!-- Termination -->
+    <section class="section">
+      <h2>9. Termination</h2>
+      <p>We may terminate or suspend your account immediately, without prior notice or liability, for any reason, including if you breach the Terms.</p>
+      <p>Upon termination, your right to use the App will cease immediately. If you wish to terminate your account, you may delete your account through the App settings or contact us.</p>
+    </section>
+
+    <!-- Disclaimer -->
+    <section class="section">
+      <h2>10. Disclaimer</h2>
+      <p>Your use of the App is at your sole risk. The App is provided on an "AS IS" and "AS AVAILABLE" basis without any warranty of any kind.</p>
+      <p>We do not warrant that:</p>
+      <ul>
+        <li>The App will function uninterrupted, secure, or error-free</li>
+        <li>The results obtained from the App will be accurate or reliable</li>
+        <li>Any errors in the App will be corrected</li>
+      </ul>
+    </section>
+
+    <!-- Limitation -->
+    <section class="section">
+      <h2>11. Limitation of Liability</h2>
+      <p>In no event shall HAIN, its directors, employees, partners, agents, or affiliates be liable for any indirect, incidental, special, consequential, or punitive damages, including without limitation, loss of profits, data, use, goodwill, or other intangible losses.</p>
+    </section>
+
+    <!-- Governing Law -->
+    <section class="section">
+      <h2>12. Governing Law</h2>
+      <p>These Terms shall be governed by and construed in accordance with the laws of the Philippines, without regard to its conflict of law provisions.</p>
+    </section>
+
+    <!-- Changes -->
+    <section class="section">
+      <h2>13. Changes to Terms</h2>
+      <p>We reserve the right to modify or replace these Terms at any time. If a revision is material, we will try to provide at least 30 days' notice prior to any new terms taking effect.</p>
+      <p>By continuing to access or use our App after those revisions become effective, you agree to be bound by the revised terms.</p>
+    </section>
+
+    <!-- Contact -->
+    <section class="section">
+      <h2>14. Contact Us</h2>
+      <p>If you have any questions about these Terms, please contact us:</p>
+
+      <div class="contact-box">
+        <h3>Get in Touch</h3>
+        <p>We're here to help with any questions about our terms.</p>
+        <a href="mailto:support@hain-app.com" class="contact-email">support@hain-app.com</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-content">
+      <div class="footer-logo">
+        <div class="footer-logo-icon">🍳</div>
+        <span class="footer-logo-text">HAIN</span>
+      </div>
+      <nav class="footer-links">
+        <a href="index.html">Privacy Policy</a>
+        <a href="terms.html">Terms of Service</a>
+        <a href="mailto:support@hain-app.com">Contact Us</a>
+      </nav>
+      <p class="footer-copyright">&copy; 2026 HAIN. All rights reserved.</p>
+    </div>
+  </footer>
+</body>
+</html>
