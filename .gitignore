@@ -59,4 +59,4 @@ local.properties
 
 # Server (for later)
 /server/node_modules/
-/server/.env
+

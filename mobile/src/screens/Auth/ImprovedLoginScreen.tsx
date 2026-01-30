@@ -8,6 +8,7 @@ import {
   Platform,
   Alert,
   ScrollView,
+  Image,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -29,20 +30,12 @@ const ImprovedLoginScreen = () => {
     }
 
     try {
-      // TODO: Uncomment when backend is ready
-      // await login({ email, password });
-
-      // Mock login for frontend testing (remove when backend is ready)
-      useAuthStore.setState({
-        isAuthenticated: true,
-        user: {
-          id: "1",
-          email: email,
-          name: email.split("@")[0],
-        } as any,
-      });
+      await login({ email, password });
     } catch (error: any) {
-      Alert.alert("Login Failed", error.message || "Invalid credentials");
+      Alert.alert(
+        "Login Failed",
+        error.response?.data?.error || error.message || "Invalid credentials",
+      );
     }
   };
 
@@ -76,11 +69,11 @@ const ImprovedLoginScreen = () => {
         {/* White Card Container */}
         <View className="flex-1 bg-white rounded-t-[32px] pt-10 px-6">
           <View className="flex-1">
-            <Text className="text-3xl font-bold text-gray-800 mb-2">
+            <Text className="text-4xl font-bold text-gray-800 mb-2">
               Sign In
             </Text>
-            <Text className="text-sm text-gray-500 mb-8">
-              Hi welcome back you've been missed
+            <Text className="text-xl text-gray-500 mb-8">
+              Hi welcome back you've been missed!
             </Text>
 
             {/* Email Input */}

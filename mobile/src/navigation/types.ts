@@ -6,6 +6,16 @@ export type AuthStackParamList = {
   Register: undefined;
 };
 
+// Account Setup Stack Params
+export type AccountSetupStackParamList = {
+  SetupProfile: undefined;
+  SelectLanguage: undefined;
+  TellAboutYourself: undefined;
+  YourInterests: undefined;
+  FoodPreferences: undefined;
+  CompleteProfile: undefined;
+};
+
 // Main Tab Params
 export type MainTabParamList = {
   FeedTab: undefined;
@@ -40,6 +50,7 @@ export type RootStackParamList = {
   Splash: undefined;
   Onboarding: undefined;
   Auth: NavigatorScreenParams<AuthStackParamList>;
+  AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
   Main: NavigatorScreenParams<MainTabParamList>;
   PantryItem: { itemId?: string };
   GroceryList: undefined;

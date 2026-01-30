@@ -12,6 +12,7 @@ import CustomTabBar from "../components/CustomTabBar";
 
 // Import screens
 import FeedScreen from "../screens/Home/FeedScreen";
+import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
 import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
 import NewRecipeScreen from "../screens/Recipes/NewRecipeScreen";
@@ -96,8 +97,8 @@ export const MainNavigator = () => {
         />
         <Tab.Screen
           name="RecipesTab"
-          component={RecipesStackNavigator}
-          options={{ tabBarLabel: "Recipes" }}
+          component={PantryTabScreen}
+          options={{ tabBarLabel: "Pantry" }}
         />
         <Tab.Screen
           name="AddTab"

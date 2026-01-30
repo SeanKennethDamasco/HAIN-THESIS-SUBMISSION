@@ -1,0 +1,65 @@
+import express from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
+import chalk from "chalk";
+import figlet from "figlet";
+import gradient from "gradient-string";
+import boxen from "boxen";
+import authRouter from "./src/routes/auth.js";
+import pantryRouter from "./src/routes/pantry.js";
+import mealsRouter from "./src/routes/meals.js";
+import { logger } from "./src/middleware/logger.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, ".env") });
+
+const app = express();
+const PORT = process.env.PORT || 4000;
+
+// Middlewares
+app.use(cors());
+app.use(express.json());
+app.use(logger);
+
+// Routes
+app.use("/auth", authRouter);
+app.use("/pantry", pantryRouter);
+app.use("/meals", mealsRouter);
+
+app.get("/", (req, res) => {
+  res.json({ message: "HAIN API is running" });
+});
+
+// Pretty Server Start Screen
+function startBanner() {
+  const title = figlet.textSync("HAIN API", {
+    font: "Standard",
+    horizontalLayout: "default",
+    verticalLayout: "default",
+  });
+
+  const gradientTitle = gradient.pastel.multiline(title);
+
+  const info = `
+${chalk.white("Status:")} ${chalk.green("ONLINE")}
+${chalk.white("Port:")}   ${chalk.cyan(PORT)}
+${chalk.white("DB:")}     ${chalk.yellow("Neon PostgreSQL")}
+${chalk.white("Mode:")}   ${chalk.magenta("Development")}
+`;
+
+  const boxed = boxen(info, {
+    padding: 1,
+    borderColor: "green",
+    borderStyle: "round",
+  });
+
+  console.log(gradientTitle);
+  console.log(boxed);
+}
+
+// Start Server
+app.listen(PORT, "0.0.0.0", () => {
+  startBanner();
+});

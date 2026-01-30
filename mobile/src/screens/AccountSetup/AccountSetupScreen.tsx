@@ -1,0 +1,592 @@
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  Image,
+  Modal,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import DateTimePicker, {
+  DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
+import { useProfileSetupStore } from "../../store/profileSetupStore";
+import { useAuthStore } from "../../store/authStore";
+
+const TOTAL_STEPS = 6;
+
+const LANGUAGES = [
+  { id: "english", label: "English" },
+  { id: "filipino", label: "Filipino" },
+];
+
+const INTERESTS = [
+  "International Dishes",
+  "Filipino Cuisine",
+  "Healthy Eating",
+  "Baking & Desserts",
+  "Quick & Easy Meals",
+  "Advanced Cooking",
+  "Meal Prep",
+];
+
+const PREFERENCES = [
+  "No restrictions",
+  "Vegetarian",
+  "Vegan",
+  "Pescatarian",
+  "Halal",
+  "Low-carb",
+  "Gluten-free",
+];
+
+const GENDERS = ["Male", "Female"];
+
+const STEP_TITLES = [
+  "",
+  "Select your language",
+  "Tell us about yourself",
+  "Your Interests",
+  "Food Preferences",
+  "Complete your profile",
+];
+
+const AccountSetupScreen = () => {
+  const [step, setStep] = useState(0);
+
+  // Step 1 - Language
+  const [selectedLanguages, setSelectedLanguages] = useState<string[]>([]);
+
+  // Step 2 - About You
+  const [birthdate, setBirthdate] = useState("");
+  const [birthdateObj, setBirthdateObj] = useState<Date | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [address, setAddress] = useState("");
+  const [gender, setGender] = useState("");
+
+  // Step 3 - Interests
+  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
+
+  // Step 4 - Food Preferences
+  const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
+
+  // Step 5 - Profile
+  const [displayName, setDisplayName] = useState("");
+  const [bio, setBio] = useState("");
+
+  const profileStore = useProfileSetupStore();
+  const { completeProfile, isLoading } = useAuthStore();
+
+  const toggleItem = (
+    setList: React.Dispatch<React.SetStateAction<string[]>>,
+    item: string,
+  ) => {
+    setList((prev) =>
+      prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item],
+    );
+  };
+
+  const canProceed = () => {
+    switch (step) {
+      case 0:
+        return true;
+      case 1:
+        return selectedLanguages.length > 0;
+      case 2:
+        return birthdate.length > 0 && gender.length > 0;
+      case 3:
+        return selectedInterests.length > 0;
+      case 4:
+        return selectedPrefs.length > 0;
+      case 5:
+        return true;
+      default:
+        return false;
+    }
+  };
+
+  const handleNext = async () => {
+    if (step < TOTAL_STEPS - 1) {
+      // Save current step data to store
+      if (step === 1) profileStore.setLanguage(selectedLanguages);
+      if (step === 2)
+        profileStore.setAboutYou({ dateOfBirth: birthdate, address, gender });
+      if (step === 3) profileStore.setInterests(selectedInterests);
+      if (step === 4) profileStore.setFoodPreferences(selectedPrefs);
+
+      setStep(step + 1);
+    } else {
+      // Final step - submit
+      profileStore.setProfile({ displayName, bio, profileImageUrl: "" });
+      try {
+        await completeProfile({
+          preferredLanguage: selectedLanguages.join(","),
+          dateOfBirth: birthdate || undefined,
+          address: address || undefined,
+          gender: gender || undefined,
+          interests: selectedInterests,
+          foodPreferences: selectedPrefs,
+          displayName: displayName || undefined,
+          bio: bio || undefined,
+          profileImageUrl: undefined,
+        });
+        profileStore.reset();
+      } catch (error: any) {
+        Alert.alert(
+          "Error",
+          error.message || "Failed to complete profile. Please try again.",
+        );
+      }
+    }
+  };
+
+  const handlePrevious = () => {
+    if (step > 0) setStep(step - 1);
+  };
+
+  // ---------- Step Content Renderers ----------
+
+  const renderWelcome = () => (
+    <View className="flex-1 justify-center items-center px-6">
+      <Image
+        source={require("../../../assets/images/accountcreatelogo.png")}
+        className="mb-4"
+        resizeMode="contain"
+      />
+      <Text className="text-5xl font-bold text-gray-800 text-center mb-4">
+        Welcome to Hain!
+      </Text>
+      <Text className="text-base text-gray-500 text-center mb-2">
+        Let's create your profile to help you find meaningful recipe that
+        matches to your taste.
+      </Text>
+    </View>
+  );
+
+  const renderLanguage = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm text-gray-500 mb-6">
+        Choose the languages you prefer for recipes and content.
+      </Text>
+      {LANGUAGES.map((lang) => {
+        const isSelected = selectedLanguages.includes(lang.id);
+        return (
+          <TouchableOpacity
+            key={lang.id}
+            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
+              isSelected
+                ? "border-primary-500 bg-primary-50"
+                : "border-gray-200 bg-gray-50"
+            }`}
+            onPress={() => toggleItem(setSelectedLanguages, lang.id)}
+          >
+            <View
+              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+                isSelected
+                  ? "bg-primary-500 border-primary-500"
+                  : "border-gray-300"
+              }`}
+            >
+              {isSelected && (
+                <Ionicons name="checkmark" size={16} color="#fff" />
+              )}
+            </View>
+            <Text className="text-base text-gray-800">{lang.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderAboutYou = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm text-gray-500 mb-6">
+        This helps us personalize your experience.
+      </Text>
+
+      <View className="mb-5">
+        <Text className="text-sm font-semibold text-gray-800 mb-2">
+          Birthdate
+        </Text>
+        <TouchableOpacity
+          className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4 h-14"
+          onPress={() => setShowDatePicker(true)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name="calendar-outline"
+            size={20}
+            color="#9ca3af"
+            style={{ marginRight: 12 }}
+          />
+          <Text
+            className={`flex-1 text-base ${
+              birthdate ? "text-gray-800" : "text-gray-400"
+            }`}
+          >
+            {birthdate || "MM/DD/YYYY"}
+          </Text>
+        </TouchableOpacity>
+        {showDatePicker && Platform.OS === "android" && (
+          <DateTimePicker
+            value={birthdateObj || new Date(2000, 0, 1)}
+            mode="date"
+            display="default"
+            maximumDate={new Date()}
+            onChange={(_event: DateTimePickerEvent, selectedDate?: Date) => {
+              setShowDatePicker(false);
+              if (selectedDate) {
+                setBirthdateObj(selectedDate);
+                const mm = String(selectedDate.getMonth() + 1).padStart(2, "0");
+                const dd = String(selectedDate.getDate()).padStart(2, "0");
+                const yyyy = selectedDate.getFullYear();
+                setBirthdate(`${mm}/${dd}/${yyyy}`);
+              }
+            }}
+          />
+        )}
+        {showDatePicker && Platform.OS === "ios" && (
+          <Modal transparent animationType="slide">
+            <TouchableOpacity
+              className="flex-1 bg-black/40"
+              activeOpacity={1}
+              onPress={() => setShowDatePicker(false)}
+            />
+            <View
+              className="bg-white pb-10 items-center"
+              style={{ paddingBottom: 40 }}
+            >
+              <View className="flex-row justify-end w-full px-4 pt-3 pb-1 border-b border-gray-200">
+                <TouchableOpacity
+                  onPress={() => setShowDatePicker(false)}
+                  className="py-2 px-4"
+                >
+                  <Text className="text-amber-500 text-base font-semibold">
+                    Done
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <DateTimePicker
+                value={birthdateObj || new Date(2000, 0, 1)}
+                mode="date"
+                display="spinner"
+                maximumDate={new Date()}
+                style={{ height: 200, alignSelf: "center", width: "100%" }}
+                textColor="#000000"
+                themeVariant="light"
+                onChange={(
+                  _event: DateTimePickerEvent,
+                  selectedDate?: Date,
+                ) => {
+                  if (selectedDate) {
+                    setBirthdateObj(selectedDate);
+                    const mm = String(selectedDate.getMonth() + 1).padStart(
+                      2,
+                      "0",
+                    );
+                    const dd = String(selectedDate.getDate()).padStart(2, "0");
+                    const yyyy = selectedDate.getFullYear();
+                    setBirthdate(`${mm}/${dd}/${yyyy}`);
+                  }
+                }}
+              />
+            </View>
+          </Modal>
+        )}
+      </View>
+
+      <View className="mb-5">
+        <Text className="text-sm font-semibold text-gray-800 mb-2">
+          Address
+        </Text>
+        <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+          <Ionicons
+            name="location-outline"
+            size={20}
+            color="#9ca3af"
+            style={{ marginRight: 12 }}
+          />
+          <TextInput
+            className="flex-1 h-14 text-base text-gray-800"
+            placeholder="Enter your address"
+            placeholderTextColor="#9ca3af"
+            value={address}
+            onChangeText={setAddress}
+          />
+        </View>
+      </View>
+
+      <View className="mb-5">
+        <Text className="text-sm font-semibold text-gray-800 mb-2">Gender</Text>
+        <View className="flex-row gap-3">
+          {GENDERS.map((g) => {
+            const isSelected = gender === g;
+            return (
+              <TouchableOpacity
+                key={g}
+                className={`flex-1 py-4 rounded-xl border items-center ${
+                  isSelected
+                    ? "border-primary-500 bg-primary-50"
+                    : "border-gray-200 bg-gray-50"
+                }`}
+                onPress={() => setGender(g)}
+              >
+                <Text
+                  className={`text-base font-medium ${
+                    isSelected ? "text-primary-700" : "text-gray-600"
+                  }`}
+                >
+                  {g}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+    </View>
+  );
+
+  const renderInterests = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm text-gray-500 mb-6">
+        Select topics you're interested in so we can recommend great recipes.
+      </Text>
+      {INTERESTS.map((item) => {
+        const isSelected = selectedInterests.includes(item);
+        return (
+          <TouchableOpacity
+            key={item}
+            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
+              isSelected
+                ? "border-primary-500 bg-primary-50"
+                : "border-gray-200 bg-gray-50"
+            }`}
+            onPress={() => toggleItem(setSelectedInterests, item)}
+          >
+            <View
+              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+                isSelected
+                  ? "bg-primary-500 border-primary-500"
+                  : "border-gray-300"
+              }`}
+            >
+              {isSelected && (
+                <Ionicons name="checkmark" size={16} color="#fff" />
+              )}
+            </View>
+            <Text className="text-base text-gray-800">{item}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderFoodPrefs = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm text-gray-500 mb-6">
+        Do you have any dietary preferences or restrictions?
+      </Text>
+      {PREFERENCES.map((item) => {
+        const isSelected = selectedPrefs.includes(item);
+        return (
+          <TouchableOpacity
+            key={item}
+            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
+              isSelected
+                ? "border-primary-500 bg-primary-50"
+                : "border-gray-200 bg-gray-50"
+            }`}
+            onPress={() => toggleItem(setSelectedPrefs, item)}
+          >
+            <View
+              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+                isSelected
+                  ? "bg-primary-500 border-primary-500"
+                  : "border-gray-300"
+              }`}
+            >
+              {isSelected && (
+                <Ionicons name="checkmark" size={16} color="#fff" />
+              )}
+            </View>
+            <Text className="text-base text-gray-800">{item}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderCompleteProfile = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm text-gray-500 mb-6">
+        Add a display name and bio so others can get to know you.
+      </Text>
+
+      <View className="items-center mb-6">
+        <View className="w-24 h-24 rounded-full bg-gray-200 justify-center items-center">
+          <Ionicons name="camera-outline" size={32} color="#9ca3af" />
+        </View>
+        <Text className="text-sm text-gray-500 mt-2">Add Photo</Text>
+      </View>
+
+      <View className="mb-5">
+        <Text className="text-sm font-semibold text-gray-800 mb-2">
+          Display Name
+        </Text>
+        <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+          <Ionicons
+            name="person-outline"
+            size={20}
+            color="#9ca3af"
+            style={{ marginRight: 12 }}
+          />
+          <TextInput
+            className="flex-1 h-14 text-base text-gray-800"
+            placeholder="Enter a display name"
+            placeholderTextColor="#9ca3af"
+            value={displayName}
+            onChangeText={setDisplayName}
+            editable={!isLoading}
+          />
+        </View>
+      </View>
+
+      <View className="mb-5">
+        <Text className="text-sm font-semibold text-gray-800 mb-2">Bio</Text>
+        <View className="bg-gray-50 rounded-xl border border-gray-200 px-4 pt-3">
+          <TextInput
+            className="text-base text-gray-800"
+            placeholder="Tell us about yourself..."
+            placeholderTextColor="#9ca3af"
+            value={bio}
+            onChangeText={setBio}
+            multiline
+            numberOfLines={4}
+            style={{ minHeight: 100, textAlignVertical: "top" }}
+            editable={!isLoading}
+          />
+        </View>
+      </View>
+    </View>
+  );
+
+  const renderStepContent = () => {
+    switch (step) {
+      case 0:
+        return renderWelcome();
+      case 1:
+        return renderLanguage();
+      case 2:
+        return renderAboutYou();
+      case 3:
+        return renderInterests();
+      case 4:
+        return renderFoodPrefs();
+      case 5:
+        return renderCompleteProfile();
+      default:
+        return null;
+    }
+  };
+
+  const getButtonLabel = () => {
+    if (step === 0) return "Continue";
+    if (step === TOTAL_STEPS - 1) return isLoading ? "Finishing..." : "Finish";
+    return "Next";
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-white">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        className="flex-1"
+      >
+        {/* FIXED HEADER - hidden on welcome step */}
+        {step > 0 && (
+          <>
+            <View className="pb-2 px-5 flex-row items-center justify-between">
+              <View className="flex-row items-center">
+                <Image
+                  source={require("../../../assets/images/hain_logo.png")}
+                  className=" w-24 h-24"
+                  resizeMode="contain"
+                />
+              </View>
+              <TouchableOpacity
+                className="flex-row items-center"
+                onPress={handlePrevious}
+              >
+                <Ionicons name="chevron-back" size={18} color="#f59e0b" />
+                <Text className="text-amber-500 text-1xl font-medium">
+                  Previous
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Title */}
+            <View className="px-5 mt-2 mb-1">
+              <Text className="text-xl font-bold text-gray-800">
+                {STEP_TITLES[step]}
+              </Text>
+            </View>
+
+            {/* Segmented Progress Bar */}
+            <View className="flex-row px-5 mt-2 mb-4 gap-1">
+              {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
+                <View
+                  key={i}
+                  className={`flex-1 h-2 rounded-full ${
+                    i <= step ? "bg-primary-500" : "bg-gray-200"
+                  }`}
+                />
+              ))}
+            </View>
+          </>
+        )}
+
+        {/* SCROLLABLE CONTENT */}
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {renderStepContent()}
+        </ScrollView>
+
+        {/* FIXED FOOTER */}
+        <View className="px-5 pb-6 pt-3">
+          <TouchableOpacity
+            className={`rounded-xl py-4 items-center ${
+              canProceed()
+                ? isLoading
+                  ? "bg-amber-400 opacity-60"
+                  : "bg-amber-500"
+                : "bg-gray-300"
+            }`}
+            onPress={handleNext}
+            disabled={!canProceed() || isLoading}
+          >
+            <Text className="text-white text-xl font-semibold">
+              {getButtonLabel()}
+            </Text>
+          </TouchableOpacity>
+
+          {step === 0 && (
+            <Text className="mt-10 text-center text-gray-500">
+              Your information is secure with us and will only be used to help
+              you find best matches
+            </Text>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+};
+
+export default AccountSetupScreen;

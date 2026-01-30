@@ -1,17 +1,19 @@
 import { create } from 'zustand';
-import { authApi, User, LoginCredentials, RegisterData } from '../api/authApi';
+import { authApi, User, LoginCredentials, RegisterData, CompleteProfileData } from '../api/authApi';
 
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
+  profileCompleted: boolean;
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
   register: (data: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
   loadUser: () => Promise<void>;
+  completeProfile: (data: CompleteProfileData) => Promise<void>;
   clearError: () => void;
 }
 
@@ -20,6 +22,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: false,
   isLoading: false,
   error: null,
+  profileCompleted: false,
 
   login: async (credentials) => {
     set({ isLoading: true, error: null });
@@ -28,11 +31,12 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({
         user: response.user,
         isAuthenticated: true,
+        profileCompleted: response.user.profile_completed ?? false,
         isLoading: false,
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.message || 'Login failed',
+        error: error.response?.data?.error || 'Login failed',
         isLoading: false,
       });
       throw error;
@@ -46,11 +50,12 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({
         user: response.user,
         isAuthenticated: true,
+        profileCompleted: response.user.profile_completed ?? false,
         isLoading: false,
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.message || 'Registration failed',
+        error: error.response?.data?.error || 'Registration failed',
         isLoading: false,
       });
       throw error;
@@ -64,14 +69,15 @@ export const useAuthStore = create<AuthState>((set) => ({
       set({
         user: null,
         isAuthenticated: false,
+        profileCompleted: false,
         isLoading: false,
       });
     } catch (error) {
       console.error('Logout error:', error);
-      // Force logout even if API call fails
       set({
         user: null,
         isAuthenticated: false,
+        profileCompleted: false,
         isLoading: false,
       });
     }
@@ -80,18 +86,37 @@ export const useAuthStore = create<AuthState>((set) => ({
   loadUser: async () => {
     set({ isLoading: true });
     try {
-      const user = await authApi.me();
+      const data = await authApi.me();
       set({
-        user,
+        user: data.user,
         isAuthenticated: true,
+        profileCompleted: data.user.profile_completed ?? false,
         isLoading: false,
       });
     } catch (error) {
       set({
         user: null,
         isAuthenticated: false,
+        profileCompleted: false,
         isLoading: false,
       });
+    }
+  },
+
+  completeProfile: async (data) => {
+    set({ isLoading: true, error: null });
+    try {
+      await authApi.completeProfile(data);
+      set({
+        profileCompleted: true,
+        isLoading: false,
+      });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.error || 'Failed to complete profile',
+        isLoading: false,
+      });
+      throw error;
     }
   },
 

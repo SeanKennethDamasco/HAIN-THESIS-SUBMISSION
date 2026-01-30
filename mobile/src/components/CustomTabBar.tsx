@@ -3,6 +3,7 @@ import { View, TouchableOpacity, Dimensions, Platform } from "react-native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
+import { useFabStore } from "../store/fabStore";
 
 const { width } = Dimensions.get("window");
 const TAB_BAR_HEIGHT = 60;
@@ -159,7 +160,14 @@ const CustomTabBar = ({
           shadowRadius: 6,
           elevation: 8,
         }}
-        onPress={() => navigation.navigate("AddTab")}
+        onPress={() => {
+          const activeRoute = state.routes[state.index]?.name;
+          if (activeRoute === "RecipesTab") {
+            useFabStore.getState().fire();
+          } else {
+            navigation.navigate("AddTab");
+          }
+        }}
       >
         <Ionicons name="add" size={32} color="#fff" />
       </TouchableOpacity>

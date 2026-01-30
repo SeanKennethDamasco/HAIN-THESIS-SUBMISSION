@@ -12,6 +12,7 @@ import OnboardingScreen from '../screens/Onboarding/OnboardingScreen';
 
 // Import navigators
 import AuthNavigator from './AuthNavigator';
+import AccountSetupNavigator from './AccountSetupNavigator';
 import MainNavigator from './MainNavigator';
 
 // Import modal screens
@@ -25,7 +26,7 @@ const ONBOARDING_KEY = '@hain_has_seen_onboarding';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const RootNavigator = () => {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, profileCompleted } = useAuthStore();
   const [showSplash, setShowSplash] = useState(true);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
 
@@ -78,34 +79,36 @@ export const RootNavigator = () => {
             )}
             <Stack.Screen name="Auth" component={AuthNavigator} />
           </>
+        ) : !profileCompleted ? (
+          <Stack.Screen name="AccountSetup" component={AccountSetupNavigator} />
         ) : (
           <>
             <Stack.Screen name="Main" component={MainNavigator} />
-            
+
             {/* Modal screens */}
             <Stack.Group screenOptions={{ presentation: 'modal' }}>
-              <Stack.Screen 
-                name="PantryItem" 
+              <Stack.Screen
+                name="PantryItem"
                 component={EditPantryItemScreen}
                 options={{ title: 'Edit Pantry Item', headerShown: true }}
               />
-              <Stack.Screen 
-                name="GroceryList" 
+              <Stack.Screen
+                name="GroceryList"
                 component={GroceryListScreen}
                 options={{ title: 'Grocery List', headerShown: true }}
               />
-              <Stack.Screen 
-                name="GroceryItem" 
+              <Stack.Screen
+                name="GroceryItem"
                 component={EditGroceryItemScreen}
                 options={{ title: 'Edit Grocery Item', headerShown: true }}
               />
-              <Stack.Screen 
-                name="GenerateMealPlan" 
+              <Stack.Screen
+                name="GenerateMealPlan"
                 component={GenerateMealPlanScreen}
                 options={{ title: 'Generate Meal Plan', headerShown: true }}
               />
-              <Stack.Screen 
-                name="CookingAssistant" 
+              <Stack.Screen
+                name="CookingAssistant"
                 component={CookingAssistantScreen}
                 options={{ title: 'Cooking Assistant', headerShown: true }}
               />
