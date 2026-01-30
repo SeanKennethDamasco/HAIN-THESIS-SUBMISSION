@@ -75,10 +75,10 @@ async function callMistralAgent(message) {
 
 // ─── Route ───
 
-// POST /meals/suggest — RAG-powered meal suggestions
+// POST /meals/suggest — RAG-powered meal suggestions with Mistral Agent
 router.post("/suggest", async (req, res) => {
   try {
-    //  Fetch the user's pantry ingredients
+    // 1. Fetch the user's pantry ingredients
     const pantryResult = await query(
       `SELECT i.name_en
        FROM user_pantry up
@@ -95,59 +95,66 @@ router.post("/suggest", async (req, res) => {
       });
     }
 
-    //  Embed the user's pantry ingredients
-    const pantryText = `ingredients: ${ingredientNames.join(", ")}`;
+    console.log("User pantry ingredients:", ingredientNames);
+
+    // 2. Embed the user's pantry ingredients (improved query for better RAG)
+    const pantryText = `Filipino recipe with these main ingredients: ${ingredientNames.join(" and ")}`;
     const pantryEmbedding = await getEmbedding(pantryText);
 
-    //  Vector search for the closest recipes
+    // 3. Vector search for the closest recipes
     const matchedRecipes = await searchRecipes(pantryEmbedding, 15);
 
-    //  Build context for the Mistral Agent
+    // 4. Build context for the Mistral Agent
     const recipeContext = matchedRecipes
       .map((r, i) => {
         const ingNames = r.ingredients.map((ing) => ing.name).join(", ");
         const simPct = (r.similarity * 100).toFixed(1);
-        return `${i + 1}. ${r.title} (${simPct}% match)\n   Ingredients: ${ingNames}\n   Difficulty: ${r.difficulty || "N/A"}\n Region: ${r.region || "N/A"}\n  Cooking time: ${r.cooking_time || "N/A"}`;
+        return `${i + 1}. ${r.title} (${simPct}% match)\n   Ingredients: ${ingNames}\n   Difficulty: ${r.difficulty || "N/A"}\n   Region: ${r.region || "N/A"}\n   Cooking time: ${r.cooking_time || "N/A"}`;
       })
       .join("\n\n");
 
+    // 5. Create strict prompt to prevent hallucination and maximize matches
     const agentMessage = `
-The user has these pantry ingredients: ${ingredientNames.join(", ")}
+IMPORTANT: The user has EXACTLY ${ingredientNames.length} ingredient(s) in their pantry:
+${ingredientNames.map((ing, i) => `${i + 1}. ${ing}`).join("\n")}
 
-Here are the top matching recipes from our database (ranked by ingredient similarity):
+Here are recipes from the database:
 
 ${recipeContext}
 
-Your tasks:
-1. Determine which of the user's pantry ingredients match each recipe's ingredients.
-2. Determine which recipe ingredients are missing from the user's pantry.
-3.Make sure the first 3 meals have the 3 ingredients that the user have!
-4.always prioritize filipino foods to return
+YOUR TASK:
+1. Find recipes that use AS MANY of the user's ${ingredientNames.length} pantry ingredients as possible
+2. PRIORITIZE recipes that match ${Math.min(ingredientNames.length, 3)} or more pantry ingredients
+3. Sort your response by number of matched ingredients (MOST MATCHES FIRST)
 
+STRICT RULES:
+- "matched_ingredients" can ONLY contain items from this exact list: [${ingredientNames.join(", ")}]
+- Do NOT invent or add ingredients the user doesn't have
+- Check each recipe's ingredients against the pantry list carefully
+- A match counts if the pantry item is used in the recipe (e.g., "Pork" matches "pork belly", "pork tenderloin")
 
-Return ONLY a JSON array following this exact structure:
+Return ONLY a JSON array sorted by match count (highest first):
 
 [
   {
     "name": "recipe title",
-    "description": "1–2 sentence description of the dish",
-    "matched_ingredients": ["ingredient1", "ingredient2",],
-    "missing_ingredients": ["ingredient3"],
+    "description": "1-2 sentence description",
+    "matched_ingredients": ["ONLY from: ${ingredientNames.join(", ")}"],
+    "missing_ingredients": ["ingredients user needs to buy"],
     "difficulty": "Easy/Medium/Hard",
-    "cooking_time": "45 minutes",
-    "region": "Tagalog Dish",
+    "cooking_time": "time",
+    "region": "region"
   }
 ]
 
-Return valid JSON only, no markdown, comments, or extra text.
+IMPORTANT: Return recipes with the MOST matches first. If user has 2 ingredients, try to find recipes using BOTH.
 `;
 
-    // 5. Call the Mistral Agent
+    // 6. Call the Mistral Agent
     const agentResponse = await callMistralAgent(agentMessage);
-
     console.log("Agent raw response:", agentResponse);
 
-    // 6. Parse the agent's response
+    // 7. Parse the agent's response
     let suggestions = [];
     try {
       let jsonStr = agentResponse;
@@ -156,40 +163,82 @@ Return valid JSON only, no markdown, comments, or extra text.
         jsonStr = jsonMatch[0];
       }
       suggestions = JSON.parse(jsonStr);
+
+      // 8. VALIDATE & ENHANCE: Check matched ingredients against actual pantry
+      const pantryLower = ingredientNames.map((n) => n.toLowerCase());
+
+      suggestions = suggestions.map((s) => {
+        // Filter matched_ingredients to only include actual pantry items
+        const validMatched = (s.matched_ingredients || []).filter((ing) => {
+          const ingLower = ing.toLowerCase();
+          return pantryLower.some(
+            (p) => p.includes(ingLower) || ingLower.includes(p)
+          );
+        });
+
+        // Also check if any pantry items match missing_ingredients (AI might have missed them)
+        const missingLower = (s.missing_ingredients || []).map(m =>
+          typeof m === 'string' ? m.toLowerCase() : m
+        ).join(' ');
+
+        const additionalMatches = ingredientNames.filter((pantryItem) => {
+          const pLower = pantryItem.toLowerCase();
+          // Check if this pantry item appears in missing ingredients (means AI missed it)
+          if (missingLower.includes(pLower)) {
+            return true;
+          }
+          return false;
+        }).filter(item => !validMatched.map(v => v.toLowerCase()).includes(item.toLowerCase()));
+
+        const allMatched = [...validMatched, ...additionalMatches];
+
+        return {
+          ...s,
+          matched_ingredients: allMatched,
+          match_count: allMatched.length,
+        };
+      });
+
+      // Sort by match count (most matches first)
+      suggestions.sort((a, b) => (b.match_count || 0) - (a.match_count || 0));
+
     } catch (parseErr) {
       console.error("Failed to parse agent response:", parseErr);
       console.error("Raw response:", agentResponse);
+
       // Fallback: build suggestions directly from DB results
       suggestions = matchedRecipes.map((r) => {
-        const recipeIngNames = r.ingredients.map((ing) =>
-          ing.name.toLowerCase(),
-        );
+        const recipeIngNames = r.ingredients.map((ing) => ing.name.toLowerCase());
         const pantryLower = ingredientNames.map((n) => n.toLowerCase());
 
-        const matched = pantryLower.filter((p) =>
-          recipeIngNames.some((ri) => ri.includes(p) || p.includes(ri)),
+        const matched = ingredientNames.filter((p) =>
+          recipeIngNames.some((ri) => ri.includes(p.toLowerCase()) || p.toLowerCase().includes(ri))
         );
-        const missing = recipeIngNames.filter(
-          (ri) => !pantryLower.some((p) => ri.includes(p) || p.includes(ri)),
-        );
+        const missing = r.ingredients
+          .map((ing) => ing.name)
+          .filter((ri) => !pantryLower.some((p) => ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase())));
 
         return {
           name: r.title,
-          description: `A ${r.difficulty || "classic"} Filipino dish (${r.cooking_time || "varies"}).`,
+          description: `A ${r.difficulty || "classic"} ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
           matched_ingredients: matched,
           missing_ingredients: missing,
-          difficulty: r.difficulty || "N/A",
-          cooking_time: r.cooking_time || "N/A",
-          region: r.region || "N/A",
-          image_query: `Filipino dish ${r.title} on a plate, food photography`,
+          difficulty: r.difficulty || "Medium",
+          cooking_time: r.cooking_time || "30-45 minutes",
+          region: r.region || "Filipino",
+          match_count: matched.length,
         };
       });
+
+      // Sort by match count and take top 6
+      suggestions.sort((a, b) => b.match_count - a.match_count);
+      suggestions = suggestions.slice(0, 6);
     }
 
-    // 8. Enrich with full recipe data from DB
+    // 9. Enrich with full recipe data from DB
     const enriched = suggestions.map((s) => {
       const dbRecipe = matchedRecipes.find(
-        (r) => r.title.toLowerCase() === s.name.toLowerCase(),
+        (r) => r.title.toLowerCase() === s.name.toLowerCase()
       );
       return {
         ...s,
@@ -200,7 +249,17 @@ Return valid JSON only, no markdown, comments, or extra text.
       };
     });
 
-    res.json({ suggestions: enriched });
+    // 10. Sort by number of matched ingredients (most matches first), take top 6
+    enriched.sort((a, b) =>
+      (b.matched_ingredients?.length || 0) - (a.matched_ingredients?.length || 0)
+    );
+    const finalSuggestions = enriched.slice(0, 6);
+
+    console.log("Final suggestions:",
+      finalSuggestions.map(s => ({ name: s.name, matched: s.matched_ingredients, count: s.matched_ingredients?.length }))
+    );
+
+    res.json({ suggestions: finalSuggestions });
   } catch (err) {
     console.error("POST /meals/suggest error:", err);
     res.status(500).json({ error: "Failed to generate meal suggestions." });

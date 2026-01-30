@@ -1,13 +1,13 @@
 import axios from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Tunnel URL for remote access (localtunnel)
-const API_BASE_URL = "http://192.168.254.105:4000";
+// Production API on Render
+const API_BASE_URL = "https://hain.onrender.com";
 
 // Create axios instance
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: 60000, // 60s timeout for Render cold starts
   headers: {
     "Content-Type": "application/json",
   },

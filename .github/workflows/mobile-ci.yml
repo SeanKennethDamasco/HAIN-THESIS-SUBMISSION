@@ -106,4 +106,4 @@ jobs:
         run: npm ci
 
       - name: Build production (Android)
-        run: eas build --platform android --profile production --non-interactive --auto-submit
+        run: eas build --platform android --profile production --non-interactive
