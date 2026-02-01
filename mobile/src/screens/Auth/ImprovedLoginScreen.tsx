@@ -61,7 +61,8 @@ const ImprovedLoginScreen = () => {
             HAIN
           </Text>
           <Text className="text-sm text-primary-100 italic">
-            &ldquo;Time to create something delicious&quot;
+            &ldquo;Time to create something delicious&quot; &ldquo;Oras na para
+            gumawa ng ulam!&quot;
           </Text>
         </View>
 
