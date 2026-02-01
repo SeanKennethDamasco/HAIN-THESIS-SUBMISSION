@@ -20,7 +20,7 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.akhira32.hain"
+      "package": "com.HaiAapp.mobile"
     },
     "web": {
       "output": "static",
