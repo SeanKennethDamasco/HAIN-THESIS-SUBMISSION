@@ -6,7 +6,8 @@ const router = express.Router();
 
 /**
  * GET /feed
- * Get feed posts with user info
+ * Get feed posts - only from users the current user follows
+ * Optimized for low latency
  */
 router.get("/", authMiddleware, async (req, res) => {
   try {
@@ -32,10 +33,14 @@ router.get("/", authMiddleware, async (req, res) => {
         COALESCE(u.is_verified, FALSE) as is_verified,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) as is_bookmarked,
-        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.following_id = u.user_id AND uf.follower_id = $1) as is_following
+        TRUE as is_following
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
+        AND (
+          p.user_id = $1
+          OR EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id)
+        )
       ORDER BY p.created_at DESC
       LIMIT $2 OFFSET $3
       `,
@@ -93,7 +98,6 @@ router.post("/posts", authMiddleware, async (req, res) => {
 
     const post = result.rows[0];
 
-    // Get user info
     const userResult = await query(
       `SELECT user_id, username, first_name, last_name, profile_image_url, is_verified
        FROM users WHERE user_id = $1`,
@@ -128,7 +132,6 @@ router.post("/posts", authMiddleware, async (req, res) => {
 
 /**
  * DELETE /feed/posts/:id
- * Delete a post (only owner)
  */
 router.delete("/posts/:id", authMiddleware, async (req, res) => {
   try {
@@ -153,7 +156,6 @@ router.delete("/posts/:id", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/posts/:id/like
- * Like a post
  */
 router.post("/posts/:id/like", authMiddleware, async (req, res) => {
   try {
@@ -174,7 +176,6 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
 
 /**
  * DELETE /feed/posts/:id/like
- * Unlike a post
  */
 router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
   try {
@@ -195,7 +196,6 @@ router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/posts/:id/bookmark
- * Bookmark a post
  */
 router.post("/posts/:id/bookmark", authMiddleware, async (req, res) => {
   try {
@@ -216,7 +216,6 @@ router.post("/posts/:id/bookmark", authMiddleware, async (req, res) => {
 
 /**
  * DELETE /feed/posts/:id/bookmark
- * Remove bookmark
  */
 router.delete("/posts/:id/bookmark", authMiddleware, async (req, res) => {
   try {
@@ -237,10 +236,10 @@ router.delete("/posts/:id/bookmark", authMiddleware, async (req, res) => {
 
 /**
  * GET /feed/posts/:id/comments
- * Get comments for a post
  */
 router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
   try {
+    const userId = req.user.user_id;
     const postId = req.params.id;
 
     const result = await query(
@@ -254,19 +253,23 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         u.first_name,
         u.last_name,
         u.profile_image_url,
-        COALESCE(u.is_verified, FALSE) as is_verified
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0) as likes_count,
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
-      WHERE c.post_id = $1 AND c.is_active = TRUE
+      WHERE c.post_id = $2 AND c.is_active = TRUE
       ORDER BY c.created_at ASC
       `,
-      [postId]
+      [userId, postId]
     );
 
     const comments = result.rows.map((row) => ({
       id: row.id,
       postId: postId,
       content: row.content,
+      likesCount: parseInt(row.likes_count) || 0,
+      isLiked: row.is_liked,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
@@ -286,7 +289,6 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/posts/:id/comments
- * Add a comment to a post
  */
 router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
   try {
@@ -309,7 +311,6 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 
     const comment = result.rows[0];
 
-    // Get user info
     const userResult = await query(
       `SELECT user_id, first_name, last_name, profile_image_url, is_verified
        FROM users WHERE user_id = $1`,
@@ -321,6 +322,8 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
       id: comment.id,
       postId: postId,
       content: comment.content,
+      likesCount: 0,
+      isLiked: false,
       createdAt: comment.created_at,
       user: {
         id: user.user_id,
@@ -337,8 +340,47 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 });
 
 /**
+ * POST /feed/posts/:postId/comments/:commentId/like
+ */
+router.post("/posts/:postId/comments/:commentId/like", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { commentId } = req.params;
+
+    await query(
+      `INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [commentId, userId]
+    );
+
+    return res.json({ message: "Comment liked." });
+  } catch (err) {
+    console.error("Like comment error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/posts/:postId/comments/:commentId/like
+ */
+router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { commentId } = req.params;
+
+    await query(
+      `DELETE FROM comment_likes WHERE comment_id = $1 AND user_id = $2`,
+      [commentId, userId]
+    );
+
+    return res.json({ message: "Comment unliked." });
+  } catch (err) {
+    console.error("Unlike comment error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/bookmarks
- * Get user's bookmarked posts
  */
 router.get("/bookmarks", authMiddleware, async (req, res) => {
   try {
@@ -361,7 +403,8 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
-        TRUE as is_bookmarked
+        TRUE as is_bookmarked,
+        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) as is_following
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       JOIN post_bookmarks pb ON pb.post_id = p.id AND pb.user_id = $1
@@ -387,7 +430,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
-        isFollowing: false,
+        isFollowing: row.is_following,
       },
     }));
 
@@ -399,8 +442,8 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
 });
 
 /**
- * GET /users/suggested
- * Get suggested users to follow
+ * GET /feed/users/suggested
+ * Get users who the current user doesn't follow yet
  */
 router.get("/users/suggested", authMiddleware, async (req, res) => {
   try {
@@ -415,15 +458,74 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
-        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.following_id = u.user_id AND uf.follower_id = $1) as is_following
+        FALSE as is_following
       FROM users u
       WHERE u.user_id != $1
         AND u.is_active = TRUE
         AND u.deleted_at IS NULL
-      ORDER BY RANDOM()
+        AND NOT EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id)
+      ORDER BY u.created_at DESC
       LIMIT 10
       `,
       [userId]
+    );
+
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      isFollowing: false,
+    }));
+
+    return res.json(users);
+  } catch (err) {
+    console.error("Get suggested users error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/search
+ * Search users by name or username
+ */
+router.get("/users/search", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { q } = req.query;
+
+    if (!q || q.trim().length < 2) {
+      return res.json([]);
+    }
+
+    const searchTerm = `%${q.trim().toLowerCase()}%`;
+
+    const result = await query(
+      `
+      SELECT
+        u.user_id,
+        u.username,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) as is_following
+      FROM users u
+      WHERE u.user_id != $1
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+        AND (
+          LOWER(u.first_name) LIKE $2
+          OR LOWER(u.last_name) LIKE $2
+          OR LOWER(u.username) LIKE $2
+          OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $2
+        )
+      ORDER BY
+        CASE WHEN LOWER(u.first_name) LIKE $2 THEN 0 ELSE 1 END,
+        u.first_name
+      LIMIT 20
+      `,
+      [userId, searchTerm]
     );
 
     const users = result.rows.map((row) => ({
@@ -436,14 +538,13 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
 
     return res.json(users);
   } catch (err) {
-    console.error("Get suggested users error:", err);
+    console.error("Search users error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
 
 /**
  * POST /feed/users/:id/follow
- * Follow a user
  */
 router.post("/users/:id/follow", authMiddleware, async (req, res) => {
   try {
@@ -468,7 +569,6 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
 
 /**
  * DELETE /feed/users/:id/follow
- * Unfollow a user
  */
 router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
   try {

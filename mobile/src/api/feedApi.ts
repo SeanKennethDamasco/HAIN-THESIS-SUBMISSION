@@ -27,14 +27,16 @@ export interface PostComment {
   postId: string;
   user: FeedUser;
   content: string;
+  likesCount: number;
+  isLiked: boolean;
   createdAt: string;
 }
 
 export interface CreatePostData {
   title: string;
-  description: string;
+  description?: string;
   image?: string;
-  tags: string[];
+  tags?: string[];
 }
 
 export const feedApi = {
@@ -94,6 +96,14 @@ export const feedApi = {
     await ApiClient.delete(`/feed/posts/${postId}/comments/${commentId}`);
   },
 
+  likeComment: async (postId: string, commentId: string): Promise<void> => {
+    await ApiClient.post(`/feed/posts/${postId}/comments/${commentId}/like`);
+  },
+
+  unlikeComment: async (postId: string, commentId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/posts/${postId}/comments/${commentId}/like`);
+  },
+
   followUser: async (userId: string): Promise<void> => {
     await ApiClient.post(`/feed/users/${userId}/follow`);
   },
@@ -104,6 +114,13 @@ export const feedApi = {
 
   getSuggestedUsers: async (): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/suggested");
+    return response.data;
+  },
+
+  searchUsers: async (query: string): Promise<FeedUser[]> => {
+    const response = await ApiClient.get<FeedUser[]>("/feed/users/search", {
+      params: { q: query },
+    });
     return response.data;
   },
 

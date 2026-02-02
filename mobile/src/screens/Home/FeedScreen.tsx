@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -7,70 +7,193 @@ import {
   Image,
   RefreshControl,
   ScrollView,
+  TextInput,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFeedStore } from "../../store/feedStore";
-import { FeedPost, FeedUser } from "../../api/feedApi";
-
-// Mock data for demonstration (remove when API is ready)
-const MOCK_USERS: FeedUser[] = [
-  { id: "1", name: "James", avatar: undefined, isVerified: false, isFollowing: false },
-  { id: "2", name: "Kruss", avatar: undefined, isVerified: true, isFollowing: true },
-  { id: "3", name: "Jessica", avatar: undefined, isVerified: false, isFollowing: false },
-  { id: "4", name: "Danica", avatar: undefined, isVerified: true, isFollowing: false },
-  { id: "5", name: "Carlos", avatar: undefined, isVerified: false, isFollowing: true },
-];
-
-const MOCK_POSTS: FeedPost[] = [
-  {
-    id: "1",
-    user: { id: "2", name: "Kruss", avatar: undefined, isVerified: true, isFollowing: false },
-    title: "Pork Adobo",
-    description: "Finally tried making Pork Adobo from scratch today!",
-    image: "https://images.unsplash.com/photo-1623689046286-01c2280f7a6c?w=800",
-    tags: ["Pork", "Bay Leaves", "Oyster Sauce", "Soy Sauce"],
-    likesCount: 1000,
-    commentsCount: 320,
-    isLiked: false,
-    isBookmarked: false,
-    createdAt: new Date(Date.now() - 17 * 60 * 1000).toISOString(),
-  },
-  {
-    id: "2",
-    user: { id: "4", name: "Danica", avatar: undefined, isVerified: true, isFollowing: false },
-    title: "Sinigang na Baboy",
-    description: "Rainy day calls for a warm bowl of sinigang! The sourness is perfect.",
-    image: "https://images.unsplash.com/photo-1547928576-b822bc410bdf?w=800",
-    tags: ["Pork", "Tamarind", "Vegetables", "Soup"],
-    likesCount: 856,
-    commentsCount: 142,
-    isLiked: true,
-    isBookmarked: false,
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-  },
-];
+import { FeedPost, FeedUser, PostComment, feedApi } from "../../api/feedApi";
 
 const FeedScreen = () => {
-  const { posts, suggestedUsers, isRefreshing, fetchFeed, toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
-  const [localPosts, setLocalPosts] = useState<FeedPost[]>(MOCK_POSTS);
-  const [localUsers, setLocalUsers] = useState<FeedUser[]>(MOCK_USERS);
+  const {
+    posts,
+    suggestedUsers,
+    isLoading,
+    isRefreshing,
+    fetchFeed,
+    fetchSuggestedUsers,
+    toggleLike,
+    toggleBookmark,
+    toggleFollow,
+  } = useFeedStore();
+
+  // Search state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<FeedUser[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [showSearchResults, setShowSearchResults] = useState(false);
+
+  // Comments modal state
+  const [showComments, setShowComments] = useState(false);
+  const [selectedPost, setSelectedPost] = useState<FeedPost | null>(null);
+  const [comments, setComments] = useState<PostComment[]>([]);
+  const [newComment, setNewComment] = useState("");
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [submittingComment, setSubmittingComment] = useState(false);
+
+  // Create post modal state
+  const [showCreatePost, setShowCreatePost] = useState(false);
+  const [postTitle, setPostTitle] = useState("");
+  const [postDescription, setPostDescription] = useState("");
+  const [postTags, setPostTags] = useState("");
+  const [creatingPost, setCreatingPost] = useState(false);
+
+  // Expanded description state
+  const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
+
+  const searchTimeout = useRef<NodeJS.Timeout | null>(null);
+
+  const loadData = useCallback(async () => {
+    await Promise.all([fetchFeed(), fetchSuggestedUsers()]);
+  }, [fetchFeed, fetchSuggestedUsers]);
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  const onRefresh = useCallback(async () => {
+    await fetchFeed(true);
+  }, [fetchFeed]);
+
+  // Search with debounce
+  const handleSearch = useCallback((query: string) => {
+    setSearchQuery(query);
+
+    if (searchTimeout.current) {
+      clearTimeout(searchTimeout.current);
+    }
+
+    if (query.trim().length < 2) {
+      setSearchResults([]);
+      setShowSearchResults(false);
+      return;
+    }
+
+    setIsSearching(true);
+    setShowSearchResults(true);
+
+    searchTimeout.current = setTimeout(async () => {
+      try {
+        const results = await feedApi.searchUsers(query);
+        setSearchResults(results);
+      } catch (error) {
+        console.error("Search error:", error);
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 300);
   }, []);
 
-  const loadData = async () => {
+  const handleFollowFromSearch = async (userId: string) => {
+    await toggleFollow(userId);
+    // Update search results
+    setSearchResults(prev =>
+      prev.map(u => u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u)
+    );
+  };
+
+  // Comments functions
+  const openComments = async (post: FeedPost) => {
+    setSelectedPost(post);
+    setShowComments(true);
+    setLoadingComments(true);
     try {
-      await fetchFeed();
+      const fetchedComments = await feedApi.getComments(post.id);
+      setComments(fetchedComments);
     } catch (error) {
-      // Use mock data if API fails
-      console.log("Using mock data");
+      console.error("Error fetching comments:", error);
+    } finally {
+      setLoadingComments(false);
     }
   };
 
-  const onRefresh = async () => {
-    await fetchFeed(true);
+  const submitComment = async () => {
+    if (!newComment.trim() || !selectedPost || submittingComment) return;
+
+    Keyboard.dismiss();
+    setSubmittingComment(true);
+    try {
+      const comment = await feedApi.addComment(selectedPost.id, newComment.trim());
+      setComments(prev => [...prev, comment]);
+      setNewComment("");
+      // Update comment count in feed
+      useFeedStore.setState(state => ({
+        posts: state.posts.map(p =>
+          p.id === selectedPost.id ? { ...p, commentsCount: p.commentsCount + 1 } : p
+        ),
+      }));
+    } catch (error) {
+      console.error("Error adding comment:", error);
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  const toggleCommentLike = async (commentId: string) => {
+    setComments(prev =>
+      prev.map(c =>
+        c.id === commentId
+          ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
+          : c
+      )
+    );
+    try {
+      const comment = comments.find(c => c.id === commentId);
+      if (comment?.isLiked) {
+        await feedApi.unlikeComment(selectedPost!.id, commentId);
+      } else {
+        await feedApi.likeComment(selectedPost!.id, commentId);
+      }
+    } catch (error) {
+      // Revert on error
+      setComments(prev =>
+        prev.map(c =>
+          c.id === commentId
+            ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
+            : c
+        )
+      );
+    }
+  };
+
+  // Create post
+  const handleCreatePost = async () => {
+    if (!postTitle.trim() || creatingPost) return;
+
+    setCreatingPost(true);
+    try {
+      const tags = postTags.split(",").map(t => t.trim()).filter(t => t);
+      await feedApi.createPost({
+        title: postTitle.trim(),
+        description: postDescription.trim(),
+        tags,
+      });
+      setShowCreatePost(false);
+      setPostTitle("");
+      setPostDescription("");
+      setPostTags("");
+      await fetchFeed(true);
+    } catch (error) {
+      console.error("Error creating post:", error);
+    } finally {
+      setCreatingPost(false);
+    }
   };
 
   const formatTimeAgo = (dateString: string): string => {
@@ -78,62 +201,29 @@ const FeedScreen = () => {
     const date = new Date(dateString);
     const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
 
-    if (diffInMinutes < 60) {
-      return `${diffInMinutes} mins ago`;
-    } else if (diffInMinutes < 1440) {
-      return `${Math.floor(diffInMinutes / 60)} hrs ago`;
-    } else {
-      return `${Math.floor(diffInMinutes / 1440)} days ago`;
-    }
+    if (diffInMinutes < 1) return "Just now";
+    if (diffInMinutes < 60) return `${diffInMinutes}mins ago`;
+    if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
+    return `${Math.floor(diffInMinutes / 1440)}d ago`;
   };
 
   const formatCount = (count: number): string => {
-    if (count >= 1000000) {
-      return `${(count / 1000000).toFixed(1)}M`;
-    } else if (count >= 1000) {
-      return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
-    }
+    if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
+    if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
     return count.toString();
   };
 
-  const handleLike = (postId: string) => {
-    // Try API first, fallback to local state
-    toggleLike(postId).catch(() => {
-      setLocalPosts(prev => prev.map(p =>
-        p.id === postId
-          ? { ...p, isLiked: !p.isLiked, likesCount: p.isLiked ? p.likesCount - 1 : p.likesCount + 1 }
-          : p
-      ));
+  const toggleExpanded = (postId: string) => {
+    setExpandedPosts(prev => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId);
+      else next.add(postId);
+      return next;
     });
-    // Also update local for immediate feedback
-    setLocalPosts(prev => prev.map(p =>
-      p.id === postId
-        ? { ...p, isLiked: !p.isLiked, likesCount: p.isLiked ? p.likesCount - 1 : p.likesCount + 1 }
-        : p
-    ));
-  };
-
-  const handleBookmark = (postId: string) => {
-    toggleBookmark(postId).catch(() => {});
-    setLocalPosts(prev => prev.map(p =>
-      p.id === postId ? { ...p, isBookmarked: !p.isBookmarked } : p
-    ));
-  };
-
-  const handleFollow = (userId: string) => {
-    toggleFollow(userId).catch(() => {});
-    setLocalPosts(prev => prev.map(p =>
-      p.user.id === userId
-        ? { ...p, user: { ...p.user, isFollowing: !p.user.isFollowing } }
-        : p
-    ));
-    setLocalUsers(prev => prev.map(u =>
-      u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u
-    ));
   };
 
   const renderStoryUser = ({ item }: { item: FeedUser }) => (
-    <TouchableOpacity className="items-center mx-2">
+    <TouchableOpacity className="items-center mx-2" activeOpacity={0.7}>
       <View className="w-16 h-16 rounded-full border-2 border-primary-500 p-0.5">
         <View className="w-full h-full rounded-full bg-gray-200 items-center justify-center overflow-hidden">
           {item.avatar ? (
@@ -144,193 +234,463 @@ const FeedScreen = () => {
         </View>
       </View>
       <Text className="text-xs text-gray-700 mt-1 text-center" numberOfLines={1}>
-        {item.name}
+        {item.name?.split(" ")[0]}
       </Text>
     </TouchableOpacity>
   );
 
-  const renderPostCard = ({ item }: { item: FeedPost }) => (
-    <View className="bg-white mb-4 mx-4 rounded-2xl shadow-sm border border-gray-100">
-      {/* User Header */}
-      <View className="flex-row items-center p-4">
-        <View className="w-10 h-10 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
-          {item.user.avatar ? (
-            <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
-          ) : (
-            <Ionicons name="person" size={20} color="#9ca3af" />
-          )}
-        </View>
-        <View className="flex-1 ml-3">
-          <View className="flex-row items-center">
-            <Text className="font-semibold text-gray-800">{item.user.name}</Text>
-            {item.user.isVerified && (
-              <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
-                <Ionicons name="checkmark" size={10} color="white" />
-              </View>
+  const renderPostCard = ({ item }: { item: FeedPost }) => {
+    const isExpanded = expandedPosts.has(item.id);
+    const shouldTruncate = item.description && item.description.length > 100;
+
+    return (
+      <View className="bg-white mb-3 mx-4 rounded-2xl shadow-sm border border-gray-100">
+        {/* User Header */}
+        <View className="flex-row items-center p-3">
+          <TouchableOpacity className="w-10 h-10 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
+            {item.user.avatar ? (
+              <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
+            ) : (
+              <Ionicons name="person" size={20} color="#9ca3af" />
             )}
+          </TouchableOpacity>
+          <View className="flex-1 ml-3">
+            <View className="flex-row items-center">
+              <Text className="font-semibold text-gray-800">{item.user.name}</Text>
+              {item.user.isVerified && (
+                <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
+                  <Ionicons name="checkmark" size={10} color="white" />
+                </View>
+              )}
+            </View>
+            <View className="flex-row items-center">
+              <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              <Text className="text-xs text-gray-400 mx-1">·</Text>
+              <TouchableOpacity onPress={() => toggleFollow(item.user.id)}>
+                <Text className={`text-xs font-medium ${item.user.isFollowing ? "text-primary-600" : "text-primary-500"}`}>
+                  {item.user.isFollowing ? "Following" : "Follow"}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
-          <View className="flex-row items-center">
-            <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
-            <Text className="text-xs text-gray-400 mx-1">-</Text>
-            <TouchableOpacity onPress={() => handleFollow(item.user.id)}>
-              <Text className={`text-xs font-medium ${item.user.isFollowing ? "text-primary-500" : "text-primary-500"}`}>
-                {item.user.isFollowing ? "Following" : "Follow"}
+          <TouchableOpacity className="p-2">
+            <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Tags */}
+        {item.tags && item.tags.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="px-3 mb-2">
+            {item.tags.map((tag, index) => (
+              <View key={index} className="bg-primary-50 px-3 py-1 rounded-full mr-2">
+                <Text className="text-xs text-primary-700">{tag}</Text>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+
+        {/* Title & Description */}
+        <View className="px-3 mb-2">
+          <Text className="text-lg font-bold text-gray-800 mb-1">{item.title}</Text>
+          {item.description && (
+            <TouchableOpacity onPress={() => shouldTruncate && toggleExpanded(item.id)} activeOpacity={0.8}>
+              <Text className="text-sm text-gray-600 leading-5">
+                {isExpanded || !shouldTruncate
+                  ? item.description
+                  : `${item.description.slice(0, 100)}...`}
+                {shouldTruncate && !isExpanded && (
+                  <Text className="text-primary-500 font-medium">See more</Text>
+                )}
               </Text>
             </TouchableOpacity>
-          </View>
+          )}
         </View>
-        <TouchableOpacity className="p-2">
-          <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
-        </TouchableOpacity>
-      </View>
 
-      {/* Tags */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className="px-4 mb-3"
-      >
-        {item.tags.map((tag, index) => (
-          <View
-            key={index}
-            className="bg-primary-50 px-3 py-1 rounded-full mr-2"
-          >
-            <Text className="text-xs text-primary-700">{tag}</Text>
+        {/* Image */}
+        {item.image && (
+          <Image source={{ uri: item.image }} className="w-full h-64" resizeMode="cover" />
+        )}
+
+        {/* Actions */}
+        <View className="flex-row items-center justify-between px-3 py-3">
+          <View className="flex-row items-center">
+            <TouchableOpacity
+              className="flex-row items-center mr-4"
+              onPress={() => toggleLike(item.id)}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name={item.isLiked ? "heart" : "heart-outline"}
+                size={22}
+                color={item.isLiked ? "#ef4444" : "#6b7280"}
+              />
+              <Text className="text-sm text-gray-500 ml-1">{formatCount(item.likesCount)}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              className="flex-row items-center mr-4"
+              onPress={() => openComments(item)}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="chatbubble-outline" size={20} color="#6b7280" />
+              <Text className="text-sm text-gray-500 ml-1">{formatCount(item.commentsCount)}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity activeOpacity={0.7}>
+              <Ionicons name="share-outline" size={22} color="#6b7280" />
+            </TouchableOpacity>
           </View>
-        ))}
-      </ScrollView>
 
-      {/* Title & Description */}
-      <View className="px-4 mb-3">
-        <Text className="text-lg font-bold text-gray-800 mb-1">{item.title}</Text>
-        <Text className="text-sm text-gray-500" numberOfLines={2}>
-          {item.description}
-          <Text className="text-primary-500 font-medium">...See more</Text>
-        </Text>
+          <TouchableOpacity onPress={() => toggleBookmark(item.id)} activeOpacity={0.7}>
+            <Ionicons
+              name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
+              size={22}
+              color={item.isBookmarked ? "#194132" : "#6b7280"}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
+    );
+  };
 
-      {/* Image */}
-      {item.image && (
-        <Image
-          source={{ uri: item.image }}
-          className="w-full h-64"
-          resizeMode="cover"
-        />
-      )}
-
-      {/* Actions */}
-      <View className="flex-row items-center justify-between px-4 py-3">
+  const renderSearchResult = ({ item }: { item: FeedUser }) => (
+    <TouchableOpacity className="flex-row items-center px-4 py-3 bg-white border-b border-gray-100">
+      <View className="w-12 h-12 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
+        {item.avatar ? (
+          <Image source={{ uri: item.avatar }} className="w-full h-full" />
+        ) : (
+          <Ionicons name="person" size={24} color="#9ca3af" />
+        )}
+      </View>
+      <View className="flex-1 ml-3">
         <View className="flex-row items-center">
-          {/* Like */}
+          <Text className="font-semibold text-gray-800">{item.name}</Text>
+          {item.isVerified && (
+            <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
+              <Ionicons name="checkmark" size={10} color="white" />
+            </View>
+          )}
+        </View>
+      </View>
+      <TouchableOpacity
+        className={`px-4 py-1.5 rounded-full ${item.isFollowing ? "bg-gray-100" : "bg-primary-500"}`}
+        onPress={() => handleFollowFromSearch(item.id)}
+      >
+        <Text className={`text-sm font-medium ${item.isFollowing ? "text-gray-700" : "text-white"}`}>
+          {item.isFollowing ? "Following" : "Follow"}
+        </Text>
+      </TouchableOpacity>
+    </TouchableOpacity>
+  );
+
+  const renderComment = ({ item }: { item: PostComment }) => (
+    <View className="flex-row px-4 py-3">
+      <View className="w-10 h-10 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
+        {item.user.avatar ? (
+          <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
+        ) : (
+          <Ionicons name="person" size={18} color="#9ca3af" />
+        )}
+      </View>
+      <View className="flex-1 ml-3">
+        <View className="flex-row items-center mb-1">
+          <Text className="font-semibold text-gray-800">{item.user.name}</Text>
+          {item.user.isVerified && (
+            <View className="ml-1 w-3.5 h-3.5 rounded-full bg-primary-500 items-center justify-center">
+              <Ionicons name="checkmark" size={8} color="white" />
+            </View>
+          )}
+        </View>
+        <Text className="text-sm text-gray-700 leading-5">{item.content}</Text>
+        <View className="flex-row items-center mt-2">
+          <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
           <TouchableOpacity
-            className="flex-row items-center mr-4"
-            onPress={() => handleLike(item.id)}
+            className="flex-row items-center ml-4"
+            onPress={() => toggleCommentLike(item.id)}
           >
             <Ionicons
               name={item.isLiked ? "heart" : "heart-outline"}
-              size={22}
-              color={item.isLiked ? "#ef4444" : "#6b7280"}
+              size={14}
+              color={item.isLiked ? "#ef4444" : "#9ca3af"}
             />
-            <Text className="text-sm text-gray-500 ml-1">{formatCount(item.likesCount)}</Text>
+            <Text className="text-xs text-gray-400 ml-1">{item.likesCount || 0}</Text>
           </TouchableOpacity>
-
-          {/* Comments */}
-          <TouchableOpacity className="flex-row items-center mr-4">
-            <Ionicons name="chatbubble-outline" size={20} color="#6b7280" />
-            <Text className="text-sm text-gray-500 ml-1">{formatCount(item.commentsCount)}</Text>
-          </TouchableOpacity>
-
-          {/* Share */}
-          <TouchableOpacity>
-            <Ionicons name="share-outline" size={22} color="#6b7280" />
+          <TouchableOpacity className="ml-4">
+            <Text className="text-xs text-gray-500 font-medium">Reply</Text>
           </TouchableOpacity>
         </View>
-
-        {/* Bookmark */}
-        <TouchableOpacity onPress={() => handleBookmark(item.id)}>
-          <Ionicons
-            name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
-            size={22}
-            color={item.isBookmarked ? "#194132" : "#6b7280"}
-          />
-        </TouchableOpacity>
       </View>
     </View>
   );
 
-  const displayPosts = posts.length > 0 ? posts : localPosts;
-  const displayUsers = suggestedUsers.length > 0 ? suggestedUsers : localUsers;
-
   return (
     <SafeAreaView className="flex-1 bg-gray-50" edges={["top"]}>
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-gray-100">
+      <View className="flex-row items-center justify-between px-4 py-2 bg-white border-b border-gray-100">
         <Image
           source={require("../../../assets/images/hain_logov2.png")}
           className="w-10 h-10"
           resizeMode="contain"
         />
         <View className="flex-row items-center">
-          <TouchableOpacity className="p-2 mr-2">
-            <View className="w-10 h-10 rounded-full border border-gray-200 items-center justify-center">
-              <Ionicons name="notifications-outline" size={22} color="#374151" />
+          <TouchableOpacity className="p-2 mr-1">
+            <View className="w-9 h-9 rounded-full border border-gray-200 items-center justify-center">
+              <Ionicons name="notifications-outline" size={20} color="#374151" />
             </View>
           </TouchableOpacity>
           <TouchableOpacity className="p-2">
-            <View className="w-10 h-10 rounded-full border border-gray-200 items-center justify-center">
-              <Ionicons name="mail-outline" size={22} color="#374151" />
+            <View className="w-9 h-9 rounded-full border border-gray-200 items-center justify-center">
+              <Ionicons name="mail-outline" size={20} color="#374151" />
             </View>
           </TouchableOpacity>
         </View>
       </View>
 
+      {/* Search Bar */}
+      <View className="px-4 py-2 bg-white">
+        <View className="flex-row items-center bg-gray-100 rounded-full px-4 py-2">
+          <Ionicons name="search" size={18} color="#9ca3af" />
+          <TextInput
+            className="flex-1 ml-2 text-sm text-gray-800"
+            placeholder="Search accounts..."
+            placeholderTextColor="#9ca3af"
+            value={searchQuery}
+            onChangeText={handleSearch}
+            onFocus={() => searchQuery.length >= 2 && setShowSearchResults(true)}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => { setSearchQuery(""); setShowSearchResults(false); }}>
+              <Ionicons name="close-circle" size={18} color="#9ca3af" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* Search Results Overlay */}
+      {showSearchResults && (
+        <View className="absolute top-32 left-0 right-0 bottom-0 bg-white z-50">
+          {isSearching ? (
+            <View className="items-center justify-center py-8">
+              <ActivityIndicator size="small" color="#194132" />
+            </View>
+          ) : searchResults.length > 0 ? (
+            <FlatList
+              data={searchResults}
+              renderItem={renderSearchResult}
+              keyExtractor={(item) => item.id}
+              keyboardShouldPersistTaps="handled"
+            />
+          ) : searchQuery.length >= 2 ? (
+            <View className="items-center justify-center py-8">
+              <Ionicons name="search-outline" size={48} color="#d1d5db" />
+              <Text className="text-gray-400 mt-2">No users found</Text>
+            </View>
+          ) : null}
+          <TouchableOpacity
+            className="absolute top-2 right-4"
+            onPress={() => setShowSearchResults(false)}
+          >
+            <Text className="text-primary-500 font-medium">Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Feed */}
       <FlatList
-        data={displayPosts}
+        data={posts}
         renderItem={renderPostCard}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingTop: 8, paddingBottom: 100 }}
         refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />
+          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
         }
         ListHeaderComponent={
-          <View className="bg-white mb-4 pt-4 pb-2">
-            {/* Stories */}
-            <FlatList
-              data={displayUsers}
-              renderItem={renderStoryUser}
-              keyExtractor={(item) => item.id}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 8 }}
-            />
-          </View>
+          suggestedUsers.length > 0 ? (
+            <View className="bg-white mb-3 pt-3 pb-2">
+              <FlatList
+                data={suggestedUsers}
+                renderItem={renderStoryUser}
+                keyExtractor={(item) => item.id}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 8 }}
+              />
+            </View>
+          ) : null
         }
         ListEmptyComponent={
-          <View className="items-center justify-center py-16">
-            <Ionicons name="newspaper-outline" size={64} color="#d1d5db" />
-            <Text className="text-lg font-semibold text-gray-400 mt-4">
-              No posts yet
-            </Text>
-            <Text className="text-sm text-gray-300 mt-2">
-              Be the first to share a recipe!
-            </Text>
-          </View>
+          isLoading ? (
+            <View className="items-center justify-center py-16">
+              <ActivityIndicator size="large" color="#194132" />
+            </View>
+          ) : (
+            <View className="items-center justify-center py-16 px-8">
+              <Ionicons name="people-outline" size={64} color="#d1d5db" />
+              <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
+                No posts yet
+              </Text>
+              <Text className="text-sm text-gray-300 mt-2 text-center">
+                Follow some users to see their posts in your feed
+              </Text>
+            </View>
+          )
         }
+        removeClippedSubviews={true}
+        maxToRenderPerBatch={5}
+        windowSize={5}
+        initialNumToRender={5}
       />
 
-      {/* Floating Action Button */}
+      {/* Orange FAB - Create Post */}
       <TouchableOpacity
-        className="absolute bottom-24 right-6 w-14 h-14 bg-primary-500 rounded-full items-center justify-center shadow-lg"
+        className="absolute bottom-24 right-6 w-14 h-14 rounded-full items-center justify-center shadow-lg"
         style={{
-          shadowColor: "#194132",
+          backgroundColor: "#CD6C37",
+          shadowColor: "#CD6C37",
           shadowOffset: { width: 0, height: 4 },
           shadowOpacity: 0.3,
           shadowRadius: 8,
           elevation: 8,
         }}
+        onPress={() => setShowCreatePost(true)}
+        activeOpacity={0.8}
       >
         <Ionicons name="add" size={28} color="white" />
       </TouchableOpacity>
+
+      {/* Comments Modal */}
+      <Modal visible={showComments} animationType="slide" transparent>
+        <View className="flex-1 bg-black/50 justify-end">
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            className="bg-white rounded-t-3xl max-h-[85%]"
+          >
+            {/* Modal Header */}
+            <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
+              <View>
+                <Text className="text-lg font-bold text-gray-800">Comments</Text>
+                {selectedPost && (
+                  <Text className="text-xs text-gray-400">{selectedPost.title} by {selectedPost.user.name}</Text>
+                )}
+              </View>
+              <TouchableOpacity onPress={() => setShowComments(false)} className="p-2">
+                <Ionicons name="close" size={24} color="#374151" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Comments List */}
+            {loadingComments ? (
+              <View className="items-center justify-center py-8">
+                <ActivityIndicator size="small" color="#194132" />
+              </View>
+            ) : (
+              <FlatList
+                data={comments}
+                renderItem={renderComment}
+                keyExtractor={(item) => item.id}
+                className="flex-1"
+                contentContainerStyle={{ paddingBottom: 16 }}
+                ListEmptyComponent={
+                  <View className="items-center justify-center py-8">
+                    <Ionicons name="chatbubble-outline" size={48} color="#d1d5db" />
+                    <Text className="text-gray-400 mt-2">No comments yet</Text>
+                  </View>
+                }
+              />
+            )}
+
+            {/* Comment Input */}
+            <View className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white">
+              <View className="w-9 h-9 rounded-full bg-gray-200 items-center justify-center">
+                <Ionicons name="person" size={18} color="#9ca3af" />
+              </View>
+              <TextInput
+                className="flex-1 mx-3 bg-gray-100 rounded-full px-4 py-2 text-sm"
+                placeholder="Type your comments here"
+                placeholderTextColor="#9ca3af"
+                value={newComment}
+                onChangeText={setNewComment}
+                multiline
+              />
+              <TouchableOpacity
+                onPress={submitComment}
+                disabled={!newComment.trim() || submittingComment}
+                className="w-9 h-9 rounded-full bg-primary-500 items-center justify-center"
+                style={{ opacity: newComment.trim() ? 1 : 0.5 }}
+              >
+                {submittingComment ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Ionicons name="send" size={16} color="white" />
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      </Modal>
+
+      {/* Create Post Modal */}
+      <Modal visible={showCreatePost} animationType="slide" transparent>
+        <View className="flex-1 bg-black/50 justify-end">
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            className="bg-white rounded-t-3xl"
+          >
+            {/* Modal Header */}
+            <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
+              <TouchableOpacity onPress={() => setShowCreatePost(false)}>
+                <Text className="text-gray-500">Cancel</Text>
+              </TouchableOpacity>
+              <Text className="text-lg font-bold text-gray-800">Create Post</Text>
+              <TouchableOpacity
+                onPress={handleCreatePost}
+                disabled={!postTitle.trim() || creatingPost}
+              >
+                {creatingPost ? (
+                  <ActivityIndicator size="small" color="#194132" />
+                ) : (
+                  <Text className={`font-semibold ${postTitle.trim() ? "text-primary-500" : "text-gray-300"}`}>
+                    Post
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView className="px-4 py-4" keyboardShouldPersistTaps="handled">
+              <TextInput
+                className="text-lg font-semibold text-gray-800 mb-3"
+                placeholder="Title (e.g., Pork Adobo)"
+                placeholderTextColor="#9ca3af"
+                value={postTitle}
+                onChangeText={setPostTitle}
+              />
+              <TextInput
+                className="text-sm text-gray-600 mb-4 min-h-[100px]"
+                placeholder="Share your recipe story, tips, or experience..."
+                placeholderTextColor="#9ca3af"
+                value={postDescription}
+                onChangeText={setPostDescription}
+                multiline
+                textAlignVertical="top"
+              />
+              <View className="mb-4">
+                <Text className="text-sm text-gray-500 mb-2">Tags (comma separated)</Text>
+                <TextInput
+                  className="bg-gray-100 rounded-xl px-4 py-3 text-sm"
+                  placeholder="Pork, Bay Leaves, Soy Sauce"
+                  placeholderTextColor="#9ca3af"
+                  value={postTags}
+                  onChangeText={setPostTags}
+                />
+              </View>
+              <TouchableOpacity className="flex-row items-center justify-center bg-gray-100 rounded-xl py-4 mb-6">
+                <Ionicons name="image-outline" size={24} color="#6b7280" />
+                <Text className="text-gray-500 ml-2">Add Photo (Coming Soon)</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
