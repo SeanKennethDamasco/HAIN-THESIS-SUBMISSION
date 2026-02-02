@@ -141,7 +141,7 @@ Return ONLY a JSON array sorted by match count (highest first):
     "name": "recipe title",
     "description": "1-2 sentence description",
     "matched_ingredients": ["ONLY from: ${ingredientNames.join(", ")}"],
-    "missing_ingredients": ["ingredients user needs to buy"],
+    "missing_ingredients": ["ingredients1","ingredients2","ingredients3","ingredients4"],
     "difficulty": "Easy/Medium/Hard",
     "cooking_time": "time",
     "region": "region"
