@@ -154,13 +154,15 @@ const PantryTabScreen = () => {
   const [bestBeforeDate, setBestBeforeDate] = useState(new Date());
   const [showBestBeforePicker, setShowBestBeforePicker] = useState(false);
 
-  // Listen for center FAB press
+  // Listen for center FAB press - only respond if RecipesTab is active
   const fabTrigger = useFabStore((s) => s.trigger);
+  const fabActiveTab = useFabStore((s) => s.activeTab);
   useEffect(() => {
-    if (fabTrigger > 0) {
+    if (fabTrigger > 0 && fabActiveTab === "RecipesTab") {
       setShowAddModal(true);
+      useFabStore.getState().reset();
     }
-  }, [fabTrigger]);
+  }, [fabTrigger, fabActiveTab]);
 
   // Parse notes JSON
   const parseNotes = (item: PantryItem) => {

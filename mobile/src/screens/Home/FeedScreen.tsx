@@ -38,6 +38,7 @@ const FeedScreen = () => {
 
   const { user: currentUser } = useAuthStore();
   const fabTrigger = useFabStore((state) => state.trigger);
+  const fabActiveTab = useFabStore((state) => state.activeTab);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -75,14 +76,17 @@ const FeedScreen = () => {
     loadData();
   }, [loadData]);
 
-  // Listen for FAB trigger from tab bar
+  // Listen for FAB trigger from tab bar - only respond if FeedTab is active
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
       return;
     }
-    setShowCreatePost(true);
-  }, [fabTrigger]);
+    if (fabActiveTab === "FeedTab") {
+      setShowCreatePost(true);
+      useFabStore.getState().reset();
+    }
+  }, [fabTrigger, fabActiveTab]);
 
   const onRefresh = useCallback(async () => {
     await fetchFeed(true);
@@ -98,7 +102,6 @@ const FeedScreen = () => {
 
     if (query.trim().length < 2) {
       setSearchResults([]);
-      setShowSearchResults(false);
       return;
     }
 
@@ -410,29 +413,43 @@ const FeedScreen = () => {
   };
 
   const renderSearchResult = ({ item }: { item: FeedUser }) => (
-    <TouchableOpacity className="flex-row items-center px-4 py-3 bg-white border-b border-gray-100">
-      <View className="w-12 h-12 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
+    <TouchableOpacity
+      className="flex-row items-center px-4 py-3"
+      activeOpacity={0.7}
+    >
+      {/* Avatar */}
+      <View className="w-14 h-14 rounded-full bg-gradient-to-br from-primary-100 to-primary-200 items-center justify-center overflow-hidden border-2 border-primary-100">
         {item.avatar ? (
           <Image source={{ uri: item.avatar }} className="w-full h-full" />
         ) : (
-          <Ionicons name="person" size={24} color="#9ca3af" />
+          <View className="w-full h-full bg-gray-100 items-center justify-center">
+            <Ionicons name="person" size={28} color="#9ca3af" />
+          </View>
         )}
       </View>
-      <View className="flex-1 ml-3">
+
+      {/* User Info */}
+      <View className="flex-1 ml-4">
         <View className="flex-row items-center">
-          <Text className="font-semibold text-gray-800">{item.name}</Text>
+          <Text className="font-semibold text-gray-900 text-base">{item.name}</Text>
           {item.isVerified && (
-            <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
+            <View className="ml-1.5 w-4 h-4 rounded-full bg-blue-500 items-center justify-center">
               <Ionicons name="checkmark" size={10} color="white" />
             </View>
           )}
         </View>
+        <Text className="text-sm text-gray-500 mt-0.5">
+          {item.isFollowing ? "Following" : "Suggested for you"}
+        </Text>
       </View>
+
+      {/* Follow Button */}
       <TouchableOpacity
-        className={`px-4 py-1.5 rounded-full ${item.isFollowing ? "bg-gray-100" : "bg-primary-500"}`}
+        className={`px-5 py-2 rounded-lg ${item.isFollowing ? "bg-gray-100 border border-gray-300" : "bg-primary-500"}`}
         onPress={() => handleFollowFromSearch(item.id)}
+        activeOpacity={0.8}
       >
-        <Text className={`text-sm font-medium ${item.isFollowing ? "text-gray-700" : "text-white"}`}>
+        <Text className={`text-sm font-semibold ${item.isFollowing ? "text-gray-800" : "text-white"}`}>
           {item.isFollowing ? "Following" : "Follow"}
         </Text>
       </TouchableOpacity>
@@ -502,54 +519,88 @@ const FeedScreen = () => {
         </View>
       </View>
 
-      {/* Search Bar */}
-      <View className="px-4 py-2 bg-white">
-        <View className="flex-row items-center bg-gray-100 rounded-full px-4 py-2">
-          <Ionicons name="search" size={18} color="#9ca3af" />
-          <TextInput
-            className="flex-1 ml-2 text-sm text-gray-800"
-            placeholder="Search accounts..."
-            placeholderTextColor="#9ca3af"
-            value={searchQuery}
-            onChangeText={handleSearch}
-            onFocus={() => searchQuery.length >= 2 && setShowSearchResults(true)}
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => { setSearchQuery(""); setShowSearchResults(false); }}>
-              <Ionicons name="close-circle" size={18} color="#9ca3af" />
-            </TouchableOpacity>
-          )}
+      {/* Search Bar - Opens Search Modal */}
+      <TouchableOpacity
+        className="px-4 py-2 bg-white"
+        onPress={() => setShowSearchResults(true)}
+        activeOpacity={0.9}
+      >
+        <View className="flex-row items-center bg-gray-100 rounded-xl px-4 py-3">
+          <Ionicons name="search" size={20} color="#9ca3af" />
+          <Text className="flex-1 ml-3 text-sm text-gray-400">Search accounts...</Text>
         </View>
-      </View>
+      </TouchableOpacity>
 
-      {/* Search Results Overlay */}
-      {showSearchResults && (
-        <View className="absolute top-32 left-0 right-0 bottom-0 bg-white z-50">
-          {isSearching ? (
-            <View className="items-center justify-center py-8">
-              <ActivityIndicator size="small" color="#194132" />
+      {/* Search Modal - Full Screen like IG/FB */}
+      <Modal visible={showSearchResults} animationType="fade" statusBarTranslucent>
+        <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+          {/* Search Header */}
+          <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
+            <TouchableOpacity
+              onPress={() => {
+                setShowSearchResults(false);
+                setSearchQuery("");
+                setSearchResults([]);
+                Keyboard.dismiss();
+              }}
+              className="p-2 -ml-2"
+            >
+              <Ionicons name="arrow-back" size={24} color="#374151" />
+            </TouchableOpacity>
+            <View className="flex-1 flex-row items-center bg-gray-100 rounded-xl px-4 py-2.5 ml-2">
+              <Ionicons name="search" size={18} color="#9ca3af" />
+              <TextInput
+                className="flex-1 ml-2 text-base text-gray-800"
+                placeholder="Search"
+                placeholderTextColor="#9ca3af"
+                value={searchQuery}
+                onChangeText={handleSearch}
+                autoFocus
+                returnKeyType="search"
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setSearchQuery("")}>
+                  <Ionicons name="close-circle" size={20} color="#9ca3af" />
+                </TouchableOpacity>
+              )}
             </View>
-          ) : searchResults.length > 0 ? (
-            <FlatList
-              data={searchResults}
-              renderItem={renderSearchResult}
-              keyExtractor={(item) => item.id}
-              keyboardShouldPersistTaps="handled"
-            />
-          ) : searchQuery.length >= 2 ? (
-            <View className="items-center justify-center py-8">
-              <Ionicons name="search-outline" size={48} color="#d1d5db" />
-              <Text className="text-gray-400 mt-2">No users found</Text>
-            </View>
-          ) : null}
-          <TouchableOpacity
-            className="absolute top-2 right-4"
-            onPress={() => setShowSearchResults(false)}
-          >
-            <Text className="text-primary-500 font-medium">Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+          </View>
+
+          {/* Search Results */}
+          <View className="flex-1">
+            {isSearching ? (
+              <View className="items-center justify-center py-12">
+                <ActivityIndicator size="large" color="#194132" />
+              </View>
+            ) : searchResults.length > 0 ? (
+              <FlatList
+                data={searchResults}
+                renderItem={renderSearchResult}
+                keyExtractor={(item) => item.id}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingVertical: 8 }}
+                ItemSeparatorComponent={() => <View className="h-px bg-gray-50 mx-4" />}
+              />
+            ) : searchQuery.length >= 2 ? (
+              <View className="items-center justify-center py-16">
+                <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
+                  <Ionicons name="person-outline" size={40} color="#d1d5db" />
+                </View>
+                <Text className="text-lg font-semibold text-gray-800">No results found</Text>
+                <Text className="text-sm text-gray-400 mt-1">Try searching for a different name</Text>
+              </View>
+            ) : (
+              <View className="items-center justify-center py-16">
+                <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
+                  <Ionicons name="search" size={36} color="#d1d5db" />
+                </View>
+                <Text className="text-lg font-semibold text-gray-800">Search for people</Text>
+                <Text className="text-sm text-gray-400 mt-1">Find friends and family to follow</Text>
+              </View>
+            )}
+          </View>
+        </SafeAreaView>
+      </Modal>
 
       {/* Feed */}
       <FlatList

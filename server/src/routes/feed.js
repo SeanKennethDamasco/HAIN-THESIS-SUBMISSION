@@ -242,6 +242,21 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const postId = req.params.id;
 
+    // Check if comment_likes table exists
+    let hasCommentLikes = true;
+    try {
+      await query(`SELECT 1 FROM comment_likes LIMIT 1`);
+    } catch {
+      hasCommentLikes = false;
+    }
+
+    const likesCountQuery = hasCommentLikes
+      ? `COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0)`
+      : `0`;
+    const isLikedQuery = hasCommentLikes
+      ? `EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1)`
+      : `FALSE`;
+
     const result = await query(
       `
       SELECT
@@ -254,8 +269,8 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
-        COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0) as likes_count,
-        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked
+        ${likesCountQuery} as likes_count,
+        ${isLikedQuery} as is_liked
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
       WHERE c.post_id = $2 AND c.is_active = TRUE
@@ -347,10 +362,14 @@ router.post("/posts/:postId/comments/:commentId/like", authMiddleware, async (re
     const userId = req.user.user_id;
     const { commentId } = req.params;
 
-    await query(
-      `INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-      [commentId, userId]
-    );
+    try {
+      await query(
+        `INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [commentId, userId]
+      );
+    } catch {
+      // Table might not exist yet - silently ignore
+    }
 
     return res.json({ message: "Comment liked." });
   } catch (err) {
@@ -367,10 +386,14 @@ router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (
     const userId = req.user.user_id;
     const { commentId } = req.params;
 
-    await query(
-      `DELETE FROM comment_likes WHERE comment_id = $1 AND user_id = $2`,
-      [commentId, userId]
-    );
+    try {
+      await query(
+        `DELETE FROM comment_likes WHERE comment_id = $1 AND user_id = $2`,
+        [commentId, userId]
+      );
+    } catch {
+      // Table might not exist yet - silently ignore
+    }
 
     return res.json({ message: "Comment unliked." });
   } catch (err) {
