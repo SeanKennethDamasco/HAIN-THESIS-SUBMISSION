@@ -1,0 +1,490 @@
+import express from "express";
+import { query } from "../../db.js";
+import { authMiddleware } from "../middleware/auth.js";
+
+const router = express.Router();
+
+/**
+ * GET /feed
+ * Get feed posts with user info
+ */
+router.get("/", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { limit = 20, offset = 0 } = req.query;
+
+    const result = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.tags,
+        p.likes_count,
+        p.comments_count,
+        p.created_at,
+        u.user_id,
+        u.username,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) as is_bookmarked,
+        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.following_id = u.user_id AND uf.follower_id = $1) as is_following
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.is_active = TRUE
+      ORDER BY p.created_at DESC
+      LIMIT $2 OFFSET $3
+      `,
+      [userId, parseInt(limit), parseInt(offset)]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image_url,
+      tags: row.tags || [],
+      likesCount: row.likes_count,
+      commentsCount: row.comments_count,
+      isLiked: row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      createdAt: row.created_at,
+      user: {
+        id: row.user_id,
+        name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isFollowing: row.is_following,
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Get feed error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts
+ * Create a new post
+ */
+router.post("/posts", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { title, description, image, tags } = req.body;
+
+    if (!title) {
+      return res.status(400).json({ error: "Title is required." });
+    }
+
+    const result = await query(
+      `
+      INSERT INTO posts (user_id, title, description, image_url, tags)
+      VALUES ($1, $2, $3, $4, $5)
+      RETURNING id, title, description, image_url, tags, likes_count, comments_count, created_at
+      `,
+      [userId, title, description || null, image || null, tags || []]
+    );
+
+    const post = result.rows[0];
+
+    // Get user info
+    const userResult = await query(
+      `SELECT user_id, username, first_name, last_name, profile_image_url, is_verified
+       FROM users WHERE user_id = $1`,
+      [userId]
+    );
+    const user = userResult.rows[0];
+
+    return res.status(201).json({
+      id: post.id,
+      title: post.title,
+      description: post.description,
+      image: post.image_url,
+      tags: post.tags || [],
+      likesCount: post.likes_count,
+      commentsCount: post.comments_count,
+      isLiked: false,
+      isBookmarked: false,
+      createdAt: post.created_at,
+      user: {
+        id: user.user_id,
+        name: user.first_name + (user.last_name ? ` ${user.last_name}` : ""),
+        avatar: user.profile_image_url,
+        isVerified: user.is_verified || false,
+        isFollowing: false,
+      },
+    });
+  } catch (err) {
+    console.error("Create post error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/posts/:id
+ * Delete a post (only owner)
+ */
+router.delete("/posts/:id", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    const result = await query(
+      `DELETE FROM posts WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [postId, userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Post not found or not authorized." });
+    }
+
+    return res.json({ message: "Post deleted." });
+  } catch (err) {
+    console.error("Delete post error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts/:id/like
+ * Like a post
+ */
+router.post("/posts/:id/like", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    await query(
+      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [postId, userId]
+    );
+
+    return res.json({ message: "Post liked." });
+  } catch (err) {
+    console.error("Like post error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/posts/:id/like
+ * Unlike a post
+ */
+router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    await query(
+      `DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2`,
+      [postId, userId]
+    );
+
+    return res.json({ message: "Post unliked." });
+  } catch (err) {
+    console.error("Unlike post error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts/:id/bookmark
+ * Bookmark a post
+ */
+router.post("/posts/:id/bookmark", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    await query(
+      `INSERT INTO post_bookmarks (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [postId, userId]
+    );
+
+    return res.json({ message: "Post bookmarked." });
+  } catch (err) {
+    console.error("Bookmark post error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/posts/:id/bookmark
+ * Remove bookmark
+ */
+router.delete("/posts/:id/bookmark", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    await query(
+      `DELETE FROM post_bookmarks WHERE post_id = $1 AND user_id = $2`,
+      [postId, userId]
+    );
+
+    return res.json({ message: "Bookmark removed." });
+  } catch (err) {
+    console.error("Remove bookmark error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/posts/:id/comments
+ * Get comments for a post
+ */
+router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
+  try {
+    const postId = req.params.id;
+
+    const result = await query(
+      `
+      SELECT
+        c.id,
+        c.content,
+        c.created_at,
+        u.user_id,
+        u.username,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified
+      FROM post_comments c
+      JOIN users u ON c.user_id = u.user_id
+      WHERE c.post_id = $1 AND c.is_active = TRUE
+      ORDER BY c.created_at ASC
+      `,
+      [postId]
+    );
+
+    const comments = result.rows.map((row) => ({
+      id: row.id,
+      postId: postId,
+      content: row.content,
+      createdAt: row.created_at,
+      user: {
+        id: row.user_id,
+        name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isFollowing: false,
+      },
+    }));
+
+    return res.json(comments);
+  } catch (err) {
+    console.error("Get comments error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts/:id/comments
+ * Add a comment to a post
+ */
+router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+    const { content } = req.body;
+
+    if (!content || !content.trim()) {
+      return res.status(400).json({ error: "Comment content is required." });
+    }
+
+    const result = await query(
+      `
+      INSERT INTO post_comments (post_id, user_id, content)
+      VALUES ($1, $2, $3)
+      RETURNING id, content, created_at
+      `,
+      [postId, userId, content.trim()]
+    );
+
+    const comment = result.rows[0];
+
+    // Get user info
+    const userResult = await query(
+      `SELECT user_id, first_name, last_name, profile_image_url, is_verified
+       FROM users WHERE user_id = $1`,
+      [userId]
+    );
+    const user = userResult.rows[0];
+
+    return res.status(201).json({
+      id: comment.id,
+      postId: postId,
+      content: comment.content,
+      createdAt: comment.created_at,
+      user: {
+        id: user.user_id,
+        name: user.first_name + (user.last_name ? ` ${user.last_name}` : ""),
+        avatar: user.profile_image_url,
+        isVerified: user.is_verified || false,
+        isFollowing: false,
+      },
+    });
+  } catch (err) {
+    console.error("Add comment error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/bookmarks
+ * Get user's bookmarked posts
+ */
+router.get("/bookmarks", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+
+    const result = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.tags,
+        p.likes_count,
+        p.comments_count,
+        p.created_at,
+        u.user_id,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
+        TRUE as is_bookmarked
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      JOIN post_bookmarks pb ON pb.post_id = p.id AND pb.user_id = $1
+      WHERE p.is_active = TRUE
+      ORDER BY pb.created_at DESC
+      `,
+      [userId]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image_url,
+      tags: row.tags || [],
+      likesCount: row.likes_count,
+      commentsCount: row.comments_count,
+      isLiked: row.is_liked,
+      isBookmarked: true,
+      createdAt: row.created_at,
+      user: {
+        id: row.user_id,
+        name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isFollowing: false,
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Get bookmarks error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /users/suggested
+ * Get suggested users to follow
+ */
+router.get("/users/suggested", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+
+    const result = await query(
+      `
+      SELECT
+        u.user_id,
+        u.username,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.following_id = u.user_id AND uf.follower_id = $1) as is_following
+      FROM users u
+      WHERE u.user_id != $1
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY RANDOM()
+      LIMIT 10
+      `,
+      [userId]
+    );
+
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      isFollowing: row.is_following,
+    }));
+
+    return res.json(users);
+  } catch (err) {
+    console.error("Get suggested users error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/users/:id/follow
+ * Follow a user
+ */
+router.post("/users/:id/follow", authMiddleware, async (req, res) => {
+  try {
+    const followerId = req.user.user_id;
+    const followingId = req.params.id;
+
+    if (followerId === followingId) {
+      return res.status(400).json({ error: "Cannot follow yourself." });
+    }
+
+    await query(
+      `INSERT INTO user_followers (follower_id, following_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [followerId, followingId]
+    );
+
+    return res.json({ message: "User followed." });
+  } catch (err) {
+    console.error("Follow user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/follow
+ * Unfollow a user
+ */
+router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
+  try {
+    const followerId = req.user.user_id;
+    const followingId = req.params.id;
+
+    await query(
+      `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
+      [followerId, followingId]
+    );
+
+    return res.json({ message: "User unfollowed." });
+  } catch (err) {
+    console.error("Unfollow user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+export default router;
