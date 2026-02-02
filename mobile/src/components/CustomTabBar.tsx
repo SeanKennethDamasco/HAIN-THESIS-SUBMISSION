@@ -162,7 +162,7 @@ const CustomTabBar = ({
         }}
         onPress={() => {
           const activeRoute = state.routes[state.index]?.name;
-          if (activeRoute === "RecipesTab") {
+          if (activeRoute === "RecipesTab" || activeRoute === "FeedTab") {
             useFabStore.getState().fire();
           } else {
             navigation.navigate("AddTab");

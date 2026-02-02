@@ -147,7 +147,7 @@ const SettingsScreen = () => {
 
       <View className="mt-6 px-4 mb-8">
         <TouchableOpacity
-          className="flex-row items-center justify-center bg-white rounded-xl p-4 border border-red-100"
+          className="flex-row items-center justify-center mb-36 bg-white rounded-xl p-4 border border-red-100"
           onPress={handleLogout}
         >
           <Ionicons name="log-out-outline" size={24} color="#ef4444" />

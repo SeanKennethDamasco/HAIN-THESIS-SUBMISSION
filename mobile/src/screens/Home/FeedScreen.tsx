@@ -13,10 +13,14 @@ import {
   Platform,
   ActivityIndicator,
   Keyboard,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { useFeedStore } from "../../store/feedStore";
+import { useAuthStore } from "../../store/authStore";
+import { useFabStore } from "../../store/fabStore";
 import { FeedPost, FeedUser, PostComment, feedApi } from "../../api/feedApi";
 
 const FeedScreen = () => {
@@ -31,6 +35,9 @@ const FeedScreen = () => {
     toggleBookmark,
     toggleFollow,
   } = useFeedStore();
+
+  const { user: currentUser } = useAuthStore();
+  const fabTrigger = useFabStore((state) => state.trigger);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -51,12 +58,14 @@ const FeedScreen = () => {
   const [postTitle, setPostTitle] = useState("");
   const [postDescription, setPostDescription] = useState("");
   const [postTags, setPostTags] = useState("");
+  const [postImage, setPostImage] = useState<string | null>(null);
   const [creatingPost, setCreatingPost] = useState(false);
 
   // Expanded description state
   const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
 
   const searchTimeout = useRef<NodeJS.Timeout | null>(null);
+  const isFirstRender = useRef(true);
 
   const loadData = useCallback(async () => {
     await Promise.all([fetchFeed(), fetchSuggestedUsers()]);
@@ -65,6 +74,15 @@ const FeedScreen = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Listen for FAB trigger from tab bar
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    setShowCreatePost(true);
+  }, [fabTrigger]);
 
   const onRefresh = useCallback(async () => {
     await fetchFeed(true);
@@ -102,7 +120,6 @@ const FeedScreen = () => {
 
   const handleFollowFromSearch = async (userId: string) => {
     await toggleFollow(userId);
-    // Update search results
     setSearchResults(prev =>
       prev.map(u => u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u)
     );
@@ -132,7 +149,6 @@ const FeedScreen = () => {
       const comment = await feedApi.addComment(selectedPost.id, newComment.trim());
       setComments(prev => [...prev, comment]);
       setNewComment("");
-      // Update comment count in feed
       useFeedStore.setState(state => ({
         posts: state.posts.map(p =>
           p.id === selectedPost.id ? { ...p, commentsCount: p.commentsCount + 1 } : p
@@ -146,6 +162,7 @@ const FeedScreen = () => {
   };
 
   const toggleCommentLike = async (commentId: string) => {
+    const comment = comments.find(c => c.id === commentId);
     setComments(prev =>
       prev.map(c =>
         c.id === commentId
@@ -154,14 +171,12 @@ const FeedScreen = () => {
       )
     );
     try {
-      const comment = comments.find(c => c.id === commentId);
       if (comment?.isLiked) {
         await feedApi.unlikeComment(selectedPost!.id, commentId);
       } else {
         await feedApi.likeComment(selectedPost!.id, commentId);
       }
     } catch (error) {
-      // Revert on error
       setComments(prev =>
         prev.map(c =>
           c.id === commentId
@@ -169,6 +184,26 @@ const FeedScreen = () => {
             : c
         )
       );
+    }
+  };
+
+  // Image picker
+  const pickImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission needed", "Please allow access to your photo library.");
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets[0]) {
+      setPostImage(result.assets[0].uri);
     }
   };
 
@@ -182,18 +217,29 @@ const FeedScreen = () => {
       await feedApi.createPost({
         title: postTitle.trim(),
         description: postDescription.trim(),
+        image: postImage || undefined,
         tags,
       });
       setShowCreatePost(false);
       setPostTitle("");
       setPostDescription("");
       setPostTags("");
+      setPostImage(null);
       await fetchFeed(true);
     } catch (error) {
       console.error("Error creating post:", error);
+      Alert.alert("Error", "Failed to create post. Please try again.");
     } finally {
       setCreatingPost(false);
     }
+  };
+
+  const closeCreatePost = () => {
+    setShowCreatePost(false);
+    setPostTitle("");
+    setPostDescription("");
+    setPostTags("");
+    setPostImage(null);
   };
 
   const formatTimeAgo = (dateString: string): string => {
@@ -222,6 +268,11 @@ const FeedScreen = () => {
     });
   };
 
+  // Check if post belongs to current user
+  const isOwnPost = (userId: string): boolean => {
+    return currentUser?.user_id === userId;
+  };
+
   const renderStoryUser = ({ item }: { item: FeedUser }) => (
     <TouchableOpacity className="items-center mx-2" activeOpacity={0.7}>
       <View className="w-16 h-16 rounded-full border-2 border-primary-500 p-0.5">
@@ -242,6 +293,7 @@ const FeedScreen = () => {
   const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isExpanded = expandedPosts.has(item.id);
     const shouldTruncate = item.description && item.description.length > 100;
+    const isOwn = isOwnPost(item.user.id);
 
     return (
       <View className="bg-white mb-3 mx-4 rounded-2xl shadow-sm border border-gray-100">
@@ -265,12 +317,16 @@ const FeedScreen = () => {
             </View>
             <View className="flex-row items-center">
               <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
-              <Text className="text-xs text-gray-400 mx-1">·</Text>
-              <TouchableOpacity onPress={() => toggleFollow(item.user.id)}>
-                <Text className={`text-xs font-medium ${item.user.isFollowing ? "text-primary-600" : "text-primary-500"}`}>
-                  {item.user.isFollowing ? "Following" : "Follow"}
-                </Text>
-              </TouchableOpacity>
+              {!isOwn && (
+                <>
+                  <Text className="text-xs text-gray-400 mx-1">·</Text>
+                  <TouchableOpacity onPress={() => toggleFollow(item.user.id)}>
+                    <Text className={`text-xs font-medium ${item.user.isFollowing ? "text-primary-600" : "text-primary-500"}`}>
+                      {item.user.isFollowing ? "Following" : "Follow"}
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           </View>
           <TouchableOpacity className="p-2">
@@ -541,23 +597,6 @@ const FeedScreen = () => {
         initialNumToRender={5}
       />
 
-      {/* Orange FAB - Create Post */}
-      <TouchableOpacity
-        className="absolute bottom-24 right-6 w-14 h-14 rounded-full items-center justify-center shadow-lg"
-        style={{
-          backgroundColor: "#CD6C37",
-          shadowColor: "#CD6C37",
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.3,
-          shadowRadius: 8,
-          elevation: 8,
-        }}
-        onPress={() => setShowCreatePost(true)}
-        activeOpacity={0.8}
-      >
-        <Ionicons name="add" size={28} color="white" />
-      </TouchableOpacity>
-
       {/* Comments Modal */}
       <Modal visible={showComments} animationType="slide" transparent>
         <View className="flex-1 bg-black/50 justify-end">
@@ -638,7 +677,7 @@ const FeedScreen = () => {
           >
             {/* Modal Header */}
             <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
-              <TouchableOpacity onPress={() => setShowCreatePost(false)}>
+              <TouchableOpacity onPress={closeCreatePost}>
                 <Text className="text-gray-500">Cancel</Text>
               </TouchableOpacity>
               <Text className="text-lg font-bold text-gray-800">Create Post</Text>
@@ -683,9 +722,32 @@ const FeedScreen = () => {
                   onChangeText={setPostTags}
                 />
               </View>
-              <TouchableOpacity className="flex-row items-center justify-center bg-gray-100 rounded-xl py-4 mb-6">
-                <Ionicons name="image-outline" size={24} color="#6b7280" />
-                <Text className="text-gray-500 ml-2">Add Photo (Coming Soon)</Text>
+
+              {/* Image Section */}
+              <TouchableOpacity
+                onPress={pickImage}
+                className="mb-6"
+              >
+                {postImage ? (
+                  <View className="relative">
+                    <Image
+                      source={{ uri: postImage }}
+                      className="w-full h-48 rounded-xl"
+                      resizeMode="cover"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setPostImage(null)}
+                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 items-center justify-center"
+                    >
+                      <Ionicons name="close" size={18} color="white" />
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View className="flex-row items-center justify-center bg-gray-100 rounded-xl py-4">
+                    <Ionicons name="image-outline" size={24} color="#6b7280" />
+                    <Text className="text-gray-500 ml-2">Add Photo</Text>
+                  </View>
+                )}
               </TouchableOpacity>
             </ScrollView>
           </KeyboardAvoidingView>
