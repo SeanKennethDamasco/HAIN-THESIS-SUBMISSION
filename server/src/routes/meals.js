@@ -18,7 +18,7 @@ const HF_MODEL = process.env.HF_MODEL || "alwayslate22/hain-recipe-model";
  */
 async function getEmbedding(text) {
   const res = await fetch(
-    "https://api-inference.huggingface.co/pipeline/feature-extraction/sentence-transformers/all-MiniLM-L6-v2",
+    "https://router.huggingface.co/hf-inference/pipeline/feature-extraction/sentence-transformers/all-MiniLM-L6-v2",
     {
       method: "POST",
       headers: {
@@ -66,7 +66,7 @@ async function callHainModel(prompt, maxTokens = 1024) {
   const formattedPrompt = `<s>[INST] ${prompt} [/INST]`;
 
   const res = await fetch(
-    `https://api-inference.huggingface.co/models/${HF_MODEL}`,
+    `https://router.huggingface.co/hf-inference/models/${HF_MODEL}`,
     {
       method: "POST",
       headers: {
