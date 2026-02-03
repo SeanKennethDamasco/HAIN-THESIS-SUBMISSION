@@ -123,8 +123,10 @@ const FeedScreen = () => {
 
   const handleFollowFromSearch = async (userId: string) => {
     await toggleFollow(userId);
-    setSearchResults(prev =>
-      prev.map(u => u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u)
+    setSearchResults((prev) =>
+      prev.map((u) =>
+        u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u,
+      ),
     );
   };
 
@@ -149,12 +151,17 @@ const FeedScreen = () => {
     Keyboard.dismiss();
     setSubmittingComment(true);
     try {
-      const comment = await feedApi.addComment(selectedPost.id, newComment.trim());
-      setComments(prev => [...prev, comment]);
+      const comment = await feedApi.addComment(
+        selectedPost.id,
+        newComment.trim(),
+      );
+      setComments((prev) => [...prev, comment]);
       setNewComment("");
-      useFeedStore.setState(state => ({
-        posts: state.posts.map(p =>
-          p.id === selectedPost.id ? { ...p, commentsCount: p.commentsCount + 1 } : p
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === selectedPost.id
+            ? { ...p, commentsCount: p.commentsCount + 1 }
+            : p,
         ),
       }));
     } catch (error) {
@@ -165,13 +172,17 @@ const FeedScreen = () => {
   };
 
   const toggleCommentLike = async (commentId: string) => {
-    const comment = comments.find(c => c.id === commentId);
-    setComments(prev =>
-      prev.map(c =>
+    const comment = comments.find((c) => c.id === commentId);
+    setComments((prev) =>
+      prev.map((c) =>
         c.id === commentId
-          ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
-          : c
-      )
+          ? {
+              ...c,
+              isLiked: !c.isLiked,
+              likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1,
+            }
+          : c,
+      ),
     );
     try {
       if (comment?.isLiked) {
@@ -180,12 +191,16 @@ const FeedScreen = () => {
         await feedApi.likeComment(selectedPost!.id, commentId);
       }
     } catch (error) {
-      setComments(prev =>
-        prev.map(c =>
+      setComments((prev) =>
+        prev.map((c) =>
           c.id === commentId
-            ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
-            : c
-        )
+            ? {
+                ...c,
+                isLiked: !c.isLiked,
+                likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1,
+              }
+            : c,
+        ),
       );
     }
   };
@@ -194,7 +209,10 @@ const FeedScreen = () => {
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permission needed", "Please allow access to your photo library.");
+      Alert.alert(
+        "Permission needed",
+        "Please allow access to your photo library.",
+      );
       return;
     }
 
@@ -216,7 +234,10 @@ const FeedScreen = () => {
 
     setCreatingPost(true);
     try {
-      const tags = postTags.split(",").map(t => t.trim()).filter(t => t);
+      const tags = postTags
+        .split(",")
+        .map((t) => t.trim())
+        .filter((t) => t);
       await feedApi.createPost({
         title: postTitle.trim(),
         description: postDescription.trim(),
@@ -248,7 +269,9 @@ const FeedScreen = () => {
   const formatTimeAgo = (dateString: string): string => {
     const now = new Date();
     const date = new Date(dateString);
-    const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
+    const diffInMinutes = Math.floor(
+      (now.getTime() - date.getTime()) / (1000 * 60),
+    );
 
     if (diffInMinutes < 1) return "Just now";
     if (diffInMinutes < 60) return `${diffInMinutes}mins ago`;
@@ -258,12 +281,13 @@ const FeedScreen = () => {
 
   const formatCount = (count: number): string => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
-    if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
+    if (count >= 1000)
+      return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
     return count.toString();
   };
 
   const toggleExpanded = (postId: string) => {
-    setExpandedPosts(prev => {
+    setExpandedPosts((prev) => {
       const next = new Set(prev);
       if (next.has(postId)) next.delete(postId);
       else next.add(postId);
@@ -287,7 +311,10 @@ const FeedScreen = () => {
           )}
         </View>
       </View>
-      <Text className="text-xs text-gray-700 mt-1 text-center" numberOfLines={1}>
+      <Text
+        className="text-xs text-gray-700 mt-1 text-center"
+        numberOfLines={1}
+      >
         {item.name?.split(" ")[0]}
       </Text>
     </TouchableOpacity>
@@ -304,14 +331,19 @@ const FeedScreen = () => {
         <View className="flex-row items-center p-3">
           <TouchableOpacity className="w-10 h-10 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
             {item.user.avatar ? (
-              <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
+              <Image
+                source={{ uri: item.user.avatar }}
+                className="w-full h-full"
+              />
             ) : (
               <Ionicons name="person" size={20} color="#9ca3af" />
             )}
           </TouchableOpacity>
           <View className="flex-1 ml-3">
             <View className="flex-row items-center">
-              <Text className="font-semibold text-gray-800">{item.user.name}</Text>
+              <Text className="font-semibold text-gray-800">
+                {item.user.name}
+              </Text>
               {item.user.isVerified && (
                 <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
                   <Ionicons name="checkmark" size={10} color="white" />
@@ -319,12 +351,16 @@ const FeedScreen = () => {
               )}
             </View>
             <View className="flex-row items-center">
-              <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              <Text className="text-xs text-gray-400">
+                {formatTimeAgo(item.createdAt)}
+              </Text>
               {!isOwn && (
                 <>
                   <Text className="text-xs text-gray-400 mx-1">·</Text>
                   <TouchableOpacity onPress={() => toggleFollow(item.user.id)}>
-                    <Text className={`text-xs font-medium ${item.user.isFollowing ? "text-primary-600" : "text-primary-500"}`}>
+                    <Text
+                      className={`text-xs font-medium ${item.user.isFollowing ? "text-primary-600" : "text-primary-500"}`}
+                    >
                       {item.user.isFollowing ? "Following" : "Follow"}
                     </Text>
                   </TouchableOpacity>
@@ -339,9 +375,16 @@ const FeedScreen = () => {
 
         {/* Tags */}
         {item.tags && item.tags.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="px-3 mb-2">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="px-3 mb-2"
+          >
             {item.tags.map((tag, index) => (
-              <View key={index} className="bg-primary-50 px-3 py-1 rounded-full mr-2">
+              <View
+                key={index}
+                className="bg-primary-50 px-3 py-1 rounded-full mr-2"
+              >
                 <Text className="text-xs text-primary-700">{tag}</Text>
               </View>
             ))}
@@ -350,9 +393,14 @@ const FeedScreen = () => {
 
         {/* Title & Description */}
         <View className="px-3 mb-2">
-          <Text className="text-lg font-bold text-gray-800 mb-1">{item.title}</Text>
+          <Text className="text-lg font-bold text-gray-800 mb-1">
+            {item.title}
+          </Text>
           {item.description && (
-            <TouchableOpacity onPress={() => shouldTruncate && toggleExpanded(item.id)} activeOpacity={0.8}>
+            <TouchableOpacity
+              onPress={() => shouldTruncate && toggleExpanded(item.id)}
+              activeOpacity={0.8}
+            >
               <Text className="text-sm text-gray-600 leading-5">
                 {isExpanded || !shouldTruncate
                   ? item.description
@@ -367,7 +415,11 @@ const FeedScreen = () => {
 
         {/* Image */}
         {item.image && (
-          <Image source={{ uri: item.image }} className="w-full h-64" resizeMode="cover" />
+          <Image
+            source={{ uri: item.image }}
+            className="w-full h-64"
+            resizeMode="cover"
+          />
         )}
 
         {/* Actions */}
@@ -383,7 +435,9 @@ const FeedScreen = () => {
                 size={22}
                 color={item.isLiked ? "#ef4444" : "#6b7280"}
               />
-              <Text className="text-sm text-gray-500 ml-1">{formatCount(item.likesCount)}</Text>
+              <Text className="text-sm text-gray-500 ml-1">
+                {formatCount(item.likesCount)}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -392,7 +446,9 @@ const FeedScreen = () => {
               activeOpacity={0.7}
             >
               <Ionicons name="chatbubble-outline" size={20} color="#6b7280" />
-              <Text className="text-sm text-gray-500 ml-1">{formatCount(item.commentsCount)}</Text>
+              <Text className="text-sm text-gray-500 ml-1">
+                {formatCount(item.commentsCount)}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity activeOpacity={0.7}>
@@ -400,7 +456,10 @@ const FeedScreen = () => {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity onPress={() => toggleBookmark(item.id)} activeOpacity={0.7}>
+          <TouchableOpacity
+            onPress={() => toggleBookmark(item.id)}
+            activeOpacity={0.7}
+          >
             <Ionicons
               name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
               size={22}
@@ -431,7 +490,9 @@ const FeedScreen = () => {
       {/* User Info */}
       <View className="flex-1 ml-4">
         <View className="flex-row items-center">
-          <Text className="font-semibold text-gray-900 text-base">{item.name}</Text>
+          <Text className="font-semibold text-gray-900 text-base">
+            {item.name}
+          </Text>
           {item.isVerified && (
             <View className="ml-1.5 w-4 h-4 rounded-full bg-blue-500 items-center justify-center">
               <Ionicons name="checkmark" size={10} color="white" />
@@ -449,7 +510,9 @@ const FeedScreen = () => {
         onPress={() => handleFollowFromSearch(item.id)}
         activeOpacity={0.8}
       >
-        <Text className={`text-sm font-semibold ${item.isFollowing ? "text-gray-800" : "text-white"}`}>
+        <Text
+          className={`text-sm font-semibold ${item.isFollowing ? "text-gray-800" : "text-white"}`}
+        >
           {item.isFollowing ? "Following" : "Follow"}
         </Text>
       </TouchableOpacity>
@@ -476,7 +539,9 @@ const FeedScreen = () => {
         </View>
         <Text className="text-sm text-gray-700 leading-5">{item.content}</Text>
         <View className="flex-row items-center mt-2">
-          <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+          <Text className="text-xs text-gray-400">
+            {formatTimeAgo(item.createdAt)}
+          </Text>
           <TouchableOpacity
             className="flex-row items-center ml-4"
             onPress={() => toggleCommentLike(item.id)}
@@ -486,7 +551,9 @@ const FeedScreen = () => {
               size={14}
               color={item.isLiked ? "#ef4444" : "#9ca3af"}
             />
-            <Text className="text-xs text-gray-400 ml-1">{item.likesCount || 0}</Text>
+            <Text className="text-xs text-gray-400 ml-1">
+              {item.likesCount || 0}
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity className="ml-4">
             <Text className="text-xs text-gray-500 font-medium">Reply</Text>
@@ -508,7 +575,11 @@ const FeedScreen = () => {
         <View className="flex-row items-center">
           <TouchableOpacity className="p-2 mr-1">
             <View className="w-9 h-9 rounded-full border border-gray-200 items-center justify-center">
-              <Ionicons name="notifications-outline" size={20} color="#374151" />
+              <Ionicons
+                name="notifications-outline"
+                size={20}
+                color="#374151"
+              />
             </View>
           </TouchableOpacity>
           <TouchableOpacity className="p-2">
@@ -527,12 +598,18 @@ const FeedScreen = () => {
       >
         <View className="flex-row items-center bg-gray-100 rounded-xl px-4 py-3">
           <Ionicons name="search" size={20} color="#9ca3af" />
-          <Text className="flex-1 ml-3 text-sm text-gray-400">Search accounts...</Text>
+          <Text className="flex-1 ml-3 text-sm text-gray-400">
+            Search accounts...
+          </Text>
         </View>
       </TouchableOpacity>
 
       {/* Search Modal - Full Screen like IG/FB */}
-      <Modal visible={showSearchResults} animationType="fade" statusBarTranslucent>
+      <Modal
+        visible={showSearchResults}
+        animationType="fade"
+        statusBarTranslucent
+      >
         <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
           {/* Search Header */}
           <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
@@ -579,23 +656,33 @@ const FeedScreen = () => {
                 keyExtractor={(item) => item.id}
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={{ paddingVertical: 8 }}
-                ItemSeparatorComponent={() => <View className="h-px bg-gray-50 mx-4" />}
+                ItemSeparatorComponent={() => (
+                  <View className="h-px bg-gray-50 mx-4" />
+                )}
               />
             ) : searchQuery.length >= 2 ? (
               <View className="items-center justify-center py-16">
                 <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
                   <Ionicons name="person-outline" size={40} color="#d1d5db" />
                 </View>
-                <Text className="text-lg font-semibold text-gray-800">No results found</Text>
-                <Text className="text-sm text-gray-400 mt-1">Try searching for a different name</Text>
+                <Text className="text-lg font-semibold text-gray-800">
+                  No results found
+                </Text>
+                <Text className="text-sm text-gray-400 mt-1">
+                  Try searching for a different name
+                </Text>
               </View>
             ) : (
               <View className="items-center justify-center py-16">
                 <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
                   <Ionicons name="search" size={36} color="#d1d5db" />
                 </View>
-                <Text className="text-lg font-semibold text-gray-800">Search for people</Text>
-                <Text className="text-sm text-gray-400 mt-1">Find friends and family to follow</Text>
+                <Text className="text-lg font-semibold text-gray-800">
+                  Search for people
+                </Text>
+                <Text className="text-sm text-gray-400 mt-1">
+                  Find friends and family to follow
+                </Text>
               </View>
             )}
           </View>
@@ -609,7 +696,11 @@ const FeedScreen = () => {
         keyExtractor={(item) => item.id}
         contentContainerStyle={{ paddingTop: 8, paddingBottom: 100 }}
         refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            colors={["#194132"]}
+          />
         }
         ListHeaderComponent={
           suggestedUsers.length > 0 ? (
@@ -658,12 +749,19 @@ const FeedScreen = () => {
             {/* Modal Header */}
             <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
               <View>
-                <Text className="text-lg font-bold text-gray-800">Comments</Text>
+                <Text className="text-lg font-bold text-gray-800">
+                  Comments
+                </Text>
                 {selectedPost && (
-                  <Text className="text-xs text-gray-400">{selectedPost.title} by {selectedPost.user.name}</Text>
+                  <Text className="text-xs text-gray-400">
+                    {selectedPost.title} by {selectedPost.user.name}
+                  </Text>
                 )}
               </View>
-              <TouchableOpacity onPress={() => setShowComments(false)} className="p-2">
+              <TouchableOpacity
+                onPress={() => setShowComments(false)}
+                className="p-2"
+              >
                 <Ionicons name="close" size={24} color="#374151" />
               </TouchableOpacity>
             </View>
@@ -682,7 +780,11 @@ const FeedScreen = () => {
                 contentContainerStyle={{ paddingBottom: 16 }}
                 ListEmptyComponent={
                   <View className="items-center justify-center py-8">
-                    <Ionicons name="chatbubble-outline" size={48} color="#d1d5db" />
+                    <Ionicons
+                      name="chatbubble-outline"
+                      size={48}
+                      color="#d1d5db"
+                    />
                     <Text className="text-gray-400 mt-2">No comments yet</Text>
                   </View>
                 }
@@ -731,7 +833,9 @@ const FeedScreen = () => {
               <TouchableOpacity onPress={closeCreatePost}>
                 <Text className="text-gray-500">Cancel</Text>
               </TouchableOpacity>
-              <Text className="text-lg font-bold text-gray-800">Create Post</Text>
+              <Text className="text-lg font-bold text-gray-800">
+                Create Post
+              </Text>
               <TouchableOpacity
                 onPress={handleCreatePost}
                 disabled={!postTitle.trim() || creatingPost}
@@ -739,14 +843,19 @@ const FeedScreen = () => {
                 {creatingPost ? (
                   <ActivityIndicator size="small" color="#194132" />
                 ) : (
-                  <Text className={`font-semibold ${postTitle.trim() ? "text-primary-500" : "text-gray-300"}`}>
+                  <Text
+                    className={`font-semibold ${postTitle.trim() ? "text-primary-500" : "text-gray-300"}`}
+                  >
                     Post
                   </Text>
                 )}
               </TouchableOpacity>
             </View>
 
-            <ScrollView className="px-4 py-4" keyboardShouldPersistTaps="handled">
+            <ScrollView
+              className="px-4 py-4"
+              keyboardShouldPersistTaps="handled"
+            >
               <TextInput
                 className="text-lg font-semibold text-gray-800 mb-3"
                 placeholder="Title (e.g., Pork Adobo)"
@@ -764,7 +873,9 @@ const FeedScreen = () => {
                 textAlignVertical="top"
               />
               <View className="mb-4">
-                <Text className="text-sm text-gray-500 mb-2">Tags (comma separated)</Text>
+                <Text className="text-sm text-gray-500 mb-2">
+                  Tags (comma separated)
+                </Text>
                 <TextInput
                   className="bg-gray-100 rounded-xl px-4 py-3 text-sm"
                   placeholder="Pork, Bay Leaves, Soy Sauce"
@@ -775,10 +886,7 @@ const FeedScreen = () => {
               </View>
 
               {/* Image Section */}
-              <TouchableOpacity
-                onPress={pickImage}
-                className="mb-6"
-              >
+              <TouchableOpacity onPress={pickImage} className="mb-6">
                 {postImage ? (
                   <View className="relative">
                     <Image
