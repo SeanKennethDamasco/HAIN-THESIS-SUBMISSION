@@ -1,7 +1,7 @@
 // src/App.tsx
 import { Routes, Route } from "react-router-dom";
 import Login from "./pages/login";
-import Home from "./pages/home";
+import Home from "../src/pages/home";
 import "./output.css";
 
 function App() {
