@@ -20,10 +20,7 @@ const DashboardOverview: React.FC = () => {
               <h1 className="text-2xl font-bold text-primary dark:text-white">
                 Dashboard Overview
               </h1>
-              <p className="text-secondary dark:text-slate-400 mt-1">
-                Welcome back, here's what's happening with HAIN today and
-                Tomorrow
-              </p>
+              <p className="text-secondary dark:text-slate-400 mt-1">1</p>
             </div>
             <button className="flex items-center gap-2 bg-primary-accent text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-orange-600 transition-colors shadow-lg shadow-orange-600/20">
               <span className="material-icons text-sm">download</span>
