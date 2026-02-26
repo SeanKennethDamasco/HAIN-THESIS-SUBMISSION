@@ -1,18 +1,18 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import viteLogo from "/vite.svg";
+// src/App.tsx
+import { Routes, Route } from "react-router-dom";
+import Login from "./pages/login";
+import Home from "./pages/home";
 import "./output.css";
 
 function App() {
-  const [count, setCount] = useState(0);
-
   return (
-    <>
-      <div className=" bg-blue-800 flex flex-col">
-        <p>hain</p>
-        <p>dashboard</p>
-      </div>
-    </>
+    <Routes>
+      {/* default route = login */}
+      <Route path="/" element={<Login />} />
+
+      {/* dashboard home */}
+      <Route path="/home" element={<Home />} />
+    </Routes>
   );
 }
 
