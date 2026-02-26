@@ -1,6 +1,6 @@
 import { Sidebar } from "../components/Sidebar";
-import DashboardOverview from "../components/Admin/DashboardOverview";
-import UserManagement from "../components/Admin/UserManagement";
+import DashboardOverview from "../Admin/DashboardOverview";
+import UserManagement from "../Admin/UserManagement";
 import { useState } from "react";
 const home = () => {
   const [activeView, setActiveView] = useState<
