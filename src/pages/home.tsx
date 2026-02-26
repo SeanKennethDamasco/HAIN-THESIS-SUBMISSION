@@ -1,4 +1,4 @@
-import { Sidebar } from "../components/Sidebar";
+import Sidebar from "../components/Sidebar";
 import DashboardOverview from "../Admin/DashboardOverview";
 import UserManagement from "../Admin/UserManagement";
 import { useState } from "react";
