@@ -1,12 +1,12 @@
 import React from "react";
 
-interface EngagementItem {
+interface EngagementCategory {
   label: string;
   percentage: number;
   colorClass: string;
 }
 
-const engagementData: EngagementItem[] = [
+const categories: EngagementCategory[] = [
   { label: "Filipino Breakfast", percentage: 85, colorClass: "bg-primary" },
   {
     label: "Soups (Sinigang/Bulalo)",
@@ -19,31 +19,26 @@ const engagementData: EngagementItem[] = [
 
 const RecipeEngagement: React.FC = () => {
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm">
+    <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h3 className="text-lg font-bold text-primary dark:text-white">
-            Recipe Engagement
-          </h3>
+          <h3 className="text-lg font-bold text-primary">Recipe Engagement</h3>
           <p className="text-sm text-slate-500">
             Top categories by saves &amp; likes
           </p>
         </div>
       </div>
-
       <div className="space-y-4">
-        {engagementData.map((item) => (
-          <div key={item.label}>
+        {categories.map((cat) => (
+          <div key={cat.label}>
             <div className="flex justify-between text-sm mb-1">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                {item.label}
-              </span>
-              <span className="text-slate-500">{item.percentage}%</span>
+              <span className="font-medium text-slate-700">{cat.label}</span>
+              <span className="text-slate-500">{cat.percentage}%</span>
             </div>
-            <div className="h-2.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
+            <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
               <div
-                className={`h-full ${item.colorClass} rounded-full`}
-                style={{ width: `${item.percentage}%` }}
+                className={`h-full ${cat.colorClass} rounded-full`}
+                style={{ width: `${cat.percentage}%` }}
               />
             </div>
           </div>

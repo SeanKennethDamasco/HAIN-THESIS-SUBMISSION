@@ -6,7 +6,9 @@ const StatsCards: React.FC = () => {
       {/* Total Registered Users */}
       <div className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group">
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
-          <span className="material-icons text-9xl">groups</span>
+          <span className="material-icons" style={{ fontSize: "120px" }}>
+            groups
+          </span>
         </div>
         <div className="relative z-10">
           <div className="flex justify-between items-start">
@@ -25,46 +27,40 @@ const StatsCards: React.FC = () => {
       </div>
 
       {/* Active Meal Plans */}
-      <div className="bg-card-light dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-6 shadow-sm relative overflow-hidden group">
-        <div className="absolute right-[-20px] top-[-20px] w-32 h-32 bg-primary/5 dark:bg-primary/20 rounded-full blur-3xl opacity-50" />
+      <div className="bg-card-light border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden group">
+        <div className="absolute right-[-20px] top-[-20px] w-32 h-32 bg-primary/5 rounded-full blur-3xl opacity-50"></div>
         <div className="relative z-10">
           <div className="flex justify-between items-start">
-            <div className="p-2 bg-white dark:bg-slate-700/50 rounded-lg shadow-sm">
-              <span className="material-icons text-secondary dark:text-primary-accent">
+            <div className="p-2 bg-white rounded-lg shadow-sm">
+              <span className="material-icons text-secondary">
                 calendar_view_day
               </span>
             </div>
-            <span className="bg-secondary/10 text-secondary dark:text-green-400 px-2 py-1 rounded text-xs font-medium flex items-center gap-1">
+            <span className="bg-secondary/10 text-secondary px-2 py-1 rounded text-xs font-medium flex items-center gap-1">
               <span className="material-icons text-xs">arrow_upward</span> 5%
             </span>
           </div>
-          <h3 className="mt-4 text-3xl font-bold text-primary dark:text-white">
-            3,200
-          </h3>
-          <p className="text-secondary dark:text-slate-400 text-sm font-medium">
+          <h3 className="mt-4 text-3xl font-bold text-primary">3,200</h3>
+          <p className="text-secondary text-sm font-medium">
             Active Meal Plans
           </p>
         </div>
       </div>
 
       {/* Recipe Submissions */}
-      <div className="bg-card-light dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-6 shadow-sm relative overflow-hidden">
-        <div className="absolute right-[-20px] top-[-20px] w-32 h-32 bg-primary-accent/10 rounded-full blur-3xl opacity-50" />
+      <div className="bg-card-light border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden">
+        <div className="absolute right-[-20px] top-[-20px] w-32 h-32 bg-primary-accent/10 rounded-full blur-3xl opacity-50"></div>
         <div className="relative z-10">
           <div className="flex justify-between items-start">
-            <div className="p-2 bg-white dark:bg-slate-700/50 rounded-lg shadow-sm">
-              <span className="material-icons text-secondary dark:text-primary-accent">
-                post_add
-              </span>
+            <div className="p-2 bg-white rounded-lg shadow-sm">
+              <span className="material-icons text-secondary">post_add</span>
             </div>
-            <span className="bg-primary-accent/10 text-primary-accent px-2 py-1 rounded text-xs font-medium flex items-center gap-1">
+            <span className="bg-primary/10 text-primary px-2 py-1 rounded text-xs font-medium">
               Needs Review
             </span>
           </div>
-          <h3 className="mt-4 text-3xl font-bold text-primary dark:text-white">
-            45
-          </h3>
-          <p className="text-secondary dark:text-slate-400 text-sm font-medium">
+          <h3 className="mt-4 text-3xl font-bold text-primary">45</h3>
+          <p className="text-secondary text-sm font-medium">
             Recipe Submissions
           </p>
         </div>

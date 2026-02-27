@@ -8,11 +8,7 @@
   --color-background-dark: #11261f;
   --color-card-light: #eef8f5;
   --color-sage: #8da399;
+  --color-amber: #f59e0b;
 
-  --font-display: "Inter", sans-serif;
-
-  --radius: 0.25rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
-  --radius-full: 9999px;
+  --font-family-display: "Inter", sans-serif;
 }
