@@ -49,7 +49,7 @@ const DashboardOverview: React.FC = () => {
 
           {/* Footer */}
           <footer className="mt-8 pt-8 border-t border-slate-200 dark:border-slate-700 text-center text-xs text-slate-400 pb-4">
-            © 2023 HAIN Platform. Admin Dashboard v1.3.
+            © 2023 HAIN Platform. Admin Dashboard v0.1.0
           </footer>
         </div>
       </main>
