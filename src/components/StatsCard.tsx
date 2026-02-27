@@ -6,66 +6,66 @@ const StatsCards: React.FC = () => {
       {/* Total Registered Users */}
       <div className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group">
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
-          <span className="material-icons text-9xl">groups</span>
+          <span className="material-icons" style={{ fontSize: "128px" }}>
+            groups
+          </span>
         </div>
         <div className="relative z-10">
-          <div className="flex justify-between items-start">
-            <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
-              <span className="material-icons text-white">people_outline</span>
-            </div>
-            <span className="bg-white/20 px-2 py-1 rounded text-xs font-medium flex items-center gap-1 backdrop-blur-sm">
-              <span className="material-icons text-xs">trending_up</span> 12%
-            </span>
+          <div className="p-2 bg-white/20 w-fit rounded-lg backdrop-blur-sm mb-4">
+            <span className="material-icons text-white">people_outline</span>
           </div>
-          <h3 className="mt-4 text-3xl font-bold">12,450</h3>
+          <h3 className="text-3xl font-bold">12,450</h3>
           <p className="text-white/80 text-sm font-medium">
             Total Registered Users
           </p>
         </div>
       </div>
 
-      {/* Active Meal Plans */}
-      <div className="bg-card-light dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-6 shadow-sm relative overflow-hidden group">
-        <div className="absolute right-[-20px] top-[-20px] w-32 h-32 bg-primary/5 dark:bg-primary/20 rounded-full blur-3xl opacity-50" />
-        <div className="relative z-10">
-          <div className="flex justify-between items-start">
-            <div className="p-2 bg-white dark:bg-slate-700/50 rounded-lg shadow-sm">
-              <span className="material-icons text-secondary dark:text-primary-accent">
-                calendar_view_day
-              </span>
-            </div>
-            <span className="bg-secondary/10 text-secondary dark:text-green-400 px-2 py-1 rounded text-xs font-medium flex items-center gap-1">
-              <span className="material-icons text-xs">arrow_upward</span> 5%
+      {/* Total Recipes */}
+      <div className="bg-card-light border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col">
+        <div className="flex justify-between items-start mb-4">
+          <div className="p-2 bg-white rounded-lg shadow-sm">
+            <span className="material-icons text-secondary">
+              restaurant_menu
             </span>
           </div>
-          <h3 className="mt-4 text-3xl font-bold text-primary dark:text-white">
-            3,200
-          </h3>
-          <p className="text-secondary dark:text-slate-400 text-sm font-medium">
-            Active Meal Plans
-          </p>
+          <div className="text-right">
+            <h3 className="text-2xl font-bold text-primary">4,820</h3>
+            <p className="text-secondary text-xs font-medium uppercase tracking-wider">
+              Total Recipes
+            </p>
+          </div>
+        </div>
+        <div className="mt-auto grid grid-cols-3 gap-2 border-t border-slate-200 pt-4">
+          <div className="text-center">
+            <p className="text-xs text-slate-500">Pending</p>
+            <p className="font-bold text-primary-accent">45</p>
+          </div>
+          <div className="text-center border-x border-slate-200 px-2">
+            <p className="text-xs text-slate-500">Approved</p>
+            <p className="font-bold text-primary">4,650</p>
+          </div>
+          <div className="text-center">
+            <p className="text-xs text-slate-500">Rejected</p>
+            <p className="font-bold text-red-500">125</p>
+          </div>
         </div>
       </div>
 
-      {/* Recipe Submissions */}
-      <div className="bg-card-light dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-6 shadow-sm relative overflow-hidden">
-        <div className="absolute right-[-20px] top-[-20px] w-32 h-32 bg-primary-accent/10 rounded-full blur-3xl opacity-50" />
-        <div className="relative z-10">
-          <div className="flex justify-between items-start">
-            <div className="p-2 bg-white dark:bg-slate-700/50 rounded-lg shadow-sm">
-              <span className="material-icons text-secondary dark:text-primary-accent">
-                post_add
-              </span>
-            </div>
-            <span className="bg-primary-accent/10 text-primary-accent px-2 py-1 rounded text-xs font-medium flex items-center gap-1">
-              Needs Review
-            </span>
-          </div>
-          <h3 className="mt-4 text-3xl font-bold text-primary dark:text-white">
-            45
-          </h3>
-          <p className="text-secondary dark:text-slate-400 text-sm font-medium">
-            Recipe Submissions
+      {/* Open Reports */}
+      <div className="bg-card-light border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4">
+        <div className="p-4 bg-orange-100 rounded-full">
+          <span className="material-icons text-primary-accent text-3xl">
+            flag
+          </span>
+        </div>
+        <div>
+          <h3 className="text-3xl font-bold text-primary">18</h3>
+          <p className="text-secondary text-sm font-medium">
+            Open Reports Count
+          </p>
+          <p className="text-[10px] text-primary-accent font-semibold mt-1">
+            Requires Attention
           </p>
         </div>
       </div>

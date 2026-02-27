@@ -1,78 +1,84 @@
 import React from "react";
 
-type ActiveView = "dashboard" | "users" | "content" | "system" | "analytics";
+type ActiveView =
+  | "dashboard"
+  | "users"
+  | "content"
+  | "mealplans"
+  | "reports"
+  | "moderation"
+  | "settings";
 
 interface SidebarProps {
-  activeView: ActiveView;
+  activeView: string;
   onViewChange: (view: ActiveView) => void;
 }
 
-interface NavItem {
-  icon: string;
-  label: string;
-  view: ActiveView;
-  badge?: string;
-}
-
-const managementItems: NavItem[] = [
-  { icon: "people", label: "Users", view: "users" },
-  { icon: "restaurant_menu", label: "Recipes", view: "content", badge: "12" },
-  { icon: "calendar_today", label: "Meal Plans", view: "analytics" },
+const navItems = [
+  { label: "Overview", icon: "dashboard", view: "dashboard" as ActiveView },
 ];
 
-const systemItems: NavItem[] = [
-  { icon: "analytics", label: "Reports", view: "analytics" },
-  { icon: "shield", label: "Moderation", view: "system" },
-  { icon: "settings", label: "Settings", view: "system" },
+const managementItems = [
+  { label: "Users", icon: "people", view: "users" as ActiveView },
+  {
+    label: "Recipes",
+    icon: "restaurant_menu",
+    view: "content" as ActiveView,
+    badge: "12",
+  },
+];
+
+const systemItems = [
+  { label: "Reports", icon: "analytics", view: "reports" as ActiveView },
+  { label: "Moderation", icon: "shield", view: "moderation" as ActiveView },
+  { label: "Settings", icon: "settings", view: "settings" as ActiveView },
 ];
 
 const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
-  const navLinkClass = (view: ActiveView) =>
-    `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors cursor-pointer group w-full text-left ${
-      activeView === view
-        ? "bg-white/10 text-white font-medium"
-        : "text-white/70 hover:bg-white/10 hover:text-white"
-    }`;
-
-  const iconClass = (view: ActiveView) =>
-    `material-icons text-xl transition-colors ${
-      activeView === view
-        ? "text-primary-accent"
-        : "group-hover:text-primary-accent"
-    }`;
-
   return (
-    <aside className="w-64 bg-primary dark:bg-slate-900 border-r border-primary/20 dark:border-slate-800 hidden md:flex flex-col h-full text-white">
+    <aside className="w-64 bg-primary border-r border-primary/20 flex flex-col hidden md:flex h-full text-white">
       {/* Logo */}
-      <div className="h-16 flex items-center px-6 border-b border-white/10 dark:border-slate-800">
+      <div className="h-16 flex items-center px-6 border-b border-white/10">
         <div className="flex items-center gap-2 text-white font-bold text-xl">
           <span className="material-icons text-primary-accent">rice_bowl</span>
           <span>HAIN</span>
         </div>
       </div>
 
-      {/* Nav */}
+      {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-6 px-3 space-y-1">
-        {/* Overview */}
-        <button
-          onClick={() => onViewChange("dashboard")}
-          className={navLinkClass("dashboard")}
-        >
-          <span className={iconClass("dashboard")}>dashboard</span>
-          Overview
-        </button>
+        {navItems.map((item) => (
+          <button
+            key={item.label}
+            onClick={() => onViewChange(item.view)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-colors ${
+              activeView === item.view
+                ? "bg-white/10 text-white"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <span className="material-icons text-xl">{item.icon}</span>
+            {item.label}
+          </button>
+        ))}
 
-        {/* Management Section */}
         <div className="pt-4 px-3 text-xs font-semibold text-white/50 uppercase tracking-wider">
           Management
         </div>
+
         {managementItems.map((item) => (
           <button
             key={item.label}
             onClick={() => onViewChange(item.view)}
-            className={navLinkClass(item.view)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
+              activeView === item.view
+                ? "bg-white/10 text-white"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
           >
-            <span className={iconClass(item.view)}>{item.icon}</span>
+            <span className="material-icons text-xl group-hover:text-primary-accent transition-colors">
+              {item.icon}
+            </span>
             {item.label}
             {item.badge && (
               <span className="ml-auto bg-primary-accent text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
@@ -82,24 +88,30 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
           </button>
         ))}
 
-        {/* System Section */}
         <div className="pt-4 px-3 text-xs font-semibold text-white/50 uppercase tracking-wider">
           System
         </div>
+
         {systemItems.map((item) => (
           <button
             key={item.label}
             onClick={() => onViewChange(item.view)}
-            className={navLinkClass(item.view)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
+              activeView === item.view
+                ? "bg-white/10 text-white"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
           >
-            <span className={iconClass(item.view)}>{item.icon}</span>
+            <span className="material-icons text-xl group-hover:text-primary-accent transition-colors">
+              {item.icon}
+            </span>
             {item.label}
           </button>
         ))}
       </nav>
 
       {/* Admin Profile */}
-      <div className="p-4 border-t border-white/10 dark:border-slate-800">
+      <div className="p-4 border-t border-white/10">
         <div className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/10 cursor-pointer transition-colors">
           <img
             src="https://lh3.googleusercontent.com/aida-public/AB6AXuBFlQZ8ylBDHm6mAmZJ3FtJv9RdA_FhSUXAsmlEHdHPbFhNlTSB2CWQoOPognpQOx-S8vk-oIBsBGJ99uvNa2SFuQyQo6snvMmm0tORMQr46X2ZaBdJC5dQbIdqK5DFrBqiqKy_2_j9KUZv4IxbnIh9jGZsgVJylugoi0mBpBZJqbXeaWJGSur9KFQCi0WxkPCkehpNeqBKEt6tx4olOC1ePmmDYQ4KdwkyCrsGhtyfr1OCVCgJGgHO8SbgvizYTeGcL013uz9iSw"

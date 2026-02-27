@@ -11,10 +11,8 @@ const home = () => {
       <Sidebar activeView={activeView} onViewChange={setActiveView} />
       <div className="flex-1 flex flex-col overflow-hidden">
         <main className="flex-1 overflow-y-auto">
-          <div className="max-w-[1440px] mx-auto p-8">
-            {activeView === "dashboard" && <DashboardOverview />}
-            {activeView === "users" && <UserManagement />}
-          </div>
+          {activeView === "dashboard" && <DashboardOverview />}
+          {activeView === "users" && <UserManagement />}
         </main>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import logo from "../assets/hain_logo.png";
+import logo from "../../assets/hain_logo.png";
 
 const LoginForm = () => {
   const [showPassword, setShowPassword] = useState(false);
@@ -13,9 +13,7 @@ const LoginForm = () => {
     <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24">
       {/*Logo*/}
       <div className="">
-        <div className="">
-
-        </div>
+        <div className=""></div>
       </div>
 
       {/* Header */}
@@ -25,7 +23,9 @@ const LoginForm = () => {
         </div>
         <div className="flex flex-col lg:items-start">
           <h1 className="text-3xl font-bold text-slate-900 mt-2">HAIN Admin</h1>
-          <p className="text-slate-500 text-sm mt-1">Recipe Community Management</p>
+          <p className="text-slate-500 text-sm mt-1">
+            Recipe Community Management
+          </p>
         </div>
       </div>
 
@@ -33,7 +33,10 @@ const LoginForm = () => {
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Email */}
         <div className="space-y-1">
-          <label className="block text-sm font-medium text-slate-700" htmlFor="email">
+          <label
+            className="block text-sm font-medium text-slate-700"
+            htmlFor="email"
+          >
             Email Address
           </label>
           <div className="relative">
@@ -57,7 +60,10 @@ const LoginForm = () => {
 
         {/* Password */}
         <div className="space-y-1">
-          <label className="block text-sm font-medium text-slate-700" htmlFor="password">
+          <label
+            className="block text-sm font-medium text-slate-700"
+            htmlFor="password"
+          >
             Password
           </label>
           <div className="relative">

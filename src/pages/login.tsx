@@ -1,6 +1,7 @@
-import LeftPanel from "../components/LeftPanel";
-import LoginForm from "../components/LoginForm";
-import Footer from "../components/Footer";
+import LeftPanel from "../components/LoginPage/LeftPanel";
+import LoginForm from "../components/LoginPage/LoginForm";
+import Footer from "../components/LoginPage/Footer";
+
 const Login = () => {
   return (
     <div className="bg-white font-sans text-slate-800 h-screen w-full overflow-hidden flex">
