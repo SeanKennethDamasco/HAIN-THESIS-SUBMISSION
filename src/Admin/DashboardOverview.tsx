@@ -1,10 +1,8 @@
 import React from "react";
 import Header from "../components/Header";
 import StatsCards from "../components/StatsCard";
-import UserGrowthChart from "../components/UserGrowthChart";
-import RecipeEngagement from "../components/RecipeEngagement";
-import RecentActivity from "../components/RecentActivities";
-import PendingRecipesTable from "../components/PendingRecipeTable";
+import UserTierChart from "../components/UserTierChart";
+import SystemStatus from "../components/SystemStatus";
 
 const DashboardOverview: React.FC = () => {
   return (
@@ -19,7 +17,7 @@ const DashboardOverview: React.FC = () => {
               Dashboard Overview
             </h1>
             <p className="text-secondary mt-1">
-              Welcome back, here's what's happening with HAIN today.
+              Key metrics and system performance metrics.
             </p>
           </div>
           <button className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-900 transition-colors shadow-lg shadow-green-900/20">
@@ -28,26 +26,18 @@ const DashboardOverview: React.FC = () => {
           </button>
         </div>
 
-        {/* Stats Row */}
+        {/* Stats Cards */}
         <StatsCards />
 
-        {/* Charts + Activity */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
-            <UserGrowthChart />
-            <RecipeEngagement />
-          </div>
-          <div className="lg:col-span-1">
-            <RecentActivity />
-          </div>
+        {/* Charts Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <UserTierChart />
+          <SystemStatus />
         </div>
 
-        {/* Pending Recipes Table */}
-        <PendingRecipesTable />
-
         {/* Footer */}
-        <footer className="mt-8 pt-8 border-t border-slate-200 text-center text-xs text-slate-400 pb-4">
-          © 2023 HAIN Platform. Admin Dashboard v1.3.
+        <footer className="mt-12 pt-8 border-t border-slate-200 text-center text-xs text-slate-400 pb-8">
+          © 2026 HAIN Platform. Admin Dashboard v0.1. All rights reserved.
         </footer>
       </div>
     </main>

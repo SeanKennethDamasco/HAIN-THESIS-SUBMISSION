@@ -1,9 +1,11 @@
 import React from "react";
-const UserManagement = () => {
+import Header from "../components/Header";
+const UserManagement: React.FC = () => {
   return (
-    <div className=" jus">
-      <p>hello world</p>
-    </div>
+    <main className="flex-1 flex flex-col h-full overflow-hidden relative">
+      <Header />
+      <h1>dito ka mag edit lorene nietes</h1>
+    </main>
   );
 };
 
