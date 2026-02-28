@@ -22,7 +22,7 @@ const StatsCards: React.FC = () => {
       </div>
 
       {/* Total Recipes */}
-      <div className="bg-card-light border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col">
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col">
         <div className="flex justify-between items-start mb-4">
           <div className="p-2 bg-white rounded-lg shadow-sm">
             <span className="material-icons text-secondary">
@@ -53,7 +53,7 @@ const StatsCards: React.FC = () => {
       </div>
 
       {/* Open Reports */}
-      <div className="bg-card-light border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4">
         <div className="p-4 bg-orange-100 rounded-full">
           <span className="material-icons text-primary-accent text-3xl">
             flag

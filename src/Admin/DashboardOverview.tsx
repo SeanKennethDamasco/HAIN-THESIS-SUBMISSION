@@ -1,12 +1,12 @@
 import React from "react";
 import Header from "../components/Header";
-import StatsCards from "../components/StatsCard";
-import UserTierChart from "../components/UserTierChart";
-import SystemStatus from "../components/SystemStatus";
+import StatsCards from "../components/DashboardOverview/StatsCard";
+import UserTierChart from "../components/DashboardOverview/UserTierChart";
+import SystemStatus from "../components/DashboardOverview/SystemStatus";
 
 const DashboardOverview: React.FC = () => {
   return (
-    <main className="flex-1 flex flex-col h-full overflow-hidden relative">
+    <main className="flex-1 flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
       <Header />
 
       <div className="flex-1 overflow-y-auto p-6 md:p-8">
