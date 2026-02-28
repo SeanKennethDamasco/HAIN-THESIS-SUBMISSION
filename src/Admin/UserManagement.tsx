@@ -1,16 +1,12 @@
 import React from "react";
 import DeletionQueue from "../components/UserManagementComp/DeletionQueue";
 import UsersTable from "../components/UserManagementComp/Userstable";
-import Header from "../components/Header";
 
 export default function UserManagement() {
   return (
     <div className="bg-[#EEF8F5] font-sans text-slate-800 h-screen flex overflow-hidden">
-
       <main className="flex-1 flex flex-col h-full overflow-hidden">
-        <Header />
-
-        <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-8">
+        <div className="flex-1  p-6 md:p-8 space-y-8">
           {/* Page Header */}
           <div className="flex justify-between items-end">
             <div>
