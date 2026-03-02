@@ -1,13 +1,6 @@
 import React from "react";
 
-type ActiveView =
-  | "dashboard"
-  | "users"
-  | "content"
-  | "mealplans"
-  | "reports"
-  | "moderation"
-  | "settings";
+type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
 
 interface SidebarProps {
   activeView: string;
@@ -21,7 +14,7 @@ const navItems = [
 const managementItems = [
   { label: "Users", icon: "people", view: "users" as ActiveView },
   {
-    label: "Recipes",
+    label: "Content Moderation",
     icon: "restaurant_menu",
     view: "content" as ActiveView,
     badge: "12",
@@ -30,7 +23,6 @@ const managementItems = [
 
 const systemItems = [
   { label: "Reports", icon: "analytics", view: "reports" as ActiveView },
-  { label: "Moderation", icon: "shield", view: "moderation" as ActiveView },
   { label: "Settings", icon: "settings", view: "settings" as ActiveView },
 ];
 
@@ -80,11 +72,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
               {item.icon}
             </span>
             {item.label}
-            {item.badge && (
-              <span className="ml-auto bg-primary-accent text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-                {item.badge}
-              </span>
-            )}
           </button>
         ))}
 
