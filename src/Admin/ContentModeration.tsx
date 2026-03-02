@@ -2,6 +2,7 @@ import React from "react";
 import Footer from "../components/Footer";
 import PostSearchBar from "../components/PostsComponents/PostSearchBard";
 import PostsNavbar from "../components/PostsComponents/PostsNavbar.tsx";
+import PostCards from "../components/PostsComponents/PostCards.tsx";
 
 const ContentModeration = () => {
   return (
@@ -21,6 +22,7 @@ const ContentModeration = () => {
           </div>
           <PostSearchBar />
           <PostsNavbar />
+          <PostCards />
         </div>
       </main>
 
