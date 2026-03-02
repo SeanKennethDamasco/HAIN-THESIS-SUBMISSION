@@ -7,7 +7,7 @@ interface HeaderProps {
 const breadcrumbs: Record<string, { segments: string[] }> = {
   dashboard: { segments: ["Admin", "Overview"] },
   users: { segments: ["Admin", "Management", "Users"] },
-  posts: { segments: ["Admin", "Management", "Recipes & Posts"] },
+  content: { segments: ["Admin", "Management", "Content Moderation"] },
   reports: { segments: ["Admin", "System", "Reports"] },
   settings: { segments: ["Admin", "System", "Settings"] },
 };
