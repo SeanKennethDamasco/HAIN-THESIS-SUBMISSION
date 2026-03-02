@@ -3,10 +3,25 @@ import Footer from "../components/Footer";
 
 const ContentModeration = () => {
   return (
-    <main className="flex-1 flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
-      This is the content moderation page.
-      <Footer />                   
-    </main>
+    <section>
+      <main className=" flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
+        <div className="flex-1 overflow-y-auto p-6 md:p-8">
+          <div className="flex justify-between items-end mb-8">
+            <div>
+              <h1 className="text-2xl font-bold text-primary">
+                Content Moderation
+              </h1>
+              <p className="text-secondary mt-1">
+                Review and manage user-generated content for compliance and
+                quality.
+              </p>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <Footer />
+    </section>
   );
 };
 
