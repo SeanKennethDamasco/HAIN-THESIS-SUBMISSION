@@ -1,86 +1,123 @@
-import {
-  LayoutDashboard,
-  Users,
-  FileText,
-  Activity,
-  BarChart3,
-  Settings,
-} from "lucide-react";
-import HainLogo from "../assets/hain_logo.png";
+import React from "react";
 
-/* =======================
-   Types
-======================= */
-type View = "dashboard" | "users" | "content" | "system" | "analytics";
+type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
 
 interface SidebarProps {
-  activeView: View;
-  onViewChange: (view: View) => void;
+  activeView: string;
+  onViewChange: (view: ActiveView) => void;
 }
 
-interface MenuItem {
-  id: View;
-  icon: React.ElementType;
-  label: string;
-}
+const navItems = [
+  { label: "Overview", icon: "dashboard", view: "dashboard" as ActiveView },
+];
 
-/* =======================
-   Component
-======================= */
-export function Sidebar({ activeView, onViewChange }: SidebarProps) {
-  const menuItems: MenuItem[] = [
-    { id: "dashboard", icon: LayoutDashboard, label: "Dashboard" },
-    { id: "users", icon: Users, label: "User Management" },
-    { id: "content", icon: FileText, label: "Content Moderation" },
-    { id: "system", icon: Activity, label: "System Health" },
-    { id: "analytics", icon: BarChart3, label: "Analytics" },
-  ];
+const managementItems = [
+  { label: "Users", icon: "people", view: "users" as ActiveView },
+  {
+    label: "Content Moderation",
+    icon: "restaurant_menu",
+    view: "content" as ActiveView,
+    badge: "12",
+  },
+];
 
+const systemItems = [
+  { label: "Reports", icon: "analytics", view: "reports" as ActiveView },
+  { label: "Settings", icon: "settings", view: "settings" as ActiveView },
+];
+
+const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
   return (
-    <aside className="w-64 bg-[#1B4332] border-r border-[#e8e2d527] flex flex-col">
-      <div className="p-6 border-b border-[#e8e2d531]">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-gradient-to-br from-[#ffffff] to-[#f15112] rounded-lg flex items-center justify-center">
-            <img src={HainLogo} alt="" />
-          </div>
-          <div>
-            <h1 className="font-bold text-[#ffffff]">HAIN</h1>
-            <p className="text-xs text-[#6B6B6B]">Admin Dashboard</p>
-          </div>
+    <aside className="w-64 bg-primary border-r border-primary/20 flex flex-col hidden md:flex h-full text-white">
+      {/* Logo */}
+      <div className="h-16 flex items-center px-6 border-b border-white/10">
+        <div className="flex items-center gap-2 text-white font-bold text-xl">
+          <span className="material-icons text-primary-accent">rice_bowl</span>
+          <span>HAIN</span>
         </div>
       </div>
 
-      <nav className="flex-1 p-4">
-        <ul className="space-y-1">
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto py-6 px-3 space-y-1">
+        {navItems.map((item) => (
+          <button
+            key={item.label}
+            onClick={() => onViewChange(item.view)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-colors ${
+              activeView === item.view
+                ? "bg-white/10 text-white"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <span className="material-icons text-xl">{item.icon}</span>
+            {item.label}
+          </button>
+        ))}
 
-            return (
-              <li key={item.id}>
-                <button
-                  onClick={() => onViewChange(item.id)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${
-                    isActive
-                      ? "bg-[#ffffff28] text-white shadow-md"
-                      : "text-[#6B6B6B] hover:bg-[#FAF7F2]"
-                  }`}
-                >
-                  <Icon size={20} />
-                  <span className="font-medium">{item.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="pt-4 px-3 text-xs font-semibold text-white/50 uppercase tracking-wider">
+          Management
+        </div>
+
+        {managementItems.map((item) => (
+          <button
+            key={item.label}
+            onClick={() => onViewChange(item.view)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
+              activeView === item.view
+                ? "bg-white/10 text-white"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <span className="material-icons text-xl group-hover:text-primary-accent transition-colors">
+              {item.icon}
+            </span>
+            {item.label}
+          </button>
+        ))}
+
+        <div className="pt-4 px-3 text-xs font-semibold text-white/50 uppercase tracking-wider">
+          System
+        </div>
+
+        {systemItems.map((item) => (
+          <button
+            key={item.label}
+            onClick={() => onViewChange(item.view)}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
+              activeView === item.view
+                ? "bg-white/10 text-white"
+                : "text-white/70 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <span className="material-icons text-xl group-hover:text-primary-accent transition-colors">
+              {item.icon}
+            </span>
+            {item.label}
+          </button>
+        ))}
       </nav>
 
-      <div className="p-4 border-t border-[#E8E2D5]">
-        <button className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-[#6B6B6B] hover:bg-[#FAF7F2] transition-all">
-          <Settings size={20} />
-          <span className="font-medium">Settings</span>
-        </button>
+      {/* Admin Profile */}
+      <div className="p-4 border-t border-white/10">
+        <div className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/10 cursor-pointer transition-colors">
+          <img
+            src="https://lh3.googleusercontent.com/aida-public/AB6AXuBFlQZ8ylBDHm6mAmZJ3FtJv9RdA_FhSUXAsmlEHdHPbFhNlTSB2CWQoOPognpQOx-S8vk-oIBsBGJ99uvNa2SFuQyQo6snvMmm0tORMQr46X2ZaBdJC5dQbIdqK5DFrBqiqKy_2_j9KUZv4IxbnIh9jGZsgVJylugoi0mBpBZJqbXeaWJGSur9KFQCi0WxkPCkehpNeqBKEt6tx4olOC1ePmmDYQ4KdwkyCrsGhtyfr1OCVCgJGgHO8SbgvizYTeGcL013uz9iSw"
+            alt="Admin Profile Picture"
+            className="w-10 h-10 rounded-full object-cover border-2 border-primary-accent/50"
+          />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-white truncate">
+              Admin User
+            </p>
+            <p className="text-xs text-white/50 truncate">admin@hain.ph</p>
+          </div>
+          <span className="material-icons text-white/50 text-sm">
+            more_vert
+          </span>
+        </div>
       </div>
     </aside>
   );
-}
+};
+
+export default Sidebar;

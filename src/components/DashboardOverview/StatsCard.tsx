@@ -1,0 +1,76 @@
+import React from "react";
+
+const StatsCards: React.FC = () => {
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      {/* Total Registered Users */}
+      <div className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group">
+        <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
+          <span className="material-icons" style={{ fontSize: "128px" }}>
+            groups
+          </span>
+        </div>
+        <div className="relative z-10">
+          <div className="p-2 bg-white/20 w-fit rounded-lg backdrop-blur-sm mb-4">
+            <span className="material-icons text-white">people_outline</span>
+          </div>
+          <h3 className="text-3xl font-bold">12,450</h3>
+          <p className="text-white/80 text-sm font-medium">
+            Total Registered Users
+          </p>
+        </div>
+      </div>
+
+      {/* Total Recipes */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col">
+        <div className="flex justify-between items-start mb-4">
+          <div className="p-2 bg-white rounded-lg shadow-sm">
+            <span className="material-icons text-secondary">
+              restaurant_menu
+            </span>
+          </div>
+          <div className="text-right">
+            <h3 className="text-2xl font-bold text-primary">4,820</h3>
+            <p className="text-secondary text-xs font-medium uppercase tracking-wider">
+              Total Recipes
+            </p>
+          </div>
+        </div>
+        <div className="mt-auto grid grid-cols-3 gap-2 border-t border-slate-200 pt-4">
+          <div className="text-center">
+            <p className="text-xs text-slate-500">Pending</p>
+            <p className="font-bold text-primary-accent">45</p>
+          </div>
+          <div className="text-center border-x border-slate-200 px-2">
+            <p className="text-xs text-slate-500">Approved</p>
+            <p className="font-bold text-primary">4,650</p>
+          </div>
+          <div className="text-center">
+            <p className="text-xs text-slate-500">Rejected</p>
+            <p className="font-bold text-red-500">125</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Open Reports */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4">
+        <div className="p-4 bg-orange-100 rounded-full">
+          <span className="material-icons text-primary-accent text-3xl">
+            flag
+          </span>
+        </div>
+        <div>
+          <h3 className="text-3xl font-bold text-primary">18</h3>
+          <p className="text-secondary text-sm font-medium">
+            Open Reports Count
+          </p>
+          <p className="text-[10px] text-primary-accent font-semibold mt-1">
+            Requires Attention
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default StatsCards;
