@@ -6,7 +6,7 @@ import Footer from "../components/Footer";
 export default function UserManagement() {
   return (
     <section>
-      <div className="bg-[#EEF8F5] font-sans text-slate-800 h-screen flex overflow-hidden">
+      <div className="bg-[#EEF8F5] font-sans text-slate-800  flex overflow-hidden">
         <main className="flex-1 flex flex-col h-full overflow-hidden">
           <div className="flex-1  p-6 md:p-8 space-y-8">
             <div className="flex justify-between items-end">
