@@ -6,7 +6,7 @@ import Footer from "../components/Footer";
 export default function UserManagement() {
   return (
     <section>
-      <div className="bg-[#EEF8F5] font-sans text-slate-800 h-screen flex overflow-hidden">
+      <div className="bg-[#EEF8F5] font-sans text-slate-800  flex overflow-hidden">
         <main className="flex-1 flex flex-col h-full overflow-hidden">
           <div className="flex-1  p-6 md:p-8 space-y-8">
             <div className="flex justify-between items-end">
@@ -32,26 +32,9 @@ export default function UserManagement() {
 
             {/* Footer */}
           </div>
-<<<<<<< HEAD
-
-          {/* Users Table */}
-          <UsersTable />
-
-          {/* Deletion Queue */}
-          <DeletionQueue />
-
-          {/* Footer */}
-          <footer className="pt-8 border-t border-slate-200 text-center text-xs text-slate-400 pb-12">
-            © 2026 HAIN Platform. Admin Dashboard v1.4.
-          </footer>
-        </div>
-      </main>
-    </div>
-=======
         </main>
       </div>
       <Footer />
     </section>
->>>>>>> 9a55c980e4febeceb4dc77e1a574aa28dc6f0e66
   );
 }
