@@ -1,12 +1,13 @@
 import React from "react";
 import Footer from "../components/Footer";
+import PostSearchBar from "../components/PostsComponents/PostSearchBard";
 
 const ContentModeration = () => {
   return (
     <section>
       <main className=" flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
         <div className="flex-1 overflow-y-auto p-6 md:p-8">
-          <div className="flex justify-between items-end mb-8">
+          <div className="flex flex-row justify-between items-end mb-8">
             <div>
               <h1 className="text-2xl font-bold text-primary">
                 Content Moderation
@@ -17,6 +18,7 @@ const ContentModeration = () => {
               </p>
             </div>
           </div>
+          <PostSearchBar />
         </div>
       </main>
 
