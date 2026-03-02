@@ -35,7 +35,7 @@ export default function UserManagement() {
 
           {/* Footer */}
           <footer className="pt-8 border-t border-slate-200 text-center text-xs text-slate-400 pb-12">
-            © 2023 HAIN Platform. Admin Dashboard v1.4.
+            © 2026 HAIN Platform. Admin Dashboard v1.4.
           </footer>
         </div>
       </main>
