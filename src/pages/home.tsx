@@ -2,7 +2,7 @@ import Sidebar from "../components/Sidebar";
 import Header from "../components/Header"; // ← add import
 import DashboardOverview from "../Admin/DashboardOverview";
 import UserManagement from "../Admin/UserManagement";
-import Posts from "../Admin/Posts";
+import ContentModeration from "../Admin/ContentModeration";
 import Reports from "../Admin/Reports";
 import Settings from "../Admin/Settings";
 import { useState, useEffect } from "react";
@@ -10,14 +10,14 @@ import { useState, useEffect } from "react";
 const pageTitles: Record<string, string> = {
   dashboard: "HAIN Admin - Overview",
   users: "HAIN Admin - Users",
-  posts: "HAIN Admin - Recipes & Posts",
+  content: "HAIN Admin - Content Moderation",
   reports: "HAIN Admin - Reports",
   settings: "HAIN Admin - Settings",
 };
 
 const home = () => {
   const [activeView, setActiveView] = useState<
-    "dashboard" | "users" | "posts" | "reports" | "settings"
+    "dashboard" | "users" | "content" | "reports" | "settings"
   >("dashboard");
 
   useEffect(() => {
@@ -32,7 +32,7 @@ const home = () => {
         <main className="flex-1 overflow-y-auto">
           {activeView === "dashboard" && <DashboardOverview />}
           {activeView === "users" && <UserManagement />}
-          {activeView === "posts" && <Posts />}
+          {activeView === "content" && <ContentModeration />}
           {activeView === "reports" && <Reports />}
           {activeView === "settings" && <Settings />}
         </main>
