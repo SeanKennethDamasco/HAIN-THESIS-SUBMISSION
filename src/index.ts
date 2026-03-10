@@ -10,7 +10,11 @@ const PORT = process.env.PORT || 3000;
 
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    origin: [
+      process.env.FRONTEND_URL || "https://hainadmin.vercel.app",
+      "http://localhost:5173",
+      "http://localhost:5174",
+    ],
   }),
 );
 app.use(express.json());
