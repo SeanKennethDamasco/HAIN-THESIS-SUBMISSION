@@ -1,5 +1,3 @@
-import React from "react";
-
 type UserStatus = "Active" | "Banned" | "Suspended";
 type UserRole = "Admin" | "User";
 
@@ -179,9 +177,7 @@ export default function UsersTable() {
 
       {/* Pagination */}
       <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500">
-          Showing 1 to 3 of 12,450 users
-        </p>
+        <p className="text-xs text-slate-500">Showing 1 to 3 of 12,450 users</p>
         <div className="flex gap-2">
           <button className="p-1 border border-slate-200 rounded bg-white text-slate-400 hover:text-[#1B4332] transition-colors">
             <span className="material-icons text-sm">chevron_left</span>
