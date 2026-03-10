@@ -1,21 +1,42 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
+import axios from "axios";
 import logo from "../../assets/hain_logo.png";
 
 const LoginForm = () => {
   const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // TODO: handle login logic
+    setError("");
+    setLoading(true);
+    try {
+      const res = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/login`,
+        {
+          email,
+          password,
+        },
+      );
+      login(res.data.token);
+      navigate("/");
+    } catch {
+      setError("Invalid email or password.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24">
-      {/*Logo*/}
-      <div className="">
-        <div className=""></div>
-      </div>
-
       {/* Header */}
       <div className="mb-10 text-center">
         <div className="mb-5 flex flex-col items-center">
@@ -53,6 +74,8 @@ const LoginForm = () => {
               required
               autoComplete="email"
               placeholder="admin@hain.ph"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               className="block w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#194132]/50 focus:border-[#194132] text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm"
             />
           </div>
@@ -80,6 +103,8 @@ const LoginForm = () => {
               required
               autoComplete="current-password"
               placeholder="••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
               className="block w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#194132]/50 focus:border-[#194132] text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm"
             />
             <button
@@ -123,13 +148,17 @@ const LoginForm = () => {
           </div>
         </div>
 
+        {/* Error message */}
+        {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+
         {/* Submit */}
         <div>
           <button
             type="submit"
-            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#194132] hover:bg-[#359A6F] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#194132] transition-all transform active:scale-[0.98]"
+            disabled={loading}
+            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#194132] hover:bg-[#359A6F] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#194132] transition-all transform active:scale-[0.98] disabled:opacity-60"
           >
-            Log In to Dashboard
+            {loading ? "Logging in..." : "Log In to Dashboard"}
           </button>
         </div>
       </form>

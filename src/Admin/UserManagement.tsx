@@ -1,4 +1,3 @@
-import React from "react";
 import DeletionQueue from "../components/UserManagementComp/DeletionQueue";
 import UsersTable from "../components/UserManagementComp/Userstable";
 import Footer from "../components/Footer";
