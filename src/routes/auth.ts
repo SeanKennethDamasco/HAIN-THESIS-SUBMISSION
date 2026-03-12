@@ -27,8 +27,22 @@ router.post("/login", async (req: Request, res: Response) => {
       return;
     }
 
+    // Update last_login
+    await pool.query("UPDATE admins SET last_login = NOW() WHERE id = $1", [
+      admin.id,
+    ]);
+
     const token = jwt.sign(
-      { id: admin.id, email: admin.email },
+      {
+        id: admin.id,
+        email: admin.email,
+        first_name: admin.first_name,
+        last_name: admin.last_name,
+        middle_name: admin.middle_name,
+        role: admin.role,
+        profile_picture: admin.profile_picture,
+        last_login: admin.last_login,
+      },
       process.env.JWT_SECRET!,
       { expiresIn: "8h" },
     );
