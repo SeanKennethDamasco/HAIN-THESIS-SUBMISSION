@@ -1,4 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  type ReactNode,
+} from "react";
+import { useNavigate } from "react-router-dom";
 
 interface AuthContextType {
   token: string | null;
@@ -21,8 +28,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return null;
   });
 
-  const login = (newToken: string, expiresIn: number = 3600) => {
-    const expiry = Date.now() + expiresIn * 1000;
+  const navigate = useNavigate();
+
+  const login = (newToken: string) => {
+    const expiry = Date.now() + 8 * 60 * 60 * 1000;
     localStorage.setItem("token", newToken);
     localStorage.setItem("token_expiry", expiry.toString());
     setToken(newToken);
@@ -30,8 +39,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = () => {
     localStorage.removeItem("token");
+    localStorage.removeItem("token_expiry");
     setToken(null);
+    navigate("/login");
   };
+
+  useEffect(() => {
+    const checkExpiry = () => {
+      const expiry = localStorage.getItem("token_expiry");
+      if (expiry && Date.now() > parseInt(expiry)) {
+        logout();
+      }
+    };
+
+    const interval = setInterval(checkExpiry, 60 * 1000);
+    checkExpiry();
+
+    return () => clearInterval(interval);
+  }, [token]);
 
   return (
     <AuthContext.Provider
