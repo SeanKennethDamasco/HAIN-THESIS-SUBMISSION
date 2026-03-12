@@ -1,5 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import ReactDOM from "react-dom";
 
 interface LogoutModalProps {
@@ -9,10 +10,12 @@ interface LogoutModalProps {
 
 const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
+  const { logout } = useAuth();
 
   const handleLogout = () => {
+    logout();
     onClose();
-    navigate("/");
+    navigate("/login");
   };
 
   return ReactDOM.createPortal(
