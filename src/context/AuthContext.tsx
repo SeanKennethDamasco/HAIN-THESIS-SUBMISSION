@@ -6,9 +6,22 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import { jwtDecode } from "jwt-decode";
+
+interface AdminData {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  middle_name?: string;
+  role: string;
+  profile_picture?: string;
+  last_login?: string;
+}
 
 interface AuthContextType {
   token: string | null;
+  admin: AdminData | null;
   login: (token: string) => void;
   logout: () => void;
   isAuthenticated: boolean;
@@ -28,6 +41,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return null;
   });
 
+  const [admin, setAdmin] = useState<AdminData | null>(() => {
+    const storedToken = localStorage.getItem("token");
+    const expiry = localStorage.getItem("token_expiry");
+    if (storedToken && expiry && Date.now() < parseInt(expiry)) {
+      return jwtDecode<AdminData>(storedToken);
+    }
+    return null;
+  });
+
   const navigate = useNavigate();
 
   const login = (newToken: string) => {
@@ -35,12 +57,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem("token", newToken);
     localStorage.setItem("token_expiry", expiry.toString());
     setToken(newToken);
+    setAdmin(jwtDecode<AdminData>(newToken));
   };
 
   const logout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("token_expiry");
     setToken(null);
+    setAdmin(null);
     navigate("/login");
   };
 
@@ -60,7 +84,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <AuthContext.Provider
-      value={{ token, login, logout, isAuthenticated: !!token }}
+      value={{ token, admin, login, logout, isAuthenticated: !!token }}
     >
       {children}
     </AuthContext.Provider>

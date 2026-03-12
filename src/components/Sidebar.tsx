@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import LogoutModal from "./LogoutModal";
+import { useAuth } from "../context/AuthContext";
 
 type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
 
@@ -29,6 +30,11 @@ const systemItems = [
 
 const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const { admin } = useAuth();
+
+  const fullName = admin
+    ? `${admin.last_name}, ${admin.first_name}${admin.middle_name ? " " + admin.middle_name[0] + "." : ""}`
+    : "Admin User";
 
   return (
     <>
@@ -109,16 +115,24 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
             onClick={() => setShowLogoutModal(true)}
             className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/10 cursor-pointer transition-colors"
           >
-            <img
-              src="https://lh3.googleusercontent.com/aida-public/AB6AXuBFlQZ8ylBDHm6mAmZJ3FtJv9RdA_FhSUXAsmlEHdHPbFhNlTSB2CWQoOPognpQOx-S8vk-oIBsBGJ99uvNa2SFuQyQo6snvMmm0tORMQr46X2ZaBdJC5dQbIdqK5DFrBqiqKy_2_j9KUZv4IxbnIh9jGZsgVJylugoi0mBpBZJqbXeaWJGSur9KFQCi0WxkPCkehpNeqBKEt6tx4olOC1ePmmDYQ4KdwkyCrsGhtyfr1OCVCgJGgHO8SbgvizYTeGcL013uz9iSw"
-              alt="Admin Profile Picture"
-              className="w-10 h-10 rounded-full object-cover border-2 border-primary-accent/50"
-            />
+            {admin?.profile_picture ? (
+              <img
+                src={admin.profile_picture}
+                alt="Admin Profile Picture"
+                className="w-10 h-10 rounded-full object-cover border-2 border-primary-accent/50"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center border-2 border-primary-accent/50">
+                <span className="material-icons text-white text-xl">
+                  person
+                </span>
+              </div>
+            )}
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-white truncate">
-                Admin User
+                {fullName}
               </p>
-              <p className="text-xs text-white/50 truncate">admin@hain.ph</p>
+              <p className="text-xs text-white/50 truncate">{admin?.email}</p>
             </div>
             <span className="material-icons text-white/50 text-sm">
               more_vert
