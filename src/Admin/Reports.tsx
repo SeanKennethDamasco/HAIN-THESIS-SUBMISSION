@@ -1,19 +1,38 @@
+import { useState } from "react";
 import Footer from "../components/Footer";
+import PostReports from "../components/ReportComponents/PostReports";
+import RecipeReports from "../components/ReportComponents/RecipeReports";
+import CommentReports from "../components/ReportComponents/CommentReports";
+import UserReports from "../components/ReportComponents/UserReports";
+import ReportsNavbar from "../components/ReportComponents/ReportsNavbar";
+
+type ReportView = "posts" | "recipes" | "comments" | "users";
 
 const Reports = () => {
+  const [activeView, setActiveView] = useState<ReportView>("posts");
+
   return (
     <section>
-      <main className=" flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
+      <main className="flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
         <div className="flex-1 overflow-y-auto p-6 md:p-8">
-          <div className="flex justify-between items-end mb-8">
+          <div className="flex flex-row justify-between items-end mb-8">
             <div>
-              <h1 className="text-2xl font-bold text-primary">Reports</h1>
+              <h1 className="text-2xl font-bold text-primary">
+                System Reports
+              </h1>
               <p className="text-secondary mt-1">
-                Generate and export detailed reports on user activity, system
-                performance.
+                Manage and moderate user-reported content across the HAIN
+                platform.
               </p>
             </div>
           </div>
+
+          <ReportsNavbar activeView={activeView} onViewChange={setActiveView} />
+
+          {activeView === "posts" && <PostReports />}
+          {activeView === "recipes" && <RecipeReports />}
+          {activeView === "comments" && <CommentReports />}
+          {activeView === "users" && <UserReports />}
         </div>
       </main>
 
