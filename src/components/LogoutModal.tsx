@@ -46,7 +46,6 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
               <span className="material-icons text-slate-400">close</span>
             </button>
 
-            {/* Avatar */}
             <div className="relative w-24 h-24 mx-auto mb-5">
               {admin?.profile_picture ? (
                 <img
@@ -64,11 +63,9 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
               <div className="absolute bottom-1 right-1 bg-green-500 w-5 h-5 rounded-full border-4 border-white"></div>
             </div>
 
-            {/* Name & Email */}
             <h2 className="text-xl font-bold text-primary mb-1">{fullName}</h2>
             <p className="text-slate-400 text-sm mb-8">{admin?.email}</p>
 
-            {/* Buttons */}
             <div className="flex flex-col gap-3">
               <button
                 onClick={handleLogout}
