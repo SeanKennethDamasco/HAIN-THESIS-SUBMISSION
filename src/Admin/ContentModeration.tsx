@@ -3,7 +3,6 @@
   import PostSearchBar from "../components/PostsComponents/PostSearchBard";
   import PostsNavbar from "../components/PostsComponents/PostsNavbar.tsx";
   import PostCards from "../components/PostsComponents/PostCards.tsx";
-  import PostModal from "../components/ContentModeration/PostModal.tsx";
 
   const ContentModeration = () => {
     const [isModalOpen, setIsModalOpen] = useState(false); 
@@ -25,7 +24,6 @@
             <PostSearchBar />
             <PostsNavbar />
             <PostCards onCardClick={() => setIsModalOpen(true)}/>
-            <PostModal isOpen = {isModalOpen} onClose= {() => setIsModalOpen(false)}/>
           </div>
         </main>
 

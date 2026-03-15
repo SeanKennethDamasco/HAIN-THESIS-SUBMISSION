@@ -1,6 +1,7 @@
 import DeletionQueue from "../components/UserManagementComp/DeletionQueue";
 import UsersTable from "../components/UserManagementComp/Userstable";
 import Footer from "../components/Footer";
+import hainLogo from "../assets/HAINLOGOHAIN.png"
 
 export default function UserManagement() {
   return (

@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import LogoutModal from "./LogoutModal";
 import { useAuth } from "../context/AuthContext";
+import hainLogo from "../assets/HAINLOGOHAIN.png"
+
 
 type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
 
@@ -38,15 +40,15 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
 
   return (
     <>
-      <aside className="w-64 bg-primary border-r border-primary/20 flex flex-col hidden md:flex h-full text-white">
+      <aside className="w-64 bg-primary border-r border-primary/20 flex flex-col md:flex h-full text-white">
         {/* Logo */}
-        <div className="h-16 flex items-center px-6 border-b border-white/10">
-          <div className="flex items-center gap-2 text-white font-bold text-xl">
-            <span className="material-icons text-primary-accent">
-              rice_bowl
-            </span>
-            <span>HAIN</span>
-          </div>
+        <div className="h-16 flex items-center gap-3 text-white font-bold text-xl px-6 border-b border-white/10">
+          <img 
+            src={hainLogo} 
+            alt="HAIN Logo" 
+            className="h-10 w-auto object-contain"
+          />
+          <span>HAIN</span>
         </div>
 
         {/* Navigation */}
