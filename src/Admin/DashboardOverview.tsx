@@ -2,6 +2,7 @@ import React from "react";
 import StatsCards from "../components/DashboardOverview/StatsCard";
 import UserTierChart from "../components/DashboardOverview/UserTierChart";
 import SystemStatus from "../components/DashboardOverview/SystemStatus";
+import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
 
 const DashboardOverview: React.FC = () => {
@@ -26,10 +27,11 @@ const DashboardOverview: React.FC = () => {
 
           <StatsCards />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-2 gap-6">
             <UserTierChart />
             <SystemStatus />
           </div>
+          <ActiveUserTrend />
         </div>
       </main>
       <Footer />

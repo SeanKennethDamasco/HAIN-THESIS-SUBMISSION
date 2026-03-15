@@ -9,9 +9,9 @@ const PostSearchBar: React.FC = () => {
 
   return (
     <div
-      className="w-full bg-white p-4 rounded-xl shadow-md 
-                    flex flex-col md:flex-row 
-                    md:items-center md:justify-between gap-4"
+      className="w-full bg-white p-4 rounded-xl shadow-md mb-4
+                flex flex-col md:flex-row 
+                md:items-center md:justify-between gap-4"
     >
       <div className="w-full md:w-1/2">
         <div className="relative w-full">
