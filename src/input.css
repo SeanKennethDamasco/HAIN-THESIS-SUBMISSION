@@ -8,7 +8,9 @@
   --color-background-dark: #11261f;
   --color-card-light: #eef8f5;
   --color-sage: #8da399;
-  --color-amber: #f59e0b;
+  --color-amber-hain: #f59e0b;
+  --color-red-muted: #e57373;
+  --color-red-solid: #e14b38;
 
   --font-family-display: "Inter", sans-serif;
 }
