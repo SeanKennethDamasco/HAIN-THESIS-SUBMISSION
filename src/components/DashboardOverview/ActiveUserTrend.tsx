@@ -71,7 +71,7 @@ const ActiveUserTrend = () => {
   const progressPct = Math.min((totalUsers / target) * 100, 100);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 col-span-1 lg:col-span-2">
+    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 col-span-1 lg:col-span-2 mt-8">
       {/* Header */}
       <div className="flex items-start justify-between mb-6">
         <div>
@@ -106,9 +106,9 @@ const ActiveUserTrend = () => {
       </div>
 
       {/* Body */}
-      <div className="flex gap-6">
+      <div className="flex gap-6  mt-5">
         {/* Left Stats */}
-        <div className="flex flex-col justify-between min-w-[160px]">
+        <div className="flex flex-col justify-between min-w-[160px] mt-5">
           {/* Monthly Active Users */}
           <div className="bg-slate-50 rounded-xl p-4 mb-4">
             <p className="text-xs text-slate-400 mb-1">Monthly Active Users</p>
