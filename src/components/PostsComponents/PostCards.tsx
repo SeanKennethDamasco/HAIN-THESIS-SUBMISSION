@@ -4,7 +4,7 @@ import adobongPushit from "../../assets/Recipes/adobongpushit.jpg";
 import georgeRussell from "../../assets/ProfilePictures/GeorgeRussell.jpg";
 import longganisanghubad from "../../assets/Recipes/longganisanghubad.jpg";
 
-const PostCards: React.FC = () => {
+const PostCards: React.FC<{ onCardClick: () => void }> = ({ onCardClick }) =>{
   const posts = [
     {
       id: 1,
@@ -43,7 +43,7 @@ const PostCards: React.FC = () => {
                 src={post.avatar}
                 alt={`${post.user} Avatar`}
                 className="w-14 h-14 rounded-full object-cover shadow-sm"
-              />
+              /> 
               <div>
                 <h3 className="text-xl font-bold text-primary">{post.user}</h3>
                 <time className="text-xs text-gray-500">{post.time}</time>
@@ -67,12 +67,18 @@ const PostCards: React.FC = () => {
             </p>
           </div>
 
-          <figure className="relative bg-gray-100">
-            <img
-              src={post.recipeImage}
-              alt={post.recipeTitle}
-              className="w-full h-80 object-cover object-center"
-            />
+          <figure
+          className="relative bg-gray-100 cursor-pointer"
+          onClick={() => {
+            console.log("figure clicked!")
+            onCardClick()
+          }}
+          >
+          <img
+            src={post.recipeImage}
+            alt={post.recipeTitle}
+            className="w-full h-80 object-cover object-center"
+          />
           </figure>
 
           <footer className="p-4 flex gap-3 bg-white">
