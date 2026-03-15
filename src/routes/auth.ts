@@ -32,6 +32,12 @@ router.post("/login", async (req: Request, res: Response) => {
       admin.id,
     ]);
 
+    // I-fetch ang updated last_login
+    const updated = await pool.query(
+      "SELECT last_login FROM admins WHERE id = $1",
+      [admin.id],
+    );
+
     const token = jwt.sign(
       {
         id: admin.id,
@@ -41,7 +47,7 @@ router.post("/login", async (req: Request, res: Response) => {
         middle_name: admin.middle_name,
         role: admin.role,
         profile_picture: admin.profile_picture,
-        last_login: admin.last_login,
+        last_login: updated.rows[0].last_login,
       },
       process.env.JWT_SECRET!,
       { expiresIn: "8h" },
