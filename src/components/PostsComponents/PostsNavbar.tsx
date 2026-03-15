@@ -1,24 +1,40 @@
 import React from "react";
 
-const PostsNavbar: React.FC = () => {
+type PostView = "pending" | "accepted" | "rejected";
+
+const tabs: { label: string; view: PostView }[] = [
+  { label: "Pending Approval (12)", view: "pending" },
+  { label: "Accepted", view: "accepted" },
+  { label: "Rejected", view: "rejected" },
+];
+
+interface PostsNavbarProps {
+  activeView: PostView;
+  onViewChange: (view: PostView) => void;
+}
+
+const PostsNavbar: React.FC<PostsNavbarProps> = ({
+  activeView,
+  onViewChange,
+}) => {
   return (
-    <div>
-      <nav className="mt-4 w-full bg-[#EEF8F5] px-6 pt-4 flex items-center justify-between">
-        <ul className="flex space-x-6">
-          <li className="text-gray-700 hover:text-[#1B4332] hover:font-bold cursor-pointer">
-            Pending Approval (12)
-          </li>
-          <li className="text-gray-700 hover:text-[#1B4332] hover:font-bold cursor-pointer">
-            Accepted
-          </li>
-          <li className="text-gray-700 hover:text-[#1B4332] hover:font-bold cursor-pointer">
-            Rejected
-          </li>
-        </ul>
-      </nav>
-      <hr className="border-gray-300 my-4" />
+    <div className="flex border-b border-slate-200 mb-6 overflow-x-auto">
+      {tabs.map((tab) => (
+        <button
+          key={tab.view}
+          onClick={() => onViewChange(tab.view)}
+          className={`px-6 py-3 text-[14px] whitespace-nowrap transition-colors ${
+            activeView === tab.view
+              ? "font-bold border-b-2 border-primary text-primary"
+              : "font-bold text-slate-500 hover:text-primary"
+          }`}
+        >
+          {tab.label}
+        </button>
+      ))}
     </div>
   );
 };
 
 export default PostsNavbar;
+export type { PostView };
