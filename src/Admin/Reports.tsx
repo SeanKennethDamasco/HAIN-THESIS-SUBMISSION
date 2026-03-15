@@ -8,8 +8,17 @@ import ReportsNavbar from "../components/ReportComponents/ReportsNavbar";
 
 type ReportView = "posts" | "recipes" | "comments" | "users";
 
-const Reports = () => {
+interface ReportsProps {
+  onSubViewChange?: (view: string) => void;
+}
+
+const Reports = ({ onSubViewChange }: ReportsProps) => {
   const [activeView, setActiveView] = useState<ReportView>("posts");
+
+  const handleViewChange = (view: ReportView) => {
+    setActiveView(view);
+    onSubViewChange?.(view);
+  }
 
   return (
     <section>
@@ -21,13 +30,12 @@ const Reports = () => {
                 System Reports
               </h1>
               <p className="text-secondary mt-1">
-                Manage and moderate user-reported content across the HAIN
-                platform.
+                Manage and moderate user-reported content across the HAIN platform.
               </p>
             </div>
           </div>
 
-          <ReportsNavbar activeView={activeView} onViewChange={setActiveView} />
+          <ReportsNavbar activeView={activeView} onViewChange={handleViewChange} />
 
           {activeView === "posts" && <PostReports />}
           {activeView === "recipes" && <RecipeReports />}

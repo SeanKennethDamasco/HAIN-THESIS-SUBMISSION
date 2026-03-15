@@ -1,11 +1,9 @@
 import React from "react";
-import NotificationModal from "./notificationModal";
-import { useState } from "react";
 import hainLogo from "../assets/HAINLOGOHAIN.png"
-
 
 interface HeaderProps {
   activeView: string;
+  subView?: string;
   onBellClick?: () => void;
 }
 
@@ -18,8 +16,16 @@ const breadcrumbs: Record<string, { segments: string[] }> = {
   notifications: { segments: ["Admin", "System", "Notifications"] },
 };
 
-const Header: React.FC<HeaderProps> = ({ activeView, onBellClick }) => {
+const subViewLabels: Record<string, string> = {
+  posts: "Post Reports",
+  recipes: "Recipe Reports",
+  comments: "Comment Reports",
+  users: "User Reports",
+};
+
+const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => {
   const { segments } = breadcrumbs[activeView] ?? { segments: ["Admin"] };
+  const allSegments = subView ? [...segments, subViewLabels[subView]] : segments;
 
   return (
     <section className="relative">
@@ -29,9 +35,9 @@ const Header: React.FC<HeaderProps> = ({ activeView, onBellClick }) => {
             <span className="material-icons">menu</span>
           </button>
           <nav className="hidden sm:flex text-sm font-medium text-slate-500 items-center">
-            {segments.map((segment, index) => (
+            {allSegments.map((segment, index) => (
               <span key={index} className="flex items-center">
-                {index < segments.length - 1 ? (
+                {index < allSegments.length - 1 ? (
                   <>
                     <span className="hover:text-slate-800 cursor-pointer">{segment}</span>
                     <span className="mx-2 text-slate-400">/</span>

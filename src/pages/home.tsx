@@ -22,6 +22,7 @@ const pageTitles: Record<string, string> = {
 
 const home = () => {
   const [activeView, setActiveView] = useState<ActiveView>("dashboard");
+  const [subView, setSubView] = useState("")
   const [notifModal, setNotifModal] = useState(false)
 
   useEffect(() => {
@@ -30,6 +31,7 @@ const home = () => {
 
   const handleViewChange = (view: string) => {
     setNotifModal(false)
+    setSubView("")
     setActiveView(view as ActiveView)
   }
 
@@ -39,13 +41,14 @@ const home = () => {
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header
           activeView={activeView}
+          subView={subView}
           onBellClick={() => setNotifModal((prev) => !prev)}
         />
         <main className="flex-1 overflow-y-auto">
           {activeView === "dashboard" && <DashboardOverview />}
           {activeView === "users" && <UserManagement />}
           {activeView === "content" && <ContentModeration />}
-          {activeView === "reports" && <Reports />}
+          {activeView === "reports" && <Reports onSubViewChange={setSubView} />}
           {activeView === "settings" && <Settings />}
           {activeView === "notifications" && <Notifications />}
         </main>
