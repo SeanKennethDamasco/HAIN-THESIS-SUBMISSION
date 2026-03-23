@@ -75,4 +75,30 @@ router.get("/user-tiers", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get("/system", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const dbStart = Date.now();
+    await pool.query("SELECT 1");
+    const dbResponseTime = Date.now() - dbStart;
+
+    res.json({
+      api: { status: "online" },
+      database: {
+        status: "online",
+        responseTime: dbResponseTime,
+      },
+      activeErrors: 0,
+      lastBackup: null,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({
+      api: { status: "online" },
+      database: { status: "offline", responseTime: null },
+      activeErrors: 1,
+      lastBackup: null,
+    });
+  }
+});
+
 export default router;
