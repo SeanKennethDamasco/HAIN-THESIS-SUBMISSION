@@ -29,4 +29,25 @@ router.get("/recipes", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get("/reports", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const total = await pool.query("SELECT COUNT(*) FROM reports");
+    const open = await pool.query(
+      "SELECT COUNT(*) FROM reports WHERE status = 'open'",
+    );
+    const resolved = await pool.query(
+      "SELECT COUNT(*) FROM reports WHERE status = 'resolved'",
+    );
+
+    res.json({
+      total: parseInt(total.rows[0].count),
+      open: parseInt(open.rows[0].count),
+      resolved: parseInt(resolved.rows[0].count),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 export default router;
