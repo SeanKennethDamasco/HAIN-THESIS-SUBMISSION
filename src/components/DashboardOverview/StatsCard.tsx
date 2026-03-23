@@ -1,9 +1,39 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import axios from "axios";
+import { useAuth } from "../../context/AuthContext";
 
 const StatsCards: React.FC = () => {
+  const { token } = useAuth();
+  const [totalUsers, setTotalUsers] = useState<number | null>(null);
+  const [totalRecipes, setTotalRecipes] = useState<number | null>(null);
+  const [totalReports, setTotalReports] = useState<number | null>(null);
+
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const [usersRes, recipesRes, reportsRes] = await Promise.all([
+          axios.get(`${import.meta.env.VITE_API_URL}/api/stats/users`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          axios.get(`${import.meta.env.VITE_API_URL}/api/stats/recipes`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          axios.get(`${import.meta.env.VITE_API_URL}/api/stats/reports`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+        setTotalUsers(usersRes.data.total);
+        setTotalRecipes(recipesRes.data.total);
+        setTotalReports(reportsRes.data.total);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    fetchStats();
+  }, [token]);
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-      {/* Total Registered Users */}
       <div className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group">
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
           <span className="material-icons" style={{ fontSize: "128px" }}>
@@ -14,14 +44,15 @@ const StatsCards: React.FC = () => {
           <div className="p-2 bg-white/20 w-fit rounded-lg backdrop-blur-sm mb-4">
             <span className="material-icons text-white">people_outline</span>
           </div>
-          <h3 className="text-3xl font-bold">12,450</h3>
+          <h3 className="text-3xl font-bold">
+            {totalUsers !== null ? totalUsers.toLocaleString() : "—"}
+          </h3>
           <p className="text-white/80 text-sm font-medium">
             Total Registered Users
           </p>
         </div>
       </div>
 
-      {/* Total Recipes */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col">
         <div className="flex justify-between items-start mb-4">
           <div className="p-2 bg-white rounded-lg shadow-sm">
@@ -30,7 +61,9 @@ const StatsCards: React.FC = () => {
             </span>
           </div>
           <div className="text-right">
-            <h3 className="text-2xl font-bold text-primary">4,820</h3>
+            <h3 className="text-2xl font-bold text-primary">
+              {totalRecipes !== null ? totalRecipes.toLocaleString() : "—"}
+            </h3>
             <p className="text-secondary text-xs font-medium uppercase tracking-wider">
               Total Recipes
             </p>
@@ -43,7 +76,9 @@ const StatsCards: React.FC = () => {
           </div>
           <div className="text-center border-x border-slate-200 px-2">
             <p className="text-xs text-slate-500">Approved</p>
-            <p className="font-bold text-primary">4,650</p>
+            <p className="font-bold text-primary">
+              {totalRecipes !== null ? totalRecipes.toLocaleString() : "—"}
+            </p>
           </div>
           <div className="text-center">
             <p className="text-xs text-slate-500">Rejected</p>
@@ -52,7 +87,6 @@ const StatsCards: React.FC = () => {
         </div>
       </div>
 
-      {/* Open Reports */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4">
         <div className="p-4 bg-orange-100 rounded-full">
           <span className="material-icons text-primary-accent text-3xl">
@@ -60,7 +94,9 @@ const StatsCards: React.FC = () => {
           </span>
         </div>
         <div>
-          <h3 className="text-3xl font-bold text-primary">18</h3>
+          <h3 className="text-3xl font-bold text-primary">
+            {totalReports !== null ? totalReports.toLocaleString() : "—"}
+          </h3>
           <p className="text-secondary text-sm font-medium">
             Open Reports Count
           </p>
