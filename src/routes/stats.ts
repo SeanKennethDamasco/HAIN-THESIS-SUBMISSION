@@ -16,4 +16,17 @@ router.get("/users", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get("/recipes", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const total = await pool.query("SELECT COUNT(*) FROM recipes");
+
+    res.json({
+      total: parseInt(total.rows[0].count),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 export default router;
