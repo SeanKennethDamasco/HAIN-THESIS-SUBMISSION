@@ -101,4 +101,57 @@ router.get("/system", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get(
+  "/active-users",
+  verifyToken,
+  async (req: Request, res: Response) => {
+    try {
+      const { range = "28" } = req.query;
+
+      const result = await pool.query(`
+      SELECT DATE(last_login_at) as date, COUNT(*) as count
+      FROM users
+      WHERE last_login_at IS NOT NULL
+      AND last_login_at >= NOW() - INTERVAL '${range} days'
+      GROUP BY DATE(last_login_at)
+      ORDER BY DATE(last_login_at) ASC
+    `);
+
+      const avgDaily =
+        result.rows.length > 0
+          ? Math.round(
+              result.rows.reduce(
+                (sum: number, row: any) => sum + parseInt(row.count),
+                0,
+              ) / result.rows.length,
+            )
+          : 0;
+
+      const peakDaily =
+        result.rows.length > 0
+          ? Math.max(...result.rows.map((row: any) => parseInt(row.count)))
+          : 0;
+
+      res.json({
+        data: result.rows.map((row: any) => ({
+          date: new Date(row.date).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          }),
+          users: parseInt(row.count),
+        })),
+        avgDaily,
+        peakDaily,
+        total: result.rows.reduce(
+          (sum: number, row: any) => sum + parseInt(row.count),
+          0,
+        ),
+      });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ message: "Server error" });
+    }
+  },
+);
+
 export default router;
