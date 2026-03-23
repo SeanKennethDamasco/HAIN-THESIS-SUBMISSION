@@ -1,0 +1,19 @@
+import { Router, Request, Response } from "express";
+import pool from "../db/neon";
+import { verifyToken } from "../middleware/verifyToken";
+
+const router = Router();
+
+router.get("/users", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const result = await pool.query(
+      "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL",
+    );
+    res.json({ total: parseInt(result.rows[0].count) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+export default router;
