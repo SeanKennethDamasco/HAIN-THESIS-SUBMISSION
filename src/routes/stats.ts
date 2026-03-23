@@ -50,4 +50,29 @@ router.get("/reports", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get("/user-tiers", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      SELECT subscription_tier, COUNT(*) 
+      FROM users 
+      WHERE deleted_at IS NULL
+      GROUP BY subscription_tier
+    `);
+
+    const tiers = result.rows.reduce((acc: Record<string, number>, row) => {
+      acc[row.subscription_tier] = parseInt(row.count);
+      return acc;
+    }, {});
+
+    res.json({
+      free: tiers["free"] || 0,
+      premium: tiers["premium"] || 0,
+      total: Object.values(tiers).reduce((a, b) => a + b, 0),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 export default router;
