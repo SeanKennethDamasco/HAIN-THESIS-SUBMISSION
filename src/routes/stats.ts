@@ -109,44 +109,49 @@ router.get(
       const { range = "28" } = req.query;
 
       const result = await pool.query(`
-    SELECT DATE(last_login_at AT TIME ZONE 'Asia/Manila') as date, 
-            COUNT(DISTINCT user_id) as count
-    FROM users
-    WHERE last_login_at IS NOT NULL
-    AND last_login_at >= NOW() - INTERVAL '${range} days'
-    GROUP BY DATE(last_login_at AT TIME ZONE 'Asia/Manila')
-    ORDER BY DATE(last_login_at AT TIME ZONE 'Asia/Manila') ASC
+      SELECT DATE(last_login_at AT TIME ZONE 'Asia/Manila') as date, 
+             COUNT(DISTINCT user_id) as count
+      FROM users
+      WHERE last_login_at IS NOT NULL
+      AND last_login_at >= NOW() - INTERVAL '${range} days'
+      GROUP BY DATE(last_login_at AT TIME ZONE 'Asia/Manila')
+      ORDER BY DATE(last_login_at AT TIME ZONE 'Asia/Manila') ASC
     `);
 
-      const avgDaily =
-        result.rows.length > 0
-          ? Math.round(
-              result.rows.reduce(
-                (sum: number, row: any) => sum + parseInt(row.count),
-                0,
-              ) / result.rows.length,
-            )
-          : 0;
+      const days = parseInt(range as string);
+      const allDates: { date: string; users: number }[] = [];
 
-      const peakDaily =
-        result.rows.length > 0
-          ? Math.max(...result.rows.map((row: any) => parseInt(row.count)))
-          : 0;
+      for (let i = days; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const dateStr = d.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        });
+        const isoDate = d.toISOString().split("T")[0];
+
+        const found = result.rows.find((row: any) => {
+          const rowDate = new Date(row.date).toISOString().split("T")[0];
+          return rowDate === isoDate;
+        });
+
+        allDates.push({
+          date: dateStr,
+          users: found ? parseInt(found.count) : 0,
+        });
+      }
+
+      const avgDaily = Math.round(
+        allDates.reduce((sum, d) => sum + d.users, 0) / allDates.length,
+      );
+
+      const peakDaily = Math.max(...allDates.map((d) => d.users));
 
       res.json({
-        data: result.rows.map((row: any) => ({
-          date: new Date(row.date).toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-          }),
-          users: parseInt(row.count),
-        })),
+        data: allDates,
         avgDaily,
         peakDaily,
-        total: result.rows.reduce(
-          (sum: number, row: any) => sum + parseInt(row.count),
-          0,
-        ),
+        total: allDates.reduce((sum, d) => sum + d.users, 0),
       });
     } catch (err) {
       console.error(err);
