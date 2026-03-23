@@ -1,6 +1,33 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import axios from "axios";
+import { useAuth } from "../../context/AuthContext";
+
+interface SystemData {
+  api: { status: string };
+  database: { status: string; responseTime: number | null };
+  activeErrors: number;
+  lastBackup: string | null;
+}
 
 const SystemStatus: React.FC = () => {
+  const { token } = useAuth();
+  const [system, setSystem] = useState<SystemData | null>(null);
+
+  useEffect(() => {
+    const fetchSystem = async () => {
+      try {
+        const res = await axios.get(
+          `${import.meta.env.VITE_API_URL}/api/stats/system`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        setSystem(res.data);
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    fetchSystem();
+  }, [token]);
+
   return (
     <div className="bg-white rounded-xl p-8 border border-slate-200 shadow-sm flex flex-col h-full">
       <div className="flex justify-between items-center mb-8">
@@ -13,23 +40,26 @@ const SystemStatus: React.FC = () => {
 
       <div className="flex-1 flex flex-col justify-between">
         <div className="space-y-4 flex-1 flex flex-col justify-center">
-          {/* API Status */}
           <div className="flex items-center justify-between p-4 bg-background-light rounded-lg">
             <div className="flex items-center gap-4">
               <span className="material-icons text-secondary">cloud_queue</span>
               <div>
                 <p className="text-sm font-bold text-primary">
-                  API Status: Online
+                  API Status:{" "}
+                  {system?.api.status === "online" ? "Online" : "Offline"}
                 </p>
                 <p className="text-xs text-slate-500">
                   Service Connectivity: Success
                 </p>
               </div>
             </div>
-            <span className="material-icons text-green-500">check_circle</span>
+            <span
+              className={`material-icons ${system?.api.status === "online" ? "text-green-500" : "text-red-500"}`}
+            >
+              {system?.api.status === "online" ? "check_circle" : "cancel"}
+            </span>
           </div>
 
-          {/* Database */}
           <div className="flex items-center justify-between p-4 bg-background-light rounded-lg">
             <div className="flex items-center gap-4">
               <span className="material-icons text-secondary">storage</span>
@@ -38,32 +68,45 @@ const SystemStatus: React.FC = () => {
                   Database Cluster
                 </p>
                 <p className="text-xs text-slate-500">
-                  Database Response Time: 32ms
+                  Database Response Time: {system?.database.responseTime ?? "—"}
+                  ms
                 </p>
               </div>
             </div>
-            <span className="material-icons text-green-500">check_circle</span>
+            <span
+              className={`material-icons ${system?.database.status === "online" ? "text-green-500" : "text-red-500"}`}
+            >
+              {system?.database.status === "online" ? "check_circle" : "cancel"}
+            </span>
           </div>
 
-          {/* Active Errors */}
           <div className="flex items-center justify-between p-4 bg-background-light rounded-lg">
             <div className="flex items-center gap-4">
-              <span className="material-icons text-red-500">error_outline</span>
+              <span
+                className={`material-icons ${(system?.activeErrors ?? 0 > 0) ? "text-red-500" : "text-green-500"}`}
+              >
+                {(system?.activeErrors ?? 0 > 0)
+                  ? "error_outline"
+                  : "check_circle"}
+              </span>
               <div>
                 <p className="text-sm font-bold text-primary">
-                  Active Errors (Last 24h): 2
+                  Active Errors (Last 24h): {system?.activeErrors ?? 0}
                 </p>
                 <p className="text-xs text-slate-500">Critical Alerts: None</p>
               </div>
             </div>
-            <span className="material-icons text-orange-500">warning</span>
+            <span
+              className={`material-icons ${(system?.activeErrors ?? 0 > 0) ? "text-orange-500" : "text-green-500"}`}
+            >
+              {(system?.activeErrors ?? 0 > 0) ? "warning" : "check_circle"}
+            </span>
           </div>
         </div>
 
-        {/* Last Backup */}
         <div className="mt-8 p-4 border border-dashed border-slate-200 rounded-lg text-center bg-slate-50">
           <p className="text-xs text-slate-500 font-medium">
-            Last Backup: Feb 26, 2026
+            Last Backup: {system?.lastBackup ?? "N/A"}
           </p>
         </div>
       </div>
