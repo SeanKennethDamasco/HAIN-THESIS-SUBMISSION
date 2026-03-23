@@ -109,12 +109,13 @@ router.get(
       const { range = "28" } = req.query;
 
       const result = await pool.query(`
-      SELECT DATE(last_login_at) as date, COUNT(*) as count
-      FROM users
-      WHERE last_login_at IS NOT NULL
-      AND last_login_at >= NOW() - INTERVAL '${range} days'
-      GROUP BY DATE(last_login_at)
-      ORDER BY DATE(last_login_at) ASC
+    SELECT DATE(last_login_at AT TIME ZONE 'Asia/Manila') as date, 
+            COUNT(DISTINCT user_id) as count
+    FROM users
+    WHERE last_login_at IS NOT NULL
+    AND last_login_at >= NOW() - INTERVAL '${range} days'
+    GROUP BY DATE(last_login_at AT TIME ZONE 'Asia/Manila')
+    ORDER BY DATE(last_login_at AT TIME ZONE 'Asia/Manila') ASC
     `);
 
       const avgDaily =
