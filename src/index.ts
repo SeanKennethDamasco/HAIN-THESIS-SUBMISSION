@@ -6,8 +6,6 @@ import statsRoutes from "./routes/stats";
 
 dotenv.config();
 
-app.use("/api/stats", statsRoutes);
-
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -23,6 +21,7 @@ app.use(
 app.use(express.json());
 
 app.use("/api", authRoutes);
+app.use("/api/stats", statsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });
