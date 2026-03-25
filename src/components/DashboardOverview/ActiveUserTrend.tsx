@@ -51,8 +51,7 @@ const ActiveUserTrend = () => {
   }, [token, activeRange]);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 col-span-1 lg:col-span-2">
-      {/* Header */}
+    <div className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm p-6 col-span-1 lg:col-span-2">
       <div className="flex items-start justify-between mb-6">
         <div>
           <h2 className="text-base font-bold text-slate-800">
@@ -62,7 +61,6 @@ const ActiveUserTrend = () => {
             Monitor engagement growth over time.
           </p>
         </div>
-        {/* Range Buttons */}
         <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1">
           {(["7 Days", "28 Days", "60 Days"] as Range[]).map((range) => (
             <button
@@ -83,9 +81,7 @@ const ActiveUserTrend = () => {
         </div>
       </div>
 
-      {/* Body */}
       <div className="flex gap-6">
-        {/* Left Stats */}
         <div className="flex flex-col justify-between min-w-[160px]">
           <div className="bg-slate-50 rounded-xl p-4 mb-4">
             <p className="text-xs text-slate-400 mb-1">Active Users</p>
@@ -112,7 +108,6 @@ const ActiveUserTrend = () => {
           </div>
         </div>
 
-        {/* Chart */}
         <div className="flex-1 h-[220px]">
           {trend.data.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-400 text-sm">

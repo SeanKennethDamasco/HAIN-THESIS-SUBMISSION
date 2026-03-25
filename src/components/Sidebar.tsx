@@ -1,8 +1,7 @@
 import React, { useState } from "react";
 import LogoutModal from "./LogoutModal";
 import { useAuth } from "../context/AuthContext";
-import hainLogo from "../assets/HAINLOGOHAIN.png"
-
+import hainLogo from "../assets/HAINLOGOHAIN.png";
 
 type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
 
@@ -12,7 +11,7 @@ interface SidebarProps {
 }
 
 const navItems = [
-  { label: "Overview", icon: "dashboard", view: "dashboard" as ActiveView },
+  { label: "Dashboard", icon: "dashboard", view: "dashboard" as ActiveView },
 ];
 
 const managementItems = [
@@ -41,18 +40,19 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
   return (
     <>
       <aside className="w-64 bg-primary border-r border-primary/20 flex flex-col md:flex h-full text-white">
-        {/* Logo */}
         <div className="h-16 flex items-center gap-3 text-white font-bold text-xl px-6 border-b border-white/10">
-          <img 
-            src={hainLogo} 
-            alt="HAIN Logo" 
+          <img
+            src={hainLogo}
+            alt="HAIN Logo"
             className="h-10 w-auto object-contain"
           />
           <span>HAIN</span>
         </div>
 
-        {/* Navigation */}
         <nav className="flex-1 overflow-y-auto py-6 px-3 space-y-1">
+          <div className="px-3 text-xs font-semibold text-white/50 uppercase tracking-wider">
+            Overview
+          </div>
           {navItems.map((item) => (
             <button
               key={item.label}

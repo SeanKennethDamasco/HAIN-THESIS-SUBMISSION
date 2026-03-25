@@ -1,3 +1,5 @@
+import React, { useMemo, useState } from "react";
+
 type UserStatus = "Active" | "Banned" | "Suspended";
 type UserRole = "Admin" | "User";
 
@@ -9,6 +11,14 @@ interface User {
   role: UserRole;
   status: UserStatus;
   joinedDate: string;
+}
+
+interface UsersTableProps {
+  filters: {
+    search: string;
+    role: string;
+    status: string;
+  };
 }
 
 const USERS: User[] = [
@@ -41,6 +51,51 @@ const USERS: User[] = [
     role: "User",
     status: "Banned",
     joinedDate: "Nov 22, 2023",
+  },
+  {
+    id: "4",
+    name: "Juan Dela Cruz",
+    email: "juan.dc@example.com",
+    avatar: "http://googleusercontent.com/profile/picture/3",
+    role: "User",
+    status: "Suspended",
+    joinedDate: "Mar 10, 2024",
+  },
+  {
+    id: "5",
+    name: "Liza Soberano",
+    email: "liza.s@gmail.com",
+    avatar: "http://googleusercontent.com/profile/picture/4",
+    role: "Admin",
+    status: "Active",
+    joinedDate: "Dec 15, 2023",
+  },
+  {
+    id: "6",
+    name: "Enrique Gil",
+    email: "enrique.g@provider.net",
+    avatar: "http://googleusercontent.com/profile/picture/5",
+    role: "User",
+    status: "Active",
+    joinedDate: "Jan 20, 2024",
+  },
+  {
+    id: "7",
+    name: "Kathryn Bernardo",
+    email: "kath.b@example.com",
+    avatar: "http://googleusercontent.com/profile/picture/6",
+    role: "User",
+    status: "Active",
+    joinedDate: "Feb 14, 2024",
+  },
+  {
+    id: "8",
+    name: "Daniel Padilla",
+    email: "dj.p@gmail.com",
+    avatar: "http://googleusercontent.com/profile/picture/7",
+    role: "User",
+    status: "Banned",
+    joinedDate: "Oct 05, 2023",
   },
 ];
 
@@ -112,7 +167,36 @@ function ActionButtons({ status }: { status: UserStatus }) {
   );
 }
 
-export default function UsersTable() {
+export default function UsersTable({ filters }: UsersTableProps) {
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 7;
+
+  const filteredUsers = useMemo(() => {
+    setCurrentPage(1);
+    return USERS.filter((user) => {
+      const matchesSearch =
+        user.name.toLowerCase().includes(filters.search.toLowerCase()) ||
+        user.email.toLowerCase().includes(filters.search.toLowerCase());
+
+      const matchesRole =
+        filters.role === "" ||
+        user.role.toLowerCase() === filters.role.toLowerCase();
+
+      const matchesStatus =
+        filters.status === "" ||
+        user.status.toLowerCase() === filters.status.toLowerCase();
+
+      return matchesSearch && matchesRole && matchesStatus;
+    });
+  }, [filters]);
+
+  const totalPages = Math.ceil(filteredUsers.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const paginatedUsers = filteredUsers.slice(
+    startIndex,
+    startIndex + itemsPerPage,
+  );
+
   return (
     <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
@@ -137,53 +221,97 @@ export default function UsersTable() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {USERS.map((user) => (
-              <tr
-                key={user.id}
-                className="hover:bg-slate-50/50 transition-colors"
-              >
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={user.avatar}
-                      alt={user.name}
-                      className="w-10 h-10 rounded-full object-cover"
-                    />
-                    <div>
-                      <p className="text-sm font-bold text-slate-800">
-                        {user.name}
-                      </p>
-                      <p className="text-xs text-slate-500">{user.email}</p>
+            {paginatedUsers.length > 0 ? (
+              paginatedUsers.map((user) => (
+                <tr
+                  key={user.id}
+                  className="hover:bg-slate-50/50 transition-colors"
+                >
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={user.avatar}
+                        alt={user.name}
+                        className="w-10 h-10 rounded-full object-cover"
+                      />
+                      <div>
+                        <p className="text-sm font-bold text-slate-800">
+                          {user.name}
+                        </p>
+                        <p className="text-xs text-slate-500">{user.email}</p>
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td className="px-6 py-4">
-                  <RoleBadge role={user.role} />
-                </td>
-                <td className="px-6 py-4">
-                  <StatusBadge status={user.status} />
-                </td>
-                <td className="px-6 py-4 text-xs text-slate-500 font-medium">
-                  {user.joinedDate}
-                </td>
-                <td className="px-6 py-4 text-right">
-                  <ActionButtons status={user.status} />
+                  </td>
+                  <td className="px-6 py-4">
+                    <RoleBadge role={user.role} />
+                  </td>
+                  <td className="px-6 py-4">
+                    <StatusBadge status={user.status} />
+                  </td>
+                  <td className="px-6 py-4 text-xs text-slate-500 font-medium">
+                    {user.joinedDate}
+                  </td>
+                  <td className="px-6 py-4 text-right">
+                    <ActionButtons status={user.status} />
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-6 py-10 text-center text-slate-500 text-sm"
+                >
+                  No users found matching your filters.
                 </td>
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination */}
-      <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500">Showing 1 to 3 of 12,450 users</p>
-        <div className="flex gap-2">
-          <button className="p-1 border border-slate-200 rounded bg-white text-slate-400 hover:text-[#1B4332] transition-colors">
-            <span className="material-icons text-sm">chevron_left</span>
+      <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between">
+        <p className="text-sm text-[#476C61]">
+          Showing {filteredUsers.length > 0 ? startIndex + 1 : 0}–
+          {Math.min(startIndex + itemsPerPage, filteredUsers.length)} of{" "}
+          {filteredUsers.length} users
+        </p>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+            disabled={currentPage === 1}
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors flex items-center justify-center"
+          >
+            <span className="material-symbols-outlined text-base">
+              chevron_left
+            </span>
           </button>
-          <button className="p-1 border border-slate-200 rounded bg-white text-slate-400 hover:text-[#1B4332] transition-colors">
-            <span className="material-icons text-sm">chevron_right</span>
+
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+            <button
+              key={page}
+              onClick={() => setCurrentPage(page)}
+              className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
+                currentPage === page
+                  ? "bg-[#1B4332] text-white"
+                  : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
+              }`}
+            >
+              {page}
+            </button>
+          ))}
+
+          <button
+            onClick={() =>
+              setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+            }
+            disabled={currentPage === totalPages || totalPages === 0}
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors flex items-center justify-center"
+          >
+            <span className="material-symbols-outlined text-base">
+              chevron_right
+            </span>
           </button>
         </div>
       </div>
