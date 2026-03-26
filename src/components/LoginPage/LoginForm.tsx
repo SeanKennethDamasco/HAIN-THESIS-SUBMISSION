@@ -25,6 +25,7 @@ const LoginForm = () => {
           email,
           password,
         },
+        { timeout: 8000 },
       );
       login(res.data.token);
       navigate("/");
