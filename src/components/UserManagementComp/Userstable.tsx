@@ -21,8 +21,9 @@ interface User {
 interface UsersTableProps {
   filters: {
     search: string;
-    role: string;
     status: string;
+    dateFrom: string;
+    dateTo: string;
   };
 }
 
@@ -87,11 +88,11 @@ export default function UsersTable({ filters }: UsersTableProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const limit = 10;
 
-  const { search, status } = filters;
+  const { search, status, dateFrom, dateTo } = filters;
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, status]);
+  }, [search, status, dateFrom, dateTo]);
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -101,6 +102,8 @@ export default function UsersTable({ filters }: UsersTableProps) {
           limit: limit.toString(),
           ...(search && { search }),
           ...(status && { status }),
+          ...(dateFrom && { dateFrom }),
+          ...(dateTo && { dateTo }),
         });
 
         const res = await axios.get(
@@ -114,7 +117,7 @@ export default function UsersTable({ filters }: UsersTableProps) {
       }
     };
     fetchUsers();
-  }, [token, search, status, currentPage]);
+  }, [token, search, status, dateFrom, dateTo, currentPage]);
 
   const totalPages = Math.ceil(total / limit);
 
