@@ -37,7 +37,6 @@ const LoginForm = () => {
 
   return (
     <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24">
-      {/* Header */}
       <div className="mb-10 text-center">
         <div className="mb-5 flex flex-col items-center">
           <img src={logo} alt="HAIN Logo" className="size-30 object-contain" />
@@ -50,9 +49,7 @@ const LoginForm = () => {
         </div>
       </div>
 
-      {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Email */}
         <div className="space-y-1">
           <label
             className="block text-sm font-medium text-slate-700"
@@ -81,7 +78,6 @@ const LoginForm = () => {
           </div>
         </div>
 
-        {/* Password */}
         <div className="space-y-1">
           <label
             className="block text-sm font-medium text-slate-700"
@@ -122,7 +118,6 @@ const LoginForm = () => {
           </div>
         </div>
 
-        {/* Remember me + Forgot password */}
         <div className="flex items-center justify-between">
           <div className="flex items-center">
             <input
@@ -138,14 +133,7 @@ const LoginForm = () => {
               Remember me
             </label>
           </div>
-          <div className="text-sm">
-            <a
-              href="#"
-              className="font-medium text-[#194132] hover:text-[#d84004] transition-colors"
-            >
-              Forgot password?
-            </a>
-          </div>
+          <div className="text-sm"></div>
         </div>
 
         {/* Error message */}

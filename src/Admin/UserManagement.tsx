@@ -7,7 +7,6 @@ import UserSearchBar from "../components/UserManagementComp/UserSearchBar";
 import hainLogo from "../assets/HAINLOGOHAIN.png";
 
 export default function UserManagement() {
-  // 3. Ito ang "imbakan" ng filter data
   const [filters, setFilters] = useState({
     search: "",
     role: "",
@@ -32,12 +31,10 @@ export default function UserManagement() {
 
             <UserStatsCards />
 
-            {/* 4. Dito natin kinukuha ang data mula sa SearchBar */}
             <UserSearchBar
               onFilterChange={(newFilters) => setFilters(newFilters)}
             />
 
-            {/* 5. I-pasa ang 'filters' state sa Table */}
             <UsersTable filters={filters} />
 
             <DeletionQueue />
