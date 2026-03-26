@@ -160,4 +160,99 @@ router.get(
   },
 );
 
+router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const { search = "", status = "", page = "1", limit = "10" } = req.query;
+    const offset = (parseInt(page as string) - 1) * parseInt(limit as string);
+
+    const params: any[] = [];
+    let paramCount = 1;
+    let conditions = ["u.deleted_at IS NULL"];
+
+    if (search) {
+      conditions.push(
+        `(u.first_name ILIKE $${paramCount} OR u.last_name ILIKE $${paramCount} OR u.email ILIKE $${paramCount} OR u.username ILIKE $${paramCount})`,
+      );
+      params.push(`%${search}%`);
+      paramCount++;
+    }
+
+    if (status === "active") {
+      conditions.push(`(um.status = 'active' OR um.status IS NULL)`);
+    } else if (status === "suspended") {
+      conditions.push(`um.status = 'suspended'`);
+    } else if (status === "banned") {
+      conditions.push(`um.status = 'banned'`);
+    } else if (status === "inactive") {
+      conditions.push(`um.status = 'inactive'`);
+    }
+
+    const whereClause = `WHERE ${conditions.join(" AND ")}`;
+
+    const result = await pool.query(
+      `
+      SELECT 
+        u.user_id,
+        u.first_name,
+        u.last_name,
+        u.username,
+        u.email,
+        u.profile_image_url,
+        u.subscription_tier,
+        u.created_at,
+        u.last_login_at,
+        COALESCE(um.status, 'active') as status,
+        um.suspended_until,
+        um.ban_type,
+        um.reason
+      FROM users u
+      LEFT JOIN user_moderation um ON u.user_id = um.user_id
+      ${whereClause}
+      ORDER BY u.created_at DESC
+      LIMIT $${paramCount} OFFSET $${paramCount + 1}
+    `,
+      [...params, parseInt(limit as string), offset],
+    );
+
+    const countResult = await pool.query(
+      `
+      SELECT COUNT(*) 
+      FROM users u
+      LEFT JOIN user_moderation um ON u.user_id = um.user_id
+      ${whereClause}
+    `,
+      params,
+    );
+
+    const countsResult = await pool.query(`
+      SELECT 
+        COUNT(*) FILTER (WHERE COALESCE(um.status, 'active') = 'active') as active,
+        COUNT(*) FILTER (WHERE um.status = 'suspended') as suspended,
+        COUNT(*) FILTER (WHERE um.status = 'banned') as banned,
+        COUNT(*) FILTER (WHERE um.status = 'inactive') as inactive,
+        COUNT(*) as total
+      FROM users u
+      LEFT JOIN user_moderation um ON u.user_id = um.user_id
+      WHERE u.deleted_at IS NULL
+    `);
+
+    res.json({
+      users: result.rows,
+      total: parseInt(countResult.rows[0].count),
+      counts: {
+        total: parseInt(countsResult.rows[0].total),
+        active: parseInt(countsResult.rows[0].active),
+        suspended: parseInt(countsResult.rows[0].suspended),
+        banned: parseInt(countsResult.rows[0].banned),
+        inactive: parseInt(countsResult.rows[0].inactive),
+      },
+      page: parseInt(page as string),
+      limit: parseInt(limit as string),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 export default router;
