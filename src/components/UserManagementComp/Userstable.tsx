@@ -1,16 +1,21 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
+import axios from "axios";
+import { useAuth } from "../../context/AuthContext";
 
-type UserStatus = "Active" | "Banned" | "Suspended";
-type UserRole = "Admin" | "User";
+type UserStatus = "active" | "suspended" | "banned" | "inactive";
 
 interface User {
-  id: string;
-  name: string;
+  user_id: string;
+  first_name: string;
+  last_name: string | null;
+  username: string;
   email: string;
-  avatar: string;
-  role: UserRole;
+  profile_image_url: string | null;
+  subscription_tier: string;
+  created_at: string;
   status: UserStatus;
-  joinedDate: string;
+  suspended_until: string | null;
+  ban_type: string | null;
 }
 
 interface UsersTableProps {
@@ -21,248 +26,188 @@ interface UsersTableProps {
   };
 }
 
-const USERS: User[] = [
-  {
-    id: "1",
-    name: "Maria Santos",
-    email: "maria.s@example.com",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuC_92vffIqcCITPqbrCavR6vmuUdTOQNljbjYN_HDDENxOE2yzzfcrEEH3aCrXUcIEGPKeiSHPSa-PwHngYOUS-VRcbGMaU8bwd7rznRc7CGLQJyEpg8ISfEADkK86MQXrTERJ4N4ck1lFNtJHFwfwptLVbtry5WddsVdhoxXyu3dwYiyrcgIF0Of_-Tcai4xzLd9yubpNy_ji8Dv6Y8fopShlDc_Sj_m-TPwaS60UfRLDNRs9mVA8HaF6b1IYBDt1VOoucjz4NnQ",
-    role: "Admin",
-    status: "Active",
-    joinedDate: "Jan 12, 2024",
-  },
-  {
-    id: "2",
-    name: "Rafael Cruz",
-    email: "rafa.cruz@gmail.com",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCJm3lYQyVOGxZrPhw0N-SSDaSynXVn3nBSOacUqiUJooUwg3iZ8BfSwXauMc19Oz5vD7CZrau7u4Vb9SIlu_ThglepIx7yFQHiMyqw3uMmF5wdNNIB3wgEr24P8c1oJpZCmSZPuoVB3jC_RKqWuI2sFlYoWIsfigDDP-GCE0irVMo7aIE8XKQtGL6cSjKrhWr_JFJrtC2baCCurYjm6DrzN-xZw4sFFhCeANN-TOLStjAfAnhzQvPTRrgZ99IQrrytYCk3rFqaEw",
-    role: "User",
-    status: "Active",
-    joinedDate: "Feb 05, 2024",
-  },
-  {
-    id: "3",
-    name: "Elena Gomez",
-    email: "elena_g@provider.net",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCwjJ5o6zOFjedJssx_UgZ9c9iOfeMkmGhCpApuz35JPyptSNnMvHFo9sE07awp7f0fuN0iMFtB6otl9mFuuhZ5Qnb9w7WkHB-olRx7b2eZ_O43OXUn5VyD2WH4o3UafISlAAjSEeFm-_S4_QTKWsjBSBX5jGxYqklAeUegLLrr5ndvGREIm_m0Vsjc0FGmIZCoG4r8KTMO6eKQqR_D7SQ67390iQTBw-oy8LbtWQ2nzZtU0KJkOltzrwKZVWLR45QdXqBN8XsarQ",
-    role: "User",
-    status: "Banned",
-    joinedDate: "Nov 22, 2023",
-  },
-  {
-    id: "4",
-    name: "Juan Dela Cruz",
-    email: "juan.dc@example.com",
-    avatar: "http://googleusercontent.com/profile/picture/3",
-    role: "User",
-    status: "Suspended",
-    joinedDate: "Mar 10, 2024",
-  },
-  {
-    id: "5",
-    name: "Liza Soberano",
-    email: "liza.s@gmail.com",
-    avatar: "http://googleusercontent.com/profile/picture/4",
-    role: "Admin",
-    status: "Active",
-    joinedDate: "Dec 15, 2023",
-  },
-  {
-    id: "6",
-    name: "Enrique Gil",
-    email: "enrique.g@provider.net",
-    avatar: "http://googleusercontent.com/profile/picture/5",
-    role: "User",
-    status: "Active",
-    joinedDate: "Jan 20, 2024",
-  },
-  {
-    id: "7",
-    name: "Kathryn Bernardo",
-    email: "kath.b@example.com",
-    avatar: "http://googleusercontent.com/profile/picture/6",
-    role: "User",
-    status: "Active",
-    joinedDate: "Feb 14, 2024",
-  },
-  {
-    id: "8",
-    name: "Daniel Padilla",
-    email: "dj.p@gmail.com",
-    avatar: "http://googleusercontent.com/profile/picture/7",
-    role: "User",
-    status: "Banned",
-    joinedDate: "Oct 05, 2023",
-  },
-];
-
-function RoleBadge({ role }: { role: UserRole }) {
-  if (role === "Admin") {
-    return (
-      <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold uppercase tracking-wider">
-        Admin
-      </span>
-    );
-  }
-  return (
-    <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold uppercase tracking-wider">
-      User
-    </span>
-  );
-}
-
 function StatusBadge({ status }: { status: UserStatus }) {
-  if (status === "Active") {
-    return (
-      <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
-        <span className="w-2 h-2 bg-green-500 rounded-full"></span>
-        Active
-      </div>
-    );
-  }
-  if (status === "Banned") {
-    return (
-      <div className="flex items-center gap-1.5 text-red-600 font-medium text-xs">
-        <span className="w-2 h-2 bg-red-500 rounded-full"></span>
-        Banned
-      </div>
-    );
-  }
+  const styles = {
+    active: { dot: "bg-green-500", text: "text-green-600", label: "Active" },
+    suspended: {
+      dot: "bg-yellow-500",
+      text: "text-yellow-600",
+      label: "Suspended",
+    },
+    banned: { dot: "bg-red-500", text: "text-red-600", label: "Banned" },
+    inactive: {
+      dot: "bg-slate-400",
+      text: "text-slate-500",
+      label: "Inactive",
+    },
+  };
+  const s = styles[status];
   return (
-    <div className="flex items-center gap-1.5 text-yellow-600 font-medium text-xs">
-      <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>
-      Suspended
+    <div className={`flex items-center gap-1.5 ${s.text} font-medium text-xs`}>
+      <span className={`w-2 h-2 ${s.dot} rounded-full`}></span>
+      {s.label}
     </div>
   );
 }
 
-function ActionButtons({ status }: { status: UserStatus }) {
-  if (status === "Banned") {
-    return (
-      <div className="flex justify-end gap-2">
+function ActionButtons({
+  status,
+  userId,
+}: {
+  status: UserStatus;
+  userId: string;
+}) {
+  const isBanned = status === "banned";
+  const isSuspended = status === "suspended";
+
+  return (
+    <div className="flex justify-end gap-2">
+      {isBanned ? (
         <button className="px-3 py-1.5 text-xs font-bold text-green-600 hover:bg-green-50 border border-green-200 rounded transition-colors">
           Unban
         </button>
-        <button
-          disabled
-          className="px-3 py-1.5 text-xs font-bold text-slate-400 cursor-not-allowed border border-slate-200 rounded"
-        >
-          Actions
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="flex justify-end gap-2">
-      <button className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors">
-        Suspend
-      </button>
-      <button className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors">
-        Ban
-      </button>
+      ) : (
+        <>
+          <button className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors">
+            {isSuspended ? "Unsuspend" : "Suspend"}
+          </button>
+          <button className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors">
+            Ban
+          </button>
+        </>
+      )}
     </div>
   );
 }
 
 export default function UsersTable({ filters }: UsersTableProps) {
+  const { token } = useAuth();
+  const [users, setUsers] = useState<User[]>([]);
+  const [total, setTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 7;
+  const limit = 10;
 
-  const filteredUsers = useMemo(() => {
+  const { search, status } = filters;
+
+  useEffect(() => {
     setCurrentPage(1);
-    return USERS.filter((user) => {
-      const matchesSearch =
-        user.name.toLowerCase().includes(filters.search.toLowerCase()) ||
-        user.email.toLowerCase().includes(filters.search.toLowerCase());
+  }, [search, status]);
 
-      const matchesRole =
-        filters.role === "" ||
-        user.role.toLowerCase() === filters.role.toLowerCase();
+  useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        const params = new URLSearchParams({
+          page: currentPage.toString(),
+          limit: limit.toString(),
+          ...(search && { search }),
+          ...(status && { status }),
+        });
 
-      const matchesStatus =
-        filters.status === "" ||
-        user.status.toLowerCase() === filters.status.toLowerCase();
+        const res = await axios.get(
+          `${import.meta.env.VITE_API_URL}/api/stats/users-list?${params}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        setUsers(res.data.users);
+        setTotal(res.data.total);
+      } catch (err) {
+        console.error("API Error:", err);
+      }
+    };
+    fetchUsers();
+  }, [token, search, status, currentPage]);
 
-      return matchesSearch && matchesRole && matchesStatus;
-    });
-  }, [filters]);
-
-  const totalPages = Math.ceil(filteredUsers.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedUsers = filteredUsers.slice(
-    startIndex,
-    startIndex + itemsPerPage,
-  );
+  const totalPages = Math.ceil(total / limit);
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
+    <section className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[750px]">
+      <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin relative bg-white">
+        <table className="w-full text-left border-separate border-spacing-0">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                User
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Role
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Status
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Joined Date
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">
-                Action Controls
-              </th>
+            <tr className="bg-slate-50">
+              {[
+                "User",
+                "Username",
+                "Status",
+                "Tier",
+                "Joined Date",
+                "Action Controls",
+              ].map((header, idx) => (
+                <th
+                  key={header}
+                  className={`sticky top-0 z-20 bg-slate-50 px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200 ${
+                    idx === 5 ? "text-right" : ""
+                  }`}
+                >
+                  {header}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {paginatedUsers.length > 0 ? (
-              paginatedUsers.map((user) => (
+            {users.length > 0 ? (
+              users.map((user) => (
                 <tr
-                  key={user.id}
+                  key={user.user_id}
                   className="hover:bg-slate-50/50 transition-colors"
                 >
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={user.avatar}
-                        alt={user.name}
-                        className="w-10 h-10 rounded-full object-cover"
-                      />
+                      {user.profile_image_url ? (
+                        <img
+                          src={user.profile_image_url}
+                          alt=""
+                          className="w-10 h-10 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
+                          {user.first_name?.[0]}
+                          {user.last_name?.[0] ?? ""}
+                        </div>
+                      )}
                       <div>
                         <p className="text-sm font-bold text-slate-800">
-                          {user.name}
+                          {user.first_name} {user.last_name ?? ""}
                         </p>
                         <p className="text-xs text-slate-500">{user.email}</p>
                       </div>
                     </div>
                   </td>
-                  <td className="px-6 py-4">
-                    <RoleBadge role={user.role} />
+                  <td className="px-6 py-4 text-xs text-slate-500">
+                    @{user.username}
                   </td>
                   <td className="px-6 py-4">
                     <StatusBadge status={user.status} />
                   </td>
+                  <td className="px-6 py-4">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
+                        user.subscription_tier === "premium"
+                          ? "bg-amber-100 text-amber-600 border border-amber-200"
+                          : "bg-slate-100 text-slate-500 border border-slate-200"
+                      }`}
+                    >
+                      {user.subscription_tier}
+                    </span>
+                  </td>
                   <td className="px-6 py-4 text-xs text-slate-500 font-medium">
-                    {user.joinedDate}
+                    {new Date(user.created_at).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <ActionButtons status={user.status} />
+                    <ActionButtons status={user.status} userId={user.user_id} />
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
                 <td
-                  colSpan={5}
-                  className="px-6 py-10 text-center text-slate-500 text-sm"
+                  colSpan={6}
+                  className="px-6 py-32 text-center text-slate-400 text-sm"
                 >
-                  No users found matching your filters.
+                  No users found.
                 </td>
               </tr>
             )}
@@ -270,18 +215,17 @@ export default function UsersTable({ filters }: UsersTableProps) {
         </table>
       </div>
 
-      <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between">
-        <p className="text-sm text-[#476C61]">
-          Showing {filteredUsers.length > 0 ? startIndex + 1 : 0}–
-          {Math.min(startIndex + itemsPerPage, filteredUsers.length)} of{" "}
-          {filteredUsers.length} users
+      <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between shrink-0 mt-auto">
+        <p className="text-sm text-slate-500 font-medium">
+          Showing {users.length > 0 ? (currentPage - 1) * limit + 1 : 0}–
+          {Math.min(currentPage * limit, total)} of {total} users
         </p>
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
             disabled={currentPage === 1}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors flex items-center justify-center"
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
           >
             <span className="material-symbols-outlined text-base">
               chevron_left
@@ -294,7 +238,7 @@ export default function UsersTable({ filters }: UsersTableProps) {
               onClick={() => setCurrentPage(page)}
               className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
                 currentPage === page
-                  ? "bg-[#1B4332] text-white"
+                  ? "bg-primary text-white"
                   : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
               }`}
             >
@@ -303,11 +247,9 @@ export default function UsersTable({ filters }: UsersTableProps) {
           ))}
 
           <button
-            onClick={() =>
-              setCurrentPage((prev) => Math.min(prev + 1, totalPages))
-            }
+            onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
             disabled={currentPage === totalPages || totalPages === 0}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors flex items-center justify-center"
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
           >
             <span className="material-symbols-outlined text-base">
               chevron_right
