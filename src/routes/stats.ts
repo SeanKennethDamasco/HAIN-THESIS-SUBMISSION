@@ -162,7 +162,14 @@ router.get(
 
 router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
   try {
-    const { search = "", status = "", page = "1", limit = "10" } = req.query;
+    const {
+      search = "",
+      status = "",
+      dateFrom = "",
+      dateTo = "",
+      page = "1",
+      limit = "10",
+    } = req.query;
     const offset = (parseInt(page as string) - 1) * parseInt(limit as string);
 
     const params: any[] = [];
@@ -177,14 +184,25 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
       paramCount++;
     }
 
-    if (status === "active") {
-      conditions.push(`(um.status = 'active' OR um.status IS NULL)`);
-    } else if (status === "suspended") {
-      conditions.push(`um.status = 'suspended'`);
-    } else if (status === "banned") {
-      conditions.push(`um.status = 'banned'`);
-    } else if (status === "inactive") {
-      conditions.push(`um.status = 'inactive'`);
+    if (status) {
+      if (status === "active") {
+        conditions.push(`(um.status = 'active' OR um.status IS NULL)`);
+      } else {
+        conditions.push(`um.status = $${paramCount}`);
+        params.push(status);
+        paramCount++;
+      }
+    }
+
+    if (dateFrom) {
+      conditions.push(`u.created_at >= $${paramCount}`);
+      params.push(dateFrom);
+      paramCount++;
+    }
+    if (dateTo) {
+      conditions.push(`u.created_at <= $${paramCount}`);
+      params.push(`${dateTo} 23:59:59`);
+      paramCount++;
     }
 
     const whereClause = `WHERE ${conditions.join(" AND ")}`;
@@ -192,19 +210,10 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     const result = await pool.query(
       `
       SELECT 
-        u.user_id,
-        u.first_name,
-        u.last_name,
-        u.username,
-        u.email,
-        u.profile_image_url,
-        u.subscription_tier,
-        u.created_at,
-        u.last_login_at,
+        u.user_id, u.first_name, u.last_name, u.username, u.email,
+        u.profile_image_url, u.subscription_tier, u.created_at, u.last_login_at,
         COALESCE(um.status, 'active') as status,
-        um.suspended_until,
-        um.ban_type,
-        um.reason
+        um.suspended_until, um.ban_type, um.reason
       FROM users u
       LEFT JOIN user_moderation um ON u.user_id = um.user_id
       ${whereClause}
@@ -215,12 +224,7 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     );
 
     const countResult = await pool.query(
-      `
-      SELECT COUNT(*) 
-      FROM users u
-      LEFT JOIN user_moderation um ON u.user_id = um.user_id
-      ${whereClause}
-    `,
+      `SELECT COUNT(*) FROM users u LEFT JOIN user_moderation um ON u.user_id = um.user_id ${whereClause}`,
       params,
     );
 
