@@ -45,7 +45,7 @@ const StatsCards: React.FC = () => {
       sub: "All Users",
       variant: "primary" as const,
     },
-    { label: "Active", value: stats.active, sub: "Currently Active" },
+    { label: "Active", value: stats.active, sub: "In-Good Standing" },
     { label: "Suspended", value: stats.suspended, sub: "Temp Disabled" },
     { label: "Banned", value: stats.banned, sub: "Permanently Blocked" },
   ];

@@ -8,12 +8,18 @@ import UserSearchBar from "../components/UserManagementComp/UserSearchBar";
 export default function UserManagement() {
   const [filters, setFilters] = useState({
     search: "",
-    role: "",
     status: "",
+    dateFrom: "",
+    dateTo: "",
   });
 
   const handleFilterChange = useCallback(
-    (newFilters: { search: string; role: string; status: string }) => {
+    (newFilters: {
+      search: string;
+      status: string;
+      dateFrom: string;
+      dateTo: string;
+    }) => {
       setFilters(newFilters);
     },
     [],

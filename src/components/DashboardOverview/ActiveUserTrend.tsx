@@ -108,7 +108,7 @@ const ActiveUserTrend = () => {
           </div>
         </div>
 
-        <div className="flex-1 h-[220px]">
+        <div className="w-full h-[300px]">
           {trend.data.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-400 text-sm">
               No data available for this range.
