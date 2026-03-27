@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
+import ConfirmationModal from "./Modals/ConfirmationModal";
 
 type UserStatus = "active" | "suspended" | "banned" | "inactive";
 
@@ -54,9 +55,13 @@ function StatusBadge({ status }: { status: UserStatus }) {
 function ActionButtons({
   status,
   userId,
+  user,
+  onAction,
 }: {
   status: UserStatus;
   userId: string;
+  user: User;
+  onAction: (type: "suspend" | "ban" | "unban", user: User) => void;
 }) {
   const isBanned = status === "banned";
   const isSuspended = status === "suspended";
@@ -64,15 +69,24 @@ function ActionButtons({
   return (
     <div className="flex justify-end gap-2">
       {isBanned ? (
-        <button className="px-3 py-1.5 text-xs font-bold text-green-600 hover:bg-green-50 border border-green-200 rounded transition-colors">
+        <button
+          onClick={() => onAction("unban", user)}
+          className="px-3 py-1.5 text-xs font-bold text-green-600 hover:bg-green-50 border border-green-200 rounded transition-colors"
+        >
           Unban
         </button>
       ) : (
         <>
-          <button className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors">
+          <button
+            onClick={() => onAction(isSuspended ? "unban" : "suspend", user)}
+            className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors"
+          >
             {isSuspended ? "Unsuspend" : "Suspend"}
           </button>
-          <button className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors">
+          <button
+            onClick={() => onAction("ban", user)}
+            className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors"
+          >
             Ban
           </button>
         </>
@@ -87,6 +101,55 @@ export default function UsersTable({ filters }: UsersTableProps) {
   const [total, setTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const limit = 10;
+
+  const [modal, setModal] = useState<{
+    isOpen: boolean;
+    type: "suspend" | "ban" | "unban";
+    user: { name: string; id: string; image?: string };
+  }>({
+    isOpen: false,
+    type: "suspend",
+    user: { name: "", id: "" },
+  });
+
+  const openModal = (type: "suspend" | "ban" | "unban", user: User) => {
+    setModal({
+      isOpen: true,
+      type,
+      user: {
+        name: `${user.first_name} ${user.last_name ?? ""}`,
+        id: user.user_id,
+        image: user.profile_image_url ?? undefined,
+      },
+    });
+  };
+
+  const handleAction = async (userId: string, action: string) => {
+    try {
+      await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/users/${userId}/moderate`,
+        { action },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.user_id === userId ? { ...u, status: action as UserStatus } : u,
+        ),
+      );
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleConfirm = async (userId: string) => {
+    const actionMap = {
+      suspend: "suspended",
+      ban: "banned",
+      unban: "active",
+    };
+    await handleAction(userId, actionMap[modal.type]);
+    setModal((prev) => ({ ...prev, isOpen: false }));
+  };
 
   const { search, status, dateFrom, dateTo } = filters;
 
@@ -117,7 +180,7 @@ export default function UsersTable({ filters }: UsersTableProps) {
       }
     };
     fetchUsers();
-  }, [token, search, status, dateFrom, dateTo, currentPage]);
+  }, [token, search, status, currentPage]);
 
   const totalPages = Math.ceil(total / limit);
 
@@ -200,7 +263,12 @@ export default function UsersTable({ filters }: UsersTableProps) {
                     })}
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <ActionButtons status={user.status} userId={user.user_id} />
+                    <ActionButtons
+                      status={user.status}
+                      userId={user.user_id}
+                      user={user}
+                      onAction={openModal}
+                    />
                   </td>
                 </tr>
               ))
@@ -260,6 +328,13 @@ export default function UsersTable({ filters }: UsersTableProps) {
           </button>
         </div>
       </div>
+      <ConfirmationModal
+        isOpen={modal.isOpen}
+        type={modal.type}
+        user={modal.user}
+        onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))}
+        onConfirm={handleConfirm}
+      />
     </section>
   );
 }
