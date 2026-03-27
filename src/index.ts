@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import authRoutes from "./routes/auth";
 import statsRoutes from "./routes/stats";
+import usersRoutes from "./routes/users";
 
 dotenv.config();
 
@@ -22,6 +23,7 @@ app.use(express.json());
 
 app.use("/api", authRoutes);
 app.use("/api/stats", statsRoutes);
+app.use("/api/users", usersRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });
