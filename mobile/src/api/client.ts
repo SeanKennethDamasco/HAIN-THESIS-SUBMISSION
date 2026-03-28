@@ -1,8 +1,17 @@
 import axios from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Production API on Render
-const API_BASE_URL = "https://hain.onrender.com";
+// Toggle for local development
+const USE_LOCAL = true; // Set to false for production (Render)
+
+// API URLs
+// const LOCAL_URL = "http://localhost:4000"; // iOS Simulator
+const LOCAL_URL = "http://10.0.2.2:4000"; // Android Emulator
+// const LOCAL_URL = "http://192.168.254.110:4000"; // Physical device
+
+const PRODUCTION_URL = "https://hain.onrender.com";
+
+const API_BASE_URL = USE_LOCAL ? LOCAL_URL : PRODUCTION_URL;
 
 // Create axios instance
 export const apiClient = axios.create({

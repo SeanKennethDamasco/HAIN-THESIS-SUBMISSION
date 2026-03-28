@@ -22,6 +22,7 @@ import SettingsScreen from "../screens/Profile/SettingsScreen";
 import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
+import AccountProfileSettings from "../screens/Profile/AccountProfileSettings";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
@@ -76,6 +77,12 @@ const ProfileStackNavigator = () => {
         component={FoodPreference}
         options={{ title: "Food Preference" }}
       />
+
+      <ProfileStack.Screen
+        name="AccountProfile"
+        component={AccountProfileSettings}
+        options={{ title: "Account" }}
+      />
     </ProfileStack.Navigator>
   );
 };
@@ -88,6 +95,13 @@ export const MainNavigator = () => {
         tabBar={(props) => <CustomTabBar {...props} />}
         screenOptions={{
           headerShown: false,
+          tabBarShowLabel: false,
+          tabBarStyle: {
+            position: "absolute",
+            borderTopWidth: 0,
+            elevation: 0,
+            backgroundColor: "transparent",
+          },
         }}
       >
         <Tab.Screen

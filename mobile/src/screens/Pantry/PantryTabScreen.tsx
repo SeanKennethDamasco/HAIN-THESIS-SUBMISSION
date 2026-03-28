@@ -14,6 +14,7 @@ import {
   LayoutAnimation,
   UIManager,
   ActivityIndicator,
+  RefreshControl,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -339,11 +340,30 @@ const PantryTabScreen = () => {
   );
 
   // ─── Tab: Meals ───
+  const onRefreshMeals = async () => {
+    if (pantryItems.length === 0) {
+      Alert.alert(
+        "Empty Pantry",
+        "Add some ingredients to your pantry first to get meal suggestions.",
+      );
+      return;
+    }
+    await fetchMealSuggestions();
+  };
+
   const renderMeals = () => (
     <ScrollView
       className="flex-1"
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingBottom: 120 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={isLoadingSuggestions}
+          onRefresh={onRefreshMeals}
+          tintColor="#194132"
+          colors={["#194132"]}
+        />
+      }
     >
       <View className="px-5 mt-4">
         <Text className="text-base font-bold text-gray-800">
@@ -352,39 +372,6 @@ const PantryTabScreen = () => {
         <Text className="text-sm text-gray-500 mb-4">
           Based on your pantry ingredients
         </Text>
-
-        {/* Get Suggestions Button */}
-        <TouchableOpacity
-          className="bg-primary-800 rounded-xl py-3 items-center mb-5 flex-row justify-center"
-          style={{ backgroundColor: "#194132" }}
-          onPress={() => {
-            if (pantryItems.length === 0) {
-              Alert.alert(
-                "Empty Pantry",
-                "Add some ingredients to your pantry first to get meal suggestions.",
-              );
-              return;
-            }
-            fetchMealSuggestions();
-          }}
-          disabled={isLoadingSuggestions}
-        >
-          {isLoadingSuggestions ? (
-            <>
-              <ActivityIndicator size="small" color="#fff" />
-              <Text className="text-white text-sm font-semibold ml-2">
-                Generating suggestions...
-              </Text>
-            </>
-          ) : (
-            <>
-              <Ionicons name="sparkles" size={18} color="#fff" />
-              <Text className="text-white text-sm font-semibold ml-2">
-                Get AI Suggestions
-              </Text>
-            </>
-          )}
-        </TouchableOpacity>
 
         {mealSuggestions.length > 0 ? (
           mealSuggestions.map((meal, index) => (
@@ -517,9 +504,8 @@ const PantryTabScreen = () => {
         ) : !isLoadingSuggestions ? (
           <View className="items-center justify-center py-16">
             <Ionicons name="sparkles-outline" size={64} color="#d1d5db" />
-            <Text className="text-base text-gray-400 mt-4 text-center">
-              Tap the button above to get AI-powered meal suggestions based on
-              your pantry
+            <Text className="text-base text-gray-400 mt-4 text-center px-8">
+              Pull down to get AI-powered meal suggestions based on your pantry
             </Text>
           </View>
         ) : null}

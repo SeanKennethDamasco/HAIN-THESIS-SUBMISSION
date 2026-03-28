@@ -1,121 +1,169 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { Pinecone } from "@pinecone-database/pinecone";
 
 const router = Router();
 
 router.use(authMiddleware);
 
-// ─── Configuration ───
-const HF_TOKEN = process.env.HF_TOKEN;
-const HF_MODEL = process.env.HF_MODEL || "alwayslate22/hain-recipe-model";
+// ─── Pinecone Setup ───
+
+const pinecone = new Pinecone({
+  apiKey: process.env.PINECONE_API_KEY,
+});
+
+const pineconeIndex = pinecone.index(
+  process.env.PINECONE_INDEX || "hain-recipes",
+);
 
 // ─── Helpers ───
 
-/**
- * Generate embedding using HuggingFace Inference API
- * Uses sentence-transformers (same as your training)
- */
 async function getEmbedding(text) {
-  const res = await fetch(
-    "https://router.huggingface.co/hf-inference/pipeline/feature-extraction/sentence-transformers/all-MiniLM-L6-v2",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${HF_TOKEN}`,
-      },
-      body: JSON.stringify({
-        inputs: text,
-        options: { wait_for_model: true },
-      }),
-    }
-  );
+  const res = await fetch("https://api.mistral.ai/v1/embeddings", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: "mistral-embed",
+      input: [text],
+    }),
+  });
 
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`HuggingFace embeddings error ${res.status}: ${err}`);
+    throw new Error(`Mistral embeddings error ${res.status}: ${err}`);
   }
 
   const data = await res.json();
-  // Returns [[...384 floats...]] - get first embedding
-  return Array.isArray(data[0]) ? data[0] : data;
+  return data.data[0].embedding;
 }
 
-/**
- * Search recipes using pgvector (recipe_embeddings table - 384 dimensions)
- */
-async function searchRecipes(embedding, limit = 15) {
-  const embeddingStr = `[${embedding.join(",")}]`;
+async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
+  // Build Pinecone filter object
+  const pineconeFilter = {};
+
+  if (filters.region) {
+    pineconeFilter.region = { $eq: filters.region };
+  }
+
+  if (filters.difficulty) {
+    pineconeFilter.difficulty = { $eq: filters.difficulty };
+  }
+
+  if (filters.cuisine) {
+    pineconeFilter.cuisine = { $eq: filters.cuisine };
+  }
+
+  // Query Pinecone for similar recipes
+  const queryOptions = {
+    vector: embedding,
+    topK: limit,
+    includeMetadata: true,
+  };
+
+  // Only add filter if we have conditions
+  if (Object.keys(pineconeFilter).length > 0) {
+    queryOptions.filter = pineconeFilter;
+  }
+
+  const queryResponse = await pineconeIndex.query(queryOptions);
+
+  // DEBUG: Log what Pinecone returned
+  console.log(
+    "Pinecone returned:",
+    queryResponse.matches.map((m) => ({
+      title: m.metadata?.title,
+      score: m.score?.toFixed(3),
+      ingredients: m.metadata?.ingredient_names?.slice(0, 100),
+    })),
+  );
+
+  // Extract recipe IDs (UUIDs) from Pinecone results
+  // Handle both formats: "recipe-uuid" (old) and "uuid" (new)
+  const recipeIds = queryResponse.matches.map((match) =>
+    match.id.startsWith("recipe-") ? match.id.replace("recipe-", "") : match.id,
+  );
+
+  if (recipeIds.length === 0) {
+    return [];
+  }
+
+  // Fetch full recipe data from Neon DB
+  const placeholders = recipeIds.map((_, i) => `$${i + 1}`).join(",");
   const result = await query(
     `SELECT
-       id, title, cuisine, region, search_text, full_recipe,
-       1 - (embedding <=> $1::vector) AS similarity
-     FROM recipe_embeddings
-     ORDER BY embedding <=> $1::vector
-     LIMIT $2`,
-    [embeddingStr, limit]
+       recipe_id, title, cuisine, region, ingredients, instructions,
+       cooking_time, servings, allergens, dietary_tags,
+       difficulty, meal_type, substitution, recipe_json, image_url
+     FROM recipes
+     WHERE recipe_id IN (${placeholders})`,
+    recipeIds,
   );
-  return result.rows;
+
+  // Create a map for easy lookup
+  const recipeMap = new Map(result.rows.map((r) => [r.recipe_id, r]));
+
+  // Return recipes in the order Pinecone ranked them, with similarity scores
+  return queryResponse.matches
+    .map((match) => {
+      // Handle both formats: "recipe-uuid" (old) and "uuid" (new)
+      const recipeId = match.id.startsWith("recipe-")
+        ? match.id.replace("recipe-", "")
+        : match.id;
+      const recipe = recipeMap.get(recipeId);
+      if (!recipe) return null;
+      return {
+        ...recipe,
+        similarity: match.score, // Pinecone returns cosine similarity directly
+      };
+    })
+    .filter(Boolean);
 }
 
-/**
- * Call your fine-tuned HAIN model on HuggingFace
- */
-async function callHainModel(prompt, maxTokens = 1024) {
-  const formattedPrompt = `<s>[INST] ${prompt} [/INST]`;
-
-  const res = await fetch(
-    `https://router.huggingface.co/hf-inference/models/${HF_MODEL}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${HF_TOKEN}`,
-      },
-      body: JSON.stringify({
-        inputs: formattedPrompt,
-        parameters: {
-          max_new_tokens: maxTokens,
-          temperature: 0.7,
-          top_p: 0.9,
-          return_full_text: false,
-          do_sample: true,
+async function callMistralAgent(message) {
+  const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
+    },
+    body: JSON.stringify({
+      agent_id: process.env.MISTRAL_AGENT_ID,
+      messages: [
+        {
+          role: "user",
+          content: message,
         },
-        options: { wait_for_model: true },
-      }),
-    }
-  );
+      ],
+    }),
+  });
 
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`HAIN model error ${res.status}: ${err}`);
+    throw new Error(`Mistral Agent error ${res.status}: ${err}`);
   }
 
   const data = await res.json();
-
-  if (Array.isArray(data) && data.length > 0) {
-    return data[0].generated_text || "";
-  }
-
-  return data.generated_text || "";
+  return data.choices?.[0]?.message?.content || "";
 }
 
-// ─── Routes ───
+// ─── Route ───ok this is route ok ok ok ahahahaha
 
-/**
- * POST /meals/suggest
- * RAG-powered meal suggestions using YOUR fine-tuned HAIN model
- */
+// POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
   try {
+    const { region, difficulty } = req.body;
+
     // 1. Fetch the user's pantry ingredients
     const pantryResult = await query(
       `SELECT i.name_en
        FROM user_pantry up
        JOIN ingredients i ON i.ingredient_id = up.ingredient_id
        WHERE up.user_id = $1`,
-      [req.user.user_id]
+      [req.user.user_id],
     );
 
     const ingredientNames = pantryResult.rows.map((r) => r.name_en);
@@ -128,305 +176,239 @@ router.post("/suggest", async (req, res) => {
 
     console.log("User pantry ingredients:", ingredientNames);
 
-    // 2. Generate embedding for pantry ingredients
-    const pantryText = `Filipino recipe with these ingredients: ${ingredientNames.join(", ")}`;
+    // 2. Embed the user's pantry ingredients
+    const pantryText = `Filipino recipe with these main ingredients: ${ingredientNames.join(" and ")}`;
     const pantryEmbedding = await getEmbedding(pantryText);
 
-    // 3. Vector search using pgvector (recipe_embeddings table)
-    const matchedRecipes = await searchRecipes(pantryEmbedding, 15);
+    // 3. Vector search Pinecone — ONLY Filipino cuisine
+    const filters = { cuisine: "Filipino" };
+    if (region) filters.region = region;
+    if (difficulty) filters.difficulty = difficulty;
 
-    console.log(`Found ${matchedRecipes.length} matching recipes from pgvector`);
+    const matchedRecipes = await searchRecipesPinecone(
+      pantryEmbedding,
+      15,
+      filters,
+    );
 
-    // 4. Build context for HAIN model
-    const recipeContext = matchedRecipes
-      .map((r, i) => {
-        const recipe = r.full_recipe || {};
-        const ingNames = recipe.ingredients
-          ? recipe.ingredients.map((ing) => ing.name || ing).join(", ")
-          : "N/A";
-        const simPct = ((r.similarity || 0) * 100).toFixed(1);
+    console.log(`Pinecone returned ${matchedRecipes.length} Filipino recipes`);
 
-        return `${i + 1}. ${r.title} (${simPct}% match)
-   Region: ${r.region || recipe.region || "Filipino"}
-   Ingredients: ${ingNames}
-   Difficulty: ${recipe.difficulty || "N/A"}
-   Cooking time: ${recipe.cooking_time || "N/A"}`;
-      })
-      .join("\n\n");
+    // 4. Build suggestions DIRECTLY from DB data — no AI hallucination possible
+    const pantryLower = ingredientNames.map((n) => n.toLowerCase());
 
-    // 5. Create prompt for HAIN model
-    const hainPrompt = `I have these ingredients in my pantry:
-${ingredientNames.map((ing, i) => `- ${ing}`).join("\n")}
-
-Here are Filipino recipes from the database:
-
-${recipeContext}
-
-Based on my pantry ingredients, suggest the best Filipino dishes I can cook.
-For each suggestion, tell me which of my ingredients are used and what I'm missing.
-
-Return as JSON array:
-[
-  {
-    "name": "recipe title",
-    "description": "brief description",
-    "matched_ingredients": ["ingredients from my pantry that are used"],
-    "missing_ingredients": ["ingredients I need to buy"],
-    "difficulty": "Easy/Medium/Hard",
-    "cooking_time": "time",
-    "region": "Filipino region"
-  }
-]
-
-Prioritize recipes that use MORE of my pantry ingredients. Return only JSON.`;
-
-    // 6. Call HAIN model
-    let suggestions = [];
-
-    try {
-      const hainResponse = await callHainModel(hainPrompt);
-      console.log("HAIN model raw response:", hainResponse);
-
-      // Parse JSON from response
-      let jsonStr = hainResponse;
-      const jsonMatch = hainResponse.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        jsonStr = jsonMatch[0];
-      }
-
-      suggestions = JSON.parse(jsonStr);
-
-      // Validate matched ingredients against actual pantry
-      const pantryLower = ingredientNames.map((n) => n.toLowerCase());
-
-      suggestions = suggestions.map((s) => {
-        const validMatched = (s.matched_ingredients || []).filter((ing) => {
-          const ingLower = ing.toLowerCase();
-          return pantryLower.some(
-            (p) => p.includes(ingLower) || ingLower.includes(p)
-          );
-        });
-
-        return {
-          ...s,
-          matched_ingredients: validMatched,
-          match_count: validMatched.length,
-        };
-      });
-
-      // Sort by match count
-      suggestions.sort((a, b) => (b.match_count || 0) - (a.match_count || 0));
-
-    } catch (parseErr) {
-      console.error("Failed to parse HAIN response, using fallback:", parseErr);
-
-      // Fallback: build suggestions from DB results
-      suggestions = matchedRecipes.map((r) => {
-        const recipe = r.full_recipe || {};
-        const recipeIngNames = recipe.ingredients
-          ? recipe.ingredients.map((ing) => (ing.name || ing).toLowerCase())
-          : [];
-        const pantryLower = ingredientNames.map((n) => n.toLowerCase());
-
-        const matched = ingredientNames.filter((p) =>
-          recipeIngNames.some(
-            (ri) => ri.includes(p.toLowerCase()) || p.toLowerCase().includes(ri)
+    const suggestions = matchedRecipes.map((r) => {
+      const recipeIngs = Array.isArray(r.ingredients)
+        ? r.ingredients.map((ing) =>
+            typeof ing === "object" ? ing.name || String(ing) : String(ing),
           )
-        );
+        : [];
+      const recipeIngsLower = recipeIngs.map((n) => n.toLowerCase());
 
-        const missing = recipe.ingredients
-          ? recipe.ingredients
-              .map((ing) => ing.name || ing)
-              .filter(
-                (ri) =>
-                  !pantryLower.some(
-                    (p) =>
-                      ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase())
-                  )
-              )
-              .slice(0, 5)
-          : [];
-
-        return {
-          name: r.title,
-          description: `A ${recipe.difficulty || "classic"} ${r.region || "Filipino"} dish.`,
-          matched_ingredients: matched,
-          missing_ingredients: missing,
-          difficulty: recipe.difficulty || "Medium",
-          cooking_time: recipe.cooking_time || "30-45 minutes",
-          region: r.region || recipe.region || "Filipino",
-          match_count: matched.length,
-        };
-      });
-
-      suggestions.sort((a, b) => b.match_count - a.match_count);
-      suggestions = suggestions.slice(0, 6);
-    }
-
-    // 7. Enrich with full recipe data
-    const enriched = suggestions.map((s) => {
-      const dbRecipe = matchedRecipes.find(
-        (r) => r.title.toLowerCase() === s.name.toLowerCase()
+      // Match pantry items against recipe ingredients
+      const matched = ingredientNames.filter((pantryItem) =>
+        recipeIngsLower.some(
+          (ri) =>
+            ri.includes(pantryItem.toLowerCase()) ||
+            pantryItem.toLowerCase().includes(ri),
+        ),
       );
 
+      const missing = recipeIngs.filter(
+        (ri) =>
+          !pantryLower.some(
+            (p) =>
+              ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+          ),
+      );
+
+      const recipeJson = r.recipe_json || {};
+
       return {
-        ...s,
-        full_recipe: dbRecipe?.full_recipe || null,
-        similarity_score: dbRecipe
-          ? parseFloat(((dbRecipe.similarity || 0) * 100).toFixed(1))
-          : null,
+        name: r.title,
+        description: `A ${r.difficulty || "classic"} ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
+        matched_ingredients: matched,
+        missing_ingredients: missing,
+        difficulty: r.difficulty || "Medium",
+        cooking_time: r.cooking_time || "30-45 minutes",
+        region: r.region || "Filipino",
+        match_count: matched.length,
+        image_url: r.image_url || recipeJson.image || recipeJson.food_image || null,
+        full_recipe: recipeJson,
+        similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
       };
     });
 
-    // 8. Final sort and limit
-    enriched.sort(
-      (a, b) =>
-        (b.matched_ingredients?.length || 0) - (a.matched_ingredients?.length || 0)
-    );
+    // 5. Filter out recipes with ZERO matched ingredients
+    const withMatches = suggestions.filter((s) => s.match_count > 0);
 
-    const finalSuggestions = enriched.slice(0, 6);
+    // 6. Sort by most matched ingredients, then by similarity score
+    withMatches.sort((a, b) => {
+      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
+      return (b.similarity_score || 0) - (a.similarity_score || 0);
+    });
+
+    const finalSuggestions = withMatches.slice(0, 6);
+
+    // 7. (Optional) Use AI only for better descriptions — but recipe list is locked
+    try {
+      const recipeNames = finalSuggestions.map((s) => `"${s.name}" (${s.region}, ${s.cooking_time})`).join(", ");
+      const descPrompt = `Write a short 1-2 sentence appetizing Filipino food description for each of these recipes: ${recipeNames}. Return JSON array: [{"name":"exact title","description":"your description"}]. Only JSON, no markdown.`;
+
+      const aiResponse = await callMistralAgent(descPrompt);
+      const jsonMatch = aiResponse.match(/\[[\s\S]*\]/);
+      if (jsonMatch) {
+        const descriptions = JSON.parse(jsonMatch[0]);
+        // Merge AI descriptions into our DB-verified suggestions
+        for (const desc of descriptions) {
+          const match = finalSuggestions.find(
+            (s) => s.name.toLowerCase() === desc.name?.toLowerCase(),
+          );
+          if (match && desc.description) {
+            match.description = desc.description;
+          }
+        }
+      }
+    } catch (descErr) {
+      // AI description failed — keep the default descriptions, no big deal
+      console.log("AI description enhancement skipped:", descErr.message);
+    }
 
     console.log(
-      "Final suggestions:",
+      "Final suggestions (all DB-verified):",
       finalSuggestions.map((s) => ({
         name: s.name,
-        matched: s.matched_ingredients,
-        count: s.matched_ingredients?.length,
-      }))
+        region: s.region,
+        score: s.similarity_score,
+        matched: s.match_count,
+        image_url: s.image_url || "NULL",
+      })),
     );
 
     res.json({ suggestions: finalSuggestions });
-
   } catch (err) {
     console.error("POST /meals/suggest error:", err);
     res.status(500).json({ error: "Failed to generate meal suggestions." });
   }
 });
 
-/**
- * POST /meals/recipe
- * Get a specific recipe by name
- */
-router.post("/recipe", async (req, res) => {
+// GET /meals/filters — Get available filter options (regions, difficulties, cuisines)
+router.get("/filters", async (req, res) => {
   try {
-    const { recipeName } = req.body;
+    const result = await query(`
+      SELECT
+        ARRAY_AGG(DISTINCT region) FILTER (WHERE region IS NOT NULL) AS regions,
+        ARRAY_AGG(DISTINCT difficulty) FILTER (WHERE difficulty IS NOT NULL) AS difficulties,
+        ARRAY_AGG(DISTINCT cuisine) FILTER (WHERE cuisine IS NOT NULL) AS cuisines
+      FROM recipes
+    `);
 
-    if (!recipeName) {
-      return res.status(400).json({ error: "Recipe name is required." });
-    }
+    const filters = result.rows[0] || {};
 
-    // Try to find in database first
-    const dbResult = await query(
-      `SELECT title, full_recipe, region, cuisine
-       FROM recipe_embeddings
-       WHERE LOWER(title) LIKE LOWER($1)
-       LIMIT 1`,
-      [`%${recipeName}%`]
-    );
-
-    if (dbResult.rows.length > 0) {
-      return res.json({
-        source: "database",
-        recipe: dbResult.rows[0].full_recipe,
-      });
-    }
-
-    // Not in database, generate using HAIN model
-    const hainResponse = await callHainModel(
-      `Give me the full JSON recipe for: ${recipeName} (Filipino).`,
-      1500
-    );
-
-    try {
-      const recipe = JSON.parse(hainResponse);
-      return res.json({
-        source: "hain_model",
-        recipe: recipe,
-      });
-    } catch {
-      return res.json({
-        source: "hain_model",
-        raw_response: hainResponse,
-      });
-    }
-
+    res.json({
+      regions: filters.regions || [],
+      difficulties: filters.difficulties || [],
+      cuisines: filters.cuisines || [],
+    });
   } catch (err) {
-    console.error("POST /meals/recipe error:", err);
-    res.status(500).json({ error: "Failed to get recipe." });
+    console.error("GET /meals/filters error:", err);
+    res.status(500).json({ error: "Failed to fetch filter options." });
   }
 });
 
-/**
- * POST /meals/search
- * Search recipes using semantic similarity
- */
-router.post("/search", async (req, res) => {
+// GET /meals/browse — Browse all recipes from DB (for meal plan selection)
+router.get("/browse", async (req, res) => {
   try {
-    const { searchQuery, limit = 10 } = req.body;
+    const { search, cuisine, region, difficulty, meal_type, limit = 50, offset = 0 } = req.query;
 
-    if (!searchQuery) {
-      return res.status(400).json({ error: "Search query is required." });
+    let sql = `
+      SELECT recipe_id, title, cuisine, region, ingredients, instructions,
+             cooking_time, servings, allergens, dietary_tags,
+             difficulty, meal_type, recipe_json, image_url, created_at
+      FROM recipes
+      WHERE 1=1
+    `;
+    const params = [];
+    let paramIndex = 1;
+
+    if (search) {
+      sql += ` AND LOWER(title) LIKE $${paramIndex}`;
+      params.push(`%${search.toLowerCase()}%`);
+      paramIndex++;
     }
 
-    const queryEmbedding = await getEmbedding(searchQuery);
-    const results = await searchRecipes(queryEmbedding, limit);
+    if (cuisine) {
+      sql += ` AND LOWER(cuisine) = $${paramIndex}`;
+      params.push(cuisine.toLowerCase());
+      paramIndex++;
+    }
 
-    const formattedResults = results.map((r) => ({
-      title: r.title,
-      region: r.region,
-      cuisine: r.cuisine,
-      similarity: parseFloat(((r.similarity || 0) * 100).toFixed(1)),
-      recipe: r.full_recipe,
-    }));
+    if (region) {
+      sql += ` AND LOWER(region) = $${paramIndex}`;
+      params.push(region.toLowerCase());
+      paramIndex++;
+    }
 
-    res.json({ results: formattedResults });
+    if (difficulty) {
+      sql += ` AND LOWER(difficulty) = $${paramIndex}`;
+      params.push(difficulty.toLowerCase());
+      paramIndex++;
+    }
 
+    if (meal_type) {
+      sql += ` AND meal_type @> $${paramIndex}::jsonb`;
+      params.push(JSON.stringify([meal_type]));
+      paramIndex++;
+    }
+
+    sql += ` ORDER BY created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    params.push(parseInt(limit), parseInt(offset));
+
+    const result = await query(sql, params);
+
+    // Transform to a consistent shape for the mobile app
+    const recipes = result.rows.map((r) => {
+      const json = r.recipe_json || {};
+      const ingList = Array.isArray(r.ingredients)
+        ? r.ingredients
+        : [];
+      // Parse cooking_time string to minutes
+      const timeMatch = r.cooking_time?.match(/(\d+)/);
+      const totalMinutes = timeMatch ? parseInt(timeMatch[1]) : 30;
+
+      return {
+        id: r.recipe_id,
+        title: r.title,
+        description: json.description || `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
+        ingredients: ingList.map((ing) =>
+          typeof ing === "object"
+            ? { name: ing.name || ing, amount: ing.amount || 1, unit: ing.unit || "pc" }
+            : { name: ing, amount: 1, unit: "pc" }
+        ),
+        instructions: Array.isArray(r.instructions) ? r.instructions : [],
+        prepTime: Math.floor(totalMinutes * 0.3),
+        cookTime: Math.floor(totalMinutes * 0.7),
+        servings: parseInt(r.servings) || 4,
+        difficulty: r.difficulty || "medium",
+        cuisine: r.cuisine,
+        region: r.region,
+        tags: [
+          ...(r.dietary_tags || []),
+          r.cuisine,
+          r.region,
+          r.difficulty,
+        ].filter(Boolean),
+        image: r.image_url || json.image || json.food_image || null,
+        mealType: r.meal_type || [],
+        cookingTime: r.cooking_time,
+        createdAt: r.created_at,
+      };
+    });
+
+    res.json(recipes);
   } catch (err) {
-    console.error("POST /meals/search error:", err);
-    res.status(500).json({ error: "Search failed." });
+    console.error("GET /meals/browse error:", err);
+    res.status(500).json({ error: "Failed to browse recipes." });
   }
-});
-
-/**
- * GET /meals/health
- * Check if HAIN model and embeddings are working
- */
-router.get("/health", async (req, res) => {
-  const status = {
-    hain_model: false,
-    embeddings: false,
-    database: false,
-  };
-
-  try {
-    await callHainModel("Hello", 10);
-    status.hain_model = true;
-  } catch (err) {
-    status.hain_model_error = err.message;
-  }
-
-  try {
-    await getEmbedding("test");
-    status.embeddings = true;
-  } catch (err) {
-    status.embeddings_error = err.message;
-  }
-
-  try {
-    const result = await query("SELECT COUNT(*) FROM recipe_embeddings");
-    status.database = true;
-    status.recipe_count = parseInt(result.rows[0].count);
-  } catch (err) {
-    status.database_error = err.message;
-  }
-
-  const allHealthy = status.hain_model && status.embeddings && status.database;
-
-  res.status(allHealthy ? 200 : 503).json({
-    healthy: allHealthy,
-    model: HF_MODEL,
-    ...status,
-  });
 });
 
 export default router;

@@ -117,6 +117,11 @@ export const feedApi = {
     return response.data;
   },
 
+  getFollowingUsers: async (): Promise<FeedUser[]> => {
+    const response = await ApiClient.get<FeedUser[]>("/feed/users/following");
+    return response.data;
+  },
+
   searchUsers: async (query: string): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/search", {
       params: { q: query },
@@ -126,6 +131,20 @@ export const feedApi = {
 
   getBookmarkedPosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/bookmarks");
+    return response.data;
+  },
+
+  getProfileStats: async (): Promise<{
+    followersCount: number;
+    followingCount: number;
+    postsCount: number;
+  }> => {
+    const response = await ApiClient.get("/feed/profile/stats");
+    return response.data;
+  },
+
+  getProfilePosts: async (): Promise<FeedPost[]> => {
+    const response = await ApiClient.get<FeedPost[]>("/feed/profile/posts");
     return response.data;
   },
 };

@@ -17,16 +17,21 @@ const ImprovedRegisterScreen = () => {
   const navigation = useNavigation();
   const { register, isLoading } = useAuthStore();
 
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
 
   const handleRegister = async () => {
-    if (!name || !email || !password || !confirmPassword) {
+    if (!email || !password || !confirmPassword) {
       Alert.alert("Error", "Please fill in all fields");
+      return;
+    }
+
+    if (!agreedToTerms) {
+      Alert.alert("Error", "Please agree to the Terms & Conditions and Privacy Policy");
       return;
     }
 
@@ -41,7 +46,7 @@ const ImprovedRegisterScreen = () => {
     }
 
     try {
-      await register({ fullName: name, name, email, password });
+      await register({ fullName: email.split("@")[0], name: email.split("@")[0], email, password });
     } catch (error: any) {
       Alert.alert(
         "Registration Failed",
@@ -84,32 +89,8 @@ const ImprovedRegisterScreen = () => {
               Create Account
             </Text>
             <Text className="text-sm text-gray-500 mb-6">
-              Sign up to get started with HAIN
+              Fill your information on register{"\n"}with your social account
             </Text>
-
-            {/* Name Input */}
-            <View className="mb-4">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">
-                Full Name
-              </Text>
-              <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
-                <Ionicons
-                  name="person-outline"
-                  size={20}
-                  color="#9ca3af"
-                  style={{ marginRight: 12 }}
-                />
-                <TextInput
-                  className="flex-1 h-14 text-base text-gray-800"
-                  placeholder="Enter your full name"
-                  placeholderTextColor="#9ca3af"
-                  value={name}
-                  onChangeText={setName}
-                  autoCapitalize="words"
-                  editable={!isLoading}
-                />
-              </View>
-            </View>
 
             {/* Email Input */}
             <View className="mb-4">
@@ -150,7 +131,7 @@ const ImprovedRegisterScreen = () => {
                 />
                 <TextInput
                   className="flex-1 h-14 text-base text-gray-800"
-                  placeholder="Create a password"
+                  placeholder="Enter your password"
                   placeholderTextColor="#9ca3af"
                   value={password}
                   onChangeText={setPassword}
@@ -206,6 +187,36 @@ const ImprovedRegisterScreen = () => {
               </View>
             </View>
 
+            {/* Terms & Conditions Checkbox */}
+            <TouchableOpacity
+              className="flex-row items-center mb-4 mt-2"
+              onPress={() => setAgreedToTerms(!agreedToTerms)}
+              activeOpacity={0.7}
+            >
+              <View
+                className={`w-6 h-6 rounded-md border-2 mr-3 items-center justify-center ${
+                  agreedToTerms
+                    ? "bg-green-500 border-green-500"
+                    : "border-gray-300 bg-white"
+                }`}
+              >
+                {agreedToTerms && (
+                  <Ionicons name="checkmark" size={16} color="#fff" />
+                )}
+              </View>
+              <Text className="text-sm text-gray-600 flex-1 flex-wrap">
+                I agree with{" "}
+                <Text className="text-secondary-500 font-semibold">
+                  Terms & Conditions
+                </Text>{" "}
+                and{" "}
+                <Text className="text-secondary-500 font-semibold">
+                  Privacy Policy
+                </Text>
+                .
+              </Text>
+            </TouchableOpacity>
+
             {/* Sign Up Button */}
             <TouchableOpacity
               className={`bg-amber-500 rounded-xl py-4 items-center mt-2 mb-6 ${
@@ -215,7 +226,7 @@ const ImprovedRegisterScreen = () => {
               disabled={isLoading}
             >
               <Text className="text-white text-base font-semibold">
-                {isLoading ? "Creating account..." : "Sign up"}
+                {isLoading ? "Creating account..." : "Sign Up"}
               </Text>
             </TouchableOpacity>
 
@@ -223,7 +234,7 @@ const ImprovedRegisterScreen = () => {
             <View className="flex-row items-center mb-6">
               <View className="flex-1 h-px bg-gray-200" />
               <Text className="px-4 text-sm text-gray-400">
-                Or sign up with
+                Or sign in with
               </Text>
               <View className="flex-1 h-px bg-gray-200" />
             </View>

@@ -14,8 +14,14 @@ const pool = new Pool({
   max: 10,                    // Maximum connections in pool
   idleTimeoutMillis: 30000,   // Close idle connections after 30s
   connectionTimeoutMillis: 10000, // Timeout for new connections
-  // SSL for Neon
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+  // SSL required for Neon
+  ssl: { rejectUnauthorized: false },
+});
+
+// Handle pool errors to prevent crashes
+pool.on('error', (err) => {
+  console.error('Unexpected database pool error:', err.message);
+  // Don't exit - the pool will attempt to reconnect
 });
 
 // Warm up connection pool on startup
@@ -26,10 +32,23 @@ pool.connect().then(client => {
   console.error('Database connection error:', err.message);
 });
 
-// Simple helper for queries
-export async function query(text, params) {
-  const res = await pool.query(text, params);
-  return res;
+// Simple helper for queries with retry logic
+export async function query(text, params, retries = 2) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const res = await pool.query(text, params);
+      return res;
+    } catch (err) {
+      if (attempt === retries) throw err;
+      // Wait before retry on connection errors
+      if (err.code === 'ECONNRESET' || err.message.includes('Connection terminated')) {
+        console.log(`Database query failed, retrying (${attempt}/${retries})...`);
+        await new Promise(r => setTimeout(r, 500));
+      } else {
+        throw err;
+      }
+    }
+  }
 }
 
 export default pool;

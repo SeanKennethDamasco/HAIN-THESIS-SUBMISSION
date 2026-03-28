@@ -10,6 +10,7 @@ import {
 interface FeedState {
   posts: FeedPost[];
   suggestedUsers: FeedUser[];
+  followingUsers: FeedUser[];
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
@@ -17,6 +18,7 @@ interface FeedState {
   // Actions
   fetchFeed: (refresh?: boolean) => Promise<void>;
   fetchSuggestedUsers: () => Promise<void>;
+  fetchFollowingUsers: () => Promise<void>;
   createPost: (data: CreatePostData) => Promise<void>;
   deletePost: (postId: string) => Promise<void>;
   toggleLike: (postId: string) => Promise<void>;
@@ -28,6 +30,7 @@ interface FeedState {
 export const useFeedStore = create<FeedState>((set, get) => ({
   posts: [],
   suggestedUsers: [],
+  followingUsers: [],
   isLoading: false,
   isRefreshing: false,
   error: null,
@@ -52,6 +55,15 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       set({ suggestedUsers });
     } catch (error: any) {
       console.error("Failed to fetch suggested users:", error);
+    }
+  },
+
+  fetchFollowingUsers: async () => {
+    try {
+      const followingUsers = await feedApi.getFollowingUsers();
+      set({ followingUsers });
+    } catch (error: any) {
+      console.error("Failed to fetch following users:", error);
     }
   },
 

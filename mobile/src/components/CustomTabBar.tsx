@@ -1,5 +1,11 @@
 import React from "react";
-import { View, TouchableOpacity, Dimensions, Platform } from "react-native";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Dimensions,
+  Platform,
+} from "react-native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
@@ -23,18 +29,32 @@ const CustomTabBar = ({
     switch (routeName) {
       case "FeedTab":
         return (
-          <Ionicons name="newspaper-outline" size={size} color={iconColor} />
+          <View className=" items-center">
+            <Ionicons name="newspaper-outline" size={size} color={iconColor} />
+            <Text className={`text-[${iconColor}] text-white`}>Feed</Text>
+          </View>
         );
       case "RecipesTab":
         return (
-          <Ionicons name="restaurant-outline" size={size} color={iconColor} />
+          <View className=" items-center">
+            <Ionicons name="restaurant-outline" size={size} color={iconColor} />
+            <Text className={`text-[${iconColor}] text-white`}>Pantry</Text>
+          </View>
         );
       case "MealPlanTab":
         return (
-          <Ionicons name="clipboard-outline" size={size} color={iconColor} />
+          <View className=" items-center">
+            <Ionicons name="clipboard-outline" size={size} color={iconColor} />
+            <Text className={`text-[${iconColor}] text-white`}>Plan</Text>
+          </View>
         );
       case "ProfileTab":
-        return <Ionicons name="person-outline" size={size} color={iconColor} />;
+        return (
+          <View className=" items-center">
+            <Ionicons name="person-outline" size={size} color={iconColor} />
+            <Text className={`text-[${iconColor}] text-white`}>Profile</Text>
+          </View>
+        );
       default:
         return <Ionicons name="home-outline" size={size} color={iconColor} />;
     }
@@ -93,9 +113,9 @@ const CustomTabBar = ({
           top: CURVE_DEPTH + 8,
           height: TAB_BAR_HEIGHT - 10,
           flexDirection: "row",
-          justifyContent: "space-around",
+          justifyContent: "space-evenly",
           alignItems: "center",
-          paddingHorizontal: 25,
+          paddingHorizontal: 10,
         }}
       >
         {tabRoutes.slice(0, 2).map((route) => {
@@ -119,7 +139,7 @@ const CustomTabBar = ({
         })}
 
         {/* Spacer for FAB */}
-        <View style={{ width: FAB_SIZE + 30 }} />
+        <View style={{ width: FAB_SIZE }} />
 
         {tabRoutes.slice(2).map((route) => {
           const focused =
@@ -162,7 +182,7 @@ const CustomTabBar = ({
         }}
         onPress={() => {
           const activeRoute = state.routes[state.index]?.name;
-          if (activeRoute === "RecipesTab" || activeRoute === "FeedTab") {
+          if (activeRoute === "RecipesTab" || activeRoute === "FeedTab" || activeRoute === "MealPlanTab") {
             useFabStore.getState().fire(activeRoute);
           } else {
             navigation.navigate("AddTab");

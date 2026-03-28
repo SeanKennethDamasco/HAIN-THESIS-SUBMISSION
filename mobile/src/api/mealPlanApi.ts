@@ -1,12 +1,18 @@
 import ApiClient from "./client";
 import { Recipe } from "./recipesApi";
 
+export interface CustomMeal {
+  label: string;
+  recipe?: Recipe;
+}
+
 export interface MealPlanDay {
   date: string;
   breakfast?: Recipe;
   lunch?: Recipe;
   dinner?: Recipe;
   snacks?: Recipe[];
+  customMeals?: CustomMeal[];
 }
 
 export interface MealPlan {

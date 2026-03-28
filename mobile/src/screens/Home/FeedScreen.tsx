@@ -22,15 +22,18 @@ import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
 import { useFabStore } from "../../store/fabStore";
 import { FeedPost, FeedUser, PostComment, feedApi } from "../../api/feedApi";
+import { uploadApi } from "../../api/uploadApi";
 
 const FeedScreen = () => {
   const {
     posts,
     suggestedUsers,
+    followingUsers,
     isLoading,
     isRefreshing,
     fetchFeed,
     fetchSuggestedUsers,
+    fetchFollowingUsers,
     toggleLike,
     toggleBookmark,
     toggleFollow,
@@ -69,8 +72,8 @@ const FeedScreen = () => {
   const isFirstRender = useRef(true);
 
   const loadData = useCallback(async () => {
-    await Promise.all([fetchFeed(), fetchSuggestedUsers()]);
-  }, [fetchFeed, fetchSuggestedUsers]);
+    await Promise.all([fetchFeed(), fetchSuggestedUsers(), fetchFollowingUsers()]);
+  }, [fetchFeed, fetchSuggestedUsers, fetchFollowingUsers]);
 
   useEffect(() => {
     loadData();
@@ -89,8 +92,8 @@ const FeedScreen = () => {
   }, [fabTrigger, fabActiveTab]);
 
   const onRefresh = useCallback(async () => {
-    await fetchFeed(true);
-  }, [fetchFeed]);
+    await Promise.all([fetchFeed(true), fetchFollowingUsers()]);
+  }, [fetchFeed, fetchFollowingUsers]);
 
   // Search with debounce
   const handleSearch = useCallback((query: string) => {
@@ -137,7 +140,7 @@ const FeedScreen = () => {
     setLoadingComments(true);
     try {
       const fetchedComments = await feedApi.getComments(post.id);
-      setComments(fetchedComments);
+      setComments(fetchedComments || []);
     } catch (error) {
       console.error("Error fetching comments:", error);
     } finally {
@@ -234,6 +237,21 @@ const FeedScreen = () => {
 
     setCreatingPost(true);
     try {
+      let imageUrl: string | undefined;
+
+      // Upload image to Cloudinary if selected
+      if (postImage) {
+        try {
+          const uploadResult = await uploadApi.uploadImage(postImage);
+          imageUrl = uploadResult.url;
+        } catch (uploadError) {
+          console.error("Image upload error:", uploadError);
+          Alert.alert("Upload Error", "Failed to upload image. Please try again.");
+          setCreatingPost(false);
+          return;
+        }
+      }
+
       const tags = postTags
         .split(",")
         .map((t) => t.trim())
@@ -241,7 +259,7 @@ const FeedScreen = () => {
       await feedApi.createPost({
         title: postTitle.trim(),
         description: postDescription.trim(),
-        image: postImage || undefined,
+        image: imageUrl,
         tags,
       });
       setShowCreatePost(false);
@@ -703,10 +721,10 @@ const FeedScreen = () => {
           />
         }
         ListHeaderComponent={
-          suggestedUsers.length > 0 ? (
+          followingUsers.length > 0 ? (
             <View className="bg-white mb-3 pt-3 pb-2">
               <FlatList
-                data={suggestedUsers}
+                data={followingUsers}
                 renderItem={renderStoryUser}
                 keyExtractor={(item) => item.id}
                 horizontal
@@ -741,176 +759,185 @@ const FeedScreen = () => {
 
       {/* Comments Modal */}
       <Modal visible={showComments} animationType="slide" transparent>
-        <View className="flex-1 bg-black/50 justify-end">
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            className="bg-white rounded-t-3xl max-h-[85%]"
-          >
-            {/* Modal Header */}
-            <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
-              <View>
-                <Text className="text-lg font-bold text-gray-800">
-                  Comments
-                </Text>
-                {selectedPost && (
-                  <Text className="text-xs text-gray-400">
-                    {selectedPost.title} by {selectedPost.user.name}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1 }}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
+        >
+          <View className="flex-1 bg-black/50 justify-end">
+            <View className="bg-white rounded-t-3xl" style={{ maxHeight: '85%', minHeight: 300 }}>
+              {/* Modal Header */}
+              <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
+                <View>
+                  <Text className="text-lg font-bold text-gray-800">
+                    Comments
                   </Text>
-                )}
+                  {selectedPost && (
+                    <Text className="text-xs text-gray-400">
+                      {selectedPost.title} by {selectedPost.user.name}
+                    </Text>
+                  )}
+                </View>
+                <TouchableOpacity
+                  onPress={() => setShowComments(false)}
+                  className="p-2"
+                >
+                  <Ionicons name="close" size={24} color="#374151" />
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                onPress={() => setShowComments(false)}
-                className="p-2"
-              >
-                <Ionicons name="close" size={24} color="#374151" />
-              </TouchableOpacity>
-            </View>
 
-            {/* Comments List */}
-            {loadingComments ? (
-              <View className="items-center justify-center py-8">
-                <ActivityIndicator size="small" color="#194132" />
-              </View>
-            ) : (
-              <FlatList
-                data={comments}
-                renderItem={renderComment}
-                keyExtractor={(item) => item.id}
-                className="flex-1"
-                contentContainerStyle={{ paddingBottom: 16 }}
-                ListEmptyComponent={
+              {/* Comments List */}
+              <View style={{ flex: 1 }}>
+                {loadingComments ? (
                   <View className="items-center justify-center py-8">
-                    <Ionicons
-                      name="chatbubble-outline"
-                      size={48}
-                      color="#d1d5db"
-                    />
-                    <Text className="text-gray-400 mt-2">No comments yet</Text>
+                    <ActivityIndicator size="small" color="#194132" />
                   </View>
-                }
-              />
-            )}
-
-            {/* Comment Input */}
-            <View className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white">
-              <View className="w-9 h-9 rounded-full bg-gray-200 items-center justify-center">
-                <Ionicons name="person" size={18} color="#9ca3af" />
-              </View>
-              <TextInput
-                className="flex-1 mx-3 bg-gray-100 rounded-full px-4 py-2 text-sm"
-                placeholder="Type your comments here"
-                placeholderTextColor="#9ca3af"
-                value={newComment}
-                onChangeText={setNewComment}
-                multiline
-              />
-              <TouchableOpacity
-                onPress={submitComment}
-                disabled={!newComment.trim() || submittingComment}
-                className="w-9 h-9 rounded-full bg-primary-500 items-center justify-center"
-                style={{ opacity: newComment.trim() ? 1 : 0.5 }}
-              >
-                {submittingComment ? (
-                  <ActivityIndicator size="small" color="white" />
                 ) : (
-                  <Ionicons name="send" size={16} color="white" />
+                  <FlatList
+                    data={comments}
+                    extraData={comments}
+                    renderItem={renderComment}
+                    keyExtractor={(item) => item.id}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
+                    ListEmptyComponent={
+                      <View className="items-center justify-center py-8">
+                        <Ionicons
+                          name="chatbubble-outline"
+                          size={48}
+                          color="#d1d5db"
+                        />
+                        <Text className="text-gray-400 mt-2">No comments yet</Text>
+                      </View>
+                    }
+                  />
                 )}
-              </TouchableOpacity>
+              </View>
+
+              {/* Comment Input */}
+              <View className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white" style={{ paddingBottom: Platform.OS === 'ios' ? 20 : 10 }}>
+                <View className="w-9 h-9 rounded-full bg-gray-200 items-center justify-center">
+                  <Ionicons name="person" size={18} color="#9ca3af" />
+                </View>
+                <TextInput
+                  className="flex-1 mx-3 bg-gray-100 rounded-full px-4 py-2 text-sm"
+                  placeholder="Type your comments here"
+                  placeholderTextColor="#9ca3af"
+                  value={newComment}
+                  onChangeText={setNewComment}
+                  multiline
+                />
+                <TouchableOpacity
+                  onPress={submitComment}
+                  disabled={!newComment.trim() || submittingComment}
+                  className="w-9 h-9 rounded-full bg-primary-500 items-center justify-center"
+                  style={{ opacity: newComment.trim() ? 1 : 0.5 }}
+                >
+                  {submittingComment ? (
+                    <ActivityIndicator size="small" color="white" />
+                  ) : (
+                    <Ionicons name="send" size={16} color="white" />
+                  )}
+                </TouchableOpacity>
+              </View>
             </View>
-          </KeyboardAvoidingView>
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Create Post Modal */}
       <Modal visible={showCreatePost} animationType="slide" transparent>
-        <View className="flex-1 bg-black/50 justify-end">
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            className="bg-white rounded-t-3xl"
-          >
-            {/* Modal Header */}
-            <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
-              <TouchableOpacity onPress={closeCreatePost}>
-                <Text className="text-gray-500">Cancel</Text>
-              </TouchableOpacity>
-              <Text className="text-lg font-bold text-gray-800">
-                Create Post
-              </Text>
-              <TouchableOpacity
-                onPress={handleCreatePost}
-                disabled={!postTitle.trim() || creatingPost}
-              >
-                {creatingPost ? (
-                  <ActivityIndicator size="small" color="#194132" />
-                ) : (
-                  <Text
-                    className={`font-semibold ${postTitle.trim() ? "text-primary-500" : "text-gray-300"}`}
-                  >
-                    Post
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              className="px-4 py-4"
-              keyboardShouldPersistTaps="handled"
-            >
-              <TextInput
-                className="text-lg font-semibold text-gray-800 mb-3"
-                placeholder="Title (e.g., Pork Adobo)"
-                placeholderTextColor="#9ca3af"
-                value={postTitle}
-                onChangeText={setPostTitle}
-              />
-              <TextInput
-                className="text-sm text-gray-600 mb-4 min-h-[100px]"
-                placeholder="Share your recipe story, tips, or experience..."
-                placeholderTextColor="#9ca3af"
-                value={postDescription}
-                onChangeText={setPostDescription}
-                multiline
-                textAlignVertical="top"
-              />
-              <View className="mb-4">
-                <Text className="text-sm text-gray-500 mb-2">
-                  Tags (comma separated)
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1 }}
+        >
+          <View className="flex-1 bg-black/50 justify-end">
+            <View className="bg-white rounded-t-3xl" style={{ maxHeight: '90%' }}>
+              {/* Modal Header */}
+              <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
+                <TouchableOpacity onPress={closeCreatePost}>
+                  <Text className="text-gray-500">Cancel</Text>
+                </TouchableOpacity>
+                <Text className="text-lg font-bold text-gray-800">
+                  Create Post
                 </Text>
-                <TextInput
-                  className="bg-gray-100 rounded-xl px-4 py-3 text-sm"
-                  placeholder="Pork, Bay Leaves, Soy Sauce"
-                  placeholderTextColor="#9ca3af"
-                  value={postTags}
-                  onChangeText={setPostTags}
-                />
+                <TouchableOpacity
+                  onPress={handleCreatePost}
+                  disabled={!postTitle.trim() || creatingPost}
+                >
+                  {creatingPost ? (
+                    <ActivityIndicator size="small" color="#194132" />
+                  ) : (
+                    <Text
+                      className={`font-semibold ${postTitle.trim() ? "text-primary-500" : "text-gray-300"}`}
+                    >
+                      Post
+                    </Text>
+                  )}
+                </TouchableOpacity>
               </View>
 
-              {/* Image Section */}
-              <TouchableOpacity onPress={pickImage} className="mb-6">
-                {postImage ? (
-                  <View className="relative">
-                    <Image
-                      source={{ uri: postImage }}
-                      className="w-full h-48 rounded-xl"
-                      resizeMode="cover"
-                    />
-                    <TouchableOpacity
-                      onPress={() => setPostImage(null)}
-                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 items-center justify-center"
-                    >
-                      <Ionicons name="close" size={18} color="white" />
-                    </TouchableOpacity>
-                  </View>
-                ) : (
-                  <View className="flex-row items-center justify-center bg-gray-100 rounded-xl py-4">
-                    <Ionicons name="image-outline" size={24} color="#6b7280" />
-                    <Text className="text-gray-500 ml-2">Add Photo</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </View>
+              <ScrollView
+                className="px-4 py-4"
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: 20 }}
+              >
+                <TextInput
+                  className="text-lg font-semibold text-gray-800 mb-3"
+                  placeholder="Title (e.g., Pork Adobo)"
+                  placeholderTextColor="#9ca3af"
+                  value={postTitle}
+                  onChangeText={setPostTitle}
+                />
+                <TextInput
+                  className="text-sm text-gray-600 mb-4 min-h-[100px]"
+                  placeholder="Share your recipe story, tips, or experience..."
+                  placeholderTextColor="#9ca3af"
+                  value={postDescription}
+                  onChangeText={setPostDescription}
+                  multiline
+                  textAlignVertical="top"
+                />
+                <View className="mb-4">
+                  <Text className="text-sm text-gray-500 mb-2">
+                    Tags (comma separated)
+                  </Text>
+                  <TextInput
+                    className="bg-gray-100 rounded-xl px-4 py-3 text-sm"
+                    placeholder="Pork, Bay Leaves, Soy Sauce"
+                    placeholderTextColor="#9ca3af"
+                    value={postTags}
+                    onChangeText={setPostTags}
+                  />
+                </View>
+
+                {/* Image Section */}
+                <TouchableOpacity onPress={pickImage} className="mb-6">
+                  {postImage ? (
+                    <View className="relative">
+                      <Image
+                        source={{ uri: postImage }}
+                        className="w-full h-48 rounded-xl"
+                        resizeMode="cover"
+                      />
+                      <TouchableOpacity
+                        onPress={() => setPostImage(null)}
+                        className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 items-center justify-center"
+                      >
+                        <Ionicons name="close" size={18} color="white" />
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View className="flex-row items-center justify-center bg-gray-100 rounded-xl py-4">
+                      <Ionicons name="image-outline" size={24} color="#6b7280" />
+                      <Text className="text-gray-500 ml-2">Add Photo</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

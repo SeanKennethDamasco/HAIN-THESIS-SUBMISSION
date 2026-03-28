@@ -41,7 +41,7 @@ router.get("/", authMiddleware, async (req, res) => {
           p.user_id = $1
           OR EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id)
         )
-      ORDER BY p.created_at DESC
+      ORDER BY RANDOM()
       LIMIT $2 OFFSET $3
       `,
       [userId, parseInt(limit), parseInt(offset)]
@@ -238,6 +238,9 @@ router.delete("/posts/:id/bookmark", authMiddleware, async (req, res) => {
  * GET /feed/posts/:id/comments
  */
 router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
+  // Disable caching for comments
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+
   try {
     const userId = req.user.user_id;
     const postId = req.params.id;
@@ -273,7 +276,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         ${isLikedQuery} as is_liked
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
-      WHERE c.post_id = $2 AND c.is_active = TRUE
+      WHERE c.post_id = $2 AND COALESCE(c.is_active, TRUE) = TRUE
       ORDER BY c.created_at ASC
       `,
       [userId, postId]
@@ -465,6 +468,51 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /feed/users/following
+ * Get users the current user is following (for stories/status display)
+ */
+router.get("/users/following", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+
+    const result = await query(
+      `
+      SELECT
+        u.user_id,
+        u.username,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        TRUE as is_following
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY RANDOM()
+      LIMIT 20
+      `,
+      [userId]
+    );
+
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.first_name || row.username,
+      fullName: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      isFollowing: true,
+    }));
+
+    return res.json(users);
+  } catch (err) {
+    console.error("Get following users error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/users/suggested
  * Get users who the current user doesn't follow yet
  */
@@ -562,6 +610,99 @@ router.get("/users/search", authMiddleware, async (req, res) => {
     return res.json(users);
   } catch (err) {
     console.error("Search users error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/profile/stats
+ * Get current user's profile stats (followers, following, posts count)
+ */
+router.get("/profile/stats", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+
+    const result = await query(
+      `
+      SELECT
+        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1) as followers_count,
+        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1) as following_count,
+        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE) as posts_count
+      `,
+      [userId]
+    );
+
+    const stats = result.rows[0];
+
+    return res.json({
+      followersCount: parseInt(stats.followers_count),
+      followingCount: parseInt(stats.following_count),
+      postsCount: parseInt(stats.posts_count),
+    });
+  } catch (err) {
+    console.error("Get profile stats error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/profile/posts
+ * Get current user's posts
+ */
+router.get("/profile/posts", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+
+    const result = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.tags,
+        p.likes_count,
+        p.comments_count,
+        p.created_at,
+        u.user_id,
+        u.username,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) as is_bookmarked
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.user_id = $1 AND p.is_active = TRUE
+      ORDER BY p.created_at DESC
+      `,
+      [userId]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image_url,
+      tags: row.tags || [],
+      likesCount: row.likes_count,
+      commentsCount: row.comments_count,
+      isLiked: row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      createdAt: row.created_at,
+      user: {
+        id: row.user_id,
+        name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isFollowing: false,
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Get profile posts error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });

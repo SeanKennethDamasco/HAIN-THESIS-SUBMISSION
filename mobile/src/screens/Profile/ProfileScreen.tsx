@@ -1,196 +1,333 @@
-import React from "react";
-import { View, Text, ScrollView, TouchableOpacity, Image } from "react-native";
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  FlatList,
+  ActivityIndicator,
+  RefreshControl,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
-import FryingPan from "../../../assets/images/frying_pan.png";
+import { feedApi, FeedPost } from "../../api/feedApi";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user } = useAuthStore();
 
-  const accountSettings = [
-    {
-      icon: "person-outline" as const,
-      title: "Update Profiles",
-      onPress: () => navigation.navigate("Update" as never),
-    },
-    {
-      icon: "card-outline" as const,
-      title: "Payment Settings",
-      onPress: () => {},
-    },
-    {
-      icon: "lock-closed-outline" as const,
-      title: "Security & Password",
-      onPress: () => {},
-    },
-  ];
+  const [activeTab, setActiveTab] = useState<"posts" | "saved">("posts");
+  const [stats, setStats] = useState({
+    followersCount: 0,
+    followingCount: 0,
+    postsCount: 0,
+  });
+  const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [savedPosts, setSavedPosts] = useState<FeedPost[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const preferences = [
-    {
-      icon: "language-outline" as const,
-      title: "Language",
-      onPress: () => {},
-    },
-    {
-      icon: "nutrition-outline" as const,
-      title: "Food Preferences",
-      onPress: () => navigation.navigate("FoodPreference" as never),
-    },
-    {
-      icon: "leaf-outline" as const,
-      title: "Dietary Choices",
-      onPress: () => {},
-    },
-  ];
+  const fetchProfileData = useCallback(async () => {
+    try {
+      const [statsData, postsData, bookmarksData] = await Promise.all([
+        feedApi.getProfileStats(),
+        feedApi.getProfilePosts(),
+        feedApi.getBookmarkedPosts(),
+      ]);
+      setStats(statsData);
+      setPosts(postsData);
+      setSavedPosts(bookmarksData);
+    } catch (error) {
+      console.error("Error fetching profile data:", error);
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
+  }, []);
 
-  const helpSupport = [
-    {
-      icon: "help-circle-outline" as const,
-      title: "FAQ",
-      onPress: () => {},
-    },
-    {
-      icon: "chatbubble-outline" as const,
-      title: "Contact Support",
-      onPress: () => {},
-    },
-    {
-      icon: "document-text-outline" as const,
-      title: "Terms & Privacy",
-      onPress: () => {},
-    },
-  ];
+  useEffect(() => {
+    fetchProfileData();
+  }, [fetchProfileData]);
 
-  const renderMenuItem = (
-    item: {
-      icon: keyof typeof Ionicons.glyphMap;
-      title: string;
-      onPress: () => void;
-    },
-    index: number,
-    isLast: boolean,
-  ) => (
-    <TouchableOpacity
-      key={index}
-      className={`flex-row items-center justify-between py-4 ${
-        !isLast ? "border-b border-gray-100" : ""
-      }`}
-      onPress={item.onPress}
-    >
-      <View className="flex-row items-center">
-        <View className="w-10 h-10 rounded-full bg-gray-100 justify-center items-center mr-3">
-          <Ionicons name={item.icon} size={20} color="#6b7280" />
+  const onRefresh = useCallback(() => {
+    setIsRefreshing(true);
+    fetchProfileData();
+  }, [fetchProfileData]);
+
+  const formatCount = (count: number): string => {
+    if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
+    if (count >= 1000)
+      return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}K`;
+    return count.toString();
+  };
+
+  const formatTimeAgo = (dateString: string): string => {
+    const now = new Date();
+    const date = new Date(dateString);
+    const diffInMinutes = Math.floor(
+      (now.getTime() - date.getTime()) / (1000 * 60),
+    );
+    if (diffInMinutes < 1) return "Just now";
+    if (diffInMinutes < 60) return `${diffInMinutes} minutes ago`;
+    const diffInHours = Math.floor(diffInMinutes / 60);
+    if (diffInHours < 24) return `${diffInHours} hours ago`;
+    const diffInDays = Math.floor(diffInHours / 24);
+    return `${diffInDays} days ago`;
+  };
+
+  const currentPosts = activeTab === "posts" ? posts : savedPosts;
+
+  const renderPostCard = ({ item }: { item: FeedPost }) => (
+    <View className="bg-white mt-10 mx-4 rounded-2xl shadow-sm border border-gray-100">
+      {/* User Header */}
+      <View className="flex-row items-center p-3">
+        <View className="w-10 h-10 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
+          {item.user.avatar ? (
+            <Image
+              source={{ uri: item.user.avatar }}
+              className="w-full h-full"
+            />
+          ) : (
+            <Ionicons name="person" size={20} color="#9ca3af" />
+          )}
         </View>
-        <Text className="text-base text-gray-800">{item.title}</Text>
+        <View className="flex-1 ml-3">
+          <View className="flex-row items-center">
+            <Text className="font-semibold text-gray-800">
+              {item.user.name}
+            </Text>
+            {item.user.isVerified && (
+              <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
+                <Ionicons name="checkmark" size={10} color="white" />
+              </View>
+            )}
+          </View>
+          <Text className="text-xs text-gray-400">
+            {formatTimeAgo(item.createdAt)} · Public
+          </Text>
+        </View>
+        <TouchableOpacity className="p-2">
+          <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
+        </TouchableOpacity>
       </View>
-      <Ionicons name="chevron-forward" size={20} color="#d1d5db" />
-    </TouchableOpacity>
+
+      {/* Tags */}
+      {item.tags && item.tags.length > 0 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className="px-3 mb-2"
+        >
+          {item.tags.map((tag, index) => (
+            <View
+              key={index}
+              className="bg-primary-50 px-3 py-1 rounded-full mr-2"
+            >
+              <Text className="text-xs text-primary-700">{tag}</Text>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* Title & Description */}
+      <View className="px-3 mb-2">
+        <Text className="text-lg font-bold text-gray-800 mb-1">
+          {item.title}
+        </Text>
+        {item.description && (
+          <Text className="text-sm text-gray-600 leading-5">
+            {item.description}
+          </Text>
+        )}
+      </View>
+
+      {/* Image */}
+      {item.image && (
+        <Image
+          source={{ uri: item.image }}
+          className="w-full h-64"
+          resizeMode="cover"
+        />
+      )}
+
+      {/* Actions */}
+      <View className="flex-row items-center justify-between px-3 py-3">
+        <View className="flex-row items-center">
+          <View className="flex-row items-center mr-4">
+            <Ionicons
+              name={item.isLiked ? "heart" : "heart-outline"}
+              size={22}
+              color={item.isLiked ? "#ef4444" : "#6b7280"}
+            />
+            <Text className="text-sm text-gray-500 ml-1">
+              {formatCount(item.likesCount)}
+            </Text>
+          </View>
+          <View className="flex-row items-center mr-4">
+            <Ionicons name="chatbubble-outline" size={20} color="#6b7280" />
+            <Text className="text-sm text-gray-500 ml-1">
+              {formatCount(item.commentsCount)}
+            </Text>
+          </View>
+          <Ionicons name="share-outline" size={22} color="#6b7280" />
+        </View>
+        <Ionicons
+          name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
+          size={22}
+          color={item.isBookmarked ? "#194132" : "#6b7280"}
+        />
+      </View>
+    </View>
   );
 
-  return (
-    <SafeAreaView className="flex-1 bg-gray-50">
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ paddingBottom: 100 }}
-      >
-        {/* Header */}
-        <TouchableOpacity>
-          <Ionicons
-            name="arrow-back"
-            size={24}
-            color="#1f2937"
-            style={{ position: "absolute", left: 20, top: 0 }}
+  const ProfileHeader = () => (
+    <View>
+      {/* Top buttons */}
+      <View className="flex-row items-center justify-end gap-3 mx-6 mt-2">
+        <TouchableOpacity
+          onPress={() => navigation.navigate("Update" as never)}
+          className="bg-[#1B4332] rounded-xl"
+        >
+          <Text className="text-white px-8 py-3">Edit Profile</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => navigation.navigate("AccountProfile" as never)}
+          className="bg-[#DEE1E2] rounded-full p-4"
+        >
+          <Image
+            source={require("../../../assets/images/settings.png")}
+            className="h-6 w-6"
           />
         </TouchableOpacity>
-        <View className=" items-center pt-6 pb-4">
-          {/* Avatar */}
-          <View className="w-24 h-24  rounded-full bg-primary-500 justify-center items-center mb-4 border-4 border-white shadow-lg">
+      </View>
+
+      {/* Profile Info */}
+      <View className="items-center mt-6">
+        <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg">
+          {user?.profile_image_url ? (
+            <Image
+              source={{ uri: user.profile_image_url }}
+              className="w-full h-full rounded-full"
+            />
+          ) : (
             <Text className="text-4xl font-bold text-white">
-              {user?.name?.charAt(0).toUpperCase() || "U"}
+              {user?.username?.charAt(0).toUpperCase() || "U"}
             </Text>
-          </View>
+          )}
+        </View>
+        <Text className="font-medium text-xl">{user?.display_name}</Text>
+        {user?.bio ? (
+          <Text className="text-gray-500 mt-1">{user.bio}</Text>
+        ) : null}
+      </View>
 
-          <Text className="text-xl font-bold text-gray-800">
-            {user?.name || "User Name"}
+      {/* Stats Row */}
+      <View className="flex-row justify-center items-center mt-6 mb-4 gap-10">
+        <View className="items-center">
+          <Text className="text-xl font-bold">
+            {formatCount(stats.followersCount)}
           </Text>
+          <Text className="text-sm text-gray-400">Followers</Text>
         </View>
-
-        {/* Pro Card */}
-        <View className="mx-4 mb-6">
-          <View className="bg-white rounded-2xl p-4 shadow-sm flex-row items-center justify-between">
-            <View className="flex-1">
-              <Text className="text-lg font-bold text-gray-800 mb-1">
-                Try HAIN Pro
-              </Text>
-              <Text className="text-sm text-gray-500 mb-3">
-                No ads, unlimited posting,{"\n"}and meal suggestion
-              </Text>
-              <TouchableOpacity className="bg-secondary-500 rounded-lg py-2 px-4 self-start">
-                <Text className="text-white font-semibold">Try Pro</Text>
-              </TouchableOpacity>
-            </View>
-            <View className="w-20 h-20">
-              <Image
-                source={FryingPan}
-                className="w-full h-full"
-                resizeMode="contain"
-              />
-            </View>
-          </View>
-        </View>
-
-        {/* Account Settings */}
-        <View className="mx-4 mb-6">
-          <Text className="text-lg font-bold text-gray-800 mb-3">
-            Account Settings
+        <View className="items-center">
+          <Text className="text-xl font-bold">
+            {formatCount(stats.followingCount)}
           </Text>
-          <View className="bg-white rounded-2xl px-4">
-            {accountSettings.map((item, index) =>
-              renderMenuItem(item, index, index === accountSettings.length - 1),
-            )}
-          </View>
+          <Text className="text-sm text-gray-400">Following</Text>
         </View>
-
-        {/* Preferences */}
-        <View className="mx-4 mb-6">
-          <Text className="text-lg font-bold text-gray-800 mb-3">
-            Preferences
+        <View className="items-center">
+          <Text className="text-xl font-bold">
+            {formatCount(stats.postsCount)}
           </Text>
-          <View className="bg-white rounded-2xl px-4">
-            {preferences.map((item, index) =>
-              renderMenuItem(item, index, index === preferences.length - 1),
-            )}
-          </View>
+          <Text className="text-sm text-gray-400">Posts</Text>
         </View>
+      </View>
 
-        {/* Help & Support */}
-        <View className="mx-4 mb-6">
-          <Text className="text-lg font-bold text-gray-800 mb-3">
-            Help & Support
-          </Text>
-          <View className="bg-white rounded-2xl px-4">
-            {helpSupport.map((item, index) =>
-              renderMenuItem(item, index, index === helpSupport.length - 1),
-            )}
-          </View>
-        </View>
-
-        {/* Settings Button */}
-        <View className="mx-4 mb-8">
-          <TouchableOpacity
-            className="bg-white rounded-2xl p-4 flex-row items-center justify-center"
-            onPress={() => navigation.navigate("Settings" as never)}
+      {/* Tabs */}
+      <View className="flex-row border-b border-gray-200">
+        <TouchableOpacity
+          className={`flex-1 items-center py-3 ${
+            activeTab === "posts" ? "border-b-2 border-[#E8763A]" : ""
+          }`}
+          onPress={() => setActiveTab("posts")}
+        >
+          <Text
+            className={`text-base font-medium ${
+              activeTab === "posts" ? "text-[#E8763A]" : "text-gray-400"
+            }`}
           >
-            <Ionicons name="settings-outline" size={24} color="#6b7280" />
-            <Text className="text-base font-semibold text-gray-600 ml-2">
-              App Settings
+            Posts
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          className={`flex-1 items-center py-3 ${
+            activeTab === "saved" ? "border-b-2 border-[#E8763A]" : ""
+          }`}
+          onPress={() => setActiveTab("saved")}
+        >
+          <Text
+            className={`text-base font-medium ${
+              activeTab === "saved" ? "text-[#E8763A]" : "text-gray-400"
+            }`}
+          >
+            Saved Recipes
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  if (isLoading) {
+    return (
+      <SafeAreaView className="flex-1 bg-[#EEF8F5] justify-center items-center">
+        <ActivityIndicator size="large" color="#194132" />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView className="flex-1 bg-[#EEF8F5]">
+      {/* Fixed Profile Header */}
+      <ProfileHeader />
+
+      {/* Scrollable Posts Section */}
+      <FlatList
+        data={currentPosts}
+        renderItem={renderPostCard}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={{ paddingBottom: 100 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            colors={["#194132"]}
+          />
+        }
+        ListEmptyComponent={
+          <View className="items-center justify-center py-16 px-8">
+            <Ionicons
+              name={
+                activeTab === "posts"
+                  ? "document-text-outline"
+                  : "bookmark-outline"
+              }
+              size={64}
+              color="#d1d5db"
+            />
+            <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
+              {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
             </Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+            <Text className="text-sm text-gray-300 mt-2 text-center">
+              {activeTab === "posts"
+                ? "Create your first post to share with others"
+                : "Bookmark recipes from the feed to see them here"}
+            </Text>
+          </View>
+        }
+      />
     </SafeAreaView>
   );
 };
