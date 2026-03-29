@@ -28,7 +28,7 @@ const ConfirmationModal: React.FC<ModalProps> = ({
     unban: {
       title: "Unban User?",
       icon: "person_check",
-      themeColor: "#1B4332", // Solid Green
+      themeColor: "#1B4332",
       confirmText: "Unban",
       subIcon: "verified_user",
       description:
@@ -37,7 +37,7 @@ const ConfirmationModal: React.FC<ModalProps> = ({
     suspend: {
       title: "Suspend User?",
       icon: "person_off",
-      themeColor: "#f59e0b", // Solid Amber
+      themeColor: "#f59e0b",
       confirmText: "Suspend",
       subIcon: "verified_user",
       description:
@@ -71,14 +71,6 @@ const ConfirmationModal: React.FC<ModalProps> = ({
           <div className="absolute -right-6 -top-6 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
 
           <div className="z-10 flex items-center gap-4 text-white">
-            <div className="w-10 h-10 rounded-lg bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/30">
-              <span
-                className="material-symbols-outlined text-xl"
-                style={{ fontVariationSettings: "'FILL' 1" }}
-              >
-                {current.icon}
-              </span>
-            </div>
             <h3 className="text-xl font-extrabold tracking-tight font-headline">
               {current.title}
             </h3>
