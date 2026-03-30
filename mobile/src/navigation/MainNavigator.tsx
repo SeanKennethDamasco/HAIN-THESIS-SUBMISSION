@@ -69,7 +69,7 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="Update"
         component={UpdateProfile}
-        options={{ title: "Update your profile" }}
+        options={{ headerShown: false }}
       />
 
       <ProfileStack.Screen

@@ -20,6 +20,7 @@ interface AuthState {
   logout: () => Promise<void>;
   loadUser: () => Promise<void>;
   completeProfile: (data: CompleteProfileData) => Promise<void>;
+  updateProfile: (data: CompleteProfileData) => Promise<void>;
   clearError: () => void;
 }
 
@@ -120,6 +121,23 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch (error: any) {
       set({
         error: error.response?.data?.error || "Failed to complete profile",
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  updateProfile: async (data) => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await authApi.updateProfile(data);
+      set({
+        user: response.user,
+        isLoading: false,
+      });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.error || "Failed to update profile",
         isLoading: false,
       });
       throw error;

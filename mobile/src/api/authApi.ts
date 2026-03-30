@@ -104,6 +104,18 @@ export const authApi = {
   },
 
   /**
+   * Update user profile (reuses complete-profile endpoint with COALESCE logic)
+   */
+  updateProfile: async (
+    data: CompleteProfileData,
+  ): Promise<{ user: User }> => {
+    await ApiClient.post("/auth/complete-profile", data);
+    // Re-fetch fresh user data after update
+    const me = await ApiClient.get<{ user: User }>("/auth/me");
+    return me.data;
+  },
+
+  /**
    * Logout user
    */
   logout: async (): Promise<void> => {
