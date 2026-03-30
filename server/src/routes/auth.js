@@ -256,6 +256,53 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
 });
 
 /**
+ * PATCH /auth/change-password
+ * Header: Authorization: Bearer <token>
+ * Body: { currentPassword, newPassword }
+ */
+router.patch("/change-password", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: "currentPassword and newPassword are required." });
+    }
+
+    if (newPassword.length < 8 || newPassword.length > 20) {
+      return res.status(400).json({ error: "Password must be 8–20 characters." });
+    }
+
+    // Fetch current hash
+    const result = await query(
+      "SELECT password_hash FROM users WHERE user_id = $1",
+      [userId],
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const match = await bcrypt.compare(currentPassword, result.rows[0].password_hash);
+    if (!match) {
+      return res.status(401).json({ error: "Current password is incorrect." });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const newHash = await bcrypt.hash(newPassword, salt);
+
+    await query(
+      "UPDATE users SET password_hash = $1, updated_at = now() WHERE user_id = $2",
+      [newHash, userId],
+    );
+
+    return res.json({ message: "Password changed successfully." });
+  } catch (err) {
+    console.error("change-password error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /auth/me
  * Header: Authorization: Bearer <token>
  * Returns user profile

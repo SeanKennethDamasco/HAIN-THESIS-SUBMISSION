@@ -23,6 +23,7 @@ import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
 import AccountProfileSettings from "../screens/Profile/AccountProfileSettings";
+import ChangePasswordScreen from "../screens/Profile/ChangePasswordScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
@@ -82,6 +83,11 @@ const ProfileStackNavigator = () => {
         name="AccountProfile"
         component={AccountProfileSettings}
         options={{ title: "Account" }}
+      />
+      <ProfileStack.Screen
+        name="ChangePassword"
+        component={ChangePasswordScreen}
+        options={{ headerShown: false }}
       />
     </ProfileStack.Navigator>
   );
