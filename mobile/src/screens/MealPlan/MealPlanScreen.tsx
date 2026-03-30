@@ -201,7 +201,7 @@ const MealPlanScreen = () => {
         { text: "Cancel", style: "cancel" },
         {
           text: "Add",
-          onPress: (value) => {
+          onPress: (value: string | undefined) => {
             const trimmed = value?.trim();
             if (!trimmed) return;
             setMealAssignments((prev) => ({
@@ -402,7 +402,7 @@ const MealPlanScreen = () => {
   }, [filteredRecipes]);
 
   // Dynamic marked dates from meal plan data
-  const markedDates = useMemo(() => {
+  const markedDates = useMemo((): string[] => {
     if (!currentMealPlan?.days) return [];
     return currentMealPlan.days
       .filter(

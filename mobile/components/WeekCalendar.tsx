@@ -2,7 +2,15 @@ import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { format, addDays, startOfWeek } from "date-fns";
 
-const WeekCalendar = ({ selectedDate, onSelectDate, markedDates = [] }) => {
+const WeekCalendar = ({
+  selectedDate,
+  onSelectDate,
+  markedDates = [],
+}: {
+  selectedDate: Date;
+  onSelectDate: (date: Date) => void;
+  markedDates?: string[];
+}) => {
   const weekStart = startOfWeek(selectedDate, { weekStartsOn: 0 });
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
