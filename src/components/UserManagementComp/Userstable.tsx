@@ -9,7 +9,7 @@ interface User {
   user_id: string;
   first_name: string;
   last_name: string | null;
-  username: string;
+  display_name: string;
   email: string;
   profile_image_url: string | null;
   subscription_tier: string;
@@ -239,7 +239,7 @@ export default function UsersTable({ filters }: UsersTableProps) {
                     </div>
                   </td>
                   <td className="px-6 py-4 text-xs text-slate-500">
-                    @{user.username}
+                    @{user.display_name}
                   </td>
                   <td className="px-6 py-4">
                     <StatusBadge status={user.status} />
