@@ -14,3 +14,15 @@
 
   --font-family-display: "Inter", sans-serif;
 }
+
+@utility hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility no-border {
+  border: none !important;
+}
