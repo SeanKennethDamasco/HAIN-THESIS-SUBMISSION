@@ -104,6 +104,13 @@ export const authApi = {
   },
 
   /**
+   * Change password
+   */
+  changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
+    await ApiClient.patch("/auth/change-password", { currentPassword, newPassword });
+  },
+
+  /**
    * Update user profile (reuses complete-profile endpoint with COALESCE logic)
    */
   updateProfile: async (

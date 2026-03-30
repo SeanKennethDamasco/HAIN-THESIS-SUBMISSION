@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -22,20 +22,33 @@ const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
 
 export default function UpdateProfileScreen() {
   const navigation = useNavigation();
-  const { user, updateProfile, isLoading } = useAuthStore();
+  const { user, updateProfile, loadUser, isLoading } = useAuthStore();
 
-  const [displayName, setDisplayName] = useState(user?.display_name ?? "");
-  const [bio, setBio] = useState(user?.bio ?? "");
-  const [gender, setGender] = useState(user?.gender ?? "");
-  const [address, setAddress] = useState(user?.address ?? "");
-  const [profileImageUri, setProfileImageUri] = useState<string | null>(
-    user?.profile_image_url ?? null,
-  );
+  const [displayName, setDisplayName] = useState("");
+  const [bio, setBio] = useState("");
+  const [gender, setGender] = useState("");
+  const [address, setAddress] = useState("");
+  const [profileImageUri, setProfileImageUri] = useState<string | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(
-    user?.profile_image_url ?? null,
-  );
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [genderModalVisible, setGenderModalVisible] = useState(false);
+
+  // Fetch fresh user data from server on mount
+  useEffect(() => {
+    loadUser();
+  }, []);
+
+  // Sync form fields whenever user data loads or changes
+  useEffect(() => {
+    if (user) {
+      setDisplayName(user.display_name ?? "");
+      setBio(user.bio ?? "");
+      setGender(user.gender ?? "");
+      setAddress(user.address ?? "");
+      setProfileImageUri(user.profile_image_url ?? null);
+      setUploadedImageUrl(user.profile_image_url ?? null);
+    }
+  }, [user]);
 
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -106,6 +119,14 @@ export default function UpdateProfileScreen() {
   const genderLabel =
     GENDER_OPTIONS.find((o) => o.toLowerCase() === gender.toLowerCase()) ||
     "Select gender";
+
+  if (isLoading && !user) {
+    return (
+      <SafeAreaView className="flex-1 bg-[#EEF8F5] items-center justify-center">
+        <ActivityIndicator size="large" color="#194132" />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-[#EEF8F5]">

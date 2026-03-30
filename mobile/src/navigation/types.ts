@@ -45,6 +45,7 @@ export type ProfileStackParamList = {
   Update: undefined;
   FoodPreference: undefined;
   AccountProfile: undefined;
+  ChangePassword: undefined;
 };
 
 // Root Stack Params
