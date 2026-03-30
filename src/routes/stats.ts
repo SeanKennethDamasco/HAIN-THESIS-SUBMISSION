@@ -178,7 +178,7 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
 
     if (search) {
       conditions.push(
-        `(u.first_name ILIKE $${paramCount} OR u.last_name ILIKE $${paramCount} OR u.email ILIKE $${paramCount} OR u.username ILIKE $${paramCount})`,
+        `(u.first_name ILIKE $${paramCount} OR u.last_name ILIKE $${paramCount} OR u.email ILIKE $${paramCount} OR u.display_name ILIKE $${paramCount})`,
       );
       params.push(`%${search}%`);
       paramCount++;
@@ -210,7 +210,7 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     const result = await pool.query(
       `
       SELECT 
-        u.user_id, u.first_name, u.last_name, u.username, u.email,
+        u.user_id, u.first_name, u.last_name, u.display_name, u.email,
         u.profile_image_url, u.subscription_tier, u.created_at, u.last_login_at,
         COALESCE(um.status, 'active') as status,
         um.suspended_until, um.ban_type, um.reason
