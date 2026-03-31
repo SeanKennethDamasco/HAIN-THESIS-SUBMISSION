@@ -8,6 +8,7 @@ on:
       - '.github/workflows/mobile-ci.yml'
   pull_request:
     branches: [main, develop]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'mobile/**'
 
@@ -45,7 +46,9 @@ jobs:
   build-preview:
     name: EAS Preview Build
     needs: lint-and-typecheck
-    if: github.event_name == 'pull_request'
+    if: |
+      github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'build-preview')
     runs-on: ubuntu-latest
     defaults:
       run:
