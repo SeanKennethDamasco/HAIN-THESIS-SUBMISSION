@@ -126,7 +126,7 @@ const PantryTabScreen = () => {
       friction: 8,
       tension: 70,
     }).start();
-  }, [tabIndex, tabWidth]);
+  }, [tabIndex, tabWidth, slideAnim]);
 
   const switchTab = (tab: TabType) => {
     LayoutAnimation.configureNext(

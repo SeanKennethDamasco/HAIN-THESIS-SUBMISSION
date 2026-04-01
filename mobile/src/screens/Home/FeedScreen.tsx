@@ -27,7 +27,6 @@ import { uploadApi } from "../../api/uploadApi";
 const FeedScreen = () => {
   const {
     posts,
-    suggestedUsers,
     followingUsers,
     isLoading,
     isRefreshing,
@@ -193,7 +192,7 @@ const FeedScreen = () => {
       } else {
         await feedApi.likeComment(selectedPost!.id, commentId);
       }
-    } catch (error) {
+    } catch {
       setComments((prev) =>
         prev.map((c) =>
           c.id === commentId

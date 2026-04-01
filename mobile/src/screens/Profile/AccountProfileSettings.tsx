@@ -24,7 +24,7 @@ const AccountProfileSettings = () => {
     {
       icon: "lock-closed-outline" as const,
       title: "Security & Password",
-      onPress: () => navigation.navigate("ChangePassword" as never),
+      onPress: () => {},
     },
   ];
 

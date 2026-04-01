@@ -100,7 +100,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         profileCompleted: data.user.profile_completed ?? false,
         isLoading: false,
       });
-    } catch (error) {
+    } catch {
       set({
         user: null,
         isAuthenticated: false,
