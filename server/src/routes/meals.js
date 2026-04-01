@@ -97,7 +97,7 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
-       difficulty, meal_type, substitution, recipe_json, image_url
+       meal_type, substitution, food_image
      FROM recipes
      WHERE recipe_id IN (${placeholders})`,
     recipeIds,
@@ -155,7 +155,7 @@ async function callMistralAgent(message) {
 // POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
   try {
-    const { region, difficulty } = req.body;
+    const { region } = req.body;
 
     // 1. Fetch the user's pantry ingredients
     const pantryResult = await query(
@@ -183,7 +183,6 @@ router.post("/suggest", async (req, res) => {
     // 3. Vector search Pinecone — ONLY Filipino cuisine
     const filters = { cuisine: "Filipino" };
     if (region) filters.region = region;
-    if (difficulty) filters.difficulty = difficulty;
 
     const matchedRecipes = await searchRecipesPinecone(
       pantryEmbedding,
@@ -221,19 +220,15 @@ router.post("/suggest", async (req, res) => {
           ),
       );
 
-      const recipeJson = r.recipe_json || {};
-
       return {
         name: r.title,
-        description: `A ${r.difficulty || "classic"} ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
+        description: `A classic ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
         matched_ingredients: matched,
         missing_ingredients: missing,
-        difficulty: r.difficulty || "Medium",
         cooking_time: r.cooking_time || "30-45 minutes",
         region: r.region || "Filipino",
         match_count: matched.length,
-        image_url: r.image_url || recipeJson.image || recipeJson.food_image || null,
-        full_recipe: recipeJson,
+        food_image: r.food_image || null,
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
       };
     });
@@ -280,7 +275,7 @@ router.post("/suggest", async (req, res) => {
         region: s.region,
         score: s.similarity_score,
         matched: s.match_count,
-        image_url: s.image_url || "NULL",
+        food_image: s.food_image || "NULL",
       })),
     );
 
@@ -297,7 +292,6 @@ router.get("/filters", async (req, res) => {
     const result = await query(`
       SELECT
         ARRAY_AGG(DISTINCT region) FILTER (WHERE region IS NOT NULL) AS regions,
-        ARRAY_AGG(DISTINCT difficulty) FILTER (WHERE difficulty IS NOT NULL) AS difficulties,
         ARRAY_AGG(DISTINCT cuisine) FILTER (WHERE cuisine IS NOT NULL) AS cuisines
       FROM recipes
     `);
@@ -306,7 +300,6 @@ router.get("/filters", async (req, res) => {
 
     res.json({
       regions: filters.regions || [],
-      difficulties: filters.difficulties || [],
       cuisines: filters.cuisines || [],
     });
   } catch (err) {
@@ -318,12 +311,12 @@ router.get("/filters", async (req, res) => {
 // GET /meals/browse — Browse all recipes from DB (for meal plan selection)
 router.get("/browse", async (req, res) => {
   try {
-    const { search, cuisine, region, difficulty, meal_type, limit = 50, offset = 0 } = req.query;
+    const { search, cuisine, region, meal_type, limit = 50, offset = 0 } = req.query;
 
     let sql = `
       SELECT recipe_id, title, cuisine, region, ingredients, instructions,
              cooking_time, servings, allergens, dietary_tags,
-             difficulty, meal_type, recipe_json, image_url, created_at
+             meal_type, food_image, created_at
       FROM recipes
       WHERE 1=1
     `;
@@ -348,12 +341,6 @@ router.get("/browse", async (req, res) => {
       paramIndex++;
     }
 
-    if (difficulty) {
-      sql += ` AND LOWER(difficulty) = $${paramIndex}`;
-      params.push(difficulty.toLowerCase());
-      paramIndex++;
-    }
-
     if (meal_type) {
       sql += ` AND meal_type @> $${paramIndex}::jsonb`;
       params.push(JSON.stringify([meal_type]));
@@ -367,7 +354,7 @@ router.get("/browse", async (req, res) => {
 
     // Transform to a consistent shape for the mobile app
     const recipes = result.rows.map((r) => {
-      const json = r.recipe_json || {};
+      const json = {};
       const ingList = Array.isArray(r.ingredients)
         ? r.ingredients
         : [];
@@ -378,7 +365,7 @@ router.get("/browse", async (req, res) => {
       return {
         id: r.recipe_id,
         title: r.title,
-        description: json.description || `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
+        description: `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
         ingredients: ingList.map((ing) =>
           typeof ing === "object"
             ? { name: ing.name || ing, amount: ing.amount || 1, unit: ing.unit || "pc" }
@@ -395,9 +382,8 @@ router.get("/browse", async (req, res) => {
           ...(r.dietary_tags || []),
           r.cuisine,
           r.region,
-          r.difficulty,
         ].filter(Boolean),
-        image: r.image_url || json.image || json.food_image || null,
+        food_image: r.food_image || null,
         mealType: r.meal_type || [],
         cookingTime: r.cooking_time,
         createdAt: r.created_at,

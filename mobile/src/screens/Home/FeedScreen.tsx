@@ -21,7 +21,13 @@ import * as ImagePicker from "expo-image-picker";
 import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
 import { useFabStore } from "../../store/fabStore";
-import { FeedPost, FeedUser, PostComment, ReportReason, feedApi } from "../../api/feedApi";
+import {
+  FeedPost,
+  FeedUser,
+  PostComment,
+  ReportReason,
+  feedApi,
+} from "../../api/feedApi";
 import { uploadApi } from "../../api/uploadApi";
 
 const FeedScreen = () => {
@@ -60,17 +66,26 @@ const FeedScreen = () => {
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [postFoodName, setPostFoodName] = useState("");
   const [postCaption, setPostCaption] = useState("");
-  const [postIngredients, setPostIngredients] = useState<{name: string; amount: string}[]>([{name: "", amount: ""}]);
+  const [postIngredients, setPostIngredients] = useState<
+    { name: string; amount: string }[]
+  >([{ name: "", amount: "" }]);
   const [postInstructions, setPostInstructions] = useState<string[]>([""]);
-  const [postMedia, setPostMedia] = useState<{uri: string; type: "image" | "video"} | null>(null);
+  const [postMedia, setPostMedia] = useState<{
+    uri: string;
+    type: "image" | "video";
+  } | null>(null);
   const [creatingPost, setCreatingPost] = useState(false);
 
   // Expanded description state
   const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
 
   // Ingredients & instructions dropdown state
-  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
-  const [expandedInstructions, setExpandedInstructions] = useState<Set<string>>(new Set());
+  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(
+    new Set(),
+  );
+  const [expandedInstructions, setExpandedInstructions] = useState<Set<string>>(
+    new Set(),
+  );
 
   // Dropdown & report state
   const [activeDropdown, setActiveDropdown] = useState<FeedPost | null>(null);
@@ -91,7 +106,11 @@ const FeedScreen = () => {
   const isFirstRender = useRef(true);
 
   const loadData = useCallback(async () => {
-    await Promise.all([fetchFeed(), fetchSuggestedUsers(), fetchFollowingUsers()]);
+    await Promise.all([
+      fetchFeed(),
+      fetchSuggestedUsers(),
+      fetchFollowingUsers(),
+    ]);
   }, [fetchFeed, fetchSuggestedUsers, fetchFollowingUsers]);
 
   useEffect(() => {
@@ -229,9 +248,12 @@ const FeedScreen = () => {
 
   // Media picker (PNG, JPEG, MP4 — video max 5 minutes)
   const pickMedia = async () => {
-    const {status} = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permission needed", "Please allow access to your media library.");
+      Alert.alert(
+        "Permission needed",
+        "Please allow access to your media library.",
+      );
       return;
     }
 
@@ -247,7 +269,10 @@ const FeedScreen = () => {
 
       if (isVideo) {
         if (asset.duration && asset.duration > 300000) {
-          Alert.alert("Video too long", "Please select a video that is 5 minutes or shorter.");
+          Alert.alert(
+            "Video too long",
+            "Please select a video that is 5 minutes or shorter.",
+          );
           return;
         }
         const ext = asset.uri.split(".").pop()?.toLowerCase();
@@ -258,18 +283,21 @@ const FeedScreen = () => {
       } else {
         const ext = asset.uri.split(".").pop()?.toLowerCase();
         if (ext && !["jpg", "jpeg", "png"].includes(ext)) {
-          Alert.alert("Unsupported format", "Please select a PNG or JPEG image.");
+          Alert.alert(
+            "Unsupported format",
+            "Please select a PNG or JPEG image.",
+          );
           return;
         }
       }
 
-      setPostMedia({uri: asset.uri, type: isVideo ? "video" : "image"});
+      setPostMedia({ uri: asset.uri, type: isVideo ? "video" : "image" });
     }
   };
 
   // Ingredient row helpers
   const addIngredient = () => {
-    setPostIngredients((prev) => [...prev, {name: "", amount: ""}]);
+    setPostIngredients((prev) => [...prev, { name: "", amount: "" }]);
   };
 
   const removeIngredient = (index: number) => {
@@ -277,9 +305,13 @@ const FeedScreen = () => {
     setPostIngredients((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const updateIngredient = (index: number, field: "name" | "amount", value: string) => {
+  const updateIngredient = (
+    index: number,
+    field: "name" | "amount",
+    value: string,
+  ) => {
     setPostIngredients((prev) =>
-      prev.map((item, i) => (i === index ? {...item, [field]: value} : item))
+      prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
     );
   };
 
@@ -295,7 +327,7 @@ const FeedScreen = () => {
 
   const updateInstruction = (index: number, value: string) => {
     setPostInstructions((prev) =>
-      prev.map((item, i) => (i === index ? value : item))
+      prev.map((item, i) => (i === index ? value : item)),
     );
   };
 
@@ -319,7 +351,10 @@ const FeedScreen = () => {
           }
         } catch (uploadError) {
           console.error("Media upload error:", uploadError);
-          Alert.alert("Upload Error", "Failed to upload media. Please try again.");
+          Alert.alert(
+            "Upload Error",
+            "Failed to upload media. Please try again.",
+          );
           setCreatingPost(false);
           return;
         }
@@ -336,7 +371,8 @@ const FeedScreen = () => {
         video: videoUrl,
         tags,
         ingredients: validIngredients.length > 0 ? validIngredients : undefined,
-        instructions: validInstructions.length > 0 ? validInstructions : undefined,
+        instructions:
+          validInstructions.length > 0 ? validInstructions : undefined,
       });
 
       closeCreatePost();
@@ -353,7 +389,7 @@ const FeedScreen = () => {
     setShowCreatePost(false);
     setPostFoodName("");
     setPostCaption("");
-    setPostIngredients([{name: "", amount: ""}]);
+    setPostIngredients([{ name: "", amount: "" }]);
     setPostInstructions([""]);
     setPostMedia(null);
   };
@@ -376,10 +412,16 @@ const FeedScreen = () => {
       if (reportType === "post") {
         await feedApi.reportPost(target.id, selectedReason as ReportReason);
       } else if (reportType === "user") {
-        await feedApi.reportUser(target.user.id, selectedReason as ReportReason);
+        await feedApi.reportUser(
+          target.user.id,
+          selectedReason as ReportReason,
+        );
       }
       setShowReportModal(false);
-      Alert.alert("Report Submitted", "Thank you for your report. We will review it shortly.");
+      Alert.alert(
+        "Report Submitted",
+        "Thank you for your report. We will review it shortly.",
+      );
     } catch {
       Alert.alert("Error", "Failed to submit report. Please try again.");
     } finally {
@@ -459,7 +501,7 @@ const FeedScreen = () => {
     </TouchableOpacity>
   );
 
-  const renderPostCard = ({item}: {item: FeedPost}) => {
+  const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isExpanded = expandedPosts.has(item.id);
     const isOwn = isOwnPost(item.user.id);
     const isIngredientsExpanded = expandedIngredients.has(item.id);
@@ -474,14 +516,19 @@ const FeedScreen = () => {
         <View className="flex-row items-center px-4 pt-4 pb-2">
           <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
             {item.user.avatar ? (
-              <Image source={{uri: item.user.avatar}} className="w-full h-full" />
+              <Image
+                source={{ uri: item.user.avatar }}
+                className="w-full h-full"
+              />
             ) : (
               <Ionicons name="person" size={20} color="#9ca3af" />
             )}
           </View>
           <View className="flex-1 ml-3">
             <View className="flex-row items-center">
-              <Text className="font-semibold text-gray-900 text-sm">{item.user.name}</Text>
+              <Text className="font-semibold text-gray-900 text-sm">
+                {item.user.name}
+              </Text>
               {item.user.isVerified && (
                 <View className="ml-1 w-4 h-4 rounded-full bg-primary-600 items-center justify-center">
                   <Ionicons name="checkmark" size={9} color="white" />
@@ -489,12 +536,16 @@ const FeedScreen = () => {
               )}
             </View>
             <View className="flex-row items-center">
-              <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              <Text className="text-xs text-gray-400">
+                {formatTimeAgo(item.createdAt)}
+              </Text>
               {!isOwn && (
                 <>
                   <Text className="text-xs text-gray-300 mx-1">·</Text>
                   <TouchableOpacity onPress={() => toggleFollow(item.user.id)}>
-                    <Text className={`text-xs font-semibold ${item.user.isFollowing ? "text-gray-400" : "text-primary-600"}`}>
+                    <Text
+                      className={`text-xs font-semibold ${item.user.isFollowing ? "text-gray-400" : "text-primary-600"}`}
+                    >
                       {item.user.isFollowing ? "Following" : "Follow"}
                     </Text>
                   </TouchableOpacity>
@@ -502,7 +553,10 @@ const FeedScreen = () => {
               )}
             </View>
           </View>
-          <TouchableOpacity className="p-1" onPress={() => setActiveDropdown(item)}>
+          <TouchableOpacity
+            className="p-1"
+            onPress={() => setActiveDropdown(item)}
+          >
             <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
           </TouchableOpacity>
         </View>
@@ -513,11 +567,16 @@ const FeedScreen = () => {
             horizontal
             showsHorizontalScrollIndicator={false}
             className="px-4 mb-2"
-            contentContainerStyle={{paddingRight: 16}}
+            contentContainerStyle={{ paddingRight: 16 }}
           >
             {item.tags.map((tag, index) => (
-              <View key={index} className="bg-primary-50 border border-primary-100 px-3 py-1 rounded-full mr-2">
-                <Text className="text-xs font-medium text-primary-700">{tag}</Text>
+              <View
+                key={index}
+                className="bg-primary-50 border border-primary-100 px-3 py-1 rounded-full mr-2"
+              >
+                <Text className="text-xs font-medium text-primary-700">
+                  {tag}
+                </Text>
               </View>
             ))}
           </ScrollView>
@@ -530,19 +589,27 @@ const FeedScreen = () => {
         >
           {/* Food Name */}
           <View className="px-4 mb-1">
-            <Text className="text-base font-bold text-gray-900">{item.title}</Text>
+            <Text className="text-base font-bold text-gray-900">
+              {item.title}
+            </Text>
           </View>
 
           {/* Caption */}
           {!!item.description && (
             <View className="px-4 mb-3">
-              <Text className="text-sm text-gray-500 leading-5">{item.description}</Text>
+              <Text className="text-sm text-gray-500 leading-5">
+                {item.description}
+              </Text>
             </View>
           )}
 
           {/* Media */}
           {item.image ? (
-            <Image source={{uri: item.image}} className="w-full h-64" resizeMode="cover" />
+            <Image
+              source={{ uri: item.image }}
+              className="w-full h-64"
+              resizeMode="cover"
+            />
           ) : item.video ? (
             <View className="w-full h-64 bg-gray-100 items-center justify-center">
               <View className="w-14 h-14 rounded-full bg-primary-700 items-center justify-center">
@@ -556,7 +623,9 @@ const FeedScreen = () => {
           {hasRecipe && !isExpanded && (
             <View className="flex-row items-center px-4 py-2">
               <Ionicons name="restaurant-outline" size={13} color="#16a34a" />
-              <Text className="text-xs text-primary-600 ml-1 font-medium">View recipe details</Text>
+              <Text className="text-xs text-primary-600 ml-1 font-medium">
+                View recipe details
+              </Text>
             </View>
           )}
         </TouchableOpacity>
@@ -573,8 +642,12 @@ const FeedScreen = () => {
                 >
                   <View className="flex-row items-center">
                     <Ionicons name="list-outline" size={16} color="#374151" />
-                    <Text className="ml-2 font-semibold text-gray-700 text-sm">Ingredients</Text>
-                    <Text className="ml-1 text-xs text-gray-400">({item.ingredients!.length})</Text>
+                    <Text className="ml-2 font-semibold text-gray-700 text-sm">
+                      Ingredients
+                    </Text>
+                    <Text className="ml-1 text-xs text-gray-400">
+                      ({item.ingredients!.length})
+                    </Text>
                   </View>
                   <Ionicons
                     name={isIngredientsExpanded ? "chevron-up" : "chevron-down"}
@@ -585,14 +658,20 @@ const FeedScreen = () => {
                 {isIngredientsExpanded && (
                   <View className="px-4 py-3 bg-white">
                     {item.ingredients!.map((ingredient, index) => {
-                      const name = typeof ingredient === "string" ? ingredient : ingredient.name;
-                      const amount = typeof ingredient === "string" ? "" : ingredient.amount;
+                      const name =
+                        typeof ingredient === "string"
+                          ? ingredient
+                          : ingredient.name;
+                      const amount =
+                        typeof ingredient === "string" ? "" : ingredient.amount;
                       return (
                         <View key={index} className="flex-row items-start mb-2">
                           <View className="w-1.5 h-1.5 rounded-full bg-gray-300 mt-1.5 mr-2 shrink-0" />
                           <Text className="text-sm text-gray-700 flex-1">
                             <Text className="font-medium">{name}</Text>
-                            {amount ? <Text className="text-gray-400"> — {amount}</Text> : null}
+                            {amount ? (
+                              <Text className="text-gray-400"> — {amount}</Text>
+                            ) : null}
                           </Text>
                         </View>
                       );
@@ -610,11 +689,19 @@ const FeedScreen = () => {
                   activeOpacity={0.8}
                 >
                   <View className="flex-row items-center">
-                    <Ionicons name="document-text-outline" size={16} color="#374151" />
-                    <Text className="ml-2 font-semibold text-gray-700 text-sm">Instructions</Text>
+                    <Ionicons
+                      name="document-text-outline"
+                      size={16}
+                      color="#374151"
+                    />
+                    <Text className="ml-2 font-semibold text-gray-700 text-sm">
+                      Instructions
+                    </Text>
                   </View>
                   <Ionicons
-                    name={isInstructionsExpanded ? "chevron-up" : "chevron-down"}
+                    name={
+                      isInstructionsExpanded ? "chevron-up" : "chevron-down"
+                    }
                     size={16}
                     color="#6b7280"
                   />
@@ -624,9 +711,13 @@ const FeedScreen = () => {
                     {item.instructions!.map((step, index) => (
                       <View key={index} className="flex-row items-start mb-3">
                         <View className="w-5 h-5 rounded-full bg-primary-700 items-center justify-center mr-3 mt-0.5 shrink-0">
-                          <Text className="text-xs text-white font-bold">{index + 1}</Text>
+                          <Text className="text-xs text-white font-bold">
+                            {index + 1}
+                          </Text>
                         </View>
-                        <Text className="text-sm text-gray-700 flex-1 leading-5">{step}</Text>
+                        <Text className="text-sm text-gray-700 flex-1 leading-5">
+                          {step}
+                        </Text>
                       </View>
                     ))}
                   </View>
@@ -648,7 +739,9 @@ const FeedScreen = () => {
               size={22}
               color={item.isLiked ? "#ef4444" : "#9ca3af"}
             />
-            <Text className="text-sm text-gray-400 ml-1.5">{formatCount(item.likesCount)}</Text>
+            <Text className="text-sm text-gray-400 ml-1.5">
+              {formatCount(item.likesCount)}
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -657,7 +750,9 @@ const FeedScreen = () => {
             activeOpacity={0.7}
           >
             <Ionicons name="chatbubble-outline" size={20} color="#9ca3af" />
-            <Text className="text-sm text-gray-400 ml-1.5">{formatCount(item.commentsCount)}</Text>
+            <Text className="text-sm text-gray-400 ml-1.5">
+              {formatCount(item.commentsCount)}
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -956,7 +1051,10 @@ const FeedScreen = () => {
           keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
         >
           <View className="flex-1 bg-black/50 justify-end">
-            <View className="bg-white rounded-t-3xl" style={{ maxHeight: '85%', minHeight: 300 }}>
+            <View
+              className="bg-white rounded-t-3xl"
+              style={{ maxHeight: "85%", minHeight: 300 }}
+            >
               {/* Modal Header */}
               <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
                 <View>
@@ -998,7 +1096,9 @@ const FeedScreen = () => {
                           size={48}
                           color="#d1d5db"
                         />
-                        <Text className="text-gray-400 mt-2">No comments yet</Text>
+                        <Text className="text-gray-400 mt-2">
+                          No comments yet
+                        </Text>
                       </View>
                     }
                   />
@@ -1006,7 +1106,10 @@ const FeedScreen = () => {
               </View>
 
               {/* Comment Input */}
-              <View className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white" style={{ paddingBottom: Platform.OS === 'ios' ? 20 : 10 }}>
+              <View
+                className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white"
+                style={{ paddingBottom: Platform.OS === "ios" ? 20 : 10 }}
+              >
                 <View className="w-9 h-9 rounded-full bg-gray-200 items-center justify-center">
                   <Ionicons name="person" size={18} color="#9ca3af" />
                 </View>
@@ -1040,196 +1143,273 @@ const FeedScreen = () => {
       <Modal visible={showCreatePost} animationType="slide" transparent>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={{flex: 1}}
+          style={{ flex: 1 }}
         >
           <TouchableOpacity
             className="flex-1 bg-black/50 justify-end"
             activeOpacity={1}
             onPress={closeCreatePost}
           >
-            <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation()}>
-            <View className="bg-white rounded-t-3xl" style={{maxHeight: "93%"}}>
-              {/* Modal Header */}
-              <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-100">
-                <TouchableOpacity onPress={closeCreatePost}>
-                  <Text className="text-gray-400 text-sm">Cancel</Text>
-                </TouchableOpacity>
-                <Text className="text-base font-bold text-gray-900">Create Post</Text>
-                <TouchableOpacity
-                  onPress={handleCreatePost}
-                  disabled={!postFoodName.trim() || creatingPost}
-                >
-                  {creatingPost ? (
-                    <ActivityIndicator size="small" color="#194132" />
-                  ) : (
-                    <Text className={`text-sm font-bold ${postFoodName.trim() ? "text-primary-800" : "text-gray-300"}`}>
-                      Post
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{padding: 20, paddingBottom: 40}}
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View
+                className="bg-white rounded-t-3xl"
+                style={{ maxHeight: "93%" }}
               >
-                {/* Live ingredient tag chips */}
-                {postIngredients.some((i) => i.name.trim()) && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    className="mb-4"
-                    contentContainerStyle={{paddingRight: 4}}
+                {/* Modal Header */}
+                <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-100">
+                  <TouchableOpacity onPress={closeCreatePost}>
+                    <Text className="text-gray-400 text-sm">Cancel</Text>
+                  </TouchableOpacity>
+                  <Text className="text-base font-bold text-gray-900">
+                    Create Post
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleCreatePost}
+                    disabled={!postFoodName.trim() || creatingPost}
                   >
-                    {postIngredients
-                      .filter((i) => i.name.trim())
-                      .map((i, index) => (
-                        <View key={index} className="bg-primary-50 border border-primary-100 px-3 py-1 rounded-full mr-2">
-                          <Text className="text-xs font-medium text-primary-700">{i.name.trim()}</Text>
-                        </View>
-                      ))}
-                  </ScrollView>
-                )}
-
-                {/* Food Name */}
-                <View className="mb-4">
-                  <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Food Name *</Text>
-                  <TextInput
-                    className="bg-gray-50 rounded-2xl px-4 py-3.5 text-base font-semibold text-gray-900 border border-gray-100"
-                    placeholder="e.g., Pork Adobo"
-                    placeholderTextColor="#d1d5db"
-                    value={postFoodName}
-                    onChangeText={setPostFoodName}
-                  />
-                </View>
-
-                {/* Caption */}
-                <View className="mb-5">
-                  <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Caption</Text>
-                  <TextInput
-                    className="bg-gray-50 rounded-2xl px-4 py-3.5 text-sm text-gray-700 border border-gray-100"
-                    placeholder="Share the story or origin behind this dish..."
-                    placeholderTextColor="#d1d5db"
-                    value={postCaption}
-                    onChangeText={setPostCaption}
-                    multiline
-                    textAlignVertical="top"
-                    style={{minHeight: 90}}
-                  />
-                </View>
-
-                {/* Ingredients */}
-                <View className="mb-5">
-                  <View className="flex-row items-center justify-between mb-3">
-                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Ingredients</Text>
-                    <TouchableOpacity onPress={addIngredient} className="flex-row items-center">
-                      <Ionicons name="add-circle-outline" size={18} color="#194132" />
-                      <Text className="text-xs font-semibold text-primary-800 ml-1">Add</Text>
-                    </TouchableOpacity>
-                  </View>
-                  {postIngredients.map((ingredient, index) => (
-                    <View key={index} className="flex-row items-center mb-2">
-                      <TextInput
-                        className="flex-1 bg-gray-50 rounded-xl px-3 py-2.5 text-sm text-gray-800 border border-gray-100 mr-2"
-                        placeholder="Ingredient name"
-                        placeholderTextColor="#d1d5db"
-                        value={ingredient.name}
-                        onChangeText={(val) => updateIngredient(index, "name", val)}
-                      />
-                      <TextInput
-                        className="w-24 bg-gray-50 rounded-xl px-3 py-2.5 text-sm text-gray-800 border border-gray-100 mr-2"
-                        placeholder="Amount"
-                        placeholderTextColor="#d1d5db"
-                        value={ingredient.amount}
-                        onChangeText={(val) => updateIngredient(index, "amount", val)}
-                      />
-                      <TouchableOpacity
-                        onPress={() => removeIngredient(index)}
-                        disabled={postIngredients.length === 1}
+                    {creatingPost ? (
+                      <ActivityIndicator size="small" color="#194132" />
+                    ) : (
+                      <Text
+                        className={`text-sm font-bold ${postFoodName.trim() ? "text-primary-800" : "text-gray-300"}`}
                       >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={22}
-                          color={postIngredients.length === 1 ? "#e5e7eb" : "#ef4444"}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  ))}
+                        Post
+                      </Text>
+                    )}
+                  </TouchableOpacity>
                 </View>
 
-                {/* Instructions */}
-                <View className="mb-5">
-                  <View className="flex-row items-center justify-between mb-3">
-                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Instructions</Text>
-                    <TouchableOpacity onPress={addInstruction} className="flex-row items-center">
-                      <Ionicons name="add-circle-outline" size={18} color="#194132" />
-                      <Text className="text-xs font-semibold text-primary-800 ml-1">Add Step</Text>
-                    </TouchableOpacity>
-                  </View>
-                  {postInstructions.map((step, index) => (
-                    <View key={index} className="flex-row items-start mb-2">
-                      <View className="w-6 h-6 rounded-full bg-gray-100 items-center justify-center mr-2 mt-2.5 shrink-0">
-                        <Text className="text-xs text-gray-500 font-bold">{index + 1}</Text>
-                      </View>
-                      <TextInput
-                        className="flex-1 bg-gray-50 rounded-xl px-3 py-2.5 text-sm text-gray-800 border border-gray-100 mr-2"
-                        placeholder={`Step ${index + 1}...`}
-                        placeholderTextColor="#d1d5db"
-                        value={step}
-                        onChangeText={(val) => updateInstruction(index, val)}
-                        multiline
-                        textAlignVertical="top"
-                      />
-                      <TouchableOpacity
-                        onPress={() => removeInstruction(index)}
-                        disabled={postInstructions.length === 1}
-                        className="mt-2.5"
-                      >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={22}
-                          color={postInstructions.length === 1 ? "#e5e7eb" : "#ef4444"}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  ))}
-                </View>
-
-                {/* Media Upload */}
-                <View>
-                  <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Photo / Video</Text>
-                  <Text className="text-xs text-gray-300 mb-3">PNG, JPEG or MP4 · max 5 minutes</Text>
-                  {postMedia ? (
-                    <View className="rounded-2xl overflow-hidden">
-                      {postMedia.type === "image" ? (
-                        <Image source={{uri: postMedia.uri}} className="w-full h-52" resizeMode="cover" />
-                      ) : (
-                        <View className="w-full h-52 bg-gray-100 items-center justify-center">
-                          <Ionicons name="videocam" size={40} color="#9ca3af" />
-                          <Text className="text-xs text-gray-400 mt-2">Video selected</Text>
-                        </View>
-                      )}
-                      <TouchableOpacity
-                        onPress={() => setPostMedia(null)}
-                        className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 items-center justify-center"
-                      >
-                        <Ionicons name="close" size={16} color="white" />
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      onPress={pickMedia}
-                      className="border-2 border-dashed border-gray-200 rounded-2xl py-8 items-center justify-center bg-gray-50"
-                      activeOpacity={0.7}
+                <ScrollView
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
+                >
+                  {/* Live ingredient tag chips */}
+                  {postIngredients.some((i) => i.name.trim()) && (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      className="mb-4"
+                      contentContainerStyle={{ paddingRight: 4 }}
                     >
-                      <Ionicons name="cloud-upload-outline" size={32} color="#9ca3af" />
-                      <Text className="text-sm text-gray-400 mt-2 font-medium">Tap to upload media</Text>
-                      <Text className="text-xs text-gray-300 mt-0.5">PNG, JPEG, or MP4</Text>
-                    </TouchableOpacity>
+                      {postIngredients
+                        .filter((i) => i.name.trim())
+                        .map((i, index) => (
+                          <View
+                            key={index}
+                            className="bg-primary-50 border border-primary-100 px-3 py-1 rounded-full mr-2"
+                          >
+                            <Text className="text-xs font-medium text-primary-700">
+                              {i.name.trim()}
+                            </Text>
+                          </View>
+                        ))}
+                    </ScrollView>
                   )}
-                </View>
-              </ScrollView>
-            </View>
+
+                  {/* Food Name */}
+                  <View className="mb-4">
+                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
+                      Food Name *
+                    </Text>
+                    <TextInput
+                      className="bg-gray-50 rounded-2xl px-4 py-3.5 text-base font-semibold text-gray-900 border border-gray-100"
+                      placeholder="e.g., Pork Adobo"
+                      placeholderTextColor="#d1d5db"
+                      value={postFoodName}
+                      onChangeText={setPostFoodName}
+                    />
+                  </View>
+
+                  {/* Caption */}
+                  <View className="mb-5">
+                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
+                      Caption
+                    </Text>
+                    <TextInput
+                      className="bg-gray-50 rounded-2xl px-4 py-3.5 text-sm text-gray-700 border border-gray-100"
+                      placeholder="Share the story or origin behind this dish..."
+                      placeholderTextColor="#d1d5db"
+                      value={postCaption}
+                      onChangeText={setPostCaption}
+                      multiline
+                      textAlignVertical="top"
+                      style={{ minHeight: 90 }}
+                    />
+                  </View>
+
+                  {/* Ingredients */}
+                  <View className="mb-5">
+                    <View className="flex-row items-center justify-between mb-3">
+                      <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                        Ingredients
+                      </Text>
+                      <TouchableOpacity
+                        onPress={addIngredient}
+                        className="flex-row items-center"
+                      >
+                        <Ionicons
+                          name="add-circle-outline"
+                          size={18}
+                          color="#194132"
+                        />
+                        <Text className="text-xs font-semibold text-primary-800 ml-1">
+                          Add
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    {postIngredients.map((ingredient, index) => (
+                      <View key={index} className="flex-row items-center mb-2">
+                        <TextInput
+                          className="flex-1 bg-gray-50 rounded-xl px-3 py-2.5 text-sm text-gray-800 border border-gray-100 mr-2"
+                          placeholder="Ingredient name"
+                          placeholderTextColor="#d1d5db"
+                          value={ingredient.name}
+                          onChangeText={(val) =>
+                            updateIngredient(index, "name", val)
+                          }
+                        />
+                        <TextInput
+                          className="w-24 bg-gray-50 rounded-xl px-3 py-2.5 text-sm text-gray-800 border border-gray-100 mr-2"
+                          placeholder="Amount"
+                          placeholderTextColor="#d1d5db"
+                          value={ingredient.amount}
+                          onChangeText={(val) =>
+                            updateIngredient(index, "amount", val)
+                          }
+                        />
+                        <TouchableOpacity
+                          onPress={() => removeIngredient(index)}
+                          disabled={postIngredients.length === 1}
+                        >
+                          <Ionicons
+                            name="remove-circle-outline"
+                            size={22}
+                            color={
+                              postIngredients.length === 1
+                                ? "#e5e7eb"
+                                : "#ef4444"
+                            }
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* Instructions */}
+                  <View className="mb-5">
+                    <View className="flex-row items-center justify-between mb-3">
+                      <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                        Instructions
+                      </Text>
+                      <TouchableOpacity
+                        onPress={addInstruction}
+                        className="flex-row items-center"
+                      >
+                        <Ionicons
+                          name="add-circle-outline"
+                          size={18}
+                          color="#194132"
+                        />
+                        <Text className="text-xs font-semibold text-primary-800 ml-1">
+                          Add Step
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    {postInstructions.map((step, index) => (
+                      <View key={index} className="flex-row items-start mb-2">
+                        <View className="w-6 h-6 rounded-full bg-gray-100 items-center justify-center mr-2 mt-2.5 shrink-0">
+                          <Text className="text-xs text-gray-500 font-bold">
+                            {index + 1}
+                          </Text>
+                        </View>
+                        <TextInput
+                          className="flex-1 bg-gray-50 rounded-xl px-3 py-2.5 text-sm text-gray-800 border border-gray-100 mr-2"
+                          placeholder={`Step ${index + 1}...`}
+                          placeholderTextColor="#d1d5db"
+                          value={step}
+                          onChangeText={(val) => updateInstruction(index, val)}
+                          multiline
+                          textAlignVertical="top"
+                        />
+                        <TouchableOpacity
+                          onPress={() => removeInstruction(index)}
+                          disabled={postInstructions.length === 1}
+                          className="mt-2.5"
+                        >
+                          <Ionicons
+                            name="remove-circle-outline"
+                            size={22}
+                            color={
+                              postInstructions.length === 1
+                                ? "#e5e7eb"
+                                : "#ef4444"
+                            }
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* Media Upload */}
+                  <View>
+                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
+                      Photo / Video
+                    </Text>
+                    <Text className="text-xs text-gray-300 mb-3">
+                      PNG, JPEG or MP4 · max 5 minutes
+                    </Text>
+                    {postMedia ? (
+                      <View className="rounded-2xl overflow-hidden">
+                        {postMedia.type === "image" ? (
+                          <Image
+                            source={{ uri: postMedia.uri }}
+                            className="w-full h-52"
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View className="w-full h-52 bg-gray-100 items-center justify-center">
+                            <Ionicons
+                              name="videocam"
+                              size={40}
+                              color="#9ca3af"
+                            />
+                            <Text className="text-xs text-gray-400 mt-2">
+                              Video selected
+                            </Text>
+                          </View>
+                        )}
+                        <TouchableOpacity
+                          onPress={() => setPostMedia(null)}
+                          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 items-center justify-center"
+                        >
+                          <Ionicons name="close" size={16} color="white" />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        onPress={pickMedia}
+                        className="border-2 border-dashed border-gray-200 rounded-2xl py-8 items-center justify-center bg-gray-50"
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons
+                          name="cloud-upload-outline"
+                          size={32}
+                          color="#9ca3af"
+                        />
+                        <Text className="text-sm text-gray-400 mt-2 font-medium">
+                          Tap to upload media
+                        </Text>
+                        <Text className="text-xs text-gray-300 mt-0.5">
+                          PNG, JPEG, or MP4
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </ScrollView>
+              </View>
             </TouchableOpacity>
           </TouchableOpacity>
         </KeyboardAvoidingView>
@@ -1272,7 +1452,11 @@ const FeedScreen = () => {
               onPress={() => openReportModal("user")}
             >
               <View className="w-9 h-9 rounded-full bg-orange-50 items-center justify-center mr-3">
-                <Ionicons name="person-remove-outline" size={18} color="#f97316" />
+                <Ionicons
+                  name="person-remove-outline"
+                  size={18}
+                  color="#f97316"
+                />
               </View>
               <View>
                 <Text className="font-semibold text-gray-800">Report User</Text>
