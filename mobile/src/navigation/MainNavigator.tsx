@@ -24,6 +24,12 @@ import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
 import AccountProfileSettings from "../screens/Profile/AccountProfileSettings";
 import ChangePasswordScreen from "../screens/Profile/ChangePasswordScreen";
+import DeleteAccountScreen from "../screens/Profile/DeleteAccountScreen";
+import DietaryChoicesScreen from "../screens/Profile/DietaryChoicesScreen";
+import HelpSupportScreen from "../screens/Profile/HelpSupportScreen";
+import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
+import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
+import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
@@ -87,6 +93,36 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="ChangePassword"
         component={ChangePasswordScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="DeleteAccount"
+        component={DeleteAccountScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="DietaryChoices"
+        component={DietaryChoicesScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="HelpSupport"
+        component={HelpSupportScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="PaymentSettings"
+        component={PaymentSettingsScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="Subscriptions"
+        component={SubscriptionsScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="TermsAndPrivacy"
+        component={TermsAndPrivacyScreen}
         options={{ headerShown: false }}
       />
     </ProfileStack.Navigator>

@@ -8,9 +8,11 @@ import {
   Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
 import { useAuthStore } from "../../store/authStore";
 
 const SettingsScreen = () => {
+  const navigation = useNavigation();
   const { logout } = useAuthStore();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -64,13 +66,13 @@ const SettingsScreen = () => {
           icon: "person-outline" as const,
           title: "Edit Profile",
           type: "navigation" as const,
-          onPress: () => {},
+          onPress: () => navigation.navigate("Update" as never),
         },
         {
           icon: "key-outline" as const,
           title: "Change Password",
           type: "navigation" as const,
-          onPress: () => {},
+          onPress: () => navigation.navigate("ChangePassword" as never),
         },
       ],
     },
@@ -81,19 +83,19 @@ const SettingsScreen = () => {
           icon: "document-text-outline" as const,
           title: "Terms of Service",
           type: "navigation" as const,
-          onPress: () => {},
+          onPress: () => navigation.navigate("TermsAndPrivacy" as never),
         },
         {
           icon: "shield-outline" as const,
           title: "Privacy Policy",
           type: "navigation" as const,
-          onPress: () => {},
+          onPress: () => navigation.navigate("TermsAndPrivacy" as never),
         },
         {
           icon: "information-circle-outline" as const,
           title: "About App",
           type: "navigation" as const,
-          onPress: () => {},
+          onPress: () => navigation.navigate("HelpSupport" as never),
         },
       ],
     },
