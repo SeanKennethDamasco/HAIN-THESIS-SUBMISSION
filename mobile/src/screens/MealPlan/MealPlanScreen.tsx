@@ -1262,9 +1262,9 @@ const MealPlanScreen = () => {
         {viewMode === "today" ? renderTodayView() : renderWeeklyView()}
       </ScrollView>
 
-      {/* ─── My Planner Modal ──────────────────────────────────── */}
+      {/* ─── Config Step: Drawer Modal ─────────────────────────── */}
       <Modal
-        visible={showPlanner}
+        visible={showPlanner && plannerStep === "config"}
         animationType="slide"
         transparent
         onRequestClose={closePlanner}
@@ -1273,7 +1273,6 @@ const MealPlanScreen = () => {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           className="flex-1"
         >
-          {/* Dim overlay - small area at top */}
           <TouchableOpacity
             activeOpacity={1}
             onPress={closePlanner}
@@ -1282,17 +1281,24 @@ const MealPlanScreen = () => {
               backgroundColor: "rgba(0,0,0,0.4)",
             }}
           />
-
-          {/* Bottom sheet - covers ~78% of screen (up to tab switcher area) */}
           <View className="flex-1 bg-white rounded-t-3xl">
-            {/* Handle */}
             <View className="items-center pt-3 pb-1">
               <View className="w-10 h-1 rounded-full bg-gray-300" />
             </View>
-
-            {plannerStep === "config" ? renderConfigStep() : renderAssignStep()}
+            {renderConfigStep()}
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ─── Assign Step: Full Screen Modal ────────────────────── */}
+      <Modal
+        visible={showPlanner && plannerStep === "assign"}
+        animationType="slide"
+        onRequestClose={() => setPlannerStep("config")}
+      >
+        <SafeAreaView className="flex-1 bg-white">
+          {renderAssignStep()}
+        </SafeAreaView>
       </Modal>
 
       {/* ─── Meals Selection Modal ─────────────────────────────── */}
