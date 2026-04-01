@@ -83,6 +83,11 @@ const MealPlanScreen = () => {
     Record<string, MealSlot[]>
   >({});
 
+  // Add extra meal modal state
+  const [showAddMealModal, setShowAddMealModal] = useState(false);
+  const [addMealTargetDate, setAddMealTargetDate] = useState<string | null>(null);
+  const [addMealInput, setAddMealInput] = useState("");
+
   // Meals Selection modal state
   const [showMealSelection, setShowMealSelection] = useState(false);
   const [selectionTarget, setSelectionTarget] = useState<{
@@ -192,35 +197,29 @@ const MealPlanScreen = () => {
   };
 
   const addMealSlotToDay = (dateKey: string) => {
-    Alert.prompt(
-      "Add Meal Slot",
-      "Enter a name for this meal (e.g. Afternoon Snack, Pre-workout, etc.)",
-      [
-        { text: "Cancel", style: "cancel" },
+    setAddMealTargetDate(dateKey);
+    setAddMealInput("");
+    setShowAddMealModal(true);
+  };
+
+  const confirmAddMealSlot = () => {
+    const trimmed = addMealInput.trim();
+    if (!trimmed || !addMealTargetDate) return;
+    setMealAssignments((prev) => ({
+      ...prev,
+      [addMealTargetDate]: [
+        ...prev[addMealTargetDate],
         {
-          text: "Add",
-          onPress: (value: string | undefined) => {
-            const trimmed = value?.trim();
-            if (!trimmed) return;
-            setMealAssignments((prev) => ({
-              ...prev,
-              [dateKey]: [
-                ...prev[dateKey],
-                {
-                  label: trimmed,
-                  isDefault: false,
-                  recipe: null,
-                  recipeId: null,
-                  recipeImage: null,
-                  recipeTime: null,
-                },
-              ],
-            }));
-          },
+          label: trimmed,
+          isDefault: false,
+          recipe: null,
+          recipeId: null,
+          recipeImage: null,
+          recipeTime: null,
         },
       ],
-      "plain-text",
-    );
+    }));
+    setShowAddMealModal(false);
   };
 
   const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
@@ -1303,6 +1302,58 @@ const MealPlanScreen = () => {
 
       {/* ─── Meals Selection Modal ─────────────────────────────── */}
       {renderMealsSelectionModal()}
+
+      {/* ─── Add Extra Meal Modal ──────────────────────────────── */}
+      <Modal
+        visible={showAddMealModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAddMealModal(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setShowAddMealModal(false)}
+          className="flex-1 justify-center items-center"
+          style={{ backgroundColor: "rgba(0,0,0,0.5)" }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            className="bg-white rounded-2xl p-6 mx-6 w-full"
+            style={{ maxWidth: 360 }}
+          >
+            <Text className="text-lg font-bold text-gray-800 mb-1">
+              Add Extra Meal
+            </Text>
+            <Text className="text-sm text-gray-500 mb-4">
+              Name this meal slot (e.g. Midnight Snack, Pre-workout)
+            </Text>
+            <TextInput
+              className="border border-gray-200 rounded-xl px-4 py-3 text-base text-gray-800 bg-gray-50"
+              placeholder="Meal name"
+              placeholderTextColor="#9ca3af"
+              value={addMealInput}
+              onChangeText={setAddMealInput}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={confirmAddMealSlot}
+            />
+            <View className="flex-row gap-3 mt-4">
+              <TouchableOpacity
+                className="flex-1 py-3 rounded-xl border border-gray-200 items-center"
+                onPress={() => setShowAddMealModal(false)}
+              >
+                <Text className="text-sm font-medium text-gray-600">Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                className="flex-1 py-3 rounded-xl bg-primary-700 items-center"
+                onPress={confirmAddMealSlot}
+              >
+                <Text className="text-sm font-medium text-white">Add</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 };
