@@ -85,12 +85,14 @@ export default function DietaryChoicesScreen() {
     React.useCallback(() => {
       setTabBarHidden(true);
       return () => setTabBarHidden(false);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
 
   // Fetch fresh user on mount
   useEffect(() => {
     loadUser().finally(() => setIsFetching(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Sync selection from loaded user

@@ -60,7 +60,7 @@ const MealPlanScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("today");
   const navigation = useNavigation();
-  const { currentMealPlan, fetchCurrentMealPlan, isLoading } =
+  const { currentMealPlan, fetchCurrentMealPlan } =
     useMealPlanStore();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -107,6 +107,7 @@ const MealPlanScreen = () => {
 
   useEffect(() => {
     loadMealPlan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadMealPlan = async () => {
@@ -355,6 +356,7 @@ const MealPlanScreen = () => {
       }
     }, 400);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
   const filteredRecipes = recipes;
@@ -381,6 +383,7 @@ const MealPlanScreen = () => {
       categories.push({ title: "Others", data: cuisineMap["Others"] });
 
     return categories;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filteredRecipes]);
 
   // Dynamic marked dates from meal plan data

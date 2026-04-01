@@ -126,6 +126,7 @@ const PantryTabScreen = () => {
       friction: 8,
       tension: 70,
     }).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabIndex, tabWidth]);
 
   const switchTab = (tab: TabType) => {
