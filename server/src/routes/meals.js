@@ -97,7 +97,7 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
-       meal_type, substitution, food_image
+       meal_type, substitution, ner, food_image, food_category, course_type
      FROM recipes
      WHERE recipe_id IN (${placeholders})`,
     recipeIds,
@@ -215,20 +215,21 @@ router.post("/suggest", async (req, res) => {
       const missing = recipeIngs.filter(
         (ri) =>
           !pantryLower.some(
-            (p) =>
-              ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+            (p) => ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
           ),
       );
 
       return {
         name: r.title,
-        description: `A classic ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
+        description: `A ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
         matched_ingredients: matched,
         missing_ingredients: missing,
         cooking_time: r.cooking_time || "30-45 minutes",
         region: r.region || "Filipino",
         match_count: matched.length,
         food_image: r.food_image || null,
+        food_category: r.food_category || [],
+        course_type: r.course_type || [],
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
       };
     });
@@ -246,7 +247,9 @@ router.post("/suggest", async (req, res) => {
 
     // 7. (Optional) Use AI only for better descriptions — but recipe list is locked
     try {
-      const recipeNames = finalSuggestions.map((s) => `"${s.name}" (${s.region}, ${s.cooking_time})`).join(", ");
+      const recipeNames = finalSuggestions
+        .map((s) => `"${s.name}" (${s.region}, ${s.cooking_time})`)
+        .join(", ");
       const descPrompt = `Write a short 1-2 sentence appetizing Filipino food description for each of these recipes: ${recipeNames}. Return JSON array: [{"name":"exact title","description":"your description"}]. Only JSON, no markdown.`;
 
       const aiResponse = await callMistralAgent(descPrompt);
@@ -311,12 +314,19 @@ router.get("/filters", async (req, res) => {
 // GET /meals/browse — Browse all recipes from DB (for meal plan selection)
 router.get("/browse", async (req, res) => {
   try {
-    const { search, cuisine, region, meal_type, limit = 50, offset = 0 } = req.query;
+    const {
+      search,
+      cuisine,
+      region,
+      meal_type,
+      limit = 600,
+      offset = 0,
+    } = req.query;
 
     let sql = `
-      SELECT recipe_id, title, cuisine, region, ingredients, instructions,
+      SELECT recipe_id, recipe_no, title, cuisine, region, ingredients, instructions,
              cooking_time, servings, allergens, dietary_tags,
-             meal_type, food_image, created_at
+             meal_type, substitution, ner, food_image, food_category, course_type, created_at
       FROM recipes
       WHERE 1=1
     `;
@@ -347,43 +357,41 @@ router.get("/browse", async (req, res) => {
       paramIndex++;
     }
 
-    sql += ` ORDER BY created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    sql += ` ORDER BY cuisine, title ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
     params.push(parseInt(limit), parseInt(offset));
 
     const result = await query(sql, params);
 
     // Transform to a consistent shape for the mobile app
     const recipes = result.rows.map((r) => {
-      const json = {};
-      const ingList = Array.isArray(r.ingredients)
-        ? r.ingredients
-        : [];
-      // Parse cooking_time string to minutes
+      const ingList = Array.isArray(r.ingredients) ? r.ingredients : [];
       const timeMatch = r.cooking_time?.match(/(\d+)/);
       const totalMinutes = timeMatch ? parseInt(timeMatch[1]) : 30;
 
       return {
         id: r.recipe_id,
+        recipeNo: r.recipe_no,
         title: r.title,
         description: `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
         ingredients: ingList.map((ing) =>
           typeof ing === "object"
-            ? { name: ing.name || ing, amount: ing.amount || 1, unit: ing.unit || "pc" }
-            : { name: ing, amount: 1, unit: "pc" }
+            ? {
+                name: ing.name || ing,
+                amount: ing.quantity || 1,
+                unit: ing.unit || "pc",
+              }
+            : { name: ing, amount: 1, unit: "pc" },
         ),
         instructions: Array.isArray(r.instructions) ? r.instructions : [],
         prepTime: Math.floor(totalMinutes * 0.3),
         cookTime: Math.floor(totalMinutes * 0.7),
         servings: parseInt(r.servings) || 4,
-        difficulty: r.difficulty || "medium",
         cuisine: r.cuisine,
         region: r.region,
-        tags: [
-          ...(r.dietary_tags || []),
-          r.cuisine,
-          r.region,
-        ].filter(Boolean),
+        tags: [...(r.dietary_tags || []), r.cuisine, r.region].filter(Boolean),
         food_image: r.food_image || null,
+        food_category: r.food_category || [],
+        course_type: r.course_type || [],
         mealType: r.meal_type || [],
         cookingTime: r.cooking_time,
         createdAt: r.created_at,
