@@ -216,7 +216,7 @@ export default function DeleteAccountScreen() {
                   <Ionicons name="trash-outline" size={20} color="#ef4444" />
                 </View>
                 <Text className="text-base font-bold text-red-500 flex-1">
-                  We're sorry to see you go
+                  We&apos;re sorry to see you go
                 </Text>
               </View>
               <Text className="text-sm text-gray-500 leading-6">
@@ -315,7 +315,7 @@ export default function DeleteAccountScreen() {
           )}
         </TouchableOpacity>
         <Text className="text-xs text-gray-400 text-center leading-5">
-          By clicking "Delete My Account", you acknowledge that all data will be
+          By clicking &quot;Delete My Account&quot;, you acknowledge that all data will be
           purged within 30 days and cannot be recovered.
         </Text>
       </View>

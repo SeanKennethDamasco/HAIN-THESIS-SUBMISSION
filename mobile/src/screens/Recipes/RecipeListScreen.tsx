@@ -82,7 +82,7 @@ const RecipeListScreen = () => {
             <Text className="text-xs text-gray-500 ml-1">{item.servings}</Text>
           </View>
           <View
-            className={`px-2 py-0.5 rounded ${getDifficultyColor(item.difficulty)}`}
+            className={`px-2 py-0.5 rounded ${getDifficultyColor(item.difficulty ?? '')}`}
           >
             <Text className="text-xs font-semibold capitalize">
               {item.difficulty}

@@ -40,7 +40,6 @@ interface MealSlot {
   recipeId: string | null;
   recipeImage: string | null;
   recipeTime: number | null;
-  recipeDifficulty: string | null;
 }
 
 const { height: SCREEN_HEIGHT } = Dimensions.get("window");
@@ -52,8 +51,7 @@ const getMealIcon = (label: string): keyof typeof Ionicons.glyphMap => {
   if (lower.includes("dinner") || lower.includes("evening"))
     return "restaurant";
   if (lower.includes("snack")) return "cafe";
-  if (lower.includes("dessert") || lower.includes("sweet"))
-    return "ice-cream";
+  if (lower.includes("dessert") || lower.includes("sweet")) return "ice-cream";
   if (lower.includes("drink") || lower.includes("smoothie")) return "wine";
   return "nutrition";
 };
@@ -141,7 +139,7 @@ const MealPlanScreen = () => {
 
   const toggleMealType = (type: string) => {
     setSelectedMealTypes((prev) =>
-      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]
+      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type],
     );
   };
 
@@ -149,7 +147,7 @@ const MealPlanScreen = () => {
     const trimmed = newMealTypeInput.trim();
     if (!trimmed) return;
     const allTypes = [...DEFAULT_MEAL_TYPES, ...customMealTypes].map((t) =>
-      t.toLowerCase()
+      t.toLowerCase(),
     );
     if (allTypes.includes(trimmed.toLowerCase())) {
       Alert.alert("Duplicate", "This meal type already exists.");
@@ -186,7 +184,6 @@ const MealPlanScreen = () => {
         recipeId: null,
         recipeImage: null,
         recipeTime: null,
-        recipeDifficulty: null,
       }));
     });
     setMealAssignments(assignments);
@@ -215,14 +212,13 @@ const MealPlanScreen = () => {
                   recipeId: null,
                   recipeImage: null,
                   recipeTime: null,
-                  recipeDifficulty: null,
                 },
               ],
             }));
           },
         },
       ],
-      "plain-text"
+      "plain-text",
     );
   };
 
@@ -248,7 +244,9 @@ const MealPlanScreen = () => {
   const fetchBrowseRecipes = async (search?: string) => {
     setRecipesLoading(true);
     try {
-      const params: Record<string, string> = { limit: "50", cuisine: "Filipino" };
+      const params: Record<string, string> = {
+        limit: "600",
+      };
       if (search?.trim()) params.search = search.trim();
       const response = await ApiClient.get("/meals/browse", { params });
       setRecipes(response.data || []);
@@ -268,29 +266,25 @@ const MealPlanScreen = () => {
       const mapped: Recipe[] = suggestions.map((s: any, i: number) => {
         const timeMatch = s.cooking_time?.match(/(\d+)/);
         const totalMins = timeMatch ? parseInt(timeMatch[1]) : 30;
-        const fullRecipe = s.full_recipe || {};
         return {
-          id: s.full_recipe?.recipe_id || `ai-${i}`,
+          id: `ai-${i}`,
           title: s.name,
           description: s.description || "",
-          ingredients: (s.full_recipe?.ingredients || s.matched_ingredients || []).map(
-            (ing: any) =>
-              typeof ing === "object"
-                ? { name: ing.name || ing, amount: ing.amount || 1, unit: ing.unit || "pc" }
-                : { name: ing, amount: 1, unit: "pc" }
-          ),
-          instructions: s.full_recipe?.instructions || [],
+          ingredients: (s.matched_ingredients || []).map((ing: string) => ({
+            name: ing,
+            amount: 1,
+            unit: "pc",
+          })),
+          instructions: [],
           prepTime: Math.floor(totalMins * 0.3),
           cookTime: Math.floor(totalMins * 0.7),
-          servings: parseInt(s.full_recipe?.servings) || 4,
-          difficulty: s.difficulty || "medium",
-          cuisine: s.full_recipe?.cuisine || "",
-          tags: [
-            ...(s.matched_ingredients || []),
-            s.region,
-            s.difficulty,
-          ].filter(Boolean),
-          image: fullRecipe.image || fullRecipe.food_image || null,
+          servings: 4,
+          cuisine: "Filipino",
+          region: s.region || "",
+          tags: [...(s.food_category || []), s.region].filter(Boolean),
+          food_image: s.food_image || null,
+          food_category: s.food_category || [],
+          course_type: s.course_type || [],
           createdBy: "",
           createdAt: "",
           updatedAt: "",
@@ -322,7 +316,7 @@ const MealPlanScreen = () => {
     setSelectedRecipes((prev) =>
       prev.includes(recipeId)
         ? prev.filter((id) => id !== recipeId)
-        : [...prev, recipeId]
+        : [...prev, recipeId],
     );
   };
 
@@ -339,9 +333,8 @@ const MealPlanScreen = () => {
         ...daySlots[slotIndex],
         recipe: recipe.title,
         recipeId: recipe.id,
-        recipeImage: recipe.image || null,
+        recipeImage: recipe.food_image || null,
         recipeTime: (recipe.prepTime || 0) + (recipe.cookTime || 0),
-        recipeDifficulty: recipe.difficulty || null,
       };
       updated[dateKey] = daySlots;
       return updated;
@@ -366,38 +359,27 @@ const MealPlanScreen = () => {
 
   const filteredRecipes = recipes;
 
-  // Group recipes by categories (Filipino regional)
-  const recipeCategories = useMemo(() => {
-    const popular = filteredRecipes.slice(0, 10);
-    const quick = filteredRecipes
-      .filter((r) => (r.prepTime || 0) + (r.cookTime || 0) <= 30)
-      .slice(0, 10);
+  const CUISINE_CATEGORIES = ["Filipino", "American", "Chinese", "Korean", "Japanese", "Italian"];
 
-    // Group by region for Filipino dishes
-    const regionMap: Record<string, Recipe[]> = {};
+  // Group recipes by fixed cuisine categories (case-insensitive)
+  const recipeCategories = useMemo(() => {
+    const cuisineMap: Record<string, Recipe[]> = {};
     filteredRecipes.forEach((r) => {
-      const region = (r as any).region || "";
-      if (region && !regionMap[region]) regionMap[region] = [];
-      if (region) regionMap[region].push(r);
+      const normalized = (r.cuisine || "").trim().toLowerCase();
+      const matched = CUISINE_CATEGORIES.find((c) => c.toLowerCase() === normalized);
+      const key = matched || "Others";
+      if (cuisineMap[key]) cuisineMap[key].push(r);
+      else cuisineMap[key] = [r];
     });
 
-    const categories: { title: string; data: Recipe[] }[] = [];
-    if (popular.length > 0) categories.push({ title: "Most Popular", data: popular });
-    if (quick.length > 0) categories.push({ title: "Quick Meals", data: quick });
+    const categories = CUISINE_CATEGORIES.map((cuisine) => ({
+      title: cuisine,
+      data: cuisineMap[cuisine] || [],
+    })).filter((c) => c.data.length > 0);
 
-    // Add top regional categories
-    Object.entries(regionMap)
-      .sort((a, b) => b[1].length - a[1].length)
-      .slice(0, 3)
-      .forEach(([region, recipes]) => {
-        if (recipes.length > 0) {
-          categories.push({ title: `${region} Dishes`, data: recipes.slice(0, 10) });
-        }
-      });
+    if (cuisineMap["Others"]?.length > 0)
+      categories.push({ title: "Others", data: cuisineMap["Others"] });
 
-    if (categories.length === 0 && filteredRecipes.length > 0) {
-      categories.push({ title: "All Recipes", data: filteredRecipes });
-    }
     return categories;
   }, [filteredRecipes]);
 
@@ -410,7 +392,7 @@ const MealPlanScreen = () => {
           day.breakfast ||
           day.lunch ||
           day.dinner ||
-          (day.customMeals && day.customMeals.length > 0)
+          (day.customMeals && day.customMeals.length > 0),
       )
       .map((day) => format(new Date(day.date), "yyyy-MM-dd"));
   }, [currentMealPlan]);
@@ -418,7 +400,7 @@ const MealPlanScreen = () => {
   const todayMeals = useMemo(() => {
     if (!currentMealPlan?.days) return null;
     return currentMealPlan.days.find((day) =>
-      isSameDay(new Date(day.date), selectedDate)
+      isSameDay(new Date(day.date), selectedDate),
     );
   }, [currentMealPlan, selectedDate]);
 
@@ -426,8 +408,13 @@ const MealPlanScreen = () => {
 
   const renderMealCard = (
     mealType: string,
-    recipe?: { title?: string; image?: string; prepTime?: number; cookTime?: number; difficulty?: string } | null,
-    isFirst?: boolean
+    recipe?: {
+      title?: string;
+      food_image?: string;
+      prepTime?: number;
+      cookTime?: number;
+    } | null,
+    isFirst?: boolean,
   ) => {
     if (!recipe?.title) return null;
     const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
@@ -437,9 +424,9 @@ const MealPlanScreen = () => {
         <View className="flex-row">
           {/* Recipe Image */}
           <View className="w-28 h-28">
-            {recipe.image ? (
+            {recipe.food_image ? (
               <Image
-                source={{ uri: recipe.image }}
+                source={{ uri: recipe.food_image }}
                 className="w-full h-full"
                 resizeMode="cover"
               />
@@ -454,10 +441,16 @@ const MealPlanScreen = () => {
           <View className="flex-1 p-3 justify-between">
             <View>
               <View className="flex-row items-start justify-between">
-                <Text className="text-lg font-bold text-gray-800 flex-1" numberOfLines={1}>
+                <Text
+                  className="text-lg font-bold text-gray-800 flex-1"
+                  numberOfLines={1}
+                >
                   {recipe.title}
                 </Text>
-                <TouchableOpacity className="ml-2" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <TouchableOpacity
+                  className="ml-2"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
                   <Ionicons name="settings-outline" size={18} color="#9ca3af" />
                 </TouchableOpacity>
               </View>
@@ -466,13 +459,6 @@ const MealPlanScreen = () => {
                 <Text className="text-xs text-gray-400 ml-1">
                   {totalTime || 45} mins
                 </Text>
-                {recipe.difficulty && (
-                  <View className="bg-primary-50 rounded-full px-2 py-0.5 ml-2">
-                    <Text className="text-xs text-primary-800 font-medium capitalize">
-                      {recipe.difficulty}
-                    </Text>
-                  </View>
-                )}
               </View>
             </View>
 
@@ -501,7 +487,8 @@ const MealPlanScreen = () => {
       { type: "Breakfast", data: day.breakfast },
       { type: "Lunch", data: day.lunch },
       { type: "Dinner", data: day.dinner },
-      ...(day.customMeals?.map((cm) => ({ type: cm.label, data: cm.recipe })) || []),
+      ...(day.customMeals?.map((cm) => ({ type: cm.label, data: cm.recipe })) ||
+        []),
     ].filter((m) => m.data);
 
     if (meals.length === 0) return null;
@@ -546,7 +533,10 @@ const MealPlanScreen = () => {
       { type: "Breakfast", data: todayMeals.breakfast },
       { type: "Lunch", data: todayMeals.lunch },
       { type: "Dinner", data: todayMeals.dinner },
-      ...(todayMeals.customMeals?.map((cm) => ({ type: cm.label, data: cm.recipe })) || []),
+      ...(todayMeals.customMeals?.map((cm) => ({
+        type: cm.label,
+        data: cm.recipe,
+      })) || []),
     ].filter((m) => m.data);
 
     if (meals.length === 0) return renderEmptyState();
@@ -608,9 +598,9 @@ const MealPlanScreen = () => {
         >
           {/* Image */}
           <View className="h-40 bg-gray-200">
-            {recipe.image ? (
+            {recipe.food_image ? (
               <Image
-                source={{ uri: recipe.image }}
+                source={{ uri: recipe.food_image }}
                 className="w-full h-full"
                 resizeMode="cover"
               />
@@ -674,9 +664,7 @@ const MealPlanScreen = () => {
       </View>
 
       {/* Date Range */}
-      <Text className="text-base font-bold text-gray-800 mb-3">
-        Date Range
-      </Text>
+      <Text className="text-base font-bold text-gray-800 mb-3">Date Range</Text>
 
       <TouchableOpacity
         className="flex-row items-center bg-gray-50 border border-gray-200 rounded-xl px-4 py-4 mb-3"
@@ -725,9 +713,7 @@ const MealPlanScreen = () => {
       )}
 
       {/* Meal Types */}
-      <Text className="text-base font-bold text-gray-800 mb-3">
-        Meal Types
-      </Text>
+      <Text className="text-base font-bold text-gray-800 mb-3">Meal Types</Text>
       <View className="flex-row flex-wrap gap-3 mb-2">
         {allMealTypes.map((type) => {
           const selected = selectedMealTypes.includes(type);
@@ -863,8 +849,7 @@ const MealPlanScreen = () => {
                 Assign Meals
               </Text>
               <Text className="text-sm text-gray-500 mt-0.5">
-                {format(startDate, "MMM d")} -{" "}
-                {format(endDate, "MMM d, yyyy")}
+                {format(startDate, "MMM d")} - {format(endDate, "MMM d, yyyy")}
               </Text>
             </View>
             <View className="w-6" />
@@ -910,9 +895,7 @@ const MealPlanScreen = () => {
                     <View
                       key={`${slot.label}-${idx}`}
                       className={`px-4 py-3 ${
-                        idx < slots.length - 1
-                          ? "border-b border-gray-100"
-                          : ""
+                        idx < slots.length - 1 ? "border-b border-gray-100" : ""
                       }`}
                     >
                       {/* Meal type label */}
@@ -933,27 +916,31 @@ const MealPlanScreen = () => {
                               />
                             ) : (
                               <View className="w-full h-full items-center justify-center">
-                                <Ionicons name="restaurant-outline" size={24} color="#d1d5db" />
+                                <Ionicons
+                                  name="restaurant-outline"
+                                  size={24}
+                                  color="#d1d5db"
+                                />
                               </View>
                             )}
                           </View>
                           {/* Recipe info */}
                           <View className="flex-1">
-                            <Text className="text-base font-semibold text-gray-800" numberOfLines={1}>
+                            <Text
+                              className="text-base font-semibold text-gray-800"
+                              numberOfLines={1}
+                            >
                               {slot.recipe}
                             </Text>
                             <View className="flex-row items-center mt-1">
-                              <Ionicons name="time-outline" size={13} color="#9ca3af" />
+                              <Ionicons
+                                name="time-outline"
+                                size={13}
+                                color="#9ca3af"
+                              />
                               <Text className="text-xs text-gray-400 ml-1">
                                 {slot.recipeTime || 30} mins
                               </Text>
-                              {slot.recipeDifficulty && (
-                                <View className="bg-primary-50 rounded-full px-2 py-0.5 ml-2">
-                                  <Text className="text-xs text-primary-800 font-medium capitalize">
-                                    {slot.recipeDifficulty}
-                                  </Text>
-                                </View>
-                              )}
                             </View>
                           </View>
                           {/* Edit button */}
@@ -961,7 +948,11 @@ const MealPlanScreen = () => {
                             onPress={() => openMealSelection(dateKey, idx)}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
-                            <Ionicons name="pencil-outline" size={18} color="#9ca3af" />
+                            <Ionicons
+                              name="pencil-outline"
+                              size={18}
+                              color="#9ca3af"
+                            />
                           </TouchableOpacity>
                         </View>
                       ) : (
@@ -981,10 +972,16 @@ const MealPlanScreen = () => {
                           {!slot.isDefault && (
                             <TouchableOpacity
                               className="mr-2"
-                              onPress={() => removeMealSlotFromDay(dateKey, idx)}
+                              onPress={() =>
+                                removeMealSlotFromDay(dateKey, idx)
+                              }
                               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                             >
-                              <Ionicons name="trash-outline" size={18} color="#ef4444" />
+                              <Ionicons
+                                name="trash-outline"
+                                size={18}
+                                color="#ef4444"
+                              />
                             </TouchableOpacity>
                           )}
                           <Ionicons name="add" size={20} color="#9ca3af" />
@@ -1031,7 +1028,7 @@ const MealPlanScreen = () => {
   // ─── Meals Selection Modal ───────────────────────────────────
 
   const selectedRecipeObjects = recipes.filter((r) =>
-    selectedRecipes.includes(r.id)
+    selectedRecipes.includes(r.id),
   );
 
   const renderMealsSelectionModal = () => (
@@ -1041,7 +1038,10 @@ const MealPlanScreen = () => {
       transparent
       onRequestClose={() => setShowMealSelection(false)}
     >
-      <View className="flex-1 bg-white" style={{ paddingTop: Platform.OS === "ios" ? 50 : 20 }}>
+      <View
+        className="flex-1 bg-white"
+        style={{ paddingTop: Platform.OS === "ios" ? 50 : 20 }}
+      >
         {/* Header */}
         <View className="px-6 pb-4">
           <View className="flex-row items-center justify-between">
@@ -1074,7 +1074,9 @@ const MealPlanScreen = () => {
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator size="large" color="#194132" />
             <Text className="text-sm text-gray-400 mt-3">
-              {usePantry ? "AI is finding meals for you..." : "Loading recipes..."}
+              {usePantry
+                ? "AI is finding meals for you..."
+                : "Loading recipes..."}
             </Text>
           </View>
         ) : (
@@ -1133,9 +1135,9 @@ const MealPlanScreen = () => {
                     className="w-12 h-12 rounded-full overflow-hidden border-2 border-white bg-gray-200"
                     style={{ marginLeft: i > 0 ? -6 : 0 }}
                   >
-                    {r.image ? (
+                    {r.food_image ? (
                       <Image
-                        source={{ uri: r.image }}
+                        source={{ uri: r.food_image }}
                         className="w-full h-full"
                         resizeMode="cover"
                       />
@@ -1194,9 +1196,7 @@ const MealPlanScreen = () => {
           />
           <View className="flex-row gap-3">
             <TouchableOpacity className="bg-slate-200 p-3 rounded-full">
-              <Image
-                source={require("../../../assets/images/calendar.png")}
-              />
+              <Image source={require("../../../assets/images/calendar.png")} />
             </TouchableOpacity>
             <TouchableOpacity className="bg-slate-200 p-3 rounded-full">
               <Image source={require("../../../assets/images/pen.png")} />
@@ -1281,17 +1281,13 @@ const MealPlanScreen = () => {
           />
 
           {/* Bottom sheet - covers ~78% of screen (up to tab switcher area) */}
-          <View
-            className="flex-1 bg-white rounded-t-3xl"
-          >
+          <View className="flex-1 bg-white rounded-t-3xl">
             {/* Handle */}
             <View className="items-center pt-3 pb-1">
               <View className="w-10 h-1 rounded-full bg-gray-300" />
             </View>
 
-            {plannerStep === "config"
-              ? renderConfigStep()
-              : renderAssignStep()}
+            {plannerStep === "config" ? renderConfigStep() : renderAssignStep()}
           </View>
         </KeyboardAvoidingView>
       </Modal>
