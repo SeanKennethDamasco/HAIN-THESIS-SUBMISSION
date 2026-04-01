@@ -6,6 +6,7 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
+import ApiClient from "../api/client";
 
 interface AuthState {
   user: User | null;
@@ -21,6 +22,8 @@ interface AuthState {
   loadUser: () => Promise<void>;
   completeProfile: (data: CompleteProfileData) => Promise<void>;
   updateProfile: (data: CompleteProfileData) => Promise<void>;
+  deleteAccount: (reason?: string, feedback?: string) => Promise<void>;
+  cancelDeletion: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -140,6 +143,34 @@ export const useAuthStore = create<AuthState>((set) => ({
         error: error.response?.data?.error || "Failed to update profile",
         isLoading: false,
       });
+      throw error;
+    }
+  },
+
+  deleteAccount: async (reason?: string, feedback?: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      await ApiClient.delete("/auth/account", { data: { reason, feedback } });
+      set((state) => ({
+        user: state.user ? { ...state.user, deletion_requested_at: new Date().toISOString() } : null,
+        isLoading: false,
+      }));
+    } catch (error: any) {
+      set({ error: error.response?.data?.error || "Failed to delete account", isLoading: false });
+      throw error;
+    }
+  },
+
+  cancelDeletion: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      await ApiClient.post("/auth/account/cancel-deletion");
+      set((state) => ({
+        user: state.user ? { ...state.user, deletion_requested_at: null } : null,
+        isLoading: false,
+      }));
+    } catch (error: any) {
+      set({ error: error.response?.data?.error || "Failed to cancel deletion", isLoading: false });
       throw error;
     }
   },

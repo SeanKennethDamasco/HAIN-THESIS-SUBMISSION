@@ -17,6 +17,8 @@ interface UIState {
   hideModal: () => void;
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   hideToast: () => void;
+  setTabBarHidden: (hidden: boolean) => void;
+  isTabBarHidden: boolean;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -24,6 +26,7 @@ export const useUIStore = create<UIState>((set) => ({
   isOnline: true,
   activeModal: null,
   toast: null,
+  isTabBarHidden: false,
 
   toggleDarkMode: () =>
     set((state) => ({ isDarkMode: !state.isDarkMode })),
@@ -48,4 +51,7 @@ export const useUIStore = create<UIState>((set) => ({
 
   hideToast: () =>
     set({ toast: null }),
+
+  setTabBarHidden: (hidden) =>
+    set({ isTabBarHidden: hidden }),
 }));
