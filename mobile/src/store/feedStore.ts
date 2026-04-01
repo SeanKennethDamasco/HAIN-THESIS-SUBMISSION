@@ -3,7 +3,6 @@ import {
   feedApi,
   FeedPost,
   FeedUser,
-  PostComment,
   CreatePostData,
 } from "../api/feedApi";
 
@@ -121,7 +120,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       } else {
         await feedApi.likePost(postId);
       }
-    } catch (error: any) {
+    } catch {
       // Revert on error
       set((state) => ({
         posts: state.posts.map((p) =>
@@ -154,7 +153,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       } else {
         await feedApi.bookmarkPost(postId);
       }
-    } catch (error: any) {
+    } catch {
       // Revert on error
       set((state) => ({
         posts: state.posts.map((p) =>
@@ -188,7 +187,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       } else {
         await feedApi.followUser(userId);
       }
-    } catch (error: any) {
+    } catch {
       // Revert on error
       set((state) => ({
         suggestedUsers: state.suggestedUsers.map((u) =>

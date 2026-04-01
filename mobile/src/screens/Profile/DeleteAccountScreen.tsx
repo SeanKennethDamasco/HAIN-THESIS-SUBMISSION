@@ -35,6 +35,7 @@ export default function DeleteAccountScreen() {
     React.useCallback(() => {
       setTabBarHidden(true);
       return () => setTabBarHidden(false);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
 

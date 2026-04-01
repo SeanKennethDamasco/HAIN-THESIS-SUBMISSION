@@ -36,6 +36,7 @@ export default function UpdateProfileScreen() {
   // Fetch fresh user data from server on mount
   useEffect(() => {
     loadUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Sync form fields whenever user data loads or changes
