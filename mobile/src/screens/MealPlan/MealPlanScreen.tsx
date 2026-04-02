@@ -733,6 +733,7 @@ const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
         <DateTimePicker
           value={startDate}
           mode="date"
+          minimumDate={new Date()}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onChange={(_, date) => {
             setShowStartPicker(Platform.OS === "ios");
@@ -758,6 +759,7 @@ const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
           value={endDate}
           mode="date"
           minimumDate={startDate}
+          maximumDate={addDays(startDate, 30)}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onChange={(_, date) => {
             setShowEndPicker(Platform.OS === "ios");
