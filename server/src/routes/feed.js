@@ -21,7 +21,10 @@ router.get("/", authMiddleware, async (req, res) => {
         p.title,
         p.description,
         p.image_url,
+        p.video_url,
         p.tags,
+        p.ingredients,
+        p.instructions,
         p.likes_count,
         p.comments_count,
         p.created_at,
@@ -52,7 +55,10 @@ router.get("/", authMiddleware, async (req, res) => {
       title: row.title,
       description: row.description,
       image: row.image_url,
+      video: row.video_url,
       tags: row.tags || [],
+      ingredients: row.ingredients || [],
+      instructions: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       isLiked: row.is_liked,
@@ -60,7 +66,7 @@ router.get("/", authMiddleware, async (req, res) => {
       createdAt: row.created_at,
       user: {
         id: row.user_id,
-        name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
+        name: [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isFollowing: row.is_following,
@@ -81,7 +87,7 @@ router.get("/", authMiddleware, async (req, res) => {
 router.post("/posts", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
-    const { title, description, image, tags } = req.body;
+    const { title, description, image, video, tags, ingredients, instructions } = req.body;
 
     if (!title) {
       return res.status(400).json({ error: "Title is required." });
@@ -89,11 +95,20 @@ router.post("/posts", authMiddleware, async (req, res) => {
 
     const result = await query(
       `
-      INSERT INTO posts (user_id, title, description, image_url, tags)
-      VALUES ($1, $2, $3, $4, $5)
-      RETURNING id, title, description, image_url, tags, likes_count, comments_count, created_at
+      INSERT INTO posts (user_id, title, description, image_url, video_url, tags, ingredients, instructions)
+      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+      RETURNING id, title, description, image_url, video_url, tags, ingredients, instructions, likes_count, comments_count, created_at
       `,
-      [userId, title, description || null, image || null, tags || []]
+      [
+        userId,
+        title,
+        description || null,
+        image || null,
+        video || null,
+        tags || [],
+        JSON.stringify(ingredients || []),
+        instructions || [],
+      ]
     );
 
     const post = result.rows[0];
@@ -110,7 +125,10 @@ router.post("/posts", authMiddleware, async (req, res) => {
       title: post.title,
       description: post.description,
       image: post.image_url,
+      video: post.video_url,
       tags: post.tags || [],
+      ingredients: post.ingredients || [],
+      instructions: post.instructions || [],
       likesCount: post.likes_count,
       commentsCount: post.comments_count,
       isLiked: false,
@@ -118,7 +136,7 @@ router.post("/posts", authMiddleware, async (req, res) => {
       createdAt: post.created_at,
       user: {
         id: user.user_id,
-        name: user.first_name + (user.last_name ? ` ${user.last_name}` : ""),
+        name: [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
         avatar: user.profile_image_url,
         isVerified: user.is_verified || false,
         isFollowing: false,

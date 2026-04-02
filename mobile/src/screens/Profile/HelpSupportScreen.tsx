@@ -159,7 +159,8 @@ export default function HelpSupportScreen() {
     React.useCallback(() => {
       setTabBarHidden(true);
       return () => setTabBarHidden(false);
-    }, [setTabBarHidden]),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
   );
 
   const filtered = useMemo(() => {

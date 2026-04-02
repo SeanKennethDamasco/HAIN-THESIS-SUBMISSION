@@ -81,43 +81,47 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     })),
   );
 
-  // Extract recipe IDs (UUIDs) from Pinecone results
-  // Handle both formats: "recipe-uuid" (old) and "uuid" (new)
-  const recipeIds = queryResponse.matches.map((match) =>
-    match.id.startsWith("recipe-") ? match.id.replace("recipe-", "") : match.id,
-  );
-
-  if (recipeIds.length === 0) {
+  if (queryResponse.matches.length === 0) {
     return [];
   }
 
-  // Fetch full recipe data from Neon DB
-  const placeholders = recipeIds.map((_, i) => `$${i + 1}`).join(",");
+  // Match by title from Pinecone metadata (UUIDs in Pinecone may differ from DB recipe_id)
+  const titles = queryResponse.matches
+    .map((m) => m.metadata?.title)
+    .filter(Boolean);
+
+  if (titles.length === 0) {
+    return [];
+  }
+
+  const placeholders = titles.map((_, i) => `$${i + 1}`).join(",");
   const result = await query(
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
-       difficulty, meal_type, substitution, recipe_json, image_url
+       meal_type, substitution, food_image
      FROM recipes
-     WHERE recipe_id IN (${placeholders})`,
-    recipeIds,
+     WHERE title IN (${placeholders})`,
+    titles,
   );
 
-  // Create a map for easy lookup
-  const recipeMap = new Map(result.rows.map((r) => [r.recipe_id, r]));
+  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
 
-  // Return recipes in the order Pinecone ranked them, with similarity scores
+  // Map by lowercase title for case-insensitive lookup
+  const recipeMap = new Map(
+    result.rows.map((r) => [r.title.toLowerCase(), r]),
+  );
+
+  // Return in Pinecone score order
   return queryResponse.matches
     .map((match) => {
-      // Handle both formats: "recipe-uuid" (old) and "uuid" (new)
-      const recipeId = match.id.startsWith("recipe-")
-        ? match.id.replace("recipe-", "")
-        : match.id;
-      const recipe = recipeMap.get(recipeId);
+      const title = match.metadata?.title;
+      if (!title) return null;
+      const recipe = recipeMap.get(title.toLowerCase());
       if (!recipe) return null;
       return {
         ...recipe,
-        similarity: match.score, // Pinecone returns cosine similarity directly
+        similarity: match.score,
       };
     })
     .filter(Boolean);
@@ -155,7 +159,7 @@ async function callMistralAgent(message) {
 // POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
   try {
-    const { region, difficulty } = req.body;
+    const { region } = req.body;
 
     // 1. Fetch the user's pantry ingredients
     const pantryResult = await query(
@@ -183,7 +187,6 @@ router.post("/suggest", async (req, res) => {
     // 3. Vector search Pinecone — ONLY Filipino cuisine
     const filters = { cuisine: "Filipino" };
     if (region) filters.region = region;
-    if (difficulty) filters.difficulty = difficulty;
 
     const matchedRecipes = await searchRecipesPinecone(
       pantryEmbedding,
@@ -194,7 +197,51 @@ router.post("/suggest", async (req, res) => {
     console.log(`Pinecone returned ${matchedRecipes.length} Filipino recipes`);
 
     // 4. Build suggestions DIRECTLY from DB data — no AI hallucination possible
+
+    // Tagalog → English translations for common ingredients
+    const tagalogToEnglish = {
+      manok: "chicken", "manok (chicken)": "chicken",
+      baboy: "pork", karne: "meat",
+      patatas: "potato", kamote: "sweet potato",
+      hotdog: "hotdog", "chorizo sausage": "hotdog",
+      itlog: "egg",
+      kamatis: "tomato",
+      sibuyas: "onion",
+      bawang: "garlic",
+      luya: "ginger",
+      mantika: "oil",
+      toyo: "soy sauce",
+      suka: "vinegar",
+      asin: "salt",
+      asukal: "sugar",
+      paminta: "pepper", "pamintang buo": "pepper", "pamintang durog": "pepper",
+      patis: "fish sauce",
+      tubig: "water",
+      bigas: "rice",
+      gatas: "milk",
+      repolyo: "cabbage",
+      kangkong: "water spinach",
+      talong: "eggplant",
+      ampalaya: "bitter gourd",
+      labanos: "radish",
+      sitaw: "string beans",
+      mais: "corn",
+      saging: "banana",
+      mangga: "mango",
+      "dahon ng laurel": "bay leaf",
+      "sibuyas dahon": "green onion",
+      "atay ng manok": "chicken liver",
+      "atay ng baboy": "pork liver",
+    };
+
+    // Expand pantry to include Tagalog equivalents for matching
     const pantryLower = ingredientNames.map((n) => n.toLowerCase());
+    const pantryExpanded = new Set(pantryLower);
+    for (const [tagalog, english] of Object.entries(tagalogToEnglish)) {
+      if (pantryLower.some((p) => p.includes(english) || english.includes(p))) {
+        pantryExpanded.add(tagalog);
+      }
+    }
 
     const suggestions = matchedRecipes.map((r) => {
       const recipeIngs = Array.isArray(r.ingredients)
@@ -202,39 +249,60 @@ router.post("/suggest", async (req, res) => {
             typeof ing === "object" ? ing.name || String(ing) : String(ing),
           )
         : [];
+
+      // Also translate recipe ingredient names to English for matching
+      const recipeIngsNormalized = recipeIngs.map((ing) => {
+        const lower = ing.toLowerCase();
+        return tagalogToEnglish[lower] || lower;
+      });
       const recipeIngsLower = recipeIngs.map((n) => n.toLowerCase());
+      const allRecipeTerms = [...recipeIngsLower, ...recipeIngsNormalized];
 
-      // Match pantry items against recipe ingredients
-      const matched = ingredientNames.filter((pantryItem) =>
-        recipeIngsLower.some(
-          (ri) =>
-            ri.includes(pantryItem.toLowerCase()) ||
-            pantryItem.toLowerCase().includes(ri),
-        ),
-      );
+      // Match pantry items against recipe ingredients (including Tagalog ↔ English)
+      const matched = ingredientNames.filter((pantryItem) => {
+        const p = pantryItem.toLowerCase();
+        return allRecipeTerms.some(
+          (ri) => ri.includes(p) || p.includes(ri),
+        ) || [...pantryExpanded].some(
+          (pe) => recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
+        );
+      });
 
-      const missing = recipeIngs.filter(
-        (ri) =>
-          !pantryLower.some(
-            (p) =>
-              ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
-          ),
-      );
+      const missing = recipeIngs.filter((ri) => {
+        const riNorm = tagalogToEnglish[ri.toLowerCase()] || ri.toLowerCase();
+        return !pantryLower.some(
+          (p) => riNorm.includes(p) || p.includes(riNorm) ||
+                 ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+        );
+      });
 
-      const recipeJson = r.recipe_json || {};
+      // Build structured ingredients list with amounts
+      const structuredIngredients = Array.isArray(r.ingredients)
+        ? r.ingredients.map((ing) => {
+            if (typeof ing === "object" && ing !== null) {
+              return {
+                name: ing.name || String(ing),
+                amount: ing.amount || 1,
+                unit: ing.unit || "pc",
+              };
+            }
+            return { name: String(ing), amount: 1, unit: "pc" };
+          })
+        : [];
 
       return {
         name: r.title,
-        description: `A ${r.difficulty || "classic"} ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
+        description: `A ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
         matched_ingredients: matched,
         missing_ingredients: missing,
-        difficulty: r.difficulty || "Medium",
         cooking_time: r.cooking_time || "30-45 minutes",
+        servings: parseInt(r.servings) || 4,
         region: r.region || "Filipino",
         match_count: matched.length,
-        image_url: r.image_url || recipeJson.image || recipeJson.food_image || null,
-        full_recipe: recipeJson,
+        food_image: r.food_image || null,
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
+        ingredients: structuredIngredients,
+        instructions: Array.isArray(r.instructions) ? r.instructions : [],
       };
     });
 
@@ -251,7 +319,9 @@ router.post("/suggest", async (req, res) => {
 
     // 7. (Optional) Use AI only for better descriptions — but recipe list is locked
     try {
-      const recipeNames = finalSuggestions.map((s) => `"${s.name}" (${s.region}, ${s.cooking_time})`).join(", ");
+      const recipeNames = finalSuggestions
+        .map((s) => `"${s.name}" (${s.region}, ${s.cooking_time})`)
+        .join(", ");
       const descPrompt = `Write a short 1-2 sentence appetizing Filipino food description for each of these recipes: ${recipeNames}. Return JSON array: [{"name":"exact title","description":"your description"}]. Only JSON, no markdown.`;
 
       const aiResponse = await callMistralAgent(descPrompt);
@@ -280,7 +350,7 @@ router.post("/suggest", async (req, res) => {
         region: s.region,
         score: s.similarity_score,
         matched: s.match_count,
-        image_url: s.image_url || "NULL",
+        food_image: s.food_image || "NULL",
       })),
     );
 
@@ -297,7 +367,6 @@ router.get("/filters", async (req, res) => {
     const result = await query(`
       SELECT
         ARRAY_AGG(DISTINCT region) FILTER (WHERE region IS NOT NULL) AS regions,
-        ARRAY_AGG(DISTINCT difficulty) FILTER (WHERE difficulty IS NOT NULL) AS difficulties,
         ARRAY_AGG(DISTINCT cuisine) FILTER (WHERE cuisine IS NOT NULL) AS cuisines
       FROM recipes
     `);
@@ -306,7 +375,6 @@ router.get("/filters", async (req, res) => {
 
     res.json({
       regions: filters.regions || [],
-      difficulties: filters.difficulties || [],
       cuisines: filters.cuisines || [],
     });
   } catch (err) {
@@ -318,12 +386,19 @@ router.get("/filters", async (req, res) => {
 // GET /meals/browse — Browse all recipes from DB (for meal plan selection)
 router.get("/browse", async (req, res) => {
   try {
-    const { search, cuisine, region, difficulty, meal_type, limit = 50, offset = 0 } = req.query;
+    const {
+      search,
+      cuisine,
+      region,
+      meal_type,
+      limit = 600,
+      offset = 0,
+    } = req.query;
 
     let sql = `
-      SELECT recipe_id, title, cuisine, region, ingredients, instructions,
+      SELECT recipe_id, recipe_no, title, cuisine, region, ingredients, instructions,
              cooking_time, servings, allergens, dietary_tags,
-             difficulty, meal_type, recipe_json, image_url, created_at
+             meal_type, substitution, ner, food_image, food_category, course_type, created_at
       FROM recipes
       WHERE 1=1
     `;
@@ -348,56 +423,47 @@ router.get("/browse", async (req, res) => {
       paramIndex++;
     }
 
-    if (difficulty) {
-      sql += ` AND LOWER(difficulty) = $${paramIndex}`;
-      params.push(difficulty.toLowerCase());
-      paramIndex++;
-    }
-
     if (meal_type) {
       sql += ` AND meal_type @> $${paramIndex}::jsonb`;
       params.push(JSON.stringify([meal_type]));
       paramIndex++;
     }
 
-    sql += ` ORDER BY created_at DESC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    sql += ` ORDER BY cuisine, title ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
     params.push(parseInt(limit), parseInt(offset));
 
     const result = await query(sql, params);
 
     // Transform to a consistent shape for the mobile app
     const recipes = result.rows.map((r) => {
-      const json = r.recipe_json || {};
-      const ingList = Array.isArray(r.ingredients)
-        ? r.ingredients
-        : [];
-      // Parse cooking_time string to minutes
+      const ingList = Array.isArray(r.ingredients) ? r.ingredients : [];
       const timeMatch = r.cooking_time?.match(/(\d+)/);
       const totalMinutes = timeMatch ? parseInt(timeMatch[1]) : 30;
 
       return {
         id: r.recipe_id,
+        recipeNo: r.recipe_no,
         title: r.title,
-        description: json.description || `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
+        description: `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
         ingredients: ingList.map((ing) =>
           typeof ing === "object"
-            ? { name: ing.name || ing, amount: ing.amount || 1, unit: ing.unit || "pc" }
-            : { name: ing, amount: 1, unit: "pc" }
+            ? {
+                name: ing.name || ing,
+                amount: ing.quantity || 1,
+                unit: ing.unit || "pc",
+              }
+            : { name: ing, amount: 1, unit: "pc" },
         ),
         instructions: Array.isArray(r.instructions) ? r.instructions : [],
         prepTime: Math.floor(totalMinutes * 0.3),
         cookTime: Math.floor(totalMinutes * 0.7),
         servings: parseInt(r.servings) || 4,
-        difficulty: r.difficulty || "medium",
         cuisine: r.cuisine,
         region: r.region,
-        tags: [
-          ...(r.dietary_tags || []),
-          r.cuisine,
-          r.region,
-          r.difficulty,
-        ].filter(Boolean),
-        image: r.image_url || json.image || json.food_image || null,
+        tags: [...(r.dietary_tags || []), r.cuisine, r.region].filter(Boolean),
+        food_image: r.food_image || null,
+        food_category: r.food_category || [],
+        course_type: r.course_type || [],
         mealType: r.meal_type || [],
         cookingTime: r.cooking_time,
         createdAt: r.created_at,
@@ -408,6 +474,37 @@ router.get("/browse", async (req, res) => {
   } catch (err) {
     console.error("GET /meals/browse error:", err);
     res.status(500).json({ error: "Failed to browse recipes." });
+  }
+});
+
+// GET /meals/youtube-video?name=Menudo — fetch first YouTube cooking tutorial video ID
+router.get("/youtube-video", async (req, res) => {
+  try {
+    const { name } = req.query;
+    if (!name) return res.status(400).json({ error: "name is required" });
+
+    const apiKey = process.env.YOUTUBE_API_KEY;
+    if (!apiKey) return res.status(500).json({ error: "YouTube API not configured" });
+
+    const query = encodeURIComponent(`${name} cooking tutorial Filipino`);
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&q=${query}&type=video&videoEmbeddable=true&key=${apiKey}`;
+
+    const response = await fetch(url);
+    const data = await response.json();
+
+    console.log("YouTube API response:", JSON.stringify(data).slice(0, 300));
+
+    if (data.error) {
+      console.error("YouTube API error:", data.error);
+      return res.status(500).json({ error: data.error.message });
+    }
+
+    const videoId = data.items?.[0]?.id?.videoId || null;
+    console.log("YouTube videoId found:", videoId);
+    res.json({ videoId });
+  } catch (err) {
+    console.error("GET /meals/youtube-video error:", err);
+    res.status(500).json({ error: "Failed to fetch YouTube video." });
   }
 });
 

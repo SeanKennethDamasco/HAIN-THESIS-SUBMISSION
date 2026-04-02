@@ -2,6 +2,7 @@ import ApiClient from "./client";
 
 export interface Recipe {
   id: string;
+  recipeNo?: number;
   title: string;
   description: string;
   ingredients: Ingredient[];
@@ -9,9 +10,14 @@ export interface Recipe {
   prepTime: number;
   cookTime: number;
   servings: number;
-  difficulty: "easy" | "medium" | "hard";
   cuisine?: string;
+  region?: string;
   tags: string[];
+  food_image?: string;
+  food_category?: string[];
+  course_type?: string[];
+  mealType?: string[];
+  difficulty?: string;
   image?: string;
   createdBy: string;
   createdAt: string;
@@ -33,17 +39,17 @@ export interface CreateRecipeData {
   prepTime: number;
   cookTime: number;
   servings: number;
-  difficulty: "easy" | "medium" | "hard";
   cuisine?: string;
+  region?: string;
   tags: string[];
-  image?: string;
+  food_image?: string;
 }
 
 export interface RecipeFilters {
   search?: string;
   tags?: string[];
   cuisine?: string;
-  difficulty?: string;
+  region?: string;
   maxPrepTime?: number;
   limit?: number;
   offset?: number;

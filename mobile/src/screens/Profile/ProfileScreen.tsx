@@ -17,7 +17,7 @@ import { feedApi, FeedPost } from "../../api/feedApi";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
-  const { user } = useAuthStore();
+  const { user, loadUser } = useAuthStore();
 
   const [activeTab, setActiveTab] = useState<"posts" | "saved">("posts");
   const [stats, setStats] = useState({
@@ -32,21 +32,19 @@ const ProfileScreen = () => {
 
   const fetchProfileData = useCallback(async () => {
     try {
-      const [statsData, postsData, bookmarksData] = await Promise.all([
-        feedApi.getProfileStats(),
-        feedApi.getProfilePosts(),
-        feedApi.getBookmarkedPosts(),
+      await Promise.all([
+        loadUser(),
+        feedApi.getProfileStats().then(setStats),
+        feedApi.getProfilePosts().then(setPosts),
+        feedApi.getBookmarkedPosts().then(setSavedPosts),
       ]);
-      setStats(statsData);
-      setPosts(postsData);
-      setSavedPosts(bookmarksData);
     } catch (error) {
       console.error("Error fetching profile data:", error);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [loadUser]);
 
   useEffect(() => {
     fetchProfileData();

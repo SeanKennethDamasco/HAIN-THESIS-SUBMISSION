@@ -37,6 +37,25 @@ export default function UpdateProfileScreen() {
   );
   const [genderModalVisible, setGenderModalVisible] = useState(false);
 
+  // Fetch fresh user data from server on mount
+  useEffect(() => {
+    loadUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Sync form fields whenever user data loads or changes
+  useEffect(() => {
+    if (user) {
+      setDisplayName(user.display_name ?? "");
+      setBio(user.bio ?? "");
+      setGender(user.gender ?? "");
+      setAddress(user.address ?? "");
+      setProfileImageUri(user.profile_image_url ?? null);
+      setUploadedImageUrl(user.profile_image_url ?? null);
+    }
+  }, [user]);
+
+
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {

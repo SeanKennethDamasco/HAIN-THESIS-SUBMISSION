@@ -65,7 +65,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
             <Text style={styles.metaText}>{recipe.servings}</Text>
           </View>
 
-          <View style={[styles.badge, styles[`badge${recipe.difficulty}`]]}>
+          <View style={[styles.badge, (styles as any)[`badge${recipe.difficulty}`]]}>
             <Text style={styles.badgeText}>{recipe.difficulty}</Text>
           </View>
         </View>

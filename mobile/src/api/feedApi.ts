@@ -8,13 +8,21 @@ export interface FeedUser {
   isFollowing: boolean;
 }
 
+export interface Ingredient {
+  name: string;
+  amount: string;
+}
+
 export interface FeedPost {
   id: string;
   user: FeedUser;
   title: string;
   description: string;
   image?: string;
+  video?: string;
   tags: string[];
+  ingredients?: Ingredient[];
+  instructions?: string[];
   likesCount: number;
   commentsCount: number;
   isLiked: boolean;
@@ -36,8 +44,18 @@ export interface CreatePostData {
   title: string;
   description?: string;
   image?: string;
+  video?: string;
   tags?: string[];
+  ingredients?: Ingredient[];
+  instructions?: string[];
 }
+
+export type ReportReason =
+  | "spam"
+  | "inappropriate"
+  | "harassment"
+  | "false_info"
+  | "other";
 
 export const feedApi = {
   getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
@@ -146,6 +164,14 @@ export const feedApi = {
   getProfilePosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/profile/posts");
     return response.data;
+  },
+
+  reportPost: async (postId: string, reason: ReportReason): Promise<void> => {
+    await ApiClient.post(`/feed/posts/${postId}/report`, { reason });
+  },
+
+  reportUser: async (userId: string, reason: ReportReason): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/report`, { reason });
   },
 };
 

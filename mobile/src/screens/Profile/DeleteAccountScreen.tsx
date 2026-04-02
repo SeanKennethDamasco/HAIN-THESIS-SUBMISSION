@@ -35,7 +35,8 @@ export default function DeleteAccountScreen() {
     React.useCallback(() => {
       setTabBarHidden(true);
       return () => setTabBarHidden(false);
-    }, [setTabBarHidden]),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
   );
 
   // Check if a deletion is already pending

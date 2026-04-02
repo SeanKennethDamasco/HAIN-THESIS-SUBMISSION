@@ -19,7 +19,7 @@ const AccountProfileSettings = () => {
     {
       icon: "card-outline" as const,
       title: "Payment Settings",
-      onPress: () => {},
+      onPress: () => navigation.navigate("PaymentSettings" as never),
     },
     {
       icon: "lock-closed-outline" as const,
@@ -42,7 +42,7 @@ const AccountProfileSettings = () => {
     {
       icon: "leaf-outline" as const,
       title: "Dietary Choices",
-      onPress: () => {},
+      onPress: () => navigation.navigate("DietaryChoices" as never),
     },
   ];
 
@@ -50,17 +50,17 @@ const AccountProfileSettings = () => {
     {
       icon: "help-circle-outline" as const,
       title: "FAQ",
-      onPress: () => {},
+      onPress: () => navigation.navigate("HelpSupport" as never),
     },
     {
       icon: "chatbubble-outline" as const,
       title: "Contact Support",
-      onPress: () => {},
+      onPress: () => navigation.navigate("HelpSupport" as never),
     },
     {
       icon: "document-text-outline" as const,
       title: "Terms & Privacy",
-      onPress: () => {},
+      onPress: () => navigation.navigate("TermsAndPrivacy" as never),
     },
   ];
 

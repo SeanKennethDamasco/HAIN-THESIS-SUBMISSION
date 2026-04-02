@@ -10,21 +10,19 @@ import {
   Alert,
   Image,
   Modal,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
 import { useProfileSetupStore } from "../../store/profileSetupStore";
 import { useAuthStore } from "../../store/authStore";
+import { uploadApi } from "../../api/uploadApi";
 
-const TOTAL_STEPS = 6;
-
-const LANGUAGES = [
-  { id: "english", label: "English" },
-  { id: "filipino", label: "Filipino" },
-];
+const TOTAL_STEPS = 5;
 
 const INTERESTS = [
   "International Dishes",
@@ -50,7 +48,6 @@ const GENDERS = ["Male", "Female"];
 
 const STEP_TITLES = [
   "",
-  "Select your language",
   "Tell us about yourself",
   "Your Interests",
   "Food Preferences",
@@ -60,10 +57,7 @@ const STEP_TITLES = [
 const AccountSetupScreen = () => {
   const [step, setStep] = useState(0);
 
-  // Step 1 - Language
-  const [selectedLanguages, setSelectedLanguages] = useState<string[]>([]);
-
-  // Step 2 - About You
+  // Step 1 - About You
   const [birthdate, setBirthdate] = useState("");
   const [birthdateObj, setBirthdateObj] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -76,9 +70,12 @@ const AccountSetupScreen = () => {
   // Step 4 - Food Preferences
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
 
-  // Step 5 - Profile
+  // Step 4 - Profile
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
+  const [profileImageUri, setProfileImageUri] = useState<string | null>(null);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   const profileStore = useProfileSetupStore();
   const { completeProfile, isLoading } = useAuthStore();
@@ -92,20 +89,52 @@ const AccountSetupScreen = () => {
     );
   };
 
+  const pickImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert(
+        "Permission required",
+        "Please allow access to your photo library to add a profile picture.",
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+
+    if (result.canceled) return;
+
+    const uri = result.assets[0].uri;
+    setProfileImageUri(uri);
+    setIsUploadingImage(true);
+
+    try {
+      const uploaded = await uploadApi.uploadProfileImage(uri);
+      setUploadedImageUrl(uploaded.url);
+    } catch {
+      Alert.alert("Upload failed", "Could not upload profile image. Please try again.");
+      setProfileImageUri(null);
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
   const canProceed = () => {
     switch (step) {
       case 0:
         return true;
       case 1:
-        return selectedLanguages.length > 0;
-      case 2:
         return birthdate.length > 0 && gender.length > 0;
-      case 3:
+      case 2:
         return selectedInterests.length > 0;
-      case 4:
+      case 3:
         return selectedPrefs.length > 0;
-      case 5:
-        return true;
+      case 4:
+        return !isUploadingImage;
       default:
         return false;
     }
@@ -125,11 +154,10 @@ const AccountSetupScreen = () => {
   const handleNext = async () => {
     if (step < TOTAL_STEPS - 1) {
       // Save current step data to store
-      if (step === 1) profileStore.setLanguage(selectedLanguages);
-      if (step === 2)
+      if (step === 1)
         profileStore.setAboutYou({ dateOfBirth: birthdate, address, gender });
-      if (step === 3) profileStore.setInterests(selectedInterests);
-      if (step === 4) profileStore.setFoodPreferences(selectedPrefs);
+      if (step === 2) profileStore.setInterests(selectedInterests);
+      if (step === 3) profileStore.setFoodPreferences(selectedPrefs);
 
       setStep(step + 1);
     } else {
@@ -137,7 +165,7 @@ const AccountSetupScreen = () => {
       profileStore.setProfile({ displayName, bio, profileImageUrl: "" });
       try {
         await completeProfile({
-          preferredLanguage: selectedLanguages.join(","),
+          preferredLanguage: undefined,
           dateOfBirth: formatDateForDB(birthdate),
           address: address || undefined,
           gender: gender || undefined,
@@ -145,7 +173,7 @@ const AccountSetupScreen = () => {
           foodPreferences: selectedPrefs,
           displayName: displayName || undefined,
           bio: bio || undefined,
-          profileImageUrl: undefined,
+          profileImageUrl: uploadedImageUrl ?? undefined,
         });
         profileStore.reset();
       } catch (error: any) {
@@ -177,41 +205,6 @@ const AccountSetupScreen = () => {
         Let&apos;s create your profile to help you find meaningful recipe that
         matches to your taste.
       </Text>
-    </View>
-  );
-
-  const renderLanguage = () => (
-    <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
-        Choose the languages you prefer for recipes and content.
-      </Text>
-      {LANGUAGES.map((lang) => {
-        const isSelected = selectedLanguages.includes(lang.id);
-        return (
-          <TouchableOpacity
-            key={lang.id}
-            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-              isSelected
-                ? "border-primary-500 bg-primary-50"
-                : "border-gray-200 bg-gray-50"
-            }`}
-            onPress={() => toggleItem(setSelectedLanguages, lang.id)}
-          >
-            <View
-              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
-                isSelected
-                  ? "bg-primary-500 border-primary-500"
-                  : "border-gray-300"
-              }`}
-            >
-              {isSelected && (
-                <Ionicons name="checkmark" size={16} color="#fff" />
-              )}
-            </View>
-            <Text className="text-base text-gray-800">{lang.label}</Text>
-          </TouchableOpacity>
-        );
-      })}
     </View>
   );
 
@@ -440,12 +433,30 @@ const AccountSetupScreen = () => {
         Add a display name and bio so others can get to know you.
       </Text>
 
-      <View className="items-center mb-6">
-        <View className="w-24 h-24 rounded-full bg-gray-200 justify-center items-center">
-          <Ionicons name="camera-outline" size={32} color="#9ca3af" />
+      <TouchableOpacity
+        className="items-center mb-6"
+        onPress={pickImage}
+        disabled={isUploadingImage}
+      >
+        <View className="w-24 h-24 rounded-full bg-gray-200 justify-center items-center overflow-hidden">
+          {profileImageUri ? (
+            <Image
+              source={{ uri: profileImageUri }}
+              className="w-24 h-24 rounded-full"
+            />
+          ) : (
+            <Ionicons name="camera-outline" size={32} color="#9ca3af" />
+          )}
+          {isUploadingImage && (
+            <View className="absolute inset-0 bg-black/40 justify-center items-center">
+              <ActivityIndicator color="#fff" />
+            </View>
+          )}
         </View>
-        <Text className="text-sm text-gray-500 mt-2">Add Photo</Text>
-      </View>
+        <Text className="text-sm text-gray-500 mt-2">
+          {profileImageUri ? "Change Photo" : "Add Photo"}
+        </Text>
+      </TouchableOpacity>
 
       <View className="mb-5">
         <Text className="text-sm font-semibold text-gray-800 mb-2">
@@ -493,14 +504,12 @@ const AccountSetupScreen = () => {
       case 0:
         return renderWelcome();
       case 1:
-        return renderLanguage();
-      case 2:
         return renderAboutYou();
-      case 3:
+      case 2:
         return renderInterests();
-      case 4:
+      case 3:
         return renderFoodPrefs();
-      case 5:
+      case 4:
         return renderCompleteProfile();
       default:
         return null;

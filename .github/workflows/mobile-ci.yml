@@ -8,8 +8,10 @@ on:
       - '.github/workflows/mobile-ci.yml'
   pull_request:
     branches: [main, develop]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - 'mobile/**'
+  workflow_dispatch:
 
 env:
   EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
@@ -45,7 +47,9 @@ jobs:
   build-preview:
     name: EAS Preview Build
     needs: lint-and-typecheck
-    if: github.event_name == 'pull_request'
+    if: |
+      github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'build-preview')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -78,7 +82,7 @@ jobs:
   build-production:
     name: EAS Production Build
     needs: lint-and-typecheck
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
