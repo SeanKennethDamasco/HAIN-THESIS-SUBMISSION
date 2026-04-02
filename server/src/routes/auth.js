@@ -11,6 +11,15 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 
+// Ensure last_login_at column exists (safe to run every startup)
+(async () => {
+  try {
+    await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
+  } catch (err) {
+    // Non-fatal — column may already exist or table not ready yet
+  }
+})();
+
 /**
  * Helper: generate username from email (unique)
  */
@@ -163,10 +172,14 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid email or password." });
     }
 
-    // Update last_login_at
-    await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [
-      user.user_id,
-    ]);
+    // Update last_login_at (non-fatal if column missing)
+    try {
+      await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [
+        user.user_id,
+      ]);
+    } catch (_) {
+      // Ignore — login should not fail because of this
+    }
 
     // Generate token
     const token = jwt.sign(

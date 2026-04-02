@@ -6,6 +6,7 @@ export interface FeedUser {
   avatar?: string;
   isVerified: boolean;
   isFollowing: boolean;
+  followStatus: "none" | "pending" | "accepted";
 }
 
 export interface Ingredient {
@@ -25,6 +26,7 @@ export interface FeedPost {
   instructions?: string[];
   likesCount: number;
   commentsCount: number;
+  visibility: "public" | "followers" | "private";
   isLiked: boolean;
   isBookmarked: boolean;
   createdAt: string;
@@ -41,13 +43,25 @@ export interface PostComment {
 }
 
 export interface CreatePostData {
-  title: string;
-  description?: string;
-  image?: string;
-  video?: string;
+  title: string | null;
+  description?: string | null;
+  image?: string | null;
+  video?: string | null;
   tags?: string[];
-  ingredients?: Ingredient[];
-  instructions?: string[];
+  ingredients?: Ingredient[] | null;
+  instructions?: string[] | null;
+  visibility?: "public" | "followers" | "private";
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  data: Record<string, string>;
+  isRead: boolean;
+  readAt?: string;
+  createdAt: string;
 }
 
 export type ReportReason =
@@ -122,12 +136,39 @@ export const feedApi = {
     await ApiClient.delete(`/feed/posts/${postId}/comments/${commentId}/like`);
   },
 
-  followUser: async (userId: string): Promise<void> => {
-    await ApiClient.post(`/feed/users/${userId}/follow`);
+  followUser: async (userId: string): Promise<{ status: string }> => {
+    const response = await ApiClient.post<{ status: string }>(`/feed/users/${userId}/follow`);
+    return response.data;
   },
 
   unfollowUser: async (userId: string): Promise<void> => {
     await ApiClient.delete(`/feed/users/${userId}/follow`);
+  },
+
+  acceptFollowRequest: async (followerId: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${followerId}/follow/accept`);
+  },
+
+  declineFollowRequest: async (followerId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/users/${followerId}/follow/decline`);
+  },
+
+  getNotifications: async (): Promise<AppNotification[]> => {
+    const response = await ApiClient.get<AppNotification[]>("/feed/notifications");
+    return response.data;
+  },
+
+  getUnreadNotificationCount: async (): Promise<number> => {
+    const response = await ApiClient.get<{ count: number }>("/feed/notifications/unread-count");
+    return response.data.count;
+  },
+
+  markNotificationRead: async (notifId: string): Promise<void> => {
+    await ApiClient.patch(`/feed/notifications/${notifId}/read`);
+  },
+
+  markAllNotificationsRead: async (): Promise<void> => {
+    await ApiClient.patch(`/feed/notifications/read-all`);
   },
 
   getSuggestedUsers: async (): Promise<FeedUser[]> => {
