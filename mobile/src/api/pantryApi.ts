@@ -21,17 +21,24 @@ export interface CreatePantryItemData {
   notes?: string;
 }
 
+export interface MealSuggestionIngredient {
+  name: string;
+  amount: number | string;
+  unit: string;
+}
+
 export interface MealSuggestion {
   name: string;
   description: string;
   matched_ingredients: string[];
   missing_ingredients: string[];
-  difficulty: string;
   cooking_time: string;
-  image_url?: string;
+  servings: number;
+  food_image?: string;
   region: string;
-  full_recipe?: any;
   similarity_score?: number;
+  ingredients: MealSuggestionIngredient[];
+  instructions: string[];
 }
 
 export const pantryApi = {

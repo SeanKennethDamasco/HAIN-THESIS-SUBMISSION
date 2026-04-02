@@ -54,6 +54,20 @@ export type ProfileStackParamList = {
   TermsAndPrivacy: undefined;
 };
 
+export type SuggestionDetailParams = {
+  name: string;
+  description: string;
+  food_image?: string;
+  cooking_time: string;
+  servings: number;
+  region: string;
+  matched_ingredients: string[];
+  missing_ingredients: string[];
+  similarity_score?: number;
+  ingredients: Array<{ name: string; amount: number | string; unit: string }>;
+  instructions: string[];
+};
+
 // Root Stack Params
 export type RootStackParamList = {
   Splash: undefined;
@@ -65,7 +79,14 @@ export type RootStackParamList = {
   GroceryList: undefined;
   GroceryItem: { itemId?: string };
   GenerateMealPlan: undefined;
-  CookingAssistant: undefined;
+  SuggestionDetail: SuggestionDetailParams;
+  CookingAssistant: {
+    name: string;
+    instructions: string[];
+    food_image?: string;
+    matched_ingredients: string[];
+    missing_ingredients: string[];
+  };
   RecipesTab: undefined | { screen: string; id?: string };
 };
 

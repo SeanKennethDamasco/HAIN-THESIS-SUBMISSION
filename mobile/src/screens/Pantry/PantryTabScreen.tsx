@@ -20,9 +20,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import { useNavigation } from "@react-navigation/native";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
-import type { PantryItem } from "../../api/pantryApi";
+import type { PantryItem, MealSuggestion } from "../../api/pantryApi";
 
 // Enable LayoutAnimation on Android
 if (
@@ -92,6 +93,7 @@ const formatDate = (dateStr: string | null) => {
 };
 
 const PantryTabScreen = () => {
+  const navigation = useNavigation();
   const [activeTab, setActiveTab] = useState<TabType>("pantry");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -376,8 +378,9 @@ const PantryTabScreen = () => {
 
         {mealSuggestions.length > 0 ? (
           mealSuggestions.map((meal, index) => (
-            <View
+            <TouchableOpacity
               key={`${meal.name}-${index}`}
+              activeOpacity={0.9}
               className="mb-4"
               style={{
                 shadowColor: "#000",
@@ -387,6 +390,21 @@ const PantryTabScreen = () => {
                 elevation: 8,
                 borderRadius: 24,
               }}
+              onPress={() =>
+                navigation.navigate("SuggestionDetail" as never, {
+                  name: meal.name,
+                  description: meal.description,
+                  food_image: meal.food_image,
+                  cooking_time: meal.cooking_time,
+                  servings: meal.servings || 4,
+                  region: meal.region,
+                  matched_ingredients: meal.matched_ingredients,
+                  missing_ingredients: meal.missing_ingredients,
+                  similarity_score: meal.similarity_score,
+                  ingredients: meal.ingredients || [],
+                  instructions: meal.instructions || [],
+                } as never)
+              }
             >
               <View
                 key={`${meal.name}-${index}`}
@@ -399,9 +417,9 @@ const PantryTabScreen = () => {
                   elevation: 6,
                 }}
               >
-                {meal.image_url ? (
+                {meal.food_image ? (
                   <Image
-                    source={{ uri: meal.image_url }}
+                    source={{ uri: meal.food_image }}
                     className="w-full h-40"
                     resizeMode="cover"
                   />
@@ -500,7 +518,7 @@ const PantryTabScreen = () => {
                     )}
                 </View>
               </View>
-            </View>
+            </TouchableOpacity>
           ))
         ) : !isLoadingSuggestions ? (
           <View className="items-center justify-center py-16">

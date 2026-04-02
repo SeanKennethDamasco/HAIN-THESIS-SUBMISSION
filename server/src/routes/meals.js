@@ -81,43 +81,47 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     })),
   );
 
-  // Extract recipe IDs (UUIDs) from Pinecone results
-  // Handle both formats: "recipe-uuid" (old) and "uuid" (new)
-  const recipeIds = queryResponse.matches.map((match) =>
-    match.id.startsWith("recipe-") ? match.id.replace("recipe-", "") : match.id,
-  );
-
-  if (recipeIds.length === 0) {
+  if (queryResponse.matches.length === 0) {
     return [];
   }
 
-  // Fetch full recipe data from Neon DB
-  const placeholders = recipeIds.map((_, i) => `$${i + 1}`).join(",");
+  // Match by title from Pinecone metadata (UUIDs in Pinecone may differ from DB recipe_id)
+  const titles = queryResponse.matches
+    .map((m) => m.metadata?.title)
+    .filter(Boolean);
+
+  if (titles.length === 0) {
+    return [];
+  }
+
+  const placeholders = titles.map((_, i) => `$${i + 1}`).join(",");
   const result = await query(
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
-       meal_type, substitution, ner, food_image, food_category, course_type
+       meal_type, substitution, food_image
      FROM recipes
-     WHERE recipe_id IN (${placeholders})`,
-    recipeIds,
+     WHERE title IN (${placeholders})`,
+    titles,
   );
 
-  // Create a map for easy lookup
-  const recipeMap = new Map(result.rows.map((r) => [r.recipe_id, r]));
+  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
 
-  // Return recipes in the order Pinecone ranked them, with similarity scores
+  // Map by lowercase title for case-insensitive lookup
+  const recipeMap = new Map(
+    result.rows.map((r) => [r.title.toLowerCase(), r]),
+  );
+
+  // Return in Pinecone score order
   return queryResponse.matches
     .map((match) => {
-      // Handle both formats: "recipe-uuid" (old) and "uuid" (new)
-      const recipeId = match.id.startsWith("recipe-")
-        ? match.id.replace("recipe-", "")
-        : match.id;
-      const recipe = recipeMap.get(recipeId);
+      const title = match.metadata?.title;
+      if (!title) return null;
+      const recipe = recipeMap.get(title.toLowerCase());
       if (!recipe) return null;
       return {
         ...recipe,
-        similarity: match.score, // Pinecone returns cosine similarity directly
+        similarity: match.score,
       };
     })
     .filter(Boolean);
@@ -193,7 +197,51 @@ router.post("/suggest", async (req, res) => {
     console.log(`Pinecone returned ${matchedRecipes.length} Filipino recipes`);
 
     // 4. Build suggestions DIRECTLY from DB data — no AI hallucination possible
+
+    // Tagalog → English translations for common ingredients
+    const tagalogToEnglish = {
+      manok: "chicken", "manok (chicken)": "chicken",
+      baboy: "pork", karne: "meat",
+      patatas: "potato", kamote: "sweet potato",
+      hotdog: "hotdog", "chorizo sausage": "hotdog",
+      itlog: "egg",
+      kamatis: "tomato",
+      sibuyas: "onion",
+      bawang: "garlic",
+      luya: "ginger",
+      mantika: "oil",
+      toyo: "soy sauce",
+      suka: "vinegar",
+      asin: "salt",
+      asukal: "sugar",
+      paminta: "pepper", "pamintang buo": "pepper", "pamintang durog": "pepper",
+      patis: "fish sauce",
+      tubig: "water",
+      bigas: "rice",
+      gatas: "milk",
+      repolyo: "cabbage",
+      kangkong: "water spinach",
+      talong: "eggplant",
+      ampalaya: "bitter gourd",
+      labanos: "radish",
+      sitaw: "string beans",
+      mais: "corn",
+      saging: "banana",
+      mangga: "mango",
+      "dahon ng laurel": "bay leaf",
+      "sibuyas dahon": "green onion",
+      "atay ng manok": "chicken liver",
+      "atay ng baboy": "pork liver",
+    };
+
+    // Expand pantry to include Tagalog equivalents for matching
     const pantryLower = ingredientNames.map((n) => n.toLowerCase());
+    const pantryExpanded = new Set(pantryLower);
+    for (const [tagalog, english] of Object.entries(tagalogToEnglish)) {
+      if (pantryLower.some((p) => p.includes(english) || english.includes(p))) {
+        pantryExpanded.add(tagalog);
+      }
+    }
 
     const suggestions = matchedRecipes.map((r) => {
       const recipeIngs = Array.isArray(r.ingredients)
@@ -201,23 +249,46 @@ router.post("/suggest", async (req, res) => {
             typeof ing === "object" ? ing.name || String(ing) : String(ing),
           )
         : [];
+
+      // Also translate recipe ingredient names to English for matching
+      const recipeIngsNormalized = recipeIngs.map((ing) => {
+        const lower = ing.toLowerCase();
+        return tagalogToEnglish[lower] || lower;
+      });
       const recipeIngsLower = recipeIngs.map((n) => n.toLowerCase());
+      const allRecipeTerms = [...recipeIngsLower, ...recipeIngsNormalized];
 
-      // Match pantry items against recipe ingredients
-      const matched = ingredientNames.filter((pantryItem) =>
-        recipeIngsLower.some(
-          (ri) =>
-            ri.includes(pantryItem.toLowerCase()) ||
-            pantryItem.toLowerCase().includes(ri),
-        ),
-      );
+      // Match pantry items against recipe ingredients (including Tagalog ↔ English)
+      const matched = ingredientNames.filter((pantryItem) => {
+        const p = pantryItem.toLowerCase();
+        return allRecipeTerms.some(
+          (ri) => ri.includes(p) || p.includes(ri),
+        ) || [...pantryExpanded].some(
+          (pe) => recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
+        );
+      });
 
-      const missing = recipeIngs.filter(
-        (ri) =>
-          !pantryLower.some(
-            (p) => ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
-          ),
-      );
+      const missing = recipeIngs.filter((ri) => {
+        const riNorm = tagalogToEnglish[ri.toLowerCase()] || ri.toLowerCase();
+        return !pantryLower.some(
+          (p) => riNorm.includes(p) || p.includes(riNorm) ||
+                 ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+        );
+      });
+
+      // Build structured ingredients list with amounts
+      const structuredIngredients = Array.isArray(r.ingredients)
+        ? r.ingredients.map((ing) => {
+            if (typeof ing === "object" && ing !== null) {
+              return {
+                name: ing.name || String(ing),
+                amount: ing.amount || 1,
+                unit: ing.unit || "pc",
+              };
+            }
+            return { name: String(ing), amount: 1, unit: "pc" };
+          })
+        : [];
 
       return {
         name: r.title,
@@ -225,12 +296,13 @@ router.post("/suggest", async (req, res) => {
         matched_ingredients: matched,
         missing_ingredients: missing,
         cooking_time: r.cooking_time || "30-45 minutes",
+        servings: parseInt(r.servings) || 4,
         region: r.region || "Filipino",
         match_count: matched.length,
         food_image: r.food_image || null,
-        food_category: r.food_category || [],
-        course_type: r.course_type || [],
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
+        ingredients: structuredIngredients,
+        instructions: Array.isArray(r.instructions) ? r.instructions : [],
       };
     });
 
@@ -402,6 +474,37 @@ router.get("/browse", async (req, res) => {
   } catch (err) {
     console.error("GET /meals/browse error:", err);
     res.status(500).json({ error: "Failed to browse recipes." });
+  }
+});
+
+// GET /meals/youtube-video?name=Menudo — fetch first YouTube cooking tutorial video ID
+router.get("/youtube-video", async (req, res) => {
+  try {
+    const { name } = req.query;
+    if (!name) return res.status(400).json({ error: "name is required" });
+
+    const apiKey = process.env.YOUTUBE_API_KEY;
+    if (!apiKey) return res.status(500).json({ error: "YouTube API not configured" });
+
+    const query = encodeURIComponent(`${name} cooking tutorial Filipino`);
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&q=${query}&type=video&videoEmbeddable=true&key=${apiKey}`;
+
+    const response = await fetch(url);
+    const data = await response.json();
+
+    console.log("YouTube API response:", JSON.stringify(data).slice(0, 300));
+
+    if (data.error) {
+      console.error("YouTube API error:", data.error);
+      return res.status(500).json({ error: data.error.message });
+    }
+
+    const videoId = data.items?.[0]?.id?.videoId || null;
+    console.log("YouTube videoId found:", videoId);
+    res.json({ videoId });
+  } catch (err) {
+    console.error("GET /meals/youtube-video error:", err);
+    res.status(500).json({ error: "Failed to fetch YouTube video." });
   }
 });
 
