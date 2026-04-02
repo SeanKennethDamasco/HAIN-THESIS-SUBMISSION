@@ -98,6 +98,7 @@ const MealPlanScreen = () => {
   const [recipesLoading, setRecipesLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRecipes, setSelectedRecipes] = useState<string[]>([]);
+  const [activeCuisineFilter, setActiveCuisineFilter] = useState<string | null>(null);
 
   // Listen for FAB press
   const fabTrigger = useFabStore((s) => s.trigger);
@@ -222,11 +223,42 @@ const MealPlanScreen = () => {
     setShowAddMealModal(false);
   };
 
-  const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
+const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
     setMealAssignments((prev) => ({
       ...prev,
       [dateKey]: prev[dateKey].filter((_, i) => i !== slotIndex),
     }));
+  };
+
+  const clearOrRemoveSlot = (dateKey: string, slotIdx: number) => {
+    setMealAssignments((prev) => {
+      const slots = prev[dateKey];
+      const label = slots[slotIdx].label;
+      const groupCount = slots.filter((s) => s.label === label).length;
+      if (groupCount > 1) {
+        return { ...prev, [dateKey]: slots.filter((_, i) => i !== slotIdx) };
+      }
+      const updated = [...slots];
+      updated[slotIdx] = { ...updated[slotIdx], recipe: null, recipeId: null, recipeImage: null, recipeTime: null };
+      return { ...prev, [dateKey]: updated };
+    });
+  };
+
+  const moveSlotInGroup = (dateKey: string, slotIdx: number, direction: "up" | "down") => {
+    setMealAssignments((prev) => {
+      const allSlots = [...prev[dateKey]];
+      const label = allSlots[slotIdx].label;
+      const groupIndices = allSlots.map((s, i) => s.label === label ? i : -1).filter((i) => i !== -1);
+      const posInGroup = groupIndices.indexOf(slotIdx);
+      if (direction === "up" && posInGroup > 0) {
+        const swapIdx = groupIndices[posInGroup - 1];
+        [allSlots[slotIdx], allSlots[swapIdx]] = [allSlots[swapIdx], allSlots[slotIdx]];
+      } else if (direction === "down" && posInGroup < groupIndices.length - 1) {
+        const swapIdx = groupIndices[posInGroup + 1];
+        [allSlots[slotIdx], allSlots[swapIdx]] = [allSlots[swapIdx], allSlots[slotIdx]];
+      }
+      return { ...prev, [dateKey]: allSlots };
+    });
   };
 
   const handleCreateMealPlan = () => {
@@ -303,6 +335,7 @@ const MealPlanScreen = () => {
     setSelectionTarget({ dateKey, slotIndex });
     setSearchQuery("");
     setSelectedRecipes([]);
+    setActiveCuisineFilter(null);
     setShowMealSelection(true);
     // Use AI suggestions if the toggle is on, otherwise browse DB
     if (usePantry) {
@@ -323,19 +356,38 @@ const MealPlanScreen = () => {
   const confirmMealSelection = () => {
     if (!selectionTarget || selectedRecipes.length === 0) return;
     const { dateKey, slotIndex } = selectionTarget;
-    const recipe = recipes.find((r) => r.id === selectedRecipes[0]);
-    if (!recipe) return;
+
+    const selected = selectedRecipes
+      .map((id) => recipes.find((r) => r.id === id))
+      .filter(Boolean) as typeof recipes;
+
+    if (selected.length === 0) return;
 
     setMealAssignments((prev) => {
       const updated = { ...prev };
       const daySlots = [...updated[dateKey]];
+
+      // First recipe fills the target slot
       daySlots[slotIndex] = {
         ...daySlots[slotIndex],
-        recipe: recipe.title,
-        recipeId: recipe.id,
-        recipeImage: recipe.food_image || null,
-        recipeTime: (recipe.prepTime || 0) + (recipe.cookTime || 0),
+        recipe: selected[0].title,
+        recipeId: selected[0].id,
+        recipeImage: selected[0].food_image || null,
+        recipeTime: (selected[0].prepTime || 0) + (selected[0].cookTime || 0),
       };
+
+      // Additional recipes become new slots on the same day
+      for (let i = 1; i < selected.length; i++) {
+        daySlots.push({
+          label: daySlots[slotIndex].label,
+          isDefault: false,
+          recipe: selected[i].title,
+          recipeId: selected[i].id,
+          recipeImage: selected[i].food_image || null,
+          recipeTime: (selected[i].prepTime || 0) + (selected[i].cookTime || 0),
+        });
+      }
+
       updated[dateKey] = daySlots;
       return updated;
     });
@@ -681,6 +733,7 @@ const MealPlanScreen = () => {
         <DateTimePicker
           value={startDate}
           mode="date"
+          minimumDate={new Date()}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onChange={(_, date) => {
             setShowStartPicker(Platform.OS === "ios");
@@ -706,6 +759,7 @@ const MealPlanScreen = () => {
           value={endDate}
           mode="date"
           minimumDate={startDate}
+          maximumDate={addDays(startDate, 30)}
           display={Platform.OS === "ios" ? "spinner" : "default"}
           onChange={(_, date) => {
             setShowEndPicker(Platform.OS === "ios");
@@ -891,122 +945,128 @@ const MealPlanScreen = () => {
                   </Text>
                 </View>
 
-                {/* Meal slots */}
-                <View className="bg-white rounded-b-2xl border border-gray-100 overflow-hidden">
-                  {slots.map((slot, idx) => (
-                    <View
-                      key={`${slot.label}-${idx}`}
-                      className={`px-4 py-3 ${
-                        idx < slots.length - 1 ? "border-b border-gray-100" : ""
-                      }`}
-                    >
-                      {/* Meal type label */}
-                      <Text className="text-sm font-bold text-primary-800 mb-2">
-                        {slot.label}
-                      </Text>
-
-                      {slot.recipe ? (
-                        /* Assigned meal card */
-                        <View className="flex-row items-center bg-gray-50 rounded-xl p-3">
-                          {/* Recipe image */}
-                          <View className="w-16 h-16 rounded-xl overflow-hidden bg-gray-200 mr-3">
-                            {slot.recipeImage ? (
-                              <Image
-                                source={{ uri: slot.recipeImage }}
-                                className="w-full h-full"
-                                resizeMode="cover"
-                              />
-                            ) : (
-                              <View className="w-full h-full items-center justify-center">
-                                <Ionicons
-                                  name="restaurant-outline"
-                                  size={24}
-                                  color="#d1d5db"
-                                />
-                              </View>
-                            )}
-                          </View>
-                          {/* Recipe info */}
-                          <View className="flex-1">
-                            <Text
-                              className="text-base font-semibold text-gray-800"
-                              numberOfLines={1}
-                            >
-                              {slot.recipe}
+                {/* Meal slots — grouped by label */}
+                {(() => {
+                  // Group slots by label, preserving order of first appearance
+                  const groups: { label: string; entries: { slot: MealSlot; idx: number }[] }[] = [];
+                  slots.forEach((slot, idx) => {
+                    const g = groups.find((g) => g.label === slot.label);
+                    if (g) g.entries.push({ slot, idx });
+                    else groups.push({ label: slot.label, entries: [{ slot, idx }] });
+                  });
+                  return (
+                    <View className="bg-white rounded-b-2xl border border-gray-100 overflow-hidden">
+                      {groups.map((group, gIdx) => (
+                        <View
+                          key={group.label}
+                          className={gIdx < groups.length - 1 ? "border-b border-gray-100" : ""}
+                        >
+                          {/* Meal type header */}
+                          <View className="flex-row items-center px-4 pt-3 pb-1">
+                            <Text className="text-sm font-bold text-primary-800">
+                              {group.label}
                             </Text>
-                            <View className="flex-row items-center mt-1">
-                              <Ionicons
-                                name="time-outline"
-                                size={13}
-                                color="#9ca3af"
-                              />
-                              <Text className="text-xs text-gray-400 ml-1">
-                                {slot.recipeTime || 30} mins
-                              </Text>
-                            </View>
                           </View>
-                          {/* Edit button */}
+
+                          {/* Recipes inside this group */}
+                          {group.entries.map(({ slot, idx }, posInGroup) => (
+                            <View key={`${dateKey}-${group.label}-${idx}`} className="px-4 pb-3">
+                              {slot.recipe ? (
+                                <View className="flex-row items-center bg-gray-50 rounded-xl p-3">
+                                  <View className="w-16 h-16 rounded-xl overflow-hidden bg-gray-200 mr-3">
+                                    {slot.recipeImage ? (
+                                      <Image source={{ uri: slot.recipeImage }} className="w-full h-full" resizeMode="cover" />
+                                    ) : (
+                                      <View className="w-full h-full items-center justify-center">
+                                        <Ionicons name="restaurant-outline" size={24} color="#d1d5db" />
+                                      </View>
+                                    )}
+                                  </View>
+                                  <View className="flex-1">
+                                    <Text className="text-base font-semibold text-gray-800" numberOfLines={1}>{slot.recipe}</Text>
+                                    <View className="flex-row items-center mt-1">
+                                      <Ionicons name="time-outline" size={13} color="#9ca3af" />
+                                      <Text className="text-xs text-gray-400 ml-1">{slot.recipeTime || 30} mins</Text>
+                                    </View>
+                                  </View>
+                                  <TouchableOpacity onPress={() => clearOrRemoveSlot(dateKey, idx)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                    <Ionicons name="close-circle" size={20} color="#9ca3af" />
+                                  </TouchableOpacity>
+                                  {group.entries.length > 1 && (
+                                    <View className="ml-2 gap-0.5">
+                                      <TouchableOpacity
+                                        onPress={() => moveSlotInGroup(dateKey, idx, "up")}
+                                        disabled={posInGroup === 0}
+                                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                                      >
+                                        <Ionicons name="chevron-up" size={18} color={posInGroup === 0 ? "#e5e7eb" : "#9ca3af"} />
+                                      </TouchableOpacity>
+                                      <TouchableOpacity
+                                        onPress={() => moveSlotInGroup(dateKey, idx, "down")}
+                                        disabled={posInGroup === group.entries.length - 1}
+                                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                                      >
+                                        <Ionicons name="chevron-down" size={18} color={posInGroup === group.entries.length - 1 ? "#e5e7eb" : "#9ca3af"} />
+                                      </TouchableOpacity>
+                                    </View>
+                                  )}
+                                </View>
+                              ) : (
+                                <TouchableOpacity className="flex-row items-center" onPress={() => openMealSelection(dateKey, idx)}>
+                                  <Ionicons name={getMealIcon(slot.label)} size={20} color="#9ca3af" />
+                                  <Text className="flex-1 ml-3 text-base text-gray-400">Tap to add meal</Text>
+                                  {!slot.isDefault && (
+                                    <TouchableOpacity className="mr-2" onPress={() => removeMealSlotFromDay(dateKey, idx)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                      <Ionicons name="trash-outline" size={18} color="#ef4444" />
+                                    </TouchableOpacity>
+                                  )}
+                                  <Ionicons name="add" size={20} color="#9ca3af" />
+                                </TouchableOpacity>
+                              )}
+                            </View>
+                          ))}
+
+                          {/* Add another recipe to this meal type */}
                           <TouchableOpacity
-                            onPress={() => openMealSelection(dateKey, idx)}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            className="flex-row items-center px-4 pb-3"
+                            onPress={() => {
+                              // open selection targeting the first empty slot of this label, or add new
+                              const emptyEntry = group.entries.find((e) => !e.slot.recipe);
+                              if (emptyEntry) {
+                                openMealSelection(dateKey, emptyEntry.idx);
+                              } else {
+                                // push a new empty slot for this label then open selection
+                                const newIdx = slots.length;
+                                setMealAssignments((prev) => ({
+                                  ...prev,
+                                  [dateKey]: [
+                                    ...prev[dateKey],
+                                    { label: group.label, isDefault: false, recipe: null, recipeId: null, recipeImage: null, recipeTime: null },
+                                  ],
+                                }));
+                                openMealSelection(dateKey, newIdx);
+                              }
+                            }}
                           >
-                            <Ionicons
-                              name="pencil-outline"
-                              size={18}
-                              color="#9ca3af"
-                            />
+                            <Ionicons name="add-circle-outline" size={18} color="#9ca3af" />
+                            <Text className="text-xs text-gray-400 ml-1">Add another dish</Text>
                           </TouchableOpacity>
                         </View>
-                      ) : (
-                        /* Empty slot - tap to add */
-                        <TouchableOpacity
-                          className="flex-row items-center"
-                          onPress={() => openMealSelection(dateKey, idx)}
-                        >
-                          <Ionicons
-                            name={getMealIcon(slot.label)}
-                            size={20}
-                            color="#9ca3af"
-                          />
-                          <Text className="flex-1 ml-3 text-base text-gray-400">
-                            Tap to add meal
-                          </Text>
-                          {!slot.isDefault && (
-                            <TouchableOpacity
-                              className="mr-2"
-                              onPress={() =>
-                                removeMealSlotFromDay(dateKey, idx)
-                              }
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            >
-                              <Ionicons
-                                name="trash-outline"
-                                size={18}
-                                color="#ef4444"
-                              />
-                            </TouchableOpacity>
-                          )}
-                          <Ionicons name="add" size={20} color="#9ca3af" />
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  ))}
+                      ))}
 
-                  {/* Add extra meal slot */}
-                  <TouchableOpacity
-                    className="flex-row items-center justify-center px-4 py-3 border-t border-gray-100"
-                    onPress={() => addMealSlotToDay(dateKey)}
-                  >
-                    <Ionicons
-                      name="add-circle-outline"
-                      size={20}
-                      color="#194132"
-                    />
-                    <Text className="text-sm text-primary-700 font-medium ml-2">
-                      Add extra meal
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                      {/* Add extra meal type button */}
+                      <TouchableOpacity
+                        className="flex-row items-center justify-center px-4 py-3 border-t border-gray-100"
+                        onPress={() => addMealSlotToDay(dateKey)}
+                      >
+                        <Ionicons name="add-circle-outline" size={20} color="#194132" />
+                        <Text className="text-sm text-primary-700 font-medium ml-2">
+                          Add extra meal
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })()}
               </View>
             );
           })}
@@ -1047,9 +1107,15 @@ const MealPlanScreen = () => {
         {/* Header */}
         <View className="px-6 pb-4">
           <View className="flex-row items-center justify-between">
-            <View className="w-8" />
+            {activeCuisineFilter ? (
+              <TouchableOpacity onPress={() => setActiveCuisineFilter(null)}>
+                <Ionicons name="arrow-back" size={24} color="#374151" />
+              </TouchableOpacity>
+            ) : (
+              <View className="w-8" />
+            )}
             <Text className="text-xl font-bold text-gray-800">
-              Meals Selection
+              {activeCuisineFilter ? activeCuisineFilter : "Meals Selection"}
             </Text>
             <TouchableOpacity onPress={() => setShowMealSelection(false)}>
               <Ionicons name="close" size={24} color="#374151" />
@@ -1066,7 +1132,10 @@ const MealPlanScreen = () => {
               placeholder="Search items"
               placeholderTextColor="#9ca3af"
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={(text) => {
+                setSearchQuery(text);
+                if (text.trim()) setActiveCuisineFilter(null);
+              }}
             />
           </View>
         </View>
@@ -1081,45 +1150,64 @@ const MealPlanScreen = () => {
                 : "Loading recipes..."}
             </Text>
           </View>
-        ) : (
-          <ScrollView
-            className="flex-1"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: 120 }}
-          >
-            {recipeCategories.map((category) => (
-              <View key={category.title} className="mb-6">
-                {/* Category header */}
-                <View className="flex-row items-center justify-between px-6 mb-3">
-                  <Text className="text-base font-bold text-gray-800">
-                    {category.title}
-                  </Text>
-                  <TouchableOpacity>
-                    <Text className="text-sm text-gray-400">See all</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Horizontal recipe list */}
-                <FlatList
-                  horizontal
-                  data={category.data}
-                  keyExtractor={(item) => `${category.title}-${item.id}`}
-                  renderItem={({ item }) => renderRecipeCard(item)}
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: 24 }}
-                />
-              </View>
-            ))}
-
-            {filteredRecipes.length === 0 && !recipesLoading && (
-              <View className="items-center justify-center py-20">
-                <Ionicons name="search-outline" size={48} color="#d1d5db" />
-                <Text className="text-base text-gray-400 mt-4">
-                  No recipes found
-                </Text>
+        ) : activeCuisineFilter ? (
+          <FlatList
+            data={recipeCategories.find((c) => c.title === activeCuisineFilter)?.data || []}
+            keyExtractor={(item) => item.id}
+            numColumns={2}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 120 }}
+            columnWrapperStyle={{ justifyContent: "space-between", marginBottom: 12 }}
+            renderItem={({ item }) => (
+              <View style={{ width: "48%" }}>
+                {renderRecipeCard(item)}
               </View>
             )}
-          </ScrollView>
+            ListEmptyComponent={
+              <View className="items-center justify-center py-20">
+                <Ionicons name="search-outline" size={48} color="#d1d5db" />
+                <Text className="text-base text-gray-400 mt-4">No recipes found</Text>
+              </View>
+            }
+          />
+        ) : (
+            <ScrollView
+              className="flex-1"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 120 }}
+            >
+              {recipeCategories.map((category) => (
+                <View key={category.title} className="mb-6">
+                  {/* Category header */}
+                  <View className="flex-row items-center justify-between px-6 mb-3">
+                    <Text className="text-base font-bold text-gray-800">
+                      {category.title}
+                    </Text>
+                    <TouchableOpacity onPress={() => setActiveCuisineFilter(category.title)}>
+                      <Text className="text-sm text-amber-500">See all</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Horizontal recipe list */}
+                  <FlatList
+                    horizontal
+                    data={category.data}
+                    keyExtractor={(item) => `${category.title}-${item.id}`}
+                    renderItem={({ item }) => renderRecipeCard(item)}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ paddingHorizontal: 24 }}
+                  />
+                </View>
+              ))}
+
+              {filteredRecipes.length === 0 && !recipesLoading && (
+                <View className="items-center justify-center py-20">
+                  <Ionicons name="search-outline" size={48} color="#d1d5db" />
+                  <Text className="text-base text-gray-400 mt-4">
+                    No recipes found
+                  </Text>
+                </View>
+              )}
+            </ScrollView>
         )}
 
         {/* Bottom bar with selected items + Add button */}
