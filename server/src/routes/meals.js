@@ -105,12 +105,12 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     titles,
   );
 
-  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
+  console.log(
+    `DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`,
+  );
 
   // Map by lowercase title for case-insensitive lookup
-  const recipeMap = new Map(
-    result.rows.map((r) => [r.title.toLowerCase(), r]),
-  );
+  const recipeMap = new Map(result.rows.map((r) => [r.title.toLowerCase(), r]));
 
   // Return in Pinecone score order
   return queryResponse.matches
@@ -200,10 +200,14 @@ router.post("/suggest", async (req, res) => {
 
     // Tagalog → English translations for common ingredients
     const tagalogToEnglish = {
-      manok: "chicken", "manok (chicken)": "chicken",
-      baboy: "pork", karne: "meat",
-      patatas: "potato", kamote: "sweet potato",
-      hotdog: "hotdog", "chorizo sausage": "hotdog",
+      manok: "chicken",
+      "manok (chicken)": "chicken",
+      baboy: "pork",
+      karne: "meat",
+      patatas: "potato",
+      kamote: "sweet potato",
+      hotdog: "hotdog",
+      "chorizo sausage": "hotdog",
       itlog: "egg",
       kamatis: "tomato",
       sibuyas: "onion",
@@ -214,7 +218,9 @@ router.post("/suggest", async (req, res) => {
       suka: "vinegar",
       asin: "salt",
       asukal: "sugar",
-      paminta: "pepper", "pamintang buo": "pepper", "pamintang durog": "pepper",
+      paminta: "pepper",
+      "pamintang buo": "pepper",
+      "pamintang durog": "pepper",
       patis: "fish sauce",
       tubig: "water",
       bigas: "rice",
@@ -261,18 +267,22 @@ router.post("/suggest", async (req, res) => {
       // Match pantry items against recipe ingredients (including Tagalog ↔ English)
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
-        return allRecipeTerms.some(
-          (ri) => ri.includes(p) || p.includes(ri),
-        ) || [...pantryExpanded].some(
-          (pe) => recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
+        return (
+          allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri)) ||
+          [...pantryExpanded].some((pe) =>
+            recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
+          )
         );
       });
 
       const missing = recipeIngs.filter((ri) => {
         const riNorm = tagalogToEnglish[ri.toLowerCase()] || ri.toLowerCase();
         return !pantryLower.some(
-          (p) => riNorm.includes(p) || p.includes(riNorm) ||
-                 ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+          (p) =>
+            riNorm.includes(p) ||
+            p.includes(riNorm) ||
+            ri.toLowerCase().includes(p) ||
+            p.includes(ri.toLowerCase()),
         );
       });
 
@@ -484,7 +494,8 @@ router.get("/youtube-video", async (req, res) => {
     if (!name) return res.status(400).json({ error: "name is required" });
 
     const apiKey = process.env.YOUTUBE_API_KEY;
-    if (!apiKey) return res.status(500).json({ error: "YouTube API not configured" });
+    if (!apiKey)
+      return res.status(500).json({ error: "YouTube API not configured" });
 
     const query = encodeURIComponent(`${name} cooking tutorial Filipino`);
     const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&q=${query}&type=video&videoEmbeddable=true&key=${apiKey}`;

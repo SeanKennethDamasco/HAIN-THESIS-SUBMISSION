@@ -65,10 +65,18 @@ export const mealPlanApi = {
   },
 
   /**
-   * Get current meal plan
+   * Get current (upcoming) meal plan
    */
   getCurrentMealPlan: async (): Promise<MealPlan | null> => {
-    const response = await ApiClient.get<MealPlan | null>("/meal-plan/current");
+    const response = await ApiClient.get<MealPlan | null>("/meals/plan");
+    return response.data;
+  },
+
+  /**
+   * Save a manually created meal plan
+   */
+  saveMealPlan: async (entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[]): Promise<{ saved: number }> => {
+    const response = await ApiClient.post<{ saved: number }>("/meals/plan", { entries });
     return response.data;
   },
 

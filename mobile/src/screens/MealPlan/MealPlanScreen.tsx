@@ -60,9 +60,10 @@ const MealPlanScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("today");
   const navigation = useNavigation();
-  const { currentMealPlan, fetchCurrentMealPlan } =
+  const { currentMealPlan, fetchCurrentMealPlan, saveMealPlan } =
     useMealPlanStore();
   const [refreshing, setRefreshing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Planner modal state
   const [showPlanner, setShowPlanner] = useState(false);
@@ -266,9 +267,41 @@ const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
     closePlanner();
   };
 
-  const handleSaveMealPlan = () => {
-    // TODO: integrate with mealPlanStore to save manual assignments
-    closePlanner();
+  const handleSaveMealPlan = async () => {
+    // Validate: every day must have at least one filled slot
+    const incompleteDays = Object.entries(mealAssignments).filter(
+      ([, slots]) => !slots.some((s) => s.recipeId !== null),
+    );
+    if (incompleteDays.length > 0) {
+      Alert.alert(
+        "Incomplete Plan",
+        "Each day must have at least one meal assigned before saving.",
+      );
+      return;
+    }
+
+    // Build flat entries (only filled slots)
+    const entries = Object.entries(mealAssignments).flatMap(([dateKey, slots]) =>
+      slots
+        .filter((s) => s.recipeId !== null)
+        .map((s) => ({
+          scheduled_date: dateKey,
+          meal_type: s.label,
+          recipe_id: s.recipeId!,
+          servings: 1,
+        })),
+    );
+
+    try {
+      setIsSaving(true);
+      await saveMealPlan(entries);
+      closePlanner();
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || err?.message || "Failed to save meal plan. Please try again.";
+      Alert.alert("Error", msg);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // ─── Meals Selection ───────────────────────────────────────
@@ -1075,12 +1108,15 @@ const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
         {/* Save button */}
         <View className="px-6 pb-8 pt-2 bg-white">
           <TouchableOpacity
-            className="bg-amber-500 rounded-2xl py-4 items-center"
+            className={`rounded-2xl py-4 items-center ${isSaving ? "bg-amber-300" : "bg-amber-500"}`}
             onPress={handleSaveMealPlan}
+            disabled={isSaving}
           >
-            <Text className="text-white text-base font-bold">
-              Save Meal Plan
-            </Text>
+            {isSaving ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text className="text-white text-base font-bold">Save Meal Plan</Text>
+            )}
           </TouchableOpacity>
         </View>
       </View>
