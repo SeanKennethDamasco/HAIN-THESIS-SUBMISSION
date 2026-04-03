@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -22,7 +22,7 @@ const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
 
 export default function UpdateProfileScreen() {
   const navigation = useNavigation();
-  const { user, updateProfile, isLoading } = useAuthStore();
+  const { user, updateProfile, isLoading, loadUser } = useAuthStore();
 
   const [displayName, setDisplayName] = useState(user?.display_name ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
@@ -127,9 +127,9 @@ export default function UpdateProfileScreen() {
     "Select gender";
 
   return (
-    <SafeAreaView className="flex-1 bg-[#EEF8F5]">
+    <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-5 pt-1 pb-3 bg-[#EEF8F5]">
+      <View className="flex-row items-center justify-between px-5 pt-1 pb-3 bg-gray-50">
         <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">
           <Ionicons name="chevron-back" size={26} color="#194132" />
         </TouchableOpacity>
@@ -241,7 +241,6 @@ export default function UpdateProfileScreen() {
             {/* Gender Dropdown */}
             <View>
               <Text className="text-sm font-semibold text-gray-700 mb-2">Gender</Text>
-              {/* Trigger */}
               <TouchableOpacity
                 onPress={() => setGenderModalVisible((v) => !v)}
                 disabled={isLoading}
@@ -263,7 +262,6 @@ export default function UpdateProfileScreen() {
                 />
               </TouchableOpacity>
 
-              {/* Inline options list */}
               {genderModalVisible && (
                 <View className="bg-white border border-t-0 border-gray-200 rounded-b-xl overflow-hidden shadow-sm">
                   {GENDER_OPTIONS.map((option, index) => {
@@ -333,7 +331,6 @@ export default function UpdateProfileScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-
     </SafeAreaView>
   );
 }

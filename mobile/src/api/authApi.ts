@@ -26,6 +26,7 @@ export interface User {
   address: string | null;
   interests: string[] | null;
   food_preferences: string[] | null;
+  dietary_restrictions: string[] | null;  // ← add this
   bio: string | null;
   profile_image_url: string | null;
   subscription_tier: string;
@@ -49,6 +50,7 @@ export interface CompleteProfileData {
   displayName?: string;
   bio?: string;
   profileImageUrl?: string;
+  dietaryRestrictions?: string[];  // ← add this
 }
 
 export const authApi = {

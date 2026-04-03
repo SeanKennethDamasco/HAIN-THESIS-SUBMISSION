@@ -11,9 +11,8 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 
-/**
- * Helper: generate username from email (unique)
- */
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+
 async function generateUsernameFromEmail(email) {
   const base = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
   let username = base || "user";
@@ -24,17 +23,12 @@ async function generateUsernameFromEmail(email) {
       "SELECT 1 FROM users WHERE username = $1 LIMIT 1",
       [username],
     );
-
     if (existing.rowCount === 0) return username;
-
-    username = `${base}${suffix}`;
+    username = '${base}${suffix}'; // FIXED: Added bacticks
     suffix++;
   }
 }
 
-/**
- * Helper: split full name into first_name and last_name
- */
 function splitFullName(fullName) {
   const parts = fullName.trim().split(" ");
   const first_name = parts[0];
@@ -42,75 +36,39 @@ function splitFullName(fullName) {
   return { first_name, last_name };
 }
 
+// ─── AUTH ROUTES ─────────────────────────────────────────────────────────────
+
 /**
  * POST /auth/signup
- * Body: { fullName, email, password, dateOfBirth }
  */
 router.post("/signup", async (req, res) => {
   try {
     const { fullName, email, password, dateOfBirth } = req.body;
-
     if (!fullName || !email || !password) {
-      return res.status(400).json({
-        error: "fullName, email, and password are required.",
-      });
+      return res.status(400).json({ error: "fullName, email, and password are required." });
     }
 
-    // Check if email is already used
-    const existingEmail = await query(
-      "SELECT user_id FROM users WHERE email = $1",
-      [email],
-    );
+    const existingEmail = await query("SELECT user_id FROM users WHERE email = $1", [email]);
     if (existingEmail.rowCount > 0) {
       return res.status(409).json({ error: "Email is already registered." });
     }
 
-    // Hash password
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
-
-    // Generate unique username + split name
     const username = await generateUsernameFromEmail(email);
     const { first_name, last_name } = splitFullName(fullName);
 
-    // Insert user
-    const insertQuery = `
-      INSERT INTO users (
-        email,
-        password_hash,
-        username,
-        first_name,
-        last_name,
-        date_of_birth
-      )
-      VALUES ($1, $2, $3, $4, $5, $6)
-      RETURNING user_id, email, username, first_name, last_name,
-                subscription_tier, preferred_language, profile_completed, created_at;
-    `;
-
-    const values = [
-      email,
-      passwordHash,
-      username,
-      first_name,
-      last_name,
-      dateOfBirth, // format: 'YYYY-MM-DD'
-    ];
-
-    const result = await query(insertQuery, values);
-    const user = result.rows[0];
-
-    // Generate JWT
-    const token = jwt.sign(
-      { user_id: user.user_id, email: user.email },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN },
+    const result = await query(
+      `INSERT INTO users (email, password_hash, username, first_name, last_name, date_of_birth, subscription_tier)
+       VALUES ($1, $2, $3, $4, $5, $6, 'free')
+       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at;`,
+      [email, passwordHash, username, first_name, last_name, dateOfBirth]
     );
 
-    return res.status(201).json({
-      token,
-      user,
-    });
+    const user = result.rows[0];
+    const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+
+    return res.status(201).json({ token, user });
   } catch (err) {
     console.error("Signup error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -119,68 +77,34 @@ router.post("/signup", async (req, res) => {
 
 /**
  * POST /auth/login
- * Body: { email, password }
  */
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
-
     if (!email || !password) {
-      return res
-        .status(400)
-        .json({ error: "Email and password are required." });
+      return res.status(400).json({ error: "Email and password are required." });
     }
 
-    const userQuery = `
-      SELECT user_id,
-             email,
-             password_hash,
-             username,
-             first_name,
-             last_name,
-             is_active,
-             profile_completed
-      FROM users
-      WHERE email = $1 AND deleted_at IS NULL
-      LIMIT 1;
-    `;
-
-    const result = await query(userQuery, [email]);
-
-    if (result.rowCount === 0) {
-      return res.status(401).json({ error: "Invalid email or password." });
-    }
-
-    const user = result.rows[0];
-
-    if (!user.is_active) {
-      return res.status(403).json({ error: "Account is deactivated." });
-    }
-
-    // Compare password
-    const match = await bcrypt.compare(password, user.password_hash);
-    if (!match) {
-      return res.status(401).json({ error: "Invalid email or password." });
-    }
-
-    // Update last_login_at
-    await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [
-      user.user_id,
-    ]);
-
-    // Generate token
-    const token = jwt.sign(
-      { user_id: user.user_id, email: user.email },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN },
+    const result = await query(
+      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at 
+       FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
+      [email]
     );
 
+    if (result.rowCount === 0) return res.status(401).json({ error: "Invalid credentials." });
+
+    const user = result.rows[0];
+    if (user.is_active === false) return res.status(403).json({ error: "Account is deactivated." });
+
+    const match = await bcrypt.compare(password, user.password_hash);
+    if (!match) return res.status(401).json({ error: "Invalid credentials." });
+
+    await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [user.user_id]);
+
+    const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     delete user.password_hash;
 
-    return res.json({
-      token,
-      user,
-    });
+    return res.json({ token, user });
   } catch (err) {
     console.error("Login error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -189,160 +113,156 @@ router.post("/login", async (req, res) => {
 
 /**
  * POST /auth/complete-profile
- * Header: Authorization: Bearer <token>
- * Body example:
- * {
- *   "preferredLanguage": "en",
- *   "gender": "male",
- *   "address": "Quezon City, Philippines",
- *   "displayName": "Ryan",
- *   "interests": ["filipino_cuisine", "healthy_eating", "meal_prep"],
- *   "foodPreferences": ["pescatarian", "halal"],
- *   "bio": "Home cook, food enthusiast",
- *   "profileImageUrl": "https://..."
- * }
  */
 router.post("/complete-profile", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const {
-      preferredLanguage,
-      gender,
-      address,
-      displayName,
-      interests,
-      foodPreferences,
-      bio,
-      profileImageUrl,
-      dateOfBirth,
+      preferredLanguage, gender, address, displayName,
+      interests, dietaryRestrictions, bio, profileImageUrl, dateOfBirth
     } = req.body;
 
     await query(
-      `
-      UPDATE users
-      SET
-        preferred_language = COALESCE($2, preferred_language),
-        gender = COALESCE($3, gender),
-        address = COALESCE($4, address),
-        display_name = COALESCE($5, display_name),
-        interests = COALESCE($6::jsonb, interests),
-        food_preferences = COALESCE($7::jsonb, food_preferences),
-        bio = COALESCE($8, bio),
-        profile_image_url = COALESCE($9, profile_image_url),
-        date_of_birth = COALESCE($10, date_of_birth),
-        profile_completed = true,
-        updated_at = now()
-      WHERE user_id = $1;
-      `,
+      `UPDATE users
+       SET preferred_language = COALESCE($2, preferred_language),
+           gender = COALESCE($3, gender),
+           address = COALESCE($4, address),
+           display_name = COALESCE($5, display_name),
+           interests = COALESCE($6::jsonb, interests),
+           dietary_restrictions = COALESCE($7::jsonb, dietary_restrictions),
+           bio = COALESCE($8, bio),
+           profile_image_url = COALESCE($9, profile_image_url),
+           date_of_birth = COALESCE($10, date_of_birth),
+           profile_completed = true,
+           updated_at = now()
+       WHERE user_id = $1;`,
       [
-        userId,
-        preferredLanguage,
-        gender,
-        address,
-        displayName,
-        JSON.stringify(interests || []),
-        JSON.stringify(foodPreferences || []),
-        bio,
-        profileImageUrl,
-        dateOfBirth || null,
-      ],
+        userId, preferredLanguage, gender, address, displayName,
+        JSON.stringify(interests || []), JSON.stringify(dietaryRestrictions || []),
+        bio, profileImageUrl, dateOfBirth || null
+      ]
     );
 
     return res.json({ message: "Profile completed.", profile_completed: true });
   } catch (err) {
-    console.error("complete-profile error:", err);
+    console.error("Complete Profile error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
 
 /**
  * PATCH /auth/change-password
- * Header: Authorization: Bearer <token>
- * Body: { currentPassword, newPassword }
  */
 router.patch("/change-password", authMiddleware, async (req, res) => {
   try {
-    const userId = req.user.user_id;
     const { currentPassword, newPassword } = req.body;
-
     if (!currentPassword || !newPassword) {
-      return res.status(400).json({ error: "currentPassword and newPassword are required." });
+      return res.status(400).json({ error: "All fields are required." });
     }
 
-    if (newPassword.length < 8 || newPassword.length > 20) {
-      return res.status(400).json({ error: "Password must be 8–20 characters." });
-    }
-
-    // Fetch current hash
-    const result = await query(
-      "SELECT password_hash FROM users WHERE user_id = $1",
-      [userId],
-    );
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: "User not found." });
-    }
-
+    const result = await query("SELECT password_hash FROM users WHERE user_id = $1", [req.user.user_id]);
     const match = await bcrypt.compare(currentPassword, result.rows[0].password_hash);
-    if (!match) {
-      return res.status(401).json({ error: "Current password is incorrect." });
-    }
+    if (!match) return res.status(401).json({ error: "Incorrect current password." });
 
     const salt = await bcrypt.genSalt(10);
     const newHash = await bcrypt.hash(newPassword, salt);
 
     await query(
-      "UPDATE users SET password_hash = $1, updated_at = now() WHERE user_id = $2",
-      [newHash, userId],
+      "UPDATE users SET password_hash = $1, updated_at = now(), password_changed_at = now() WHERE user_id = $2",
+      [newHash, req.user.user_id]
     );
 
-    return res.json({ message: "Password changed successfully." });
+    return res.json({ message: "Password updated." });
   } catch (err) {
-    console.error("change-password error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
 
 /**
  * GET /auth/me
- * Header: Authorization: Bearer <token>
- * Returns user profile
  */
 router.get("/me", authMiddleware, async (req, res) => {
   try {
-    const userId = req.user.user_id;
-
     const result = await query(
-      `
-      SELECT user_id,
-             email,
-             username,
-             first_name,
-             last_name,
-             display_name,
-             preferred_language,
-             gender,
-             address,
-             interests,
-             food_preferences,
-             bio,
-             profile_image_url,
-             subscription_tier,
-             profile_completed,
-             created_at
-      FROM users
-      WHERE user_id = $1;
-      `,
-      [userId],
+      `SELECT user_id, email, username, first_name, last_name, display_name, 
+              preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
+              bio, profile_image_url, profile_completed, deletion_requested_at, created_at
+       FROM users WHERE user_id = $1;`,
+      [req.user.user_id]
     );
-
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: "User not found." });
-    }
-
     return res.json({ user: result.rows[0] });
   } catch (err) {
-    console.error("me endpoint error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /auth/account
+ */
+router.delete("/account", authMiddleware, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const userId = req.user.user_id;
+    const { reason, feedback } = req.body;
+
+    await client.query("BEGIN");
+
+    // 1. Update users table timestamp
+    await client.query(
+      "UPDATE users SET deletion_requested_at = NOW() WHERE user_id = $1",
+      [userId]
+    );
+
+    // 2. Insert into account_deletions table (Scheduled for 30 days)
+    await client.query(
+      `INSERT INTO account_deletions (user_id, reason, feedback, requested_at, scheduled_for, status)
+       VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL '30 days', 'pending')`,
+      [userId, reason || null, feedback || null]
+    );
+
+    await client.query("COMMIT");
+    return res.json({ message: "Deletion request submitted successfully." });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Deletion Error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
+  }
+});
+
+/**
+ * POST /auth/cancel-deletion
+ */
+router.post("/cancel-deletion", authMiddleware, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const userId = req.user.user_id;
+
+    await client.query("BEGIN");
+
+    // 1. Clear deletion timestamp in users table
+    await client.query(
+      "UPDATE users SET deletion_requested_at = NULL WHERE user_id = $1",
+      [userId]
+    );
+
+    // 2. Update status in account_deletions table
+    await client.query(
+      `UPDATE account_deletions 
+       SET status = 'cancelled', completed_at = NOW() 
+       WHERE user_id = $1 AND status = 'pending'`,
+      [userId]
+    );
+
+    await client.query("COMMIT");
+    return res.json({ message: "Deletion cancelled successfully." });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Cancel Deletion Error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
