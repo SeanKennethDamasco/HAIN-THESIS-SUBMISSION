@@ -6,16 +6,22 @@ import {
   CreatePostData,
 } from "../api/feedApi";
 
+const PAGE_SIZE = 10;
+
 interface FeedState {
   posts: FeedPost[];
   suggestedUsers: FeedUser[];
   followingUsers: FeedUser[];
   isLoading: boolean;
   isRefreshing: boolean;
+  isLoadingMore: boolean;
+  hasMore: boolean;
+  offset: number;
   error: string | null;
 
   // Actions
   fetchFeed: (refresh?: boolean) => Promise<void>;
+  loadMorePosts: () => Promise<void>;
   fetchSuggestedUsers: () => Promise<void>;
   fetchFollowingUsers: () => Promise<void>;
   createPost: (data: CreatePostData) => Promise<void>;
@@ -32,19 +38,46 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   followingUsers: [],
   isLoading: false,
   isRefreshing: false,
+  isLoadingMore: false,
+  hasMore: true,
+  offset: 0,
   error: null,
 
   fetchFeed: async (refresh = false) => {
     set({ isLoading: !refresh, isRefreshing: refresh, error: null });
     try {
-      const posts = await feedApi.getFeed();
-      set({ posts, isLoading: false, isRefreshing: false });
+      const posts = await feedApi.getFeed(PAGE_SIZE, 0);
+      set({
+        posts,
+        offset: posts.length,
+        hasMore: posts.length === PAGE_SIZE,
+        isLoading: false,
+        isRefreshing: false,
+      });
     } catch (error: any) {
       set({
         error: error.response?.data?.message || "Failed to fetch feed",
         isLoading: false,
         isRefreshing: false,
       });
+    }
+  },
+
+  loadMorePosts: async () => {
+    const { isLoadingMore, hasMore, offset } = get();
+    if (isLoadingMore || !hasMore) return;
+
+    set({ isLoadingMore: true });
+    try {
+      const newPosts = await feedApi.getFeed(PAGE_SIZE, offset);
+      set((state) => ({
+        posts: [...state.posts, ...newPosts],
+        offset: state.offset + newPosts.length,
+        hasMore: newPosts.length === PAGE_SIZE,
+        isLoadingMore: false,
+      }));
+    } catch {
+      set({ isLoadingMore: false });
     }
   },
 
@@ -70,8 +103,10 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const newPost = await feedApi.createPost(data);
+      // Prepend optimistically — no need to re-fetch the whole feed
       set((state) => ({
         posts: [newPost, ...state.posts],
+        offset: state.offset + 1,
         isLoading: false,
       }));
     } catch (error: any) {
@@ -88,6 +123,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       await feedApi.deletePost(postId);
       set((state) => ({
         posts: state.posts.filter((post) => post.id !== postId),
+        offset: state.offset - 1,
       }));
     } catch (error: any) {
       set({
@@ -101,7 +137,6 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     const post = get().posts.find((p) => p.id === postId);
     if (!post) return;
 
-    // Optimistic update
     set((state) => ({
       posts: state.posts.map((p) =>
         p.id === postId
@@ -121,15 +156,10 @@ export const useFeedStore = create<FeedState>((set, get) => ({
         await feedApi.likePost(postId);
       }
     } catch {
-      // Revert on error
       set((state) => ({
         posts: state.posts.map((p) =>
           p.id === postId
-            ? {
-                ...p,
-                isLiked: post.isLiked,
-                likesCount: post.likesCount,
-              }
+            ? { ...p, isLiked: post.isLiked, likesCount: post.likesCount }
             : p
         ),
       }));
@@ -140,7 +170,6 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     const post = get().posts.find((p) => p.id === postId);
     if (!post) return;
 
-    // Optimistic update
     set((state) => ({
       posts: state.posts.map((p) =>
         p.id === postId ? { ...p, isBookmarked: !p.isBookmarked } : p
@@ -154,7 +183,6 @@ export const useFeedStore = create<FeedState>((set, get) => ({
         await feedApi.bookmarkPost(postId);
       }
     } catch {
-      // Revert on error
       set((state) => ({
         posts: state.posts.map((p) =>
           p.id === postId ? { ...p, isBookmarked: post.isBookmarked } : p
@@ -169,33 +197,51 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     const targetUser = user || postUser;
     if (!targetUser) return;
 
-    // Optimistic update for suggested users
+    const wasFollowing = targetUser.isFollowing;
+    const wasPending = targetUser.followStatus === "pending";
+
+    const newStatus = wasFollowing || wasPending ? "none" : "pending";
     set((state) => ({
       suggestedUsers: state.suggestedUsers.map((u) =>
-        u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u
+        u.id === userId
+          ? { ...u, isFollowing: false, followStatus: newStatus as "none" | "pending" | "accepted" }
+          : u
       ),
       posts: state.posts.map((p) =>
         p.user.id === userId
-          ? { ...p, user: { ...p.user, isFollowing: !p.user.isFollowing } }
+          ? { ...p, user: { ...p.user, isFollowing: false, followStatus: newStatus as "none" | "pending" | "accepted" } }
           : p
       ),
     }));
 
     try {
-      if (targetUser.isFollowing) {
+      if (wasFollowing || wasPending) {
         await feedApi.unfollowUser(userId);
       } else {
-        await feedApi.followUser(userId);
+        const result = await feedApi.followUser(userId);
+        if (result.status === "accepted") {
+          set((state) => ({
+            suggestedUsers: state.suggestedUsers.map((u) =>
+              u.id === userId ? { ...u, isFollowing: true, followStatus: "accepted" } : u
+            ),
+            posts: state.posts.map((p) =>
+              p.user.id === userId
+                ? { ...p, user: { ...p.user, isFollowing: true, followStatus: "accepted" } }
+                : p
+            ),
+          }));
+        }
       }
     } catch {
-      // Revert on error
       set((state) => ({
         suggestedUsers: state.suggestedUsers.map((u) =>
-          u.id === userId ? { ...u, isFollowing: targetUser.isFollowing } : u
+          u.id === userId
+            ? { ...u, isFollowing: wasFollowing, followStatus: targetUser.followStatus }
+            : u
         ),
         posts: state.posts.map((p) =>
           p.user.id === userId
-            ? { ...p, user: { ...p.user, isFollowing: targetUser.isFollowing } }
+            ? { ...p, user: { ...p.user, isFollowing: wasFollowing, followStatus: targetUser.followStatus } }
             : p
         ),
       }));

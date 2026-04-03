@@ -13,7 +13,7 @@ const pool = new Pool({
   // Connection pool optimization
   max: 10,                    // Maximum connections in pool
   idleTimeoutMillis: 30000,   // Close idle connections after 30s
-  connectionTimeoutMillis: 10000, // Timeout for new connections
+  connectionTimeoutMillis: 30000, // Timeout for new connections (Neon cold start can take ~10-20s)
   // SSL required for Neon
   ssl: { rejectUnauthorized: false },
 });

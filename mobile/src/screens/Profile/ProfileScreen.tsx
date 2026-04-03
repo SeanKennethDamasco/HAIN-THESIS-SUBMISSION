@@ -29,6 +29,9 @@ const ProfileScreen = () => {
   const [savedPosts, setSavedPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
+  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
+  const [expandedInstructions, setExpandedInstructions] = useState<Set<string>>(new Set());
 
   const fetchProfileData = useCallback(async () => {
     try {
@@ -78,108 +81,258 @@ const ProfileScreen = () => {
 
   const currentPosts = activeTab === "posts" ? posts : savedPosts;
 
-  const renderPostCard = ({ item }: { item: FeedPost }) => (
-    <View className="bg-white mt-10 mx-4 rounded-2xl shadow-sm border border-gray-100">
-      {/* User Header */}
-      <View className="flex-row items-center p-3">
-        <View className="w-10 h-10 rounded-full bg-gray-200 items-center justify-center overflow-hidden">
-          {item.user.avatar ? (
-            <Image
-              source={{ uri: item.user.avatar }}
-              className="w-full h-full"
-            />
-          ) : (
-            <Ionicons name="person" size={20} color="#9ca3af" />
-          )}
-        </View>
-        <View className="flex-1 ml-3">
-          <View className="flex-row items-center">
-            <Text className="font-semibold text-gray-800">
-              {item.user.name}
-            </Text>
-            {item.user.isVerified && (
-              <View className="ml-1 w-4 h-4 rounded-full bg-primary-500 items-center justify-center">
-                <Ionicons name="checkmark" size={10} color="white" />
-              </View>
+  const toggleExpanded = (postId: string) => {
+    setExpandedPosts((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId); else next.add(postId);
+      return next;
+    });
+  };
+
+  const toggleIngredients = (postId: string) => {
+    setExpandedIngredients((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId); else next.add(postId);
+      return next;
+    });
+  };
+
+  const toggleInstructions = (postId: string) => {
+    setExpandedInstructions((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId); else next.add(postId);
+      return next;
+    });
+  };
+
+  const renderPostCard = ({ item }: { item: FeedPost }) => {
+    const isExpanded = expandedPosts.has(item.id);
+    const isIngredientsExpanded = expandedIngredients.has(item.id);
+    const isInstructionsExpanded = expandedInstructions.has(item.id);
+    const hasIngredients = item.ingredients && item.ingredients.length > 0;
+    const hasInstructions = item.instructions && item.instructions.length > 0;
+    const hasRecipe = hasIngredients || hasInstructions;
+    const isSimplePost = !hasIngredients && !hasInstructions;
+
+    return (
+      <View className="bg-white mt-3 mx-4 rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        {/* User Header */}
+        <View className="flex-row items-center px-4 pt-4 pb-2">
+          <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
+            {item.user.avatar ? (
+              <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
+            ) : (
+              <Ionicons name="person" size={20} color="#9ca3af" />
             )}
           </View>
-          <Text className="text-xs text-gray-400">
-            {formatTimeAgo(item.createdAt)} · Public
-          </Text>
-        </View>
-        <TouchableOpacity className="p-2">
-          <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
-        </TouchableOpacity>
-      </View>
-
-      {/* Tags */}
-      {item.tags && item.tags.length > 0 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="px-3 mb-2"
-        >
-          {item.tags.map((tag, index) => (
-            <View
-              key={index}
-              className="bg-primary-50 px-3 py-1 rounded-full mr-2"
-            >
-              <Text className="text-xs text-primary-700">{tag}</Text>
+          <View className="flex-1 ml-3">
+            <View className="flex-row items-center">
+              <Text className="font-semibold text-gray-900 text-sm">{item.user.name}</Text>
+              {item.user.isVerified && (
+                <View className="ml-1 w-4 h-4 rounded-full bg-primary-600 items-center justify-center">
+                  <Ionicons name="checkmark" size={9} color="white" />
+                </View>
+              )}
             </View>
-          ))}
-        </ScrollView>
-      )}
+            <View className="flex-row items-center">
+              <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              {item.visibility && (
+                <>
+                  <Text className="text-xs text-gray-300 mx-1">·</Text>
+                  <Image
+                    source={
+                      item.visibility === "followers"
+                        ? require("../../../assets/images/followers-thin.png")
+                        : item.visibility === "private"
+                        ? require("../../../assets/images/lock-thin.png")
+                        : require("../../../assets/images/globe-thin.png")
+                    }
+                    style={{ width: 11, height: 11, tintColor: "#9ca3af" }}
+                    resizeMode="contain"
+                  />
+                  <Text className="text-xs text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+                </>
+              )}
+            </View>
+          </View>
+          <TouchableOpacity className="p-1">
+            <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
+          </TouchableOpacity>
+        </View>
 
-      {/* Title & Description */}
-      <View className="px-3 mb-2">
-        <Text className="text-lg font-bold text-gray-800 mb-1">
-          {item.title}
-        </Text>
-        {item.description && (
-          <Text className="text-sm text-gray-600 leading-5">
-            {item.description}
-          </Text>
+        {/* Simple Post */}
+        {isSimplePost ? (
+          <>
+            {(!!item.title || !!item.description) && (
+              <View className="px-4 pb-2">
+                {!!item.title && (
+                  <Text className="text-base font-bold text-gray-900 mb-1">{item.title}</Text>
+                )}
+                {!!item.description && (
+                  <Text className="text-sm text-gray-500 leading-5">{item.description}</Text>
+                )}
+              </View>
+            )}
+            {item.image ? (
+              <Image source={{ uri: item.image }} className="w-full h-64" resizeMode="cover" />
+            ) : item.video ? (
+              <View className="w-full h-64 bg-gray-100 items-center justify-center">
+                <View className="w-14 h-14 rounded-full bg-primary-700 items-center justify-center">
+                  <Ionicons name="play" size={26} color="white" />
+                </View>
+                <Text className="text-xs text-gray-400 mt-2">Video post</Text>
+              </View>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {/* Ingredient tag chips */}
+            {item.tags && item.tags.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                className="px-4 mb-2"
+                contentContainerStyle={{ paddingRight: 16 }}
+              >
+                {item.tags.map((tag, index) => (
+                  <View key={index} className="bg-primary-50 border border-primary-100 px-3 py-1 rounded-full mr-2">
+                    <Text className="text-xs font-medium text-primary-700">{tag}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={hasRecipe ? 0.95 : 1}
+              onPress={() => hasRecipe && toggleExpanded(item.id)}
+            >
+              <View className="px-4 mb-1">
+                <Text className="text-base font-bold text-gray-900">{item.title}</Text>
+              </View>
+              {!!item.description && (
+                <View className="px-4 mb-3">
+                  <Text className="text-sm text-gray-500 leading-5">{item.description}</Text>
+                </View>
+              )}
+              {item.image ? (
+                <Image source={{ uri: item.image }} className="w-full h-64" resizeMode="cover" />
+              ) : item.video ? (
+                <View className="w-full h-64 bg-gray-100 items-center justify-center">
+                  <View className="w-14 h-14 rounded-full bg-primary-700 items-center justify-center">
+                    <Ionicons name="play" size={26} color="white" />
+                  </View>
+                  <Text className="text-xs text-gray-400 mt-2">Video post</Text>
+                </View>
+              ) : null}
+              {hasRecipe && !isExpanded && (
+                <View className="flex-row items-center px-4 py-2">
+                  <Ionicons name="restaurant-outline" size={13} color="#16a34a" />
+                  <Text className="text-xs text-primary-600 ml-1 font-medium">View recipe details</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
+            {/* Expanded: Ingredients + Instructions */}
+            {isExpanded && (
+              <View className="px-4 mt-1 mb-2">
+                {hasIngredients && (
+                  <View>
+                    <TouchableOpacity
+                      className="flex-row items-center justify-between py-2.5"
+                      onPress={() => toggleIngredients(item.id)}
+                      activeOpacity={0.7}
+                    >
+                      <Text className="text-sm font-semibold text-gray-700">
+                        Ingredients{" "}
+                        <Text className="font-normal text-gray-400">({item.ingredients!.length})</Text>
+                      </Text>
+                      <Ionicons
+                        name={isIngredientsExpanded ? "chevron-up" : "chevron-down"}
+                        size={15}
+                        color="#9ca3af"
+                      />
+                    </TouchableOpacity>
+                    {isIngredientsExpanded && (
+                      <View>
+                        {item.ingredients!.map((ingredient, index) => {
+                          const name = typeof ingredient === "string" ? ingredient : ingredient.name;
+                          const amount = typeof ingredient === "string" ? "" : ingredient.amount;
+                          return (
+                            <View key={index} className="flex-row items-center py-2.5 border-b border-gray-100">
+                              <Ionicons name="ellipse" size={5} color="#9ca3af" style={{ marginRight: 10 }} />
+                              <Text className="text-sm text-gray-700 flex-1">
+                                <Text className="font-medium">{name}</Text>
+                                {amount ? <Text className="text-gray-400"> — {amount}</Text> : null}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {hasIngredients && hasInstructions && (
+                  <View className="h-px bg-gray-100 my-1" />
+                )}
+
+                {hasInstructions && (
+                  <View>
+                    <TouchableOpacity
+                      className="flex-row items-center justify-between py-2.5"
+                      onPress={() => toggleInstructions(item.id)}
+                      activeOpacity={0.7}
+                    >
+                      <Text className="text-sm font-semibold text-gray-700">Instructions</Text>
+                      <Ionicons
+                        name={isInstructionsExpanded ? "chevron-up" : "chevron-down"}
+                        size={15}
+                        color="#9ca3af"
+                      />
+                    </TouchableOpacity>
+                    {isInstructionsExpanded && (
+                      <View>
+                        {item.instructions!.map((step, index) => (
+                          <View key={index} className="flex-row items-start py-2.5 border-b border-gray-100">
+                            <Text className="text-sm font-bold text-primary-700 mr-3 w-6 shrink-0">
+                              {String(index + 1).padStart(2, "0")}
+                            </Text>
+                            <Text className="text-sm text-gray-700 flex-1 leading-5">{step}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
+            )}
+          </>
         )}
-      </View>
 
-      {/* Image */}
-      {item.image && (
-        <Image
-          source={{ uri: item.image }}
-          className="w-full h-64"
-          resizeMode="cover"
-        />
-      )}
-
-      {/* Actions */}
-      <View className="flex-row items-center justify-between px-3 py-3">
-        <View className="flex-row items-center">
-          <View className="flex-row items-center mr-4">
+        {/* Actions */}
+        <View className="flex-row items-center px-4 py-3 border-t border-gray-50">
+          <View className="flex-row items-center mr-5">
             <Ionicons
               name={item.isLiked ? "heart" : "heart-outline"}
               size={22}
-              color={item.isLiked ? "#ef4444" : "#6b7280"}
+              color={item.isLiked ? "#ef4444" : "#9ca3af"}
             />
-            <Text className="text-sm text-gray-500 ml-1">
-              {formatCount(item.likesCount)}
-            </Text>
+            <Text className="text-sm text-gray-400 ml-1.5">{formatCount(item.likesCount)}</Text>
           </View>
-          <View className="flex-row items-center mr-4">
-            <Ionicons name="chatbubble-outline" size={20} color="#6b7280" />
-            <Text className="text-sm text-gray-500 ml-1">
-              {formatCount(item.commentsCount)}
-            </Text>
+          <View className="flex-row items-center mr-5">
+            <Ionicons name="chatbubble-outline" size={20} color="#9ca3af" />
+            <Text className="text-sm text-gray-400 ml-1.5">{formatCount(item.commentsCount)}</Text>
           </View>
-          <Ionicons name="share-outline" size={22} color="#6b7280" />
+          <View className="flex-1" />
+          <Ionicons
+            name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
+            size={22}
+            color={item.isBookmarked ? "#194132" : "#9ca3af"}
+          />
         </View>
-        <Ionicons
-          name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
-          size={22}
-          color={item.isBookmarked ? "#194132" : "#6b7280"}
-        />
       </View>
-    </View>
-  );
+    );
+  };
 
   const ProfileHeader = () => (
     <View>

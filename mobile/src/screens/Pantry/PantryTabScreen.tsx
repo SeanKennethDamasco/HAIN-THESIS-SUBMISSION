@@ -20,7 +20,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, NavigationProp } from "@react-navigation/native";
+import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
 import type { PantryItem, MealSuggestion } from "../../api/pantryApi";
@@ -93,7 +94,7 @@ const formatDate = (dateStr: string | null) => {
 };
 
 const PantryTabScreen = () => {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const [activeTab, setActiveTab] = useState<TabType>("pantry");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -391,7 +392,7 @@ const PantryTabScreen = () => {
                 borderRadius: 24,
               }}
               onPress={() =>
-                navigation.navigate("SuggestionDetail" as never, {
+                navigation.navigate("SuggestionDetail", {
                   name: meal.name,
                   description: meal.description,
                   food_image: meal.food_image,
@@ -403,7 +404,7 @@ const PantryTabScreen = () => {
                   similarity_score: meal.similarity_score,
                   ingredients: meal.ingredients || [],
                   instructions: meal.instructions || [],
-                } as never)
+                })
               }
             >
               <View
