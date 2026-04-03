@@ -96,9 +96,9 @@ export default function DietaryChoicesScreen() {
   }, []);
 
   // Sync selection from loaded user
-  useEffect(() => {
-    if (user?.food_preferences) {
-      setSelected(user.food_preferences);
+useEffect(() => {
+    if (user?.dietary_restrictions) {
+      setSelected(user.dietary_restrictions);
     }
   }, [user]);
 
@@ -116,14 +116,16 @@ export default function DietaryChoicesScreen() {
     });
   };
 
-  const hasChanged =
-    JSON.stringify([...(user?.food_preferences ?? [])].sort()) !==
+ const hasChanged =
+    JSON.stringify([...(user?.dietary_restrictions ?? [])].sort()) !==
     JSON.stringify([...selected].sort());
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await updateProfile({ foodPreferences: selected });
+      // API call payload updated to dietaryRestrictions
+      await updateProfile({ dietaryRestrictions: selected });
+      
       Alert.alert("Saved", "Your dietary preferences have been updated.", [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);

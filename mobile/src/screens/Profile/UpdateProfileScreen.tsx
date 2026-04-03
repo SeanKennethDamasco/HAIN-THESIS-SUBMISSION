@@ -22,15 +22,19 @@ const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
 
 export default function UpdateProfileScreen() {
   const navigation = useNavigation();
-  const { user, updateProfile, loadUser, isLoading } = useAuthStore();
+  const { user, updateProfile, isLoading, loadUser } = useAuthStore();
 
-  const [displayName, setDisplayName] = useState("");
-  const [bio, setBio] = useState("");
-  const [gender, setGender] = useState("");
-  const [address, setAddress] = useState("");
-  const [profileImageUri, setProfileImageUri] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState(user?.display_name ?? "");
+  const [bio, setBio] = useState(user?.bio ?? "");
+  const [gender, setGender] = useState(user?.gender ?? "");
+  const [address, setAddress] = useState(user?.address ?? "");
+  const [profileImageUri, setProfileImageUri] = useState<string | null>(
+    user?.profile_image_url ?? null,
+  );
   const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(
+    user?.profile_image_url ?? null,
+  );
   const [genderModalVisible, setGenderModalVisible] = useState(false);
 
   // Fetch fresh user data from server on mount
@@ -50,6 +54,7 @@ export default function UpdateProfileScreen() {
       setUploadedImageUrl(user.profile_image_url ?? null);
     }
   }, [user]);
+
 
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -121,18 +126,10 @@ export default function UpdateProfileScreen() {
     GENDER_OPTIONS.find((o) => o.toLowerCase() === gender.toLowerCase()) ||
     "Select gender";
 
-  if (isLoading && !user) {
-    return (
-      <SafeAreaView className="flex-1 bg-[#EEF8F5] items-center justify-center">
-        <ActivityIndicator size="large" color="#194132" />
-      </SafeAreaView>
-    );
-  }
-
   return (
-    <SafeAreaView className="flex-1 bg-[#EEF8F5]">
+    <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-5 pt-1 pb-3 bg-[#EEF8F5]">
+      <View className="flex-row items-center justify-between px-5 pt-1 pb-3 bg-gray-50">
         <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">
           <Ionicons name="chevron-back" size={26} color="#194132" />
         </TouchableOpacity>
@@ -244,7 +241,6 @@ export default function UpdateProfileScreen() {
             {/* Gender Dropdown */}
             <View>
               <Text className="text-sm font-semibold text-gray-700 mb-2">Gender</Text>
-              {/* Trigger */}
               <TouchableOpacity
                 onPress={() => setGenderModalVisible((v) => !v)}
                 disabled={isLoading}
@@ -266,7 +262,6 @@ export default function UpdateProfileScreen() {
                 />
               </TouchableOpacity>
 
-              {/* Inline options list */}
               {genderModalVisible && (
                 <View className="bg-white border border-t-0 border-gray-200 rounded-b-xl overflow-hidden shadow-sm">
                   {GENDER_OPTIONS.map((option, index) => {
@@ -336,7 +331,6 @@ export default function UpdateProfileScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-
     </SafeAreaView>
   );
 }

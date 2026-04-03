@@ -8,13 +8,18 @@ import FryingPan from "../../../assets/images/frying_pan.png";
 
 const AccountProfileSettings = () => {
   const navigation = useNavigation();
-  const { user } = useAuthStore();
+  const { user, logout } = useAuthStore();
 
   const accountSettings = [
     {
       icon: "person-outline" as const,
-      title: "Update Profiles",
+      title: "Update Profile",
       onPress: () => navigation.navigate("Update" as never),
+    },
+    {
+      icon: "star-outline" as const,
+      title: "Subscriptions",
+      onPress: () => navigation.navigate("Subscriptions" as never),
     },
     {
       icon: "card-outline" as const,
@@ -23,17 +28,12 @@ const AccountProfileSettings = () => {
     },
     {
       icon: "lock-closed-outline" as const,
-      title: "Security & Password",
+      title: "Account Password",
       onPress: () => navigation.navigate("ChangePassword" as never),
     },
   ];
 
   const preferences = [
-    {
-      icon: "language-outline" as const,
-      title: "Language",
-      onPress: () => {},
-    },
     {
       icon: "nutrition-outline" as const,
       title: "Food Preferences",
@@ -49,18 +49,18 @@ const AccountProfileSettings = () => {
   const helpSupport = [
     {
       icon: "help-circle-outline" as const,
-      title: "FAQ",
-      onPress: () => navigation.navigate("HelpSupport" as never),
-    },
-    {
-      icon: "chatbubble-outline" as const,
-      title: "Contact Support",
+      title: "Help & Support",
       onPress: () => navigation.navigate("HelpSupport" as never),
     },
     {
       icon: "document-text-outline" as const,
-      title: "Terms & Privacy",
+      title: "Terms and Privacy",
       onPress: () => navigation.navigate("TermsAndPrivacy" as never),
+    },
+    {
+      icon: "trash-outline" as const,
+      title: "Delete Account",
+      onPress: () => navigation.navigate("DeleteAccount" as never),
     },
   ];
 
@@ -91,16 +91,14 @@ const AccountProfileSettings = () => {
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-[#eef8f59c]">
+    <SafeAreaView className="flex-1 bg-gray-50">
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 100 }}
       >
         {/* Header */}
-
-        <View className=" items-center pt-6 pb-4">
-          {/* Avatar */}
-          <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4  shadow-lg">
+        <View className="items-center pt-6 pb-4">
+          <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg">
             {user?.profile_image_url ? (
               <Image
                 source={{ uri: user.profile_image_url }}
@@ -112,7 +110,6 @@ const AccountProfileSettings = () => {
               </Text>
             )}
           </View>
-
           <Text className="text-xl font-bold text-gray-800">
             {user?.display_name || "User Name"}
           </Text>
@@ -178,15 +175,15 @@ const AccountProfileSettings = () => {
           </View>
         </View>
 
-        {/* Settings Button */}
+        {/* Logout Button */}
         <View className="mx-4 mb-8">
           <TouchableOpacity
             className="bg-white rounded-2xl p-4 flex-row items-center justify-center"
-            onPress={() => navigation.navigate("Settings" as never)}
+            onPress={logout}
           >
-            <Ionicons name="settings-outline" size={24} color="#6b7280" />
-            <Text className="text-base font-semibold text-gray-600 ml-2">
-              App Settings
+            <Ionicons name="log-out-outline" size={24} color="#ef4444" />
+            <Text className="text-base font-semibold text-red-500 ml-2">
+              Logout
             </Text>
           </TouchableOpacity>
         </View>
