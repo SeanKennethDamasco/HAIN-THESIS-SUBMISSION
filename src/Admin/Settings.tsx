@@ -9,8 +9,8 @@ const Settings = () => {
             <div>
               <h1 className="text-2xl font-bold text-primary">Settings</h1>
               <p className="text-secondary mt-1">
-                Configure system preferences, manage integrations, and customize
-                your dashboard experience.
+                Monitor system health, manage database backups, and generate
+                performance diagnostic reports.
               </p>
             </div>
           </div>

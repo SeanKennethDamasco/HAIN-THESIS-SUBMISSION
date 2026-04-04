@@ -10,30 +10,52 @@ const StatsCards: React.FC = () => {
 
   useEffect(() => {
     const fetchStats = async () => {
-      try {
-        const [usersRes, recipesRes, reportsRes] = await Promise.all([
-          axios.get(`${import.meta.env.VITE_API_URL}/api/stats/users`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          axios.get(`${import.meta.env.VITE_API_URL}/api/stats/recipes`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          axios.get(`${import.meta.env.VITE_API_URL}/api/stats/reports`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-        ]);
-        setTotalUsers(usersRes.data.total);
-        setTotalRecipes(recipesRes.data.total);
-        setTotalReports(reportsRes.data.total);
-      } catch (err) {
-        console.error(err);
-      }
+      const config = {
+        headers: { Authorization: `Bearer ${token}` },
+      };
+      const baseUrl = import.meta.env.VITE_API_URL;
+
+      // Independent Fetching para hindi mag-crash ang lahat kapag may isang 500 error
+
+      // 1. Fetch Users
+      axios
+        .get(`${baseUrl}/api/stats/users`, config)
+        .then((res) => setTotalUsers(res.data.total))
+        .catch((err) =>
+          console.error("Users API Error:", err.response?.data || err.message),
+        );
+
+      // 2. Fetch Recipes
+      axios
+        .get(`${baseUrl}/api/stats/recipes`, config)
+        .then((res) => setTotalRecipes(res.data.total))
+        .catch((err) =>
+          console.error(
+            "Recipes API Error:",
+            err.response?.data || err.message,
+          ),
+        );
+
+      // 3. Fetch Reports
+      axios
+        .get(`${baseUrl}/api/stats/reports`, config)
+        .then((res) => setTotalReports(res.data.total))
+        .catch((err) =>
+          console.error(
+            "Reports API Error:",
+            err.response?.data || err.message,
+          ),
+        );
     };
-    fetchStats();
+
+    if (token) {
+      fetchStats();
+    }
   }, [token]);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      {/* Total Registered Users Card */}
       <div className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group">
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
           <span className="material-icons" style={{ fontSize: "128px" }}>
@@ -53,6 +75,7 @@ const StatsCards: React.FC = () => {
         </div>
       </div>
 
+      {/* Total Recipes Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col">
         <div className="flex justify-between items-start mb-4">
           <div className="p-2 bg-white rounded-lg shadow-sm">
@@ -87,6 +110,7 @@ const StatsCards: React.FC = () => {
         </div>
       </div>
 
+      {/* Open Reports Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4">
         <div className="p-4 bg-orange-100 rounded-full">
           <span className="material-icons text-primary-accent text-3xl">
