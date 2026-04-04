@@ -12,7 +12,6 @@ const ContentModeration = () => {
 
   return (
     <section className="flex flex-col h-screen bg-[#EEF8F5] overflow-hidden">
-      {/* Header Section */}
       <header className="p-6 md:p-8 pb-0">
         <h1 className="text-2xl font-bold text-primary">Content Moderation</h1>
         <p className="text-secondary mt-1">
@@ -44,14 +43,57 @@ const ContentModeration = () => {
           </h2>
           <div className="text-sm text-secondary space-y-4">
             <div className="p-3 bg-gray-50 rounded-lg">
-              <p className="font-semibold">Quick Stats</p>
-              <p>Pending Today: 12</p>
+              <p className="font-semibold text-primary mb-1 text-xs uppercase tracking-wider">
+                Quick Stats
+              </p>
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span>Pending Today:</span>
+                  <span className="font-bold">12</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Author Approval Rate:</span>
+                  <span className="font-bold text-green-600">94%</span>
+                </div>
+              </div>
             </div>
+
             <div className="p-3 bg-gray-50 rounded-lg">
-              <p className="font-semibold">Moderation Tips</p>
-              <ul className="list-disc ml-4 mt-2">
-                <li>Check for recipe clarity</li>
-                <li>Verify image quality</li>
+              <p className="font-semibold text-primary mb-2 text-xs uppercase tracking-wider">
+                5 Rules for Healthy Moderation
+              </p>
+              <ul className="space-y-3">
+                <li className="text-[11px] leading-tight">
+                  <span className="font-bold text-primary">
+                    1. Visual Clarity:
+                  </span>{" "}
+                  Dapat malinaw ang recipe photo at hindi galing sa stock
+                  images.
+                </li>
+                <li className="text-[11px] leading-tight">
+                  <span className="font-bold text-primary">
+                    2. Ingredient Match:
+                  </span>{" "}
+                  Siguraduhing lahat ng ingredients ay ginamit sa cooking steps.
+                </li>
+                <li className="text-[11px] leading-tight">
+                  <span className="font-bold text-primary">
+                    3. No Hate Speech:
+                  </span>{" "}
+                  I-reject ang posts na may offensive language o diskriminasyon.
+                </li>
+                <li className="text-[11px] leading-tight">
+                  <span className="font-bold text-primary">
+                    4. Safety First:
+                  </span>{" "}
+                  Check kung may handling instructions para sa seafood o raw
+                  meat.
+                </li>
+                <li className="text-[11px] leading-tight">
+                  <span className="font-bold text-primary">5. User Value:</span>{" "}
+                  Siguraduhing makakatulong at de-kalidad ang recipe para sa
+                  community.
+                </li>
               </ul>
             </div>
           </div>
