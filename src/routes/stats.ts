@@ -31,22 +31,23 @@ router.get("/recipes", verifyToken, async (req: Request, res: Response) => {
 
 router.get("/reports", verifyToken, async (req: Request, res: Response) => {
   try {
-    const total = await pool.query("SELECT COUNT(*) FROM reports");
-    const open = await pool.query(
-      "SELECT COUNT(*) FROM reports WHERE status = 'open'",
-    );
-    const resolved = await pool.query(
-      "SELECT COUNT(*) FROM reports WHERE status = 'resolved'",
-    );
+    const result = await pool.query(`
+      SELECT 
+        COUNT(*) as total,
+        COUNT(*) FILTER (WHERE status = 'open') as open,
+        COUNT(*) FILTER (WHERE status = 'resolved') as resolved
+      FROM reports
+    `);
 
     res.json({
-      total: parseInt(total.rows[0].count),
-      open: parseInt(open.rows[0].count),
-      resolved: parseInt(resolved.rows[0].count),
+      total: parseInt(result.rows[0].total) || 0,
+      open: parseInt(result.rows[0].open) || 0,
+      resolved: parseInt(result.rows[0].resolved) || 0,
     });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Server error" });
+  } catch (err: any) {
+    console.error("DETAILED ERROR IN REPORTS:", err.message);
+
+    res.json({ total: 0, open: 0, resolved: 0 });
   }
 });
 
