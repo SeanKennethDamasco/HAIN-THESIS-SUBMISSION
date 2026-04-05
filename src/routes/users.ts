@@ -15,20 +15,20 @@ router.get(
   async (req: Request, res: Response) => {
     try {
       const result = await pool.query(`
-  SELECT 
-    user_id AS "userId",
-    username,
-    display_name AS "displayName",
-    email,
-    profile_image_url AS "profileImageUrl", -- Idagdag itong line na 'to
-    deletion_requested_at AS "requestDate",
-    GREATEST(0, 30 - EXTRACT(DAY FROM (NOW() - deletion_requested_at))) AS "daysRemaining"
-  FROM users 
-  WHERE deletion_requested_at IS NOT NULL 
-  AND deleted_at IS NULL
-  ORDER BY deletion_requested_at ASC
-`);
-
+      SELECT 
+        user_id AS "userId",
+        username,
+        display_name AS "displayName",
+        email,
+        profile_image_url AS "profileImageUrl",
+        deletion_requested_at AS "requestDate",
+        status, -- Idagdag ito
+        GREATEST(0, 30 - EXTRACT(DAY FROM (NOW() - deletion_requested_at))) AS "daysRemaining"
+      FROM users 
+      WHERE status = 'pending_deletion' -- Gamitin ang bagong status column
+      AND deleted_at IS NULL
+      ORDER BY deletion_requested_at ASC
+    `);
       res.json(result.rows);
     } catch (err) {
       console.error("Error fetching deletion queue:", err);
@@ -50,7 +50,8 @@ router.patch(
     try {
       const result = await pool.query(
         `UPDATE users 
-       SET deletion_requested_at = NULL 
+       SET deletion_requested_at = NULL, 
+           status = 'active' -- I-reset ang status sa active
        WHERE user_id = $1 AND deleted_at IS NULL
        RETURNING user_id`,
         [userId],
@@ -88,13 +89,15 @@ router.post(
     const adminId = (req as any).user.id;
 
     try {
+      await pool.query("BEGIN");
+
+      // 1. Sync sa user_moderation table
       const existing = await pool.query(
         "SELECT id FROM user_moderation WHERE user_id = $1",
         [userId],
       );
 
       if (existing.rows.length > 0) {
-        // Update existing moderation record
         await pool.query(
           `UPDATE user_moderation 
            SET status = $1, reason = $2, suspended_until = $3, ban_type = $4, 
@@ -110,11 +113,10 @@ router.post(
           ],
         );
       } else {
-        // Create new moderation record
         await pool.query(
           `INSERT INTO user_moderation 
-           (user_id, status, reason, suspended_until, ban_type, actioned_by)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
+            (user_id, status, reason, suspended_until, ban_type, actioned_by)
+            VALUES ($1, $2, $3, $4, $5, $6)`,
           [
             userId,
             action,
@@ -126,8 +128,26 @@ router.post(
         );
       }
 
+      // 2. I-SYNC ANG STATUS SA USERS TABLE
+      // Kung 'suspend' ang action, 'suspended' dapat ang status sa users table
+      let finalStatus = action;
+      if (action === "unban" || action === "unsuspend") {
+        finalStatus = "active";
+      } else if (action === "suspend") {
+        finalStatus = "suspended";
+      } else if (action === "ban") {
+        finalStatus = "banned";
+      }
+
+      await pool.query(
+        `UPDATE users SET status = $1, is_active = $2 WHERE user_id = $3`,
+        [finalStatus, finalStatus === "active", userId],
+      );
+
+      await pool.query("COMMIT");
       res.json({ message: "User status updated successfully" });
     } catch (err) {
+      await pool.query("ROLLBACK");
       console.error("Moderation Error:", err);
       res.status(500).json({ message: "Server error" });
     }

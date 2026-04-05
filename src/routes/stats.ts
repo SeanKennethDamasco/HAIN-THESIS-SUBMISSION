@@ -186,13 +186,9 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     }
 
     if (status) {
-      if (status === "active") {
-        conditions.push(`(um.status = 'active' OR um.status IS NULL)`);
-      } else {
-        conditions.push(`um.status = $${paramCount}`);
-        params.push(status);
-        paramCount++;
-      }
+      conditions.push(`u.status = $${paramCount}`);
+      params.push(status);
+      paramCount++;
     }
 
     if (dateFrom) {
@@ -210,17 +206,26 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
 
     const result = await pool.query(
       `
-      SELECT 
-        u.user_id, u.first_name, u.last_name, u.display_name, u.email,
-        u.profile_image_url, u.subscription_tier, u.created_at, u.last_login_at,
-        COALESCE(um.status, 'active') as status,
-        um.suspended_until, um.ban_type, um.reason
-      FROM users u
-      LEFT JOIN user_moderation um ON u.user_id = um.user_id
-      ${whereClause}
-      ORDER BY u.created_at DESC
-      LIMIT $${paramCount} OFFSET $${paramCount + 1}
-    `,
+    SELECT 
+      u.user_id, 
+      u.first_name, 
+      u.last_name, 
+      u.display_name, 
+      u.email,
+      u.profile_image_url, 
+      u.subscription_tier, 
+      u.created_at, 
+      u.last_login_at,
+      u.status, -- ETO ANG PALIT: u.status na ang gamitin, hindi na COALESCE(um.status...)
+      um.suspended_until, 
+      um.ban_type, 
+      um.reason
+    FROM users u
+    LEFT JOIN user_moderation um ON u.user_id = um.user_id
+    ${whereClause}
+    ORDER BY u.created_at DESC
+    LIMIT $${paramCount} OFFSET $${paramCount + 1}
+  `,
       [...params, parseInt(limit as string), offset],
     );
 
@@ -231,14 +236,14 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
 
     const countsResult = await pool.query(`
       SELECT 
-        COUNT(*) FILTER (WHERE COALESCE(um.status, 'active') = 'active') as active,
-        COUNT(*) FILTER (WHERE um.status = 'suspended') as suspended,
-        COUNT(*) FILTER (WHERE um.status = 'banned') as banned,
-        COUNT(*) FILTER (WHERE um.status = 'inactive') as inactive,
+        COUNT(*) FILTER (WHERE status = 'active') as active,
+        COUNT(*) FILTER (WHERE status = 'suspended') as suspended,
+        COUNT(*) FILTER (WHERE status = 'banned') as banned,
+        COUNT(*) FILTER (WHERE status = 'pending_deletion') as pending_deletion,
+        COUNT(*) FILTER (WHERE status = 'inactive') as inactive, 
         COUNT(*) as total
-      FROM users u
-      LEFT JOIN user_moderation um ON u.user_id = um.user_id
-      WHERE u.deleted_at IS NULL
+      FROM users
+      WHERE deleted_at IS NULL
     `);
 
     res.json({
