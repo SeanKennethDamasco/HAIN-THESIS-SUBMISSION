@@ -77,7 +77,7 @@ export default function ChangePasswordScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#EEF8F5]">
+    <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
       <View className="flex-row items-center px-4 pt-1 pb-3">
         <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">

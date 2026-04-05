@@ -61,6 +61,14 @@ const CustomTabBar = ({
   };
 
   // Filter out the center "Add" tab from rendering in the tab bar
+  const activeRoute = state.routes[state.index];
+  const isProfileSubScreen =
+    activeRoute?.name === "ProfileTab" &&
+    activeRoute?.state?.index !== undefined &&
+    (activeRoute.state.index as number) > 0;
+
+  if (isProfileSubScreen) return null;
+
   const tabRoutes = state.routes.filter((route) => route.name !== "AddTab");
 
   // Shallow, wide curve path with rounded corners
@@ -181,9 +189,9 @@ const CustomTabBar = ({
           elevation: 8,
         }}
         onPress={() => {
-          const activeRoute = state.routes[state.index]?.name;
-          if (activeRoute === "RecipesTab" || activeRoute === "FeedTab" || activeRoute === "MealPlanTab") {
-            useFabStore.getState().fire(activeRoute);
+          const activeRouteName = state.routes[state.index]?.name;
+          if (activeRouteName === "RecipesTab" || activeRouteName === "FeedTab" || activeRouteName === "MealPlanTab") {
+            useFabStore.getState().fire(activeRouteName);
           } else {
             navigation.navigate("AddTab");
           }

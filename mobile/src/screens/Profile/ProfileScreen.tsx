@@ -440,7 +440,7 @@ const ProfileScreen = () => {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-[#EEF8F5]">
+    <SafeAreaView className="flex-1 bg-gray-50">
       {/* Fixed Profile Header */}
       <ProfileHeader />
 
