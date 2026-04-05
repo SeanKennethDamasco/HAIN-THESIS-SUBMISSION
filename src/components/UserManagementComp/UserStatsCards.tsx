@@ -9,7 +9,11 @@ type Stats = {
   banned: number | null;
 };
 
-const StatsCards: React.FC = () => {
+interface StatsCardsProps {
+  refreshTrigger?: number;
+}
+
+const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
   const { token } = useAuth();
   const [stats, setStats] = useState<Stats>({
     total: null,
@@ -18,25 +22,25 @@ const StatsCards: React.FC = () => {
     banned: null,
   });
 
+  const fetchStats = async () => {
+    try {
+      const res = await axios.get(
+        `${import.meta.env.VITE_API_URL}/api/stats/users-list`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      setStats({
+        total: res.data.counts.total,
+        active: res.data.counts.active,
+        suspended: res.data.counts.suspended,
+        banned: res.data.counts.banned,
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  };
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const res = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/stats/users-list`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
-        setStats({
-          total: res.data.counts.total,
-          active: res.data.counts.active,
-          suspended: res.data.counts.suspended,
-          banned: res.data.counts.banned,
-        });
-      } catch (err) {
-        console.error(err);
-      }
-    };
     fetchStats();
-  }, [token]);
+  }, [token, refreshTrigger]);
 
   const cards = [
     {

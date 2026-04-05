@@ -6,6 +6,7 @@ import UserStatsCards from "../components/UserManagementComp/UserStatsCards";
 import UserSearchBar from "../components/UserManagementComp/UserSearchBar";
 
 export default function UserManagement() {
+  const [refreshKey, setRefreshKey] = useState(0);
   const [filters, setFilters] = useState({
     search: "",
     status: "",
@@ -25,6 +26,10 @@ export default function UserManagement() {
     [],
   );
 
+  const triggerStatsUpdate = () => {
+    setRefreshKey((prev) => prev + 1);
+  };
+
   return (
     <section>
       <main className="flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
@@ -40,11 +45,12 @@ export default function UserManagement() {
             </div>
           </div>
 
-          <UserStatsCards />
+          <UserStatsCards refreshTrigger={refreshKey} />
 
           <UserSearchBar onFilterChange={handleFilterChange} />
 
-          <UsersTable filters={filters} />
+          <UsersTable filters={filters} onActionSuccess={triggerStatsUpdate} />
+
           <DeletionQueue />
         </div>
       </main>

@@ -37,7 +37,7 @@ const ConfirmationModal: React.FC<ModalProps> = ({
     suspend: {
       title: "Suspend User?",
       icon: "person_off",
-      themeColor: "#f59e0b",
+      themeColor: "#d69f40",
       confirmText: "Suspend",
       subIcon: "verified_user",
       description:
@@ -46,7 +46,7 @@ const ConfirmationModal: React.FC<ModalProps> = ({
     ban: {
       title: "Ban User?",
       icon: "person_off",
-      themeColor: "#E14B38",
+      themeColor: "#D62828",
       confirmText: "Ban User",
       subIcon: "warning",
       description:
