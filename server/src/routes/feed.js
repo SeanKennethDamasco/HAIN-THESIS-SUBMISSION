@@ -4,6 +4,119 @@ import { authMiddleware } from "../middleware/auth.js";
 
 const router = express.Router();
 
+// Ensure all required tables and columns exist
+(async () => {
+  // Run each migration independently so one failure doesn't block the rest
+  const run = async (sql) => {
+    try { await query(sql); } catch (e) { console.error("Migration error:", e.message); }
+  };
+
+  // --- user_followers ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_followers (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      follower_id UUID NOT NULL,
+      following_id UUID NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(follower_id, following_id)
+    )
+  `);
+
+  // --- post_likes ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS post_likes (
+      post_id UUID NOT NULL,
+      user_id UUID NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (post_id, user_id)
+    )
+  `);
+
+  // --- post_bookmarks ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS post_bookmarks (
+      post_id UUID NOT NULL,
+      user_id UUID NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (post_id, user_id)
+    )
+  `);
+
+  // --- post_comments ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS post_comments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      post_id UUID NOT NULL,
+      user_id UUID NOT NULL,
+      content TEXT NOT NULL,
+      is_active BOOLEAN DEFAULT TRUE,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+
+  // --- posts columns ---
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS instructions TEXT[]`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_url TEXT`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}'`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INTEGER DEFAULT 0`);
+
+  // --- ingredients: convert TEXT[] → JSONB if needed ---
+  await run(`
+    DO $$
+    DECLARE
+      col_type text;
+    BEGIN
+      SELECT data_type INTO col_type
+      FROM information_schema.columns
+      WHERE table_name = 'posts' AND column_name = 'ingredients';
+
+      IF col_type IS NULL THEN
+        EXECUTE 'ALTER TABLE posts ADD COLUMN ingredients JSONB DEFAULT ''[]''::jsonb';
+      ELSIF col_type = 'ARRAY' THEN
+        EXECUTE 'ALTER TABLE posts DROP COLUMN ingredients';
+        EXECUTE 'ALTER TABLE posts ADD COLUMN ingredients JSONB DEFAULT ''[]''::jsonb';
+      END IF;
+    END $$
+  `);
+
+  // --- users columns ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`);
+
+  // Ensure all optional columns allow NULL regardless of original table definition
+  await run(`ALTER TABLE posts ALTER COLUMN title DROP NOT NULL`);
+  await run(`ALTER TABLE posts ALTER COLUMN description DROP NOT NULL`);
+  await run(`ALTER TABLE posts ALTER COLUMN image_url DROP NOT NULL`);
+  await run(`ALTER TABLE posts ALTER COLUMN video_url DROP NOT NULL`);
+  await run(`ALTER TABLE posts ALTER COLUMN ingredients DROP NOT NULL`);
+  await run(`ALTER TABLE posts ALTER COLUMN instructions DROP NOT NULL`);
+
+  // --- follow status: default 'accepted' so existing rows stay intact ---
+  await run(`ALTER TABLE user_followers ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'accepted'`);
+
+  // --- post visibility ---
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS visibility VARCHAR(20) DEFAULT 'public'`);
+
+  // --- notifications table (no-op if already exists) ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      notification_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL,
+      type VARCHAR(50) NOT NULL,
+      title TEXT,
+      message TEXT,
+      data JSONB DEFAULT '{}'::jsonb,
+      is_read BOOLEAN DEFAULT FALSE,
+      read_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+})();
+
 /**
  * GET /feed
  * Get feed posts - only from users the current user follows
@@ -22,29 +135,37 @@ router.get("/", authMiddleware, async (req, res) => {
         p.description,
         p.image_url,
         p.video_url,
-        p.tags,
-        p.ingredients,
-        p.instructions,
-        p.likes_count,
-        p.comments_count,
+        COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
+        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.likes_count, 0) AS likes_count,
+        COALESCE(p.comments_count, 0) AS comments_count,
+        COALESCE(p.visibility, 'public') AS visibility,
         p.created_at,
         u.user_id,
         u.username,
         u.first_name,
         u.last_name,
         u.profile_image_url,
-        COALESCE(u.is_verified, FALSE) as is_verified,
-        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
-        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) as is_bookmarked,
-        TRUE as is_following
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
         AND (
           p.user_id = $1
-          OR EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id)
+          OR COALESCE(p.visibility, 'public') = 'public'
+          OR (
+            COALESCE(p.visibility, 'public') = 'followers'
+            AND EXISTS(
+              SELECT 1 FROM user_followers uf
+              WHERE uf.follower_id = $1 AND uf.following_id = p.user_id AND uf.status = 'accepted'
+            )
+          )
         )
-      ORDER BY RANDOM()
+      ORDER BY p.created_at DESC
       LIMIT $2 OFFSET $3
       `,
       [userId, parseInt(limit), parseInt(offset)]
@@ -61,6 +182,7 @@ router.get("/", authMiddleware, async (req, res) => {
       instructions: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
+      visibility: row.visibility,
       isLiked: row.is_liked,
       isBookmarked: row.is_bookmarked,
       createdAt: row.created_at,
@@ -69,7 +191,8 @@ router.get("/", authMiddleware, async (req, res) => {
         name: [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
-        isFollowing: row.is_following,
+        isFollowing: row.follow_status === 'accepted',
+        followStatus: row.follow_status || 'none',
       },
     }));
 
@@ -87,27 +210,31 @@ router.get("/", authMiddleware, async (req, res) => {
 router.post("/posts", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
-    const { title, description, image, video, tags, ingredients, instructions } = req.body;
+    const { title, description, image, video, tags, ingredients, instructions, visibility } = req.body;
 
-    if (!title) {
-      return res.status(400).json({ error: "Title is required." });
+    if (!title && !description) {
+      return res.status(400).json({ error: "A title or caption is required." });
     }
+
+    const ingredientsJson = Array.isArray(ingredients) ? JSON.stringify(ingredients) : null;
+    const safeVisibility = ['public', 'followers', 'private'].includes(visibility) ? visibility : 'public';
 
     const result = await query(
       `
-      INSERT INTO posts (user_id, title, description, image_url, video_url, tags, ingredients, instructions)
-      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
-      RETURNING id, title, description, image_url, video_url, tags, ingredients, instructions, likes_count, comments_count, created_at
+      INSERT INTO posts (user_id, title, description, image_url, video_url, tags, ingredients, instructions, visibility)
+      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+      RETURNING id, title, description, image_url, video_url, tags, ingredients, instructions, visibility, likes_count, comments_count, created_at
       `,
       [
         userId,
-        title,
+        title || null,
         description || null,
         image || null,
         video || null,
         tags || [],
-        JSON.stringify(ingredients || []),
-        instructions || [],
+        ingredientsJson,
+        instructions || null,
+        safeVisibility,
       ]
     );
 
@@ -122,22 +249,22 @@ router.post("/posts", authMiddleware, async (req, res) => {
 
     return res.status(201).json({
       id: post.id,
-      title: post.title,
-      description: post.description,
-      image: post.image_url,
-      video: post.video_url,
+      title: post.title ?? null,
+      description: post.description ?? null,
+      image: post.image_url ?? null,
+      video: post.video_url ?? null,
       tags: post.tags || [],
       ingredients: post.ingredients || [],
       instructions: post.instructions || [],
-      likesCount: post.likes_count,
-      commentsCount: post.comments_count,
+      likesCount: post.likes_count ?? 0,
+      commentsCount: post.comments_count ?? 0,
       isLiked: false,
       isBookmarked: false,
       createdAt: post.created_at,
       user: {
         id: user.user_id,
         name: [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
-        avatar: user.profile_image_url,
+        avatar: user.profile_image_url ?? null,
         isVerified: user.is_verified || false,
         isFollowing: false,
       },
@@ -180,10 +307,36 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const postId = req.params.id;
 
-    await query(
-      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    const insert = await query(
+      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING *`,
       [postId, userId]
     );
+
+    // Only notify if the like was actually inserted (not a duplicate)
+    if (insert.rowCount > 0) {
+      const [postResult, senderResult] = await Promise.all([
+        query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
+        query(`SELECT first_name, last_name FROM users WHERE user_id = $1`, [userId]),
+      ]);
+
+      const postOwner = postResult.rows[0];
+      const sender = senderResult.rows[0];
+
+      // Don't notify if liking your own post
+      if (postOwner && postOwner.user_id !== userId) {
+        const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ");
+        const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
+        await query(
+          `INSERT INTO notifications (user_id, type, title, message, data)
+           VALUES ($1, 'post_like', 'New Like', $2, $3::jsonb)`,
+          [
+            postOwner.user_id,
+            `${senderName} liked ${postLabel}.`,
+            JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
+          ]
+        );
+      }
+    }
 
     return res.json({ message: "Post liked." });
   } catch (err) {
@@ -228,6 +381,38 @@ router.post("/posts/:id/bookmark", authMiddleware, async (req, res) => {
     return res.json({ message: "Post bookmarked." });
   } catch (err) {
     console.error("Bookmark post error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts/:id/report
+ */
+router.post("/posts/:id/report", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+    const { reason } = req.body;
+
+    await query(
+      `CREATE TABLE IF NOT EXISTS post_reports (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        post_id UUID NOT NULL,
+        user_id UUID NOT NULL,
+        reason TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE(post_id, user_id)
+      )`
+    );
+
+    await query(
+      `INSERT INTO post_reports (post_id, user_id, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+      [postId, userId, reason || null]
+    );
+
+    return res.json({ message: "Post reported." });
+  } catch (err) {
+    console.error("Report post error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -347,12 +532,27 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 
     const comment = result.rows[0];
 
-    const userResult = await query(
-      `SELECT user_id, first_name, last_name, profile_image_url, is_verified
-       FROM users WHERE user_id = $1`,
-      [userId]
-    );
+    const [userResult, postResult] = await Promise.all([
+      query(`SELECT user_id, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
+      query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
+    ]);
     const user = userResult.rows[0];
+    const postOwner = postResult.rows[0];
+
+    // Notify post owner (skip if commenting on own post)
+    if (postOwner && postOwner.user_id !== userId) {
+      const senderName = [user.first_name, user.last_name].filter(Boolean).join(" ");
+      const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
+      await query(
+        `INSERT INTO notifications (user_id, type, title, message, data)
+         VALUES ($1, 'post_comment', 'New Comment', $2, $3::jsonb)`,
+        [
+          postOwner.user_id,
+          `${senderName} commented on ${postLabel}.`,
+          JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
+        ]
+      );
+    }
 
     return res.status(201).json({
       id: comment.id,
@@ -367,6 +567,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
         avatar: user.profile_image_url,
         isVerified: user.is_verified || false,
         isFollowing: false,
+        followStatus: 'none',
       },
     });
   } catch (err) {
@@ -565,6 +766,7 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isFollowing: false,
+      followStatus: 'none',
     }));
 
     return res.json(users);
@@ -678,18 +880,22 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         p.title,
         p.description,
         p.image_url,
-        p.tags,
-        p.likes_count,
-        p.comments_count,
+        p.video_url,
+        COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
+        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.likes_count, 0) AS likes_count,
+        COALESCE(p.comments_count, 0) AS comments_count,
+        COALESCE(p.visibility, 'public') AS visibility,
         p.created_at,
         u.user_id,
         u.username,
         u.first_name,
         u.last_name,
         u.profile_image_url,
-        COALESCE(u.is_verified, FALSE) as is_verified,
-        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
-        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) as is_bookmarked
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.user_id = $1 AND p.is_active = TRUE
@@ -700,21 +906,26 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
 
     const posts = result.rows.map((row) => ({
       id: row.id,
-      title: row.title,
-      description: row.description,
-      image: row.image_url,
+      title: row.title ?? null,
+      description: row.description ?? null,
+      image: row.image_url ?? null,
+      video: row.video_url ?? null,
       tags: row.tags || [],
+      ingredients: row.ingredients || [],
+      instructions: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
+      visibility: row.visibility,
       isLiked: row.is_liked,
       isBookmarked: row.is_bookmarked,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
-        name: row.first_name + (row.last_name ? ` ${row.last_name}` : ""),
-        avatar: row.profile_image_url,
+        name: [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar: row.profile_image_url ?? null,
         isVerified: row.is_verified,
         isFollowing: false,
+        followStatus: 'none',
       },
     }));
 
@@ -727,24 +938,128 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/users/:id/follow
+ * Creates a pending follow request and notifies the target user.
  */
 router.post("/users/:id/follow", authMiddleware, async (req, res) => {
   try {
     const followerId = req.user.user_id;
     const followingId = req.params.id;
 
+    console.log(`[FOLLOW] followerId=${followerId} → followingId=${followingId}`);
+
     if (followerId === followingId) {
       return res.status(400).json({ error: "Cannot follow yourself." });
     }
 
-    await query(
-      `INSERT INTO user_followers (follower_id, following_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+    // Idempotent — return existing status if already requested/accepted
+    const existing = await query(
+      `SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, followingId]
     );
+    if (existing.rowCount > 0) {
+      console.log(`[FOLLOW] Stale row found with status=${existing.rows[0].status}, skipping insert`);
+      return res.json({ status: existing.rows[0].status });
+    }
 
-    return res.json({ message: "User followed." });
+    // Get sender's display name for the notification message
+    const senderResult = await query(
+      `SELECT first_name, last_name, username FROM users WHERE user_id = $1`,
+      [followerId]
+    );
+    const sender = senderResult.rows[0];
+    const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || sender.username;
+
+    await query(
+      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, 'pending')`,
+      [followerId, followingId]
+    );
+    console.log(`[FOLLOW] Inserted pending follow`);
+
+    await query(
+      `INSERT INTO notifications (user_id, type, title, message, data)
+       VALUES ($1, 'follow_request', 'New Follow Request', $2, $3::jsonb)`,
+      [followingId, `${senderName} wants to follow you.`, JSON.stringify({ sender_id: followerId, sender_name: senderName })]
+    );
+    console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
+
+    return res.json({ status: "pending" });
   } catch (err) {
     console.error("Follow user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/users/:id/follow/accept
+ * Accept a pending follow request. Called by the recipient.
+ */
+router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;   // recipient (the one accepting)
+    const followerId = req.params.id;  // requester
+
+    await query(
+      `UPDATE user_followers SET status = 'accepted' WHERE follower_id = $1 AND following_id = $2`,
+      [followerId, userId]
+    );
+
+    // Mark the incoming follow_request notification as read
+    await query(
+      `UPDATE notifications
+       SET is_read = TRUE, read_at = NOW()
+       WHERE user_id = $1 AND type = 'follow_request' AND data->>'sender_id' = $2`,
+      [userId, followerId]
+    );
+
+    // Notify the requester that their request was accepted
+    const acceptorResult = await query(
+      `SELECT first_name, last_name FROM users WHERE user_id = $1`,
+      [userId]
+    );
+    const acceptor = acceptorResult.rows[0];
+    if (acceptor) {
+      const acceptorName = [acceptor.first_name, acceptor.last_name].filter(Boolean).join(" ");
+      await query(
+        `INSERT INTO notifications (user_id, type, title, message, data)
+         VALUES ($1, 'follow_accept', 'Follow Request Accepted', $2, $3::jsonb)`,
+        [
+          followerId,
+          `${acceptorName} accepted your follow request.`,
+          JSON.stringify({ sender_id: userId, sender_name: acceptorName }),
+        ]
+      );
+    }
+
+    return res.json({ message: "Follow request accepted." });
+  } catch (err) {
+    console.error("Accept follow error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/follow/decline
+ * Decline a pending follow request. Called by the recipient.
+ */
+router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;  // recipient
+    const followerId = req.params.id; // requester
+
+    await query(
+      `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
+      [followerId, userId]
+    );
+
+    await query(
+      `DELETE FROM notifications
+       WHERE user_id = $1 AND type = 'follow_request' AND data->>'sender_id' = $2`,
+      [userId, followerId]
+    );
+
+    return res.json({ message: "Follow request declined." });
+  } catch (err) {
+    console.error("Decline follow error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -765,6 +1080,91 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
     return res.json({ message: "User unfollowed." });
   } catch (err) {
     console.error("Unfollow user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/notifications
+ */
+router.get("/notifications", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT notification_id, type, title, message, data, is_read, read_at, created_at
+       FROM notifications
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [userId]
+    );
+
+    return res.json(result.rows.map((row) => ({
+      id: row.notification_id,
+      type: row.type,
+      title: row.title,
+      message: row.message,
+      data: row.data || {},
+      isRead: row.is_read,
+      readAt: row.read_at,
+      createdAt: row.created_at,
+    })));
+  } catch (err) {
+    console.error("Get notifications error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/notifications/unread-count
+ */
+router.get("/notifications/unread-count", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND is_read = FALSE`,
+      [userId]
+    );
+    return res.json({ count: parseInt(result.rows[0].count) });
+  } catch (err) {
+    console.error("Unread count error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * PATCH /feed/notifications/read-all
+ */
+router.patch("/notifications/read-all", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    await query(
+      `UPDATE notifications SET is_read = TRUE, read_at = NOW()
+       WHERE user_id = $1 AND is_read = FALSE`,
+      [userId]
+    );
+    return res.json({ message: "All notifications marked as read." });
+  } catch (err) {
+    console.error("Mark all read error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * PATCH /feed/notifications/:id/read
+ */
+router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const notifId = req.params.id;
+    await query(
+      `UPDATE notifications SET is_read = TRUE, read_at = NOW()
+       WHERE notification_id = $1 AND user_id = $2`,
+      [notifId, userId]
+    );
+    return res.json({ message: "Notification marked as read." });
+  } catch (err) {
+    console.error("Mark read error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });

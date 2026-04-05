@@ -13,6 +13,18 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 
+// Ensure last_login_at column exists (safe to run every startup)
+(async () => {
+  try {
+    await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
+  } catch (err) {
+    // Non-fatal — column may already exist or table not ready yet
+  }
+})();
+
+/**
+ * Helper: generate username from email (unique)
+ */
 async function generateUsernameFromEmail(email) {
   const base = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
   let username = base || "user";
@@ -98,6 +110,18 @@ router.post("/login", async (req, res) => {
 
     const match = await bcrypt.compare(password, user.password_hash);
     if (!match) return res.status(401).json({ error: "Invalid credentials." });
+    if (!match) {
+      return res.status(401).json({ error: "Invalid email or password." });
+    }
+
+    // Update last_login_at (non-fatal if column missing)
+    try {
+      await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [
+        user.user_id,
+      ]);
+    } catch (_) {
+      // Ignore — login should not fail because of this
+    }
 
     await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [user.user_id]);
 

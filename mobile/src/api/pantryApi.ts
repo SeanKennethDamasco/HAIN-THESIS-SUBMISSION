@@ -37,6 +37,7 @@ export interface MealSuggestion {
   food_image?: string;
   region: string;
   similarity_score?: number;
+  difficulty?: string;
   ingredients: MealSuggestionIngredient[];
   instructions: string[];
 }
