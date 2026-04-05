@@ -84,8 +84,13 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
               <option value="banned">Banned</option>
+              <option value="pending_deletion">Pending Deletion</option>
               <option value="inactive">Inactive</option>
+              <option value="archived">Archived</option>
             </select>
+            <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-lg">
+              expand_more
+            </span>
           </div>
         </div>
 

@@ -3,7 +3,13 @@ import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmationModal from "./Modals/ConfirmationModal";
 
-type UserStatus = "active" | "suspended" | "banned" | "inactive";
+type UserStatus =
+  | "active"
+  | "suspended"
+  | "banned"
+  | "inactive"
+  | "pending_deletion"
+  | "archived";
 
 interface User {
   user_id: string;
@@ -26,29 +32,25 @@ interface UsersTableProps {
     dateFrom: string;
     dateTo: string;
   };
+  onActionSuccess?: () => void;
 }
 
 function StatusBadge({ status }: { status: UserStatus }) {
   const styles = {
-    active: { dot: "bg-green-500", text: "text-green-600", label: "Active" },
-    suspended: {
-      dot: "bg-yellow-500",
-      text: "text-yellow-600",
-      label: "Suspended",
-    },
-    banned: { dot: "bg-red-500", text: "text-red-600", label: "Banned" },
-    inactive: {
-      dot: "bg-slate-400",
-      text: "text-slate-500",
-      label: "Inactive",
-    },
+    active: "text-green-600 font-semibold",
+    suspended: "text-slate-900 font-bold",
+    banned: "text-red-600 font-semibold",
+    inactive: "text-slate-400",
+    pending_deletion: "text-slate-900 font-bold",
+    archived: "text-slate-500",
   };
-  const s = styles[status];
+
+  const currentStyle = styles[status] || styles.inactive;
+
   return (
-    <div className={`flex items-center gap-1.5 ${s.text} font-medium text-xs`}>
-      <span className={`w-2 h-2 ${s.dot} rounded-full`}></span>
-      {s.label}
-    </div>
+    <span className={`text-xs uppercase tracking-tight ${currentStyle}`}>
+      {status.replace("_", " ")}
+    </span>
   );
 }
 
@@ -95,7 +97,10 @@ function ActionButtons({
   );
 }
 
-export default function UsersTable({ filters }: UsersTableProps) {
+export default function UsersTable({
+  filters,
+  onActionSuccess,
+}: UsersTableProps) {
   const { token } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [total, setTotal] = useState(0);
@@ -131,11 +136,24 @@ export default function UsersTable({ filters }: UsersTableProps) {
         { action },
         { headers: { Authorization: `Bearer ${token}` } },
       );
+
+      const statusMap: Record<string, UserStatus> = {
+        ban: "banned",
+        suspend: "suspended",
+        unban: "active",
+      };
+
       setUsers((prev) =>
         prev.map((u) =>
-          u.user_id === userId ? { ...u, status: action as UserStatus } : u,
+          u.user_id === userId
+            ? { ...u, status: statusMap[action] || (action as UserStatus) }
+            : u,
         ),
       );
+
+      if (onActionSuccess) {
+        onActionSuccess();
+      }
     } catch (err) {
       console.error(err);
     }
@@ -143,10 +161,11 @@ export default function UsersTable({ filters }: UsersTableProps) {
 
   const handleConfirm = async (userId: string) => {
     const actionMap = {
-      suspend: "suspended",
-      ban: "banned",
-      unban: "active",
+      suspend: "suspend", // Backend expects "suspend", then the backend updates DB to "suspended"
+      ban: "ban", // Backend expects "ban", then updates DB to "banned"
+      unban: "unban", // Backend expects "unban", then updates DB to "active"
     };
+
     await handleAction(userId, actionMap[modal.type]);
     setModal((prev) => ({ ...prev, isOpen: false }));
   };
