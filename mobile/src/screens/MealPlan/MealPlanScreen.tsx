@@ -1303,7 +1303,7 @@ const removeMealSlotFromDay = (dateKey: string, slotIndex: number) => {
   // ─── Main Screen ─────────────────────────────────────────────
 
   return (
-    <SafeAreaView className="flex-1 bg-[#EEF8F5]" edges={["top"]}>
+    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
       {/* Header */}
       <View
         style={{
