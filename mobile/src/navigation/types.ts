@@ -16,9 +16,15 @@ export type AccountSetupStackParamList = {
   CompleteProfile: undefined;
 };
 
+// Feed Stack Params
+export type FeedStackParamList = {
+  Feed: undefined;
+  Notifications: undefined;
+};
+
 // Main Tab Params
 export type MainTabParamList = {
-  FeedTab: undefined;
+  FeedTab: NavigatorScreenParams<FeedStackParamList>;
   RecipesTab: NavigatorScreenParams<RecipesStackParamList>;
   AddTab: undefined;
   MealPlanTab: undefined;

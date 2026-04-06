@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   MainTabParamList,
+  FeedStackParamList,
   // HomeStackParamList,
   // RecipesStackParamList,
   ProfileStackParamList,
@@ -12,6 +13,7 @@ import CustomTabBar from "../components/CustomTabBar";
 
 // Import screens
 import FeedScreen from "../screens/Home/FeedScreen";
+import NotificationsScreen from "../screens/Home/NotificationsScreen";
 import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 // import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
 // import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
@@ -32,8 +34,16 @@ import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
+const FeedStack = createNativeStackNavigator<FeedStackParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
+
+const FeedStackNavigator = () => (
+  <FeedStack.Navigator>
+    <FeedStack.Screen name="Feed" component={FeedScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
+  </FeedStack.Navigator>
+);
 
 // Recipes Stack Navigator
 // const RecipesStackNavigator = () => {
@@ -148,7 +158,7 @@ export const MainNavigator = () => {
       >
         <Tab.Screen
           name="FeedTab"
-          component={FeedScreen}
+          component={FeedStackNavigator}
           options={{ tabBarLabel: "Feed" }}
         />
         <Tab.Screen

@@ -1,14 +1,14 @@
 import React, { useState } from "react";
 import { View, Text, Image, ScrollView, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
+import { useNavigation, useRoute, RouteProp, NavigationProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 
 type RouteProps = RouteProp<RootStackParamList, "SuggestionDetail">;
 
 const SuggestionDetailScreen = () => {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { params } = useRoute<RouteProps>();
   const {
     name,
@@ -229,14 +229,14 @@ const SuggestionDetailScreen = () => {
           className="bg-[#194132] rounded-full py-4 items-center"
           onPress={() =>
             navigation.navigate(
-              "CookingAssistant" as never,
+              "CookingAssistant",
               {
                 name,
                 instructions,
                 food_image,
                 matched_ingredients,
                 missing_ingredients,
-              } as never,
+              },
             )
           }
         >
