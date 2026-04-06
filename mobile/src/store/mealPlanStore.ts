@@ -14,6 +14,7 @@ interface MealPlanState {
   error: string | null;
 
   // Actions
+  setCurrentMealPlan: (plan: MealPlan) => void;
   generateMealPlan: (request: GenerateMealPlanRequest) => Promise<void>;
   fetchCurrentMealPlan: () => Promise<void>;
   fetchMealPlans: () => Promise<void>;
@@ -35,6 +36,8 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
   shoppingList: [],
   isLoading: false,
   error: null,
+
+  setCurrentMealPlan: (plan) => set({ currentMealPlan: plan }),
 
   generateMealPlan: async (request) => {
     set({ isLoading: true, error: null });
