@@ -26,7 +26,10 @@ interface MealPlanState {
   ) => Promise<void>;
   deleteMealPlan: (id: string) => Promise<void>;
   generateShoppingList: (mealPlanId: string) => Promise<void>;
-  saveMealPlan: (entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[]) => Promise<void>;
+  saveMealPlan: (
+    entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
+    meta?: { title?: string; startDate?: string; endDate?: string; usePantry?: boolean },
+  ) => Promise<void>;
   clearError: () => void;
 }
 
@@ -138,12 +141,15 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
     }
   },
 
-  saveMealPlan: async (entries) => {
+  saveMealPlan: async (entries, meta) => {
     set({ isLoading: true, error: null });
     try {
-      await mealPlanApi.saveMealPlan(entries);
-      const mealPlan = await mealPlanApi.getCurrentMealPlan();
-      set({ currentMealPlan: mealPlan, isLoading: false });
+      await mealPlanApi.saveMealPlan(entries, meta);
+      const [mealPlan, mealPlans] = await Promise.all([
+        mealPlanApi.getCurrentMealPlan(),
+        mealPlanApi.getMealPlans(),
+      ]);
+      set({ currentMealPlan: mealPlan, mealPlans, isLoading: false });
     } catch (error: any) {
       set({
         error: error.response?.data?.message || 'Failed to save meal plan',

@@ -371,6 +371,160 @@ router.post("/suggest", async (req, res) => {
   }
 });
 
+// ─── Meal Plan Routes ────────────────────────────────────────────────────────
+
+// Helper: safely format a pg DATE value (Date object or "YYYY-MM-DD" string) as "YYYY-MM-DD"
+function toDateString(val) {
+  if (!val) return null;
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, "0");
+    const d = String(val.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return String(val).split("T")[0];
+}
+
+// Helper: build MealPlan response shape from a group row + items rows
+function buildMealPlanResponse(group, items) {
+  // Group items by date
+  const dayMap = {};
+  for (const item of items) {
+    const dateKey = toDateString(item.scheduled_date);
+
+    if (!dayMap[dateKey]) {
+      dayMap[dateKey] = {
+        date: dateKey,
+        breakfast: null,
+        lunch: null,
+        dinner: null,
+        customMeals: [],
+      };
+    }
+
+    const recipe = item.recipe_id
+      ? {
+          id: item.recipe_id,
+          title: item.title,
+          food_image: item.food_image || null,
+          prepTime: item.prep_time || 0,
+          cookTime: item.cook_time || 0,
+          servings: item.servings,
+          cuisine: item.cuisine || null,
+          region: item.region || null,
+          ingredients: item.ingredients || [],
+          instructions: item.instructions || [],
+        }
+      : null;
+
+    const label = (item.meal_type || "").toLowerCase();
+    if (label === "breakfast") {
+      dayMap[dateKey].breakfast = recipe;
+    } else if (label === "lunch") {
+      dayMap[dateKey].lunch = recipe;
+    } else if (label === "dinner") {
+      dayMap[dateKey].dinner = recipe;
+    } else {
+      dayMap[dateKey].customMeals.push({ label: item.meal_type, recipe });
+    }
+  }
+
+  return {
+    id: group.group_id,
+    userId: group.user_id,
+    title: group.title,
+    startDate: toDateString(group.start_date),
+    endDate: toDateString(group.end_date),
+    isActive: group.is_active,
+    days: Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date)),
+    createdAt: group.created_at,
+    updatedAt: group.created_at,
+  };
+}
+
+// GET /meals/plan — get the most recent active meal plan for the user
+router.get("/plan", async (req, res) => {
+  try {
+    const groupResult = await query(
+      `SELECT * FROM meal_plan_groups
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [req.user.user_id],
+    );
+
+    if (groupResult.rows.length === 0) {
+      return res.json(null);
+    }
+
+    const group = groupResult.rows[0];
+
+    const itemsResult = await query(
+      `SELECT mpi.*, r.title, r.food_image, r.cooking_time, r.servings AS recipe_servings,
+              r.cuisine, r.region, r.ingredients, r.instructions
+       FROM meal_plan_items mpi
+       LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
+       WHERE mpi.group_id = $1
+       ORDER BY mpi.scheduled_date, mpi.meal_type`,
+      [group.group_id],
+    );
+
+    res.json(buildMealPlanResponse(group, itemsResult.rows));
+  } catch (err) {
+    console.error("GET /meals/plan error:", err);
+    res.status(500).json({ error: "Failed to fetch meal plan." });
+  }
+});
+
+// POST /meals/plan — create a new meal plan group + items
+router.post("/plan", async (req, res) => {
+  try {
+    const { title, startDate, endDate, usePantry, entries } = req.body;
+
+    if (!entries || entries.length === 0) {
+      return res.status(400).json({ error: "No entries provided." });
+    }
+
+    // Derive dates from entries if not provided
+    const dates = entries.map((e) => e.scheduled_date).sort();
+    const resolvedStart = startDate || dates[0];
+    const resolvedEnd = endDate || dates[dates.length - 1];
+    const resolvedTitle =
+      title ||
+      (() => {
+        const s = new Date(resolvedStart);
+        const e = new Date(resolvedEnd);
+        const fmt = (d) =>
+          d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        return `${fmt(s)} – ${fmt(e)}`;
+      })();
+
+    // Create the group
+    const groupResult = await query(
+      `INSERT INTO meal_plan_groups (user_id, title, start_date, end_date, use_pantry)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [req.user.user_id, resolvedTitle, resolvedStart, resolvedEnd, usePantry || false],
+    );
+
+    const group = groupResult.rows[0];
+
+    // Insert items
+    for (const entry of entries) {
+      await query(
+        `INSERT INTO meal_plan_items (group_id, recipe_id, scheduled_date, meal_type, servings)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [group.group_id, entry.recipe_id, entry.scheduled_date, entry.meal_type, entry.servings || 1],
+      );
+    }
+
+    res.json({ saved: entries.length, groupId: group.group_id });
+  } catch (err) {
+    console.error("POST /meals/plan error:", err);
+    res.status(500).json({ error: "Failed to save meal plan." });
+  }
+});
+
 // GET /meals/filters — Get available filter options (regions, difficulties, cuisines)
 router.get("/filters", async (req, res) => {
   try {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import {
   View,
   Text,
@@ -10,17 +10,16 @@ import {
   Switch,
   Platform,
   KeyboardAvoidingView,
-  Dimensions,
   TextInput,
   Alert,
   FlatList,
   ActivityIndicator,
-  Animated,
+  LayoutAnimation,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { format, isSameDay, addDays, eachDayOfInterval } from "date-fns";
+import { format, isSameDay, addDays, eachDayOfInterval, parseISO } from "date-fns";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlanDay } from "../../api/mealPlanApi";
 import { useFabStore } from "../../store/fabStore";
@@ -43,8 +42,6 @@ interface MealSlot {
   recipeTime: number | null;
 }
 
-const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get("window");
-
 const getMealIcon = (label: string): keyof typeof Ionicons.glyphMap => {
   const lower = label.toLowerCase();
   if (lower.includes("breakfast") || lower.includes("morning")) return "sunny";
@@ -66,10 +63,15 @@ const MealPlanScreen = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Drawer state
+  // Meal plan list modal state
   const [showDrawer, setShowDrawer] = useState(false);
-  const drawerAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current;
   const [pendingPlanId, setPendingPlanId] = useState<string | null>(null);
+
+  // Planner title input
+  const [planTitle, setPlanTitle] = useState("");
+
+  // Collapsible calendar
+  const [calendarExpanded, setCalendarExpanded] = useState(true);
 
   // Planner modal state
   const [showPlanner, setShowPlanner] = useState(false);
@@ -139,6 +141,7 @@ const MealPlanScreen = () => {
   };
 
   const openPlanner = () => {
+    setPlanTitle("");
     setPlannerStep("config");
     setStartDate(new Date());
     setEndDate(addDays(new Date(), 3));
@@ -156,27 +159,15 @@ const MealPlanScreen = () => {
     setShowPlanner(false);
   };
 
-  // ─── Drawer functions ─────────────────────────────────────────
+  // ─── Plan list modal functions ────────────────────────────────
   const openDrawer = () => {
     setPendingPlanId(currentMealPlan?.id ?? null);
     setShowDrawer(true);
-    drawerAnim.setValue(SCREEN_WIDTH);
-    Animated.timing(drawerAnim, {
-      toValue: 0,
-      duration: 280,
-      useNativeDriver: true,
-    }).start();
   };
 
   const closeDrawer = () => {
-    Animated.timing(drawerAnim, {
-      toValue: SCREEN_WIDTH,
-      duration: 240,
-      useNativeDriver: true,
-    }).start(() => {
-      setShowDrawer(false);
-      setPendingPlanId(null);
-    });
+    setShowDrawer(false);
+    setPendingPlanId(null);
   };
 
   const confirmPlanSelection = () => {
@@ -185,6 +176,11 @@ const MealPlanScreen = () => {
       if (plan) setCurrentMealPlan(plan);
     }
     closeDrawer();
+  };
+
+  const toggleCalendar = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setCalendarExpanded((prev) => !prev);
   };
 
   const toggleMealType = (type: string) => {
@@ -215,6 +211,10 @@ const MealPlanScreen = () => {
   };
 
   const handleNext = () => {
+    if (!planTitle.trim()) {
+      Alert.alert("Title Required", "Please enter a name for your meal plan.");
+      return;
+    }
     if (selectedMealTypes.length === 0) {
       Alert.alert("Error", "Please select at least one meal type.");
       return;
@@ -328,6 +328,11 @@ const MealPlanScreen = () => {
   };
 
   const handleSaveMealPlan = async () => {
+    if (!planTitle.trim()) {
+      Alert.alert("Title Required", "Please enter a name for your meal plan.");
+      return;
+    }
+
     // Validate: every day must have at least one filled slot
     const incompleteDays = Object.entries(mealAssignments).filter(
       ([, slots]) => !slots.some((s) => s.recipeId !== null),
@@ -355,7 +360,12 @@ const MealPlanScreen = () => {
 
     try {
       setIsSaving(true);
-      await saveMealPlan(entries);
+      await saveMealPlan(entries, {
+        title: planTitle.trim(),
+        startDate: format(startDate, "yyyy-MM-dd"),
+        endDate: format(endDate, "yyyy-MM-dd"),
+        usePantry,
+      });
       closePlanner();
     } catch (err: any) {
       const msg =
@@ -554,13 +564,13 @@ const MealPlanScreen = () => {
           day.dinner ||
           (day.customMeals && day.customMeals.length > 0),
       )
-      .map((day) => format(new Date(day.date), "yyyy-MM-dd"));
+      .map((day) => format(parseISO(day.date), "yyyy-MM-dd"));
   }, [currentMealPlan]);
 
   const todayMeals = useMemo(() => {
     if (!currentMealPlan?.days) return null;
     return currentMealPlan.days.find((day) =>
-      isSameDay(new Date(day.date), selectedDate),
+      isSameDay(parseISO(day.date), selectedDate),
     );
   }, [currentMealPlan, selectedDate]);
 
@@ -638,7 +648,7 @@ const MealPlanScreen = () => {
   };
 
   const renderDayCard = (day: MealPlanDay, index: number) => {
-    const date = new Date(day.date);
+    const date = parseISO(day.date);
     const dayName = format(date, "EEEE");
     const dateStr = format(date, "MMM d");
     const isToday = isSameDay(date, new Date());
@@ -742,8 +752,8 @@ const MealPlanScreen = () => {
   const renderPlanDrawer = () => {
     const formatPlanLabel = (plan: { startDate: string; endDate: string }) => {
       try {
-        const start = format(new Date(plan.startDate), "MMM d");
-        const end = format(new Date(plan.endDate), "MMM d");
+        const start = format(parseISO(plan.startDate), "MMM d");
+        const end = format(parseISO(plan.endDate), "MMM d");
         return `${start} – ${end}`;
       } catch {
         return "Meal Plan";
@@ -753,168 +763,100 @@ const MealPlanScreen = () => {
     return (
       <Modal
         visible={showDrawer}
-        transparent
-        animationType="none"
+        animationType="slide"
         onRequestClose={closeDrawer}
-        statusBarTranslucent
       >
-        <View
-          style={{
-            flex: 1,
-            flexDirection: "row",
-          }}
-        >
-        {/* Dim overlay */}
-        <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
-          activeOpacity={1}
-          onPress={closeDrawer}
-        />
+        <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+          {/* Header */}
+          <View className="flex-row items-center justify-between px-5 pt-4 pb-3 border-b border-gray-100">
+            <Text className="text-xl font-bold text-gray-800">My Meal Plans</Text>
+            <TouchableOpacity onPress={closeDrawer} className="p-1">
+              <Ionicons name="close" size={24} color="#374151" />
+            </TouchableOpacity>
+          </View>
 
-        {/* Sliding panel */}
-        <Animated.View
-          style={{
-            width: 288,
-            transform: [{ translateX: drawerAnim }],
-            backgroundColor: "#fff",
-            height: "100%",
-          }}
-        >
-          <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
-            {/* Drawer header */}
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingHorizontal: 20,
-                paddingTop: 16,
-                paddingBottom: 12,
-                borderBottomWidth: 1,
-                borderBottomColor: "#f3f4f6",
+          {/* Plan list */}
+          <ScrollView
+            className="flex-1 px-4 pt-3"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 20 }}
+          >
+            {mealPlans.length === 0 ? (
+              <View className="items-center py-20">
+                <Ionicons name="calendar-outline" size={48} color="#d1d5db" />
+                <Text className="text-sm text-gray-400 mt-4 text-center">
+                  No meal plans yet.{"\n"}Create one to get started.
+                </Text>
+              </View>
+            ) : (
+              mealPlans.map((plan) => {
+                const isSelected = pendingPlanId === plan.id;
+                return (
+                  <TouchableOpacity
+                    key={plan.id}
+                    onPress={() => setPendingPlanId(plan.id)}
+                    className={`flex-row items-center p-4 rounded-2xl mb-3 border-2 ${
+                      isSelected ? "bg-[#eef8f5] border-[#194132]" : "bg-gray-50 border-transparent"
+                    }`}
+                    activeOpacity={0.75}
+                  >
+                    <View
+                      className={`w-10 h-10 rounded-full items-center justify-center mr-3 ${
+                        isSelected ? "bg-[#194132]" : "bg-gray-200"
+                      }`}
+                    >
+                      <Ionicons
+                        name="calendar"
+                        size={18}
+                        color={isSelected ? "#fff" : "#9ca3af"}
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <Text
+                        className={`text-base font-semibold ${
+                          isSelected ? "text-[#194132]" : "text-gray-700"
+                        }`}
+                      >
+                        {plan.title || formatPlanLabel(plan)}
+                      </Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        {formatPlanLabel(plan)} · {plan.days?.length ?? 0} day{(plan.days?.length ?? 0) !== 1 ? "s" : ""}
+                      </Text>
+                    </View>
+                    {isSelected && (
+                      <Ionicons name="checkmark-circle" size={22} color="#194132" />
+                    )}
+                  </TouchableOpacity>
+                );
+              })
+            )}
+          </ScrollView>
+
+          {/* Bottom buttons */}
+          <View
+            className="px-4 pt-3 gap-3"
+            style={{ paddingBottom: Platform.OS === "ios" ? 36 : 20 }}
+          >
+            {pendingPlanId && (
+              <TouchableOpacity
+                className="bg-[#194132] rounded-2xl py-4 items-center"
+                onPress={confirmPlanSelection}
+              >
+                <Text className="text-white font-bold text-base">Confirm</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              className="flex-row items-center justify-center border-2 border-[#194132] rounded-2xl py-3"
+              onPress={() => {
+                closeDrawer();
+                openPlanner();
               }}
             >
-              <Text style={{ fontSize: 17, fontWeight: "700", color: "#1f2937" }}>
-                My Meal Plans
-              </Text>
-              <TouchableOpacity onPress={closeDrawer}>
-                <Ionicons name="close" size={22} color="#374151" />
-              </TouchableOpacity>
-            </View>
-
-            {/* Plan list */}
-            <ScrollView
-              style={{ flex: 1 }}
-              contentContainerStyle={{ padding: 16 }}
-              showsVerticalScrollIndicator={false}
-            >
-              {mealPlans.length === 0 ? (
-                <View style={{ alignItems: "center", paddingTop: 48 }}>
-                  <Ionicons name="calendar-outline" size={40} color="#d1d5db" />
-                  <Text style={{ color: "#9ca3af", fontSize: 14, marginTop: 12, textAlign: "center" }}>
-                    No meal plans yet
-                  </Text>
-                </View>
-              ) : (
-                mealPlans.map((plan) => {
-                  const isSelected = pendingPlanId === plan.id;
-                  return (
-                    <TouchableOpacity
-                      key={plan.id}
-                      onPress={() => setPendingPlanId(plan.id)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        padding: 14,
-                        borderRadius: 16,
-                        marginBottom: 8,
-                        backgroundColor: isSelected ? "#eef8f5" : "#f9fafb",
-                        borderWidth: 1.5,
-                        borderColor: isSelected ? "#194132" : "transparent",
-                      }}
-                      activeOpacity={0.75}
-                    >
-                      <View
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: 18,
-                          backgroundColor: isSelected ? "#194132" : "#e5e7eb",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          marginRight: 12,
-                        }}
-                      >
-                        <Ionicons
-                          name="calendar"
-                          size={17}
-                          color={isSelected ? "#fff" : "#9ca3af"}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={{
-                            fontSize: 14,
-                            fontWeight: "600",
-                            color: isSelected ? "#194132" : "#374151",
-                          }}
-                        >
-                          {formatPlanLabel(plan)}
-                        </Text>
-                        <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>
-                          {plan.days?.length ?? 0} day{(plan.days?.length ?? 0) !== 1 ? "s" : ""}
-                        </Text>
-                      </View>
-                      {isSelected && (
-                        <Ionicons name="checkmark-circle" size={20} color="#194132" />
-                      )}
-                    </TouchableOpacity>
-                  );
-                })
-              )}
-            </ScrollView>
-
-            {/* Bottom buttons */}
-            <View style={{ padding: 16, paddingBottom: Platform.OS === "ios" ? 32 : 20, gap: 10 }}>
-              {pendingPlanId && (
-                <TouchableOpacity
-                  style={{
-                    backgroundColor: "#194132",
-                    borderRadius: 16,
-                    paddingVertical: 14,
-                    alignItems: "center",
-                  }}
-                  onPress={confirmPlanSelection}
-                >
-                  <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>
-                    Confirm
-                  </Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderWidth: 1.5,
-                  borderColor: "#194132",
-                  borderRadius: 16,
-                  paddingVertical: 12,
-                }}
-                onPress={() => {
-                  closeDrawer();
-                  setTimeout(openPlanner, 260);
-                }}
-              >
-                <Ionicons name="add" size={18} color="#194132" />
-                <Text style={{ color: "#194132", fontWeight: "600", marginLeft: 4 }}>
-                  Add Meal Plan
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </SafeAreaView>
-        </Animated.View>
-        </View>
+              <Ionicons name="add" size={18} color="#194132" />
+              <Text className="text-[#194132] font-semibold ml-1">Add Meal Plan</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
       </Modal>
     );
   };
@@ -1003,6 +945,21 @@ const MealPlanScreen = () => {
         <TouchableOpacity onPress={closePlanner}>
           <Ionicons name="close" size={24} color="#374151" />
         </TouchableOpacity>
+      </View>
+
+      {/* Plan Title */}
+      <Text className="text-base font-bold text-gray-800 mb-3">
+        Plan Title <Text className="text-red-400">*</Text>
+      </Text>
+      <View className="flex-row items-center bg-gray-50 border border-gray-200 rounded-xl px-4 mb-6">
+        <TextInput
+          className="flex-1 py-4 text-base text-gray-800"
+          placeholder="e.g. Gym Week, Dorm Diet, Normal Week..."
+          placeholderTextColor="#9ca3af"
+          value={planTitle}
+          onChangeText={setPlanTitle}
+          returnKeyType="done"
+        />
       </View>
 
       {/* Date Range */}
@@ -1715,19 +1672,33 @@ const MealPlanScreen = () => {
       >
         <View className="flex-row items-center justify-between mx-2 mt-5 mb-2">
           <Text className="text-3xl font-bold text-[#194132]">HAIN</Text>
-          <TouchableOpacity
-            className="bg-slate-100 p-2.5 rounded-full"
-            onPress={openDrawer}
-          >
-            <Ionicons name="menu-outline" size={22} color="#194132" />
-          </TouchableOpacity>
+          <View className="flex-row items-center gap-2">
+            <TouchableOpacity
+              className="bg-slate-100 p-2.5 rounded-full"
+              onPress={toggleCalendar}
+            >
+              <Ionicons
+                name={calendarExpanded ? "chevron-up" : "chevron-down"}
+                size={18}
+                color="#194132"
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              className="bg-slate-100 p-2.5 rounded-full"
+              onPress={openDrawer}
+            >
+              <Ionicons name="menu-outline" size={22} color="#194132" />
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <WeekCalendar
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-          markedDates={markedDates}
-        />
+        {calendarExpanded && (
+          <WeekCalendar
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
+            markedDates={markedDates}
+          />
+        )}
       </View>
 
       {/* Tab Switcher */}
@@ -1764,6 +1735,16 @@ const MealPlanScreen = () => {
         </View>
       </View>
 
+      {/* Active plan title */}
+      {currentMealPlan?.title ? (
+        <View className="mx-4 mt-3 px-4 py-2.5 bg-[#eef8f5] rounded-xl flex-row items-center">
+          <Ionicons name="bookmark" size={14} color="#194132" />
+          <Text className="text-sm text-[#194132] font-semibold ml-2" numberOfLines={1}>
+            {currentMealPlan.title}
+          </Text>
+        </View>
+      ) : null}
+
       {/* Content */}
       <ScrollView
         contentContainerStyle={{
@@ -1778,32 +1759,20 @@ const MealPlanScreen = () => {
         {viewMode === "today" ? renderTodayView() : renderWeeklyView()}
       </ScrollView>
 
-      {/* ─── Config Step: Drawer Modal ─────────────────────────── */}
+      {/* ─── Config Step: Full Screen Modal ────────────────────── */}
       <Modal
         visible={showPlanner && plannerStep === "config"}
         animationType="slide"
-        transparent
         onRequestClose={closePlanner}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          className="flex-1"
-        >
-          <TouchableOpacity
-            activeOpacity={1}
-            onPress={closePlanner}
-            style={{
-              height: SCREEN_HEIGHT * 0.22,
-              backgroundColor: "rgba(0,0,0,0.4)",
-            }}
-          />
-          <View className="flex-1 bg-white rounded-t-3xl">
-            <View className="items-center pt-3 pb-1">
-              <View className="w-10 h-1 rounded-full bg-gray-300" />
-            </View>
+        <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            className="flex-1"
+          >
             {renderConfigStep()}
-          </View>
-        </KeyboardAvoidingView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
       </Modal>
 
       {/* ─── Assign Step: Full Screen Modal ────────────────────── */}
