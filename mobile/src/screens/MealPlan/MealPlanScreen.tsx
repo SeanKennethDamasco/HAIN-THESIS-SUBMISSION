@@ -19,7 +19,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { format, isSameDay, addDays, eachDayOfInterval, parseISO } from "date-fns";
+import {
+  format,
+  isSameDay,
+  addDays,
+  eachDayOfInterval,
+  parseISO,
+} from "date-fns";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlanDay } from "../../api/mealPlanApi";
 import { useFabStore } from "../../store/fabStore";
@@ -58,8 +64,14 @@ const MealPlanScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("today");
   const navigation = useNavigation();
-  const { currentMealPlan, fetchCurrentMealPlan, saveMealPlan, fetchMealPlans, mealPlans, setCurrentMealPlan } =
-    useMealPlanStore();
+  const {
+    currentMealPlan,
+    fetchCurrentMealPlan,
+    saveMealPlan,
+    fetchMealPlans,
+    mealPlans,
+    setCurrentMealPlan,
+  } = useMealPlanStore();
   const [refreshing, setRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -71,7 +83,7 @@ const MealPlanScreen = () => {
   const [planTitle, setPlanTitle] = useState("");
 
   // Collapsible calendar
-  const [calendarExpanded, setCalendarExpanded] = useState(true);
+  const [calendarExpanded, setCalendarExpanded] = useState(false);
 
   // Planner modal state
   const [showPlanner, setShowPlanner] = useState(false);
@@ -769,7 +781,9 @@ const MealPlanScreen = () => {
         <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
           {/* Header */}
           <View className="flex-row items-center justify-between px-5 pt-4 pb-3 border-b border-gray-100">
-            <Text className="text-xl font-bold text-gray-800">My Meal Plans</Text>
+            <Text className="text-xl font-bold text-gray-800">
+              My Meal Plans
+            </Text>
             <TouchableOpacity onPress={closeDrawer} className="p-1">
               <Ionicons name="close" size={24} color="#374151" />
             </TouchableOpacity>
@@ -796,7 +810,9 @@ const MealPlanScreen = () => {
                     key={plan.id}
                     onPress={() => setPendingPlanId(plan.id)}
                     className={`flex-row items-center p-4 rounded-2xl mb-3 border-2 ${
-                      isSelected ? "bg-[#eef8f5] border-[#194132]" : "bg-gray-50 border-transparent"
+                      isSelected
+                        ? "bg-[#eef8f5] border-[#194132]"
+                        : "bg-gray-50 border-transparent"
                     }`}
                     activeOpacity={0.75}
                   >
@@ -820,11 +836,16 @@ const MealPlanScreen = () => {
                         {plan.title || formatPlanLabel(plan)}
                       </Text>
                       <Text className="text-xs text-gray-400 mt-0.5">
-                        {formatPlanLabel(plan)} · {plan.days?.length ?? 0} day{(plan.days?.length ?? 0) !== 1 ? "s" : ""}
+                        {formatPlanLabel(plan)} · {plan.days?.length ?? 0} day
+                        {(plan.days?.length ?? 0) !== 1 ? "s" : ""}
                       </Text>
                     </View>
                     {isSelected && (
-                      <Ionicons name="checkmark-circle" size={22} color="#194132" />
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={22}
+                        color="#194132"
+                      />
                     )}
                   </TouchableOpacity>
                 );
@@ -853,7 +874,9 @@ const MealPlanScreen = () => {
               }}
             >
               <Ionicons name="add" size={18} color="#194132" />
-              <Text className="text-[#194132] font-semibold ml-1">Add Meal Plan</Text>
+              <Text className="text-[#194132] font-semibold ml-1">
+                Add Meal Plan
+              </Text>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -1671,16 +1694,16 @@ const MealPlanScreen = () => {
         className="px-4 pb-5 bg-white rounded-b-3xl"
       >
         <View className="flex-row items-center justify-between mx-2 mt-5 mb-2">
-          <Text className="text-3xl font-bold text-[#194132]">HAIN</Text>
+          <Text className="text-3xl font-bold text-[#194132]">Meal Plan</Text>
           <View className="flex-row items-center gap-2">
             <TouchableOpacity
-              className="bg-slate-100 p-2.5 rounded-full"
+              className={`p-2.5 rounded-full ${calendarExpanded ? "bg-[#194132]" : "bg-slate-100"}`}
               onPress={toggleCalendar}
             >
               <Ionicons
-                name={calendarExpanded ? "chevron-up" : "chevron-down"}
+                name="calendar-outline"
                 size={18}
-                color="#194132"
+                color={calendarExpanded ? "#fff" : "#194132"}
               />
             </TouchableOpacity>
             <TouchableOpacity
@@ -1699,13 +1722,11 @@ const MealPlanScreen = () => {
             markedDates={markedDates}
           />
         )}
-      </View>
 
-      {/* Tab Switcher */}
-      <View className="mx-4 mt-4">
-        <View className="flex-row bg-gray-300 rounded-xl p-1">
+        {/* Tab Switcher */}
+        <View className="flex-row bg-gray-200 rounded-xl p-1 mt-3">
           <TouchableOpacity
-            className={`flex-1 py-3 rounded-xl items-center ${
+            className={`flex-1 py-2.5 rounded-xl items-center ${
               viewMode === "today" ? "bg-primary-800" : ""
             }`}
             onPress={() => setViewMode("today")}
@@ -1719,7 +1740,7 @@ const MealPlanScreen = () => {
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            className={`flex-1 py-3 rounded-xl items-center ${
+            className={`flex-1 py-2.5 rounded-xl items-center ${
               viewMode === "weekly" ? "bg-primary-800" : ""
             }`}
             onPress={() => setViewMode("weekly")}
@@ -1737,9 +1758,8 @@ const MealPlanScreen = () => {
 
       {/* Active plan title */}
       {currentMealPlan?.title ? (
-        <View className="mx-4 mt-3 px-4 py-2.5 bg-[#eef8f5] rounded-xl flex-row items-center">
-          <Ionicons name="bookmark" size={14} color="#194132" />
-          <Text className="text-sm text-[#194132] font-semibold ml-2" numberOfLines={1}>
+        <View className="mx-4 mt-4">
+          <Text className="text-3xl font-bold text-[#194132]" numberOfLines={2}>
             {currentMealPlan.title}
           </Text>
         </View>
