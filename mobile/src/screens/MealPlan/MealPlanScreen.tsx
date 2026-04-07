@@ -571,10 +571,10 @@ const MealPlanScreen = () => {
     return currentMealPlan.days
       .filter(
         (day) =>
-          day.breakfast ||
-          day.lunch ||
-          day.dinner ||
-          (day.customMeals && day.customMeals.length > 0),
+          (day.breakfast?.length ?? 0) > 0 ||
+          (day.lunch?.length ?? 0) > 0 ||
+          (day.dinner?.length ?? 0) > 0 ||
+          (day.customMeals?.length ?? 0) > 0,
       )
       .map((day) => format(parseISO(day.date), "yyyy-MM-dd"));
   }, [currentMealPlan]);
@@ -589,23 +589,26 @@ const MealPlanScreen = () => {
   // ─── Render helpers ──────────────────────────────────────────
 
   const renderMealCard = (
-    mealType: string,
-    recipe?: {
-      title?: string;
-      food_image?: string;
-      prepTime?: number;
-      cookTime?: number;
-    } | null,
+    mealTypeLabel: string,
+    recipe?: Recipe | null,
     isFirst?: boolean,
   ) => {
     if (!recipe?.title) return null;
-    const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
+    const cookingTime = recipe.cooking_time ?? ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45);
+    const mealTypeChips: string[] =
+      (recipe.meal_type ?? recipe.mealType ?? []).length > 0
+        ? (recipe.meal_type ?? recipe.mealType!)
+        : [mealTypeLabel];
+    const dietaryChips: string[] = recipe.dietary_tags ?? recipe.tags ?? [];
 
     return (
-      <View className="bg-white rounded-2xl mb-3 overflow-hidden shadow-sm">
-        <View className="flex-row">
-          {/* Recipe Image */}
-          <View className="w-28 h-28">
+      <View
+        className="bg-white rounded-2xl mb-3 overflow-hidden border border-gray-100"
+        style={{ height: 90, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 }}
+      >
+        <View className="flex-row flex-1">
+          {/* Side Thumbnail */}
+          <View className="w-24"style={{ height: 90 }}>
             {recipe.food_image ? (
               <Image
                 source={{ uri: recipe.food_image }}
@@ -619,44 +622,61 @@ const MealPlanScreen = () => {
             )}
           </View>
 
-          {/* Recipe Info */}
-          <View className="flex-1 p-3 justify-between">
-            <View>
-              <View className="flex-row items-start justify-between">
-                <Text
-                  className="text-lg font-bold text-gray-800 flex-1"
-                  numberOfLines={1}
-                >
-                  {recipe.title}
-                </Text>
-                <TouchableOpacity
-                  className="ml-2"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <Ionicons name="settings-outline" size={18} color="#9ca3af" />
-                </TouchableOpacity>
-              </View>
-              <View className="flex-row items-center mt-1">
-                <Ionicons name="time-outline" size={13} color="#9ca3af" />
-                <Text className="text-xs text-gray-400 ml-1">
-                  {totalTime || 45} mins
-                </Text>
-              </View>
+          {/* Content */}
+          <View className="flex-1 px-3 justify-center" style={{ height: 90 }}>
+            {/* Title */}
+            <Text className="text-sm font-bold text-gray-800" numberOfLines={2} style={{ lineHeight: 18 }}>
+              {recipe.title}
+            </Text>
+
+            {/* Cooking time */}
+            <View className="flex-row items-center mt-1">
+              <Ionicons name="time-outline" size={11} color="#f59e0b" />
+              <Text className="text-[11px] text-gray-400 ml-1">
+                {cookingTime} {typeof cookingTime === "number" ? "mins" : ""}
+              </Text>
             </View>
 
-            {/* Action button */}
-            <View className="flex-row justify-end">
-              <TouchableOpacity className="bg-amber-500 rounded-full px-4 py-1.5 flex-row items-center">
-                <Text className="text-white text-xs mr-1">🍳</Text>
-                <Text className="text-white text-xs font-bold">
-                  {isFirst ? "Cook Now!" : "Prepare Meal"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            {/* Chips: meal_type + dietary_tags */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              className="mt-1.5"
+              contentContainerStyle={{ alignItems: "center", paddingRight: 8 }}
+            >
+              {mealTypeChips.map((tag, i) => (
+                <View key={`mt-${i}`} className="bg-amber-100 rounded-full px-2 mr-1" style={{ paddingVertical: 2 }}>
+                  <Text className="text-[9px] font-semibold text-amber-700">{tag}</Text>
+                </View>
+              ))}
+              {dietaryChips.map((tag, i) => (
+                <View key={`dt-${i}`} className="bg-emerald-50 rounded-full px-2 mr-1" style={{ paddingVertical: 2 }}>
+                  <Text className="text-[9px] font-semibold text-emerald-700">{tag}</Text>
+                </View>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </View>
     );
+  };
+
+  const buildMealGroups = (day: MealPlanDay): { type: string; recipes: Recipe[] }[] => {
+    const groups: { type: string; recipes: Recipe[] }[] = [];
+    const add = (type: string, recipes: Recipe[] | undefined) => {
+      const valid = (recipes ?? []).filter(Boolean);
+      if (valid.length > 0) groups.push({ type, recipes: valid });
+    };
+    add("Breakfast", day.breakfast);
+    add("Lunch", day.lunch);
+    add("Dinner", day.dinner);
+    day.customMeals?.forEach((cm) => {
+      if (!cm.recipe) return;
+      const existing = groups.find((g) => g.type === cm.label);
+      if (existing) existing.recipes.push(cm.recipe as Recipe);
+      else groups.push({ type: cm.label, recipes: [cm.recipe as Recipe] });
+    });
+    return groups;
   };
 
   const renderDayCard = (day: MealPlanDay, index: number) => {
@@ -664,16 +684,9 @@ const MealPlanScreen = () => {
     const dayName = format(date, "EEEE");
     const dateStr = format(date, "MMM d");
     const isToday = isSameDay(date, new Date());
+    const groups = buildMealGroups(day);
 
-    const meals = [
-      { type: "Breakfast", data: day.breakfast },
-      { type: "Lunch", data: day.lunch },
-      { type: "Dinner", data: day.dinner },
-      ...(day.customMeals?.map((cm) => ({ type: cm.label, data: cm.recipe })) ||
-        []),
-    ].filter((m) => m.data);
-
-    if (meals.length === 0) return null;
+    if (groups.length === 0) return null;
 
     return (
       <View key={index} className="mb-5">
@@ -683,12 +696,16 @@ const MealPlanScreen = () => {
           </Text>
           <Text className="text-sm text-gray-400 ml-2">{dateStr}</Text>
         </View>
-        {meals.map((meal, i) => (
-          <View key={`${meal.type}-${i}`}>
+        {groups.map((group) => (
+          <View key={group.type} className="mb-2">
             <Text className="text-base font-bold text-gray-700 mb-1 px-1">
-              {meal.type}
+              {group.type}
             </Text>
-            {renderMealCard(meal.type, meal.data as any, i === 0)}
+            {group.recipes.map((recipe, i) => (
+              <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
+                {renderMealCard(group.type, recipe, i === 0)}
+              </React.Fragment>
+            ))}
           </View>
         ))}
       </View>
@@ -711,26 +728,21 @@ const MealPlanScreen = () => {
 
   const renderTodayView = () => {
     if (!todayMeals) return renderEmptyState();
-    const meals = [
-      { type: "Breakfast", data: todayMeals.breakfast },
-      { type: "Lunch", data: todayMeals.lunch },
-      { type: "Dinner", data: todayMeals.dinner },
-      ...(todayMeals.customMeals?.map((cm) => ({
-        type: cm.label,
-        data: cm.recipe,
-      })) || []),
-    ].filter((m) => m.data);
-
-    if (meals.length === 0) return renderEmptyState();
+    const groups = buildMealGroups(todayMeals);
+    if (groups.length === 0) return renderEmptyState();
 
     return (
       <View>
-        {meals.map((meal, i) => (
-          <View key={`${meal.type}-${i}`}>
+        {groups.map((group) => (
+          <View key={group.type} className="mb-2">
             <Text className="text-base font-bold text-gray-700 mb-1 px-1">
-              {meal.type}
+              {group.type}
             </Text>
-            {renderMealCard(meal.type, meal.data as any, i === 0)}
+            {group.recipes.map((recipe, i) => (
+              <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
+                {renderMealCard(group.type, recipe, i === 0)}
+              </React.Fragment>
+            ))}
           </View>
         ))}
       </View>
