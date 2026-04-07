@@ -84,6 +84,8 @@ const MealPlanScreen = () => {
 
   // Collapsible calendar
   const [calendarExpanded, setCalendarExpanded] = useState(false);
+  const [collapsedMealTypes, setCollapsedMealTypes] = useState<Record<string, boolean>>({});
+  const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
 
   // Planner modal state
   const [showPlanner, setShowPlanner] = useState(false);
@@ -685,29 +687,61 @@ const MealPlanScreen = () => {
     const dateStr = format(date, "MMM d");
     const isToday = isSameDay(date, new Date());
     const groups = buildMealGroups(day);
+    const dayKey = day.date;
+    const isDayCollapsed = collapsedDays[dayKey] ?? false;
 
     if (groups.length === 0) return null;
 
+    const toggleDay = () => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setCollapsedDays((prev) => ({ ...prev, [dayKey]: !prev[dayKey] }));
+    };
+
     return (
-      <View key={index} className="mb-5">
-        <View className="flex-row items-center mb-2 px-1">
-          <Text className="text-lg font-bold text-gray-800">
-            {isToday ? "Today" : dayName}
-          </Text>
-          <Text className="text-sm text-gray-400 ml-2">{dateStr}</Text>
-        </View>
-        {groups.map((group) => (
-          <View key={group.type} className="mb-2">
-            <Text className="text-base font-bold text-gray-700 mb-1 px-1">
-              {group.type}
+      <View key={index} className="mb-3">
+        {/* Day header — tappable */}
+        <TouchableOpacity
+          className="flex-row items-center justify-between px-3 py-2.5 bg-primary-800 rounded-2xl"
+          onPress={toggleDay}
+          activeOpacity={0.8}
+        >
+          <View className="flex-row items-center">
+            <Text className="text-base font-bold text-white">
+              {isToday ? "Today" : dayName}
             </Text>
-            {group.recipes.map((recipe, i) => (
-              <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
-                {renderMealCard(group.type, recipe, i === 0)}
-              </React.Fragment>
-            ))}
+            <Text className="text-xs text-primary-200 ml-2">{dateStr}</Text>
           </View>
-        ))}
+          <Ionicons
+            name={isDayCollapsed ? "chevron-down" : "chevron-up"}
+            size={18}
+            color="#fff"
+          />
+        </TouchableOpacity>
+
+        {!isDayCollapsed && (
+          <View className="mt-2">
+            {groups.map((group) => {
+              const isCollapsed = collapsedMealTypes[`${dayKey}-${group.type}`] ?? false;
+              const toggle = () => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                setCollapsedMealTypes((prev) => ({
+                  ...prev,
+                  [`${dayKey}-${group.type}`]: !prev[`${dayKey}-${group.type}`],
+                }));
+              };
+              return (
+                <View key={group.type} className="mb-2">
+                  {renderMealTypeHeader(group.type, group.recipes.length, isCollapsed, toggle)}
+                  {!isCollapsed && group.recipes.map((recipe, i) => (
+                    <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
+                      {renderMealCard(group.type, recipe, i === 0)}
+                    </React.Fragment>
+                  ))}
+                </View>
+              );
+            })}
+          </View>
+        )}
       </View>
     );
   };
@@ -726,25 +760,62 @@ const MealPlanScreen = () => {
     </View>
   );
 
+  const renderMealTypeHeader = (
+    type: string,
+    count: number,
+    isCollapsed: boolean,
+    onToggle: () => void,
+  ) => (
+    <TouchableOpacity
+      className="flex-row items-center bg-[#eef8f5] rounded-xl px-3 py-2.5 mb-2"
+      onPress={onToggle}
+      activeOpacity={0.75}
+    >
+      <View className="w-8 h-8 rounded-full bg-[#194132] items-center justify-center mr-3">
+        <Ionicons name={getMealIcon(type)} size={15} color="#fff" />
+      </View>
+      <Text className="flex-1 text-base font-bold text-[#194132]">{type}</Text>
+      <View className="bg-[#194132] rounded-full w-5 h-5 items-center justify-center mr-2">
+        <Text className="text-[10px] font-bold text-white">{count}</Text>
+      </View>
+      <Ionicons
+        name={isCollapsed ? "chevron-down" : "chevron-up"}
+        size={16}
+        color="#194132"
+      />
+    </TouchableOpacity>
+  );
+
   const renderTodayView = () => {
     if (!todayMeals) return renderEmptyState();
     const groups = buildMealGroups(todayMeals);
     if (groups.length === 0) return renderEmptyState();
 
+    const toggleMealType = (type: string) => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setCollapsedMealTypes((prev) => ({ ...prev, [type]: !prev[type] }));
+    };
+
     return (
       <View>
-        {groups.map((group) => (
-          <View key={group.type} className="mb-2">
-            <Text className="text-base font-bold text-gray-700 mb-1 px-1">
-              {group.type}
-            </Text>
-            {group.recipes.map((recipe, i) => (
-              <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
-                {renderMealCard(group.type, recipe, i === 0)}
-              </React.Fragment>
-            ))}
-          </View>
-        ))}
+        {groups.map((group) => {
+          const isCollapsed = collapsedMealTypes[group.type] ?? false;
+          return (
+            <View key={group.type} className="mb-2">
+              {renderMealTypeHeader(
+                group.type,
+                group.recipes.length,
+                isCollapsed,
+                () => toggleMealType(group.type),
+              )}
+              {!isCollapsed && group.recipes.map((recipe, i) => (
+                <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
+                  {renderMealCard(group.type, recipe, i === 0)}
+                </React.Fragment>
+              ))}
+            </View>
+          );
+        })}
       </View>
     );
   };
