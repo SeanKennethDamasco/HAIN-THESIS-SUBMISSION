@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import {
   FlatList,
   ActivityIndicator,
   LayoutAnimation,
+  Animated,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -84,8 +85,14 @@ const MealPlanScreen = () => {
 
   // Collapsible calendar
   const [calendarExpanded, setCalendarExpanded] = useState(false);
-  const [collapsedMealTypes, setCollapsedMealTypes] = useState<Record<string, boolean>>({});
-  const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
+  const calendarAnim = useRef(new Animated.Value(0)).current;
+  const calendarNaturalHeight = useRef(0);
+  const [collapsedMealTypes, setCollapsedMealTypes] = useState<
+    Record<string, boolean>
+  >({});
+  const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>(
+    {},
+  );
 
   // Planner modal state
   const [showPlanner, setShowPlanner] = useState(false);
@@ -193,8 +200,13 @@ const MealPlanScreen = () => {
   };
 
   const toggleCalendar = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setCalendarExpanded((prev) => !prev);
+    const expanding = !calendarExpanded;
+    setCalendarExpanded(expanding);
+    Animated.timing(calendarAnim, {
+      toValue: expanding ? calendarNaturalHeight.current || 100 : 0,
+      duration: 280,
+      useNativeDriver: false,
+    }).start();
   };
 
   const toggleMealType = (type: string) => {
@@ -596,7 +608,9 @@ const MealPlanScreen = () => {
     isFirst?: boolean,
   ) => {
     if (!recipe?.title) return null;
-    const cookingTime = recipe.cooking_time ?? ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45);
+    const cookingTime =
+      recipe.cooking_time ??
+      ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45);
     const mealTypeChips: string[] =
       (recipe.meal_type ?? recipe.mealType ?? []).length > 0
         ? (recipe.meal_type ?? recipe.mealType!)
@@ -606,11 +620,18 @@ const MealPlanScreen = () => {
     return (
       <View
         className="bg-white rounded-2xl mb-3 overflow-hidden border border-gray-100"
-        style={{ height: 90, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 }}
+        style={{
+          height: 90,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 1 },
+          shadowOpacity: 0.08,
+          shadowRadius: 4,
+          elevation: 2,
+        }}
       >
         <View className="flex-row flex-1">
           {/* Side Thumbnail */}
-          <View className="w-24"style={{ height: 90 }}>
+          <View className="w-24" style={{ height: 90 }}>
             {recipe.food_image ? (
               <Image
                 source={{ uri: recipe.food_image }}
@@ -627,7 +648,11 @@ const MealPlanScreen = () => {
           {/* Content */}
           <View className="flex-1 px-3 justify-center" style={{ height: 90 }}>
             {/* Title */}
-            <Text className="text-sm font-bold text-gray-800" numberOfLines={2} style={{ lineHeight: 18 }}>
+            <Text
+              className="text-sm font-bold text-gray-800"
+              numberOfLines={2}
+              style={{ lineHeight: 18 }}
+            >
               {recipe.title}
             </Text>
 
@@ -647,13 +672,25 @@ const MealPlanScreen = () => {
               contentContainerStyle={{ alignItems: "center", paddingRight: 8 }}
             >
               {mealTypeChips.map((tag, i) => (
-                <View key={`mt-${i}`} className="bg-amber-100 rounded-full px-2 mr-1" style={{ paddingVertical: 2 }}>
-                  <Text className="text-[9px] font-semibold text-amber-700">{tag}</Text>
+                <View
+                  key={`mt-${i}`}
+                  className="bg-amber-100 rounded-full px-2 mr-1"
+                  style={{ paddingVertical: 2 }}
+                >
+                  <Text className="text-[9px] font-semibold text-amber-700">
+                    {tag}
+                  </Text>
                 </View>
               ))}
               {dietaryChips.map((tag, i) => (
-                <View key={`dt-${i}`} className="bg-emerald-50 rounded-full px-2 mr-1" style={{ paddingVertical: 2 }}>
-                  <Text className="text-[9px] font-semibold text-emerald-700">{tag}</Text>
+                <View
+                  key={`dt-${i}`}
+                  className="bg-emerald-50 rounded-full px-2 mr-1"
+                  style={{ paddingVertical: 2 }}
+                >
+                  <Text className="text-[9px] font-semibold text-emerald-700">
+                    {tag}
+                  </Text>
                 </View>
               ))}
             </ScrollView>
@@ -663,7 +700,9 @@ const MealPlanScreen = () => {
     );
   };
 
-  const buildMealGroups = (day: MealPlanDay): { type: string; recipes: Recipe[] }[] => {
+  const buildMealGroups = (
+    day: MealPlanDay,
+  ): { type: string; recipes: Recipe[] }[] => {
     const groups: { type: string; recipes: Recipe[] }[] = [];
     const add = (type: string, recipes: Recipe[] | undefined) => {
       const valid = (recipes ?? []).filter(Boolean);
@@ -721,9 +760,12 @@ const MealPlanScreen = () => {
         {!isDayCollapsed && (
           <View className="mt-2">
             {groups.map((group) => {
-              const isCollapsed = collapsedMealTypes[`${dayKey}-${group.type}`] ?? false;
+              const isCollapsed =
+                collapsedMealTypes[`${dayKey}-${group.type}`] ?? false;
               const toggle = () => {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                LayoutAnimation.configureNext(
+                  LayoutAnimation.Presets.easeInEaseOut,
+                );
                 setCollapsedMealTypes((prev) => ({
                   ...prev,
                   [`${dayKey}-${group.type}`]: !prev[`${dayKey}-${group.type}`],
@@ -731,12 +773,18 @@ const MealPlanScreen = () => {
               };
               return (
                 <View key={group.type} className="mb-2">
-                  {renderMealTypeHeader(group.type, group.recipes.length, isCollapsed, toggle)}
-                  {!isCollapsed && group.recipes.map((recipe, i) => (
-                    <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
-                      {renderMealCard(group.type, recipe, i === 0)}
-                    </React.Fragment>
-                  ))}
+                  {renderMealTypeHeader(
+                    group.type,
+                    group.recipes.length,
+                    isCollapsed,
+                    toggle,
+                  )}
+                  {!isCollapsed &&
+                    group.recipes.map((recipe, i) => (
+                      <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
+                        {renderMealCard(group.type, recipe, i === 0)}
+                      </React.Fragment>
+                    ))}
                 </View>
               );
             })}
@@ -808,11 +856,12 @@ const MealPlanScreen = () => {
                 isCollapsed,
                 () => toggleMealType(group.type),
               )}
-              {!isCollapsed && group.recipes.map((recipe, i) => (
-                <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
-                  {renderMealCard(group.type, recipe, i === 0)}
-                </React.Fragment>
-              ))}
+              {!isCollapsed &&
+                group.recipes.map((recipe, i) => (
+                  <React.Fragment key={recipe.id ?? `${group.type}-${i}`}>
+                    {renderMealCard(group.type, recipe, i === 0)}
+                  </React.Fragment>
+                ))}
             </View>
           );
         })}
@@ -1758,6 +1807,23 @@ const MealPlanScreen = () => {
           </View>
         )}
       </View>
+
+      <Animated.View style={{ height: calendarAnim, overflow: "hidden" }}>
+        <View
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            if (h > 0 && calendarNaturalHeight.current === 0) {
+              calendarNaturalHeight.current = h;
+            }
+          }}
+        >
+          <WeekCalendar
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
+            markedDates={markedDates}
+          />
+        </View>
+      </Animated.View>
     </Modal>
   );
 
