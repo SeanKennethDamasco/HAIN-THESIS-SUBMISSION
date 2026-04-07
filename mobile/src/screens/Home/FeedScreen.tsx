@@ -219,7 +219,8 @@ const FeedScreen = () => {
     searchTimeout.current = setTimeout(async () => {
       try {
         const results = await feedApi.searchUsers(query);
-        setSearchResults(results);
+        const seen = new Set<string>();
+        setSearchResults(results.filter((u) => seen.has(u.id) ? false : (seen.add(u.id), true)));
       } catch (error) {
         console.error("Search error:", error);
         setSearchResults([]);
@@ -561,14 +562,19 @@ const FeedScreen = () => {
 
   const renderStoryUser = ({ item }: { item: FeedUser }) => (
     <TouchableOpacity className="items-center mx-2" activeOpacity={0.7}>
-      <View className="w-16 h-16 rounded-full border-2 border-primary-500 p-0.5">
-        <View className="w-full h-full rounded-full bg-gray-200 items-center justify-center overflow-hidden">
-          {item.avatar ? (
-            <Image source={{ uri: item.avatar }} className="w-full h-full" />
-          ) : (
-            <Ionicons name="person" size={28} color="#9ca3af" />
-          )}
+      <View className="relative">
+        <View className="w-16 h-16 rounded-full border-2 border-primary-500 p-0.5">
+          <View className="w-full h-full rounded-full bg-gray-200 items-center justify-center overflow-hidden">
+            {item.avatar ? (
+              <Image source={{ uri: item.avatar }} className="w-full h-full" />
+            ) : (
+              <Ionicons name="person" size={28} color="#9ca3af" />
+            )}
+          </View>
         </View>
+        {item.isOnline && (
+          <View className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-green-500 border-2 border-white" />
+        )}
       </View>
       <Text
         className="text-xs text-gray-700 mt-1 text-center"

@@ -70,12 +70,16 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     set({ isLoadingMore: true });
     try {
       const newPosts = await feedApi.getFeed(PAGE_SIZE, offset);
-      set((state) => ({
-        posts: [...state.posts, ...newPosts],
-        offset: state.offset + newPosts.length,
-        hasMore: newPosts.length === PAGE_SIZE,
-        isLoadingMore: false,
-      }));
+      set((state) => {
+        const existingIds = new Set(state.posts.map((p) => p.id));
+        const uniqueNew = newPosts.filter((p) => !existingIds.has(p.id));
+        return {
+          posts: [...state.posts, ...uniqueNew],
+          offset: state.offset + newPosts.length,
+          hasMore: newPosts.length === PAGE_SIZE,
+          isLoadingMore: false,
+        };
+      });
     } catch {
       set({ isLoadingMore: false });
     }

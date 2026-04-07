@@ -7,6 +7,7 @@ export interface FeedUser {
   isVerified: boolean;
   isFollowing: boolean;
   followStatus: "none" | "pending" | "accepted";
+  isOnline?: boolean;
 }
 
 export interface Ingredient {

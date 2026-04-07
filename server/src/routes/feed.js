@@ -703,7 +703,8 @@ router.get("/users/following", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
-        TRUE as is_following
+        TRUE as is_following,
+        (u.last_login_at > now() - interval '30 minutes') as is_online
       FROM users u
       JOIN user_followers uf ON uf.following_id = u.user_id
       WHERE uf.follower_id = $1
@@ -722,6 +723,7 @@ router.get("/users/following", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isFollowing: true,
+      isOnline: row.is_online === true,
     }));
 
     return res.json(users);
@@ -748,7 +750,8 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
-        FALSE as is_following
+        FALSE as is_following,
+        (u.last_login_at > now() - interval '30 minutes') as is_online
       FROM users u
       WHERE u.user_id != $1
         AND u.is_active = TRUE
@@ -767,6 +770,7 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
       isVerified: row.is_verified,
       isFollowing: false,
       followStatus: 'none',
+      isOnline: row.is_online === true,
     }));
 
     return res.json(users);
