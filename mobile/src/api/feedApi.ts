@@ -207,6 +207,31 @@ export const feedApi = {
     return response.data;
   },
 
+  getUserProfile: async (
+    userId: string
+  ): Promise<{ id: string; name: string; bio?: string; avatar?: string }> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/profile`);
+    return response.data;
+  },
+
+  getUserStats: async (
+    userId: string
+  ): Promise<{
+    followersCount: number;
+    followingCount: number;
+    postsCount: number;
+    isFollowing: boolean;
+    followStatus: "none" | "pending" | "accepted";
+  }> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/stats`);
+    return response.data;
+  },
+
+  getUserPosts: async (userId: string): Promise<FeedPost[]> => {
+    const response = await ApiClient.get<FeedPost[]>(`/feed/users/${userId}/posts`);
+    return response.data;
+  },
+
   reportPost: async (postId: string, reason: ReportReason): Promise<void> => {
     await ApiClient.post(`/feed/posts/${postId}/report`, { reason });
   },

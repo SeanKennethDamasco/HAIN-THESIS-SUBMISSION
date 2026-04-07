@@ -410,25 +410,32 @@ const FeedScreen = () => {
     // ── Shared: User Header ──────────────────────────────────────────────
     const UserHeader = (
       <View className="flex-row items-center px-4 pt-5 pb-3">
-        <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
-          {item.user.avatar ? (
-            <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
-          ) : (
-            <Ionicons name="person" size={20} color="#9ca3af" />
-          )}
-        </View>
-
-        <View className="flex-1 ml-3 justify-center">
-          <View className="flex-row items-center">
-            <Text className="text-sm font-semibold text-primary-800">
-              {item.user.name}
-            </Text>
-            {item.user.isVerified && (
-              <View className="ml-1 w-4 h-4 rounded-full bg-primary-600 items-center justify-center">
-                <Ionicons name="checkmark" size={9} color="white" />
-              </View>
+        <TouchableOpacity
+          className="flex-row items-center flex-1"
+          activeOpacity={0.7}
+          onPress={() => {
+            if (isOwnPost(item.user.id)) {
+              // Own profile → switch to ProfileTab
+              navigation.navigate("ProfileTab" as never);
+            } else {
+              navigation.navigate("UserProfile" as never, { userId: item.user.id } as never);
+            }
+          }}
+        >
+          <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
+            {item.user.avatar ? (
+              <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
+            ) : (
+              <Ionicons name="person" size={20} color="#9ca3af" />
             )}
           </View>
+
+          <View className="ml-3 justify-center flex-1">
+            <View className="flex-row items-center">
+              <Text className="text-sm font-semibold text-primary-800">
+                {item.user.name}
+              </Text>
+            </View>
           <View className="flex-row items-center mt-0.5">
             <Text className="text-xs text-gray-400">
               {formatTimeAgo(item.createdAt)}
@@ -453,7 +460,8 @@ const FeedScreen = () => {
               </>
             )}
           </View>
-        </View>
+          </View>
+        </TouchableOpacity>
 
         {!isOwn && item.user.followStatus !== "accepted" && (
           <TouchableOpacity
