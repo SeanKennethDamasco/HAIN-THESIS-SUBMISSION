@@ -395,9 +395,9 @@ function buildMealPlanResponse(group, items) {
     if (!dayMap[dateKey]) {
       dayMap[dateKey] = {
         date: dateKey,
-        breakfast: null,
-        lunch: null,
-        dinner: null,
+        breakfast: [],
+        lunch: [],
+        dinner: [],
         customMeals: [],
       };
     }
@@ -407,23 +407,28 @@ function buildMealPlanResponse(group, items) {
           id: item.recipe_id,
           title: item.title,
           food_image: item.food_image || null,
-          prepTime: item.prep_time || 0,
-          cookTime: item.cook_time || 0,
+          cooking_time: item.cooking_time || null,
           servings: item.servings,
           cuisine: item.cuisine || null,
           region: item.region || null,
           ingredients: item.ingredients || [],
           instructions: item.instructions || [],
+          meal_type: item.recipe_meal_type || [],
+          dietary_tags: item.dietary_tags || [],
+          food_category: item.food_category || [],
+          course_type: item.course_type || [],
         }
       : null;
 
+    if (!recipe) continue;
+
     const label = (item.meal_type || "").toLowerCase();
     if (label === "breakfast") {
-      dayMap[dateKey].breakfast = recipe;
+      dayMap[dateKey].breakfast.push(recipe);
     } else if (label === "lunch") {
-      dayMap[dateKey].lunch = recipe;
+      dayMap[dateKey].lunch.push(recipe);
     } else if (label === "dinner") {
-      dayMap[dateKey].dinner = recipe;
+      dayMap[dateKey].dinner.push(recipe);
     } else {
       dayMap[dateKey].customMeals.push({ label: item.meal_type, recipe });
     }
@@ -460,8 +465,11 @@ router.get("/plan", async (req, res) => {
     const group = groupResult.rows[0];
 
     const itemsResult = await query(
-      `SELECT mpi.*, r.title, r.food_image, r.cooking_time, r.servings AS recipe_servings,
-              r.cuisine, r.region, r.ingredients, r.instructions
+      `SELECT mpi.*,
+              r.title, r.food_image, r.cooking_time,
+              r.cuisine, r.region, r.ingredients, r.instructions,
+              r.meal_type AS recipe_meal_type,
+              r.dietary_tags, r.food_category, r.course_type
        FROM meal_plan_items mpi
        LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
        WHERE mpi.group_id = $1
