@@ -8,9 +8,9 @@ export interface CustomMeal {
 
 export interface MealPlanDay {
   date: string;
-  breakfast?: Recipe;
-  lunch?: Recipe;
-  dinner?: Recipe;
+  breakfast?: Recipe[];
+  lunch?: Recipe[];
+  dinner?: Recipe[];
   snacks?: Recipe[];
   customMeals?: CustomMeal[];
 }
