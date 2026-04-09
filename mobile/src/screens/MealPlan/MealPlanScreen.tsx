@@ -1729,154 +1729,186 @@ const MealPlanScreen = () => {
                           </TouchableOpacity>
                         </View>
 
-                        {/* Recipe slots */}
-                        {group.entries.map(({ slot, idx }, posInGroup) => (
-                          <View
-                            key={`${dateKey}-${group.label}-${idx}`}
-                            className="px-4 pb-3"
-                          >
-                            {slot.recipe ? (
-                              <View className="flex-row items-center bg-gray-50 rounded-2xl p-3">
-                                <View className="w-14 h-14 rounded-xl overflow-hidden bg-gray-200 mr-3">
-                                  {slot.recipeImage ? (
-                                    <Image
-                                      source={{ uri: slot.recipeImage }}
-                                      className="w-full h-full"
-                                      resizeMode="cover"
-                                    />
-                                  ) : (
-                                    <View className="w-full h-full items-center justify-center">
-                                      <Ionicons
-                                        name="restaurant-outline"
-                                        size={22}
-                                        color="#d1d5db"
-                                      />
-                                    </View>
-                                  )}
-                                </View>
-                                <View className="flex-1">
-                                  <Text
-                                    className="text-sm font-semibold text-gray-800"
-                                    numberOfLines={1}
+                        {/* Recipe slots — filled first, then one empty at bottom */}
+                        {(() => {
+                          const filledEntries = group.entries.filter(
+                            (e) => e.slot.recipe,
+                          );
+                          const emptyEntry = group.entries.find(
+                            (e) => !e.slot.recipe,
+                          );
+                          return (
+                            <>
+                              {filledEntries.map(
+                                ({ slot, idx }, posInFilled) => (
+                                  <View
+                                    key={`${dateKey}-${group.label}-${idx}`}
+                                    className="px-4 pb-3"
                                   >
-                                    {slot.recipe}
-                                  </Text>
-                                  <View className="flex-row items-center mt-1">
-                                    <Ionicons
-                                      name="time-outline"
-                                      size={12}
-                                      color="#9ca3af"
-                                    />
-                                    <Text className="text-xs text-gray-400 ml-1">
-                                      {slot.recipeTime || 30} mins
-                                    </Text>
+                                    <View className="flex-row items-center bg-gray-50 rounded-2xl p-3">
+                                      <View className="w-14 h-14 rounded-xl overflow-hidden bg-gray-200 mr-3">
+                                        {slot.recipeImage ? (
+                                          <Image
+                                            source={{ uri: slot.recipeImage }}
+                                            className="w-full h-full"
+                                            resizeMode="cover"
+                                          />
+                                        ) : (
+                                          <View className="w-full h-full items-center justify-center">
+                                            <Ionicons
+                                              name="restaurant-outline"
+                                              size={22}
+                                              color="#d1d5db"
+                                            />
+                                          </View>
+                                        )}
+                                      </View>
+                                      <View className="flex-1">
+                                        <Text
+                                          className="text-sm font-semibold text-gray-800"
+                                          numberOfLines={1}
+                                        >
+                                          {slot.recipe}
+                                        </Text>
+                                        <View className="flex-row items-center mt-1">
+                                          <Ionicons
+                                            name="time-outline"
+                                            size={12}
+                                            color="#9ca3af"
+                                          />
+                                          <Text className="text-xs text-gray-400 ml-1">
+                                            {slot.recipeTime || 30} mins
+                                          </Text>
+                                        </View>
+                                      </View>
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          clearOrRemoveSlot(dateKey, idx)
+                                        }
+                                        hitSlop={{
+                                          top: 8,
+                                          bottom: 8,
+                                          left: 8,
+                                          right: 8,
+                                        }}
+                                      >
+                                        <Ionicons
+                                          name="close-circle"
+                                          size={20}
+                                          color="#d1d5db"
+                                        />
+                                      </TouchableOpacity>
+                                      {filledEntries.length > 1 && (
+                                        <View
+                                          className="ml-2"
+                                          style={{ gap: 2 }}
+                                        >
+                                          <TouchableOpacity
+                                            onPress={() =>
+                                              moveSlotInGroup(
+                                                dateKey,
+                                                idx,
+                                                "up",
+                                              )
+                                            }
+                                            disabled={posInFilled === 0}
+                                            hitSlop={{
+                                              top: 6,
+                                              bottom: 6,
+                                              left: 6,
+                                              right: 6,
+                                            }}
+                                          >
+                                            <Ionicons
+                                              name="chevron-up"
+                                              size={16}
+                                              color={
+                                                posInFilled === 0
+                                                  ? "#e5e7eb"
+                                                  : "#9ca3af"
+                                              }
+                                            />
+                                          </TouchableOpacity>
+                                          <TouchableOpacity
+                                            onPress={() =>
+                                              moveSlotInGroup(
+                                                dateKey,
+                                                idx,
+                                                "down",
+                                              )
+                                            }
+                                            disabled={
+                                              posInFilled ===
+                                              filledEntries.length - 1
+                                            }
+                                            hitSlop={{
+                                              top: 6,
+                                              bottom: 6,
+                                              left: 6,
+                                              right: 6,
+                                            }}
+                                          >
+                                            <Ionicons
+                                              name="chevron-down"
+                                              size={16}
+                                              color={
+                                                posInFilled ===
+                                                filledEntries.length - 1
+                                                  ? "#e5e7eb"
+                                                  : "#9ca3af"
+                                              }
+                                            />
+                                          </TouchableOpacity>
+                                        </View>
+                                      )}
+                                    </View>
                                   </View>
-                                </View>
+                                ),
+                              )}
+
+                              {/* Tap to add dish — always at bottom */}
+                              <View className="px-4 pb-3">
                                 <TouchableOpacity
-                                  onPress={() =>
-                                    clearOrRemoveSlot(dateKey, idx)
-                                  }
-                                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                  className="flex-row items-center bg-gray-50 rounded-2xl px-3 py-3"
+                                  onPress={() => {
+                                    if (emptyEntry) {
+                                      openMealSelection(
+                                        dateKey,
+                                        emptyEntry.idx,
+                                      );
+                                    } else {
+                                      const newIdx = slots.length;
+                                      setMealAssignments((prev) => ({
+                                        ...prev,
+                                        [dateKey]: [
+                                          ...prev[dateKey],
+                                          {
+                                            label: group.label,
+                                            isDefault: false,
+                                            recipe: null,
+                                            recipeId: null,
+                                            recipeImage: null,
+                                            recipeTime: null,
+                                          },
+                                        ],
+                                      }));
+                                      openMealSelection(dateKey, newIdx);
+                                    }
+                                  }}
                                 >
                                   <Ionicons
-                                    name="close-circle"
-                                    size={20}
-                                    color="#d1d5db"
+                                    name="add-circle-outline"
+                                    size={18}
+                                    color="#9ca3af"
                                   />
+                                  <Text className="flex-1 ml-2 text-sm text-gray-400">
+                                    Tap to add dish
+                                  </Text>
                                 </TouchableOpacity>
-                                {group.entries.length > 1 && (
-                                  <View className="ml-2" style={{ gap: 2 }}>
-                                    <TouchableOpacity
-                                      onPress={() =>
-                                        moveSlotInGroup(dateKey, idx, "up")
-                                      }
-                                      disabled={posInGroup === 0}
-                                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                                    >
-                                      <Ionicons
-                                        name="chevron-up"
-                                        size={16}
-                                        color={
-                                          posInGroup === 0 ? "#e5e7eb" : "#9ca3af"
-                                        }
-                                      />
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                      onPress={() =>
-                                        moveSlotInGroup(dateKey, idx, "down")
-                                      }
-                                      disabled={
-                                        posInGroup === group.entries.length - 1
-                                      }
-                                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                                    >
-                                      <Ionicons
-                                        name="chevron-down"
-                                        size={16}
-                                        color={
-                                          posInGroup === group.entries.length - 1
-                                            ? "#e5e7eb"
-                                            : "#9ca3af"
-                                        }
-                                      />
-                                    </TouchableOpacity>
-                                  </View>
-                                )}
                               </View>
-                            ) : (
-                              <TouchableOpacity
-                                className="flex-row items-center bg-gray-50 rounded-2xl px-3 py-3"
-                                onPress={() => openMealSelection(dateKey, idx)}
-                              >
-                                <Ionicons
-                                  name="add-circle-outline"
-                                  size={18}
-                                  color="#9ca3af"
-                                />
-                                <Text className="flex-1 ml-2 text-sm text-gray-400">
-                                  Tap to add dish
-                                </Text>
-                              </TouchableOpacity>
-                            )}
-                          </View>
-                        ))}
-
-                        {/* Add another dish */}
-                        <TouchableOpacity
-                          className="flex-row items-center px-4 pb-3"
-                          onPress={() => {
-                            const emptyEntry = group.entries.find(
-                              (e) => !e.slot.recipe,
-                            );
-                            if (emptyEntry) {
-                              openMealSelection(dateKey, emptyEntry.idx);
-                            } else {
-                              const newIdx = slots.length;
-                              setMealAssignments((prev) => ({
-                                ...prev,
-                                [dateKey]: [
-                                  ...prev[dateKey],
-                                  {
-                                    label: group.label,
-                                    isDefault: false,
-                                    recipe: null,
-                                    recipeId: null,
-                                    recipeImage: null,
-                                    recipeTime: null,
-                                  },
-                                ],
-                              }));
-                              openMealSelection(dateKey, newIdx);
-                            }
-                          }}
-                        >
-                          <View className="w-5 h-5 rounded-full bg-gray-100 items-center justify-center mr-2">
-                            <Ionicons name="add" size={12} color="#9ca3af" />
-                          </View>
-                          <Text className="text-xs text-gray-400">
-                            Add another dish
-                          </Text>
-                        </TouchableOpacity>
+                            </>
+                          );
+                        })()}
                       </View>
                     );
                   })}
