@@ -17,6 +17,8 @@ import {
   Animated,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { FeedStackParamList } from "../../navigation/types";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFeedStore } from "../../store/feedStore";
@@ -27,8 +29,10 @@ import {
   FeedUser,
   PostComment,
   ReportReason,
+  SearchResults,
   feedApi,
 } from "../../api/feedApi";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const FeedScreen = () => {
   const {
@@ -53,9 +57,10 @@ const FeedScreen = () => {
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<FeedUser[]>([]);
+  const [searchData, setSearchData] = useState<SearchResults | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   // Comments modal state
   const [showComments, setShowComments] = useState(false);
@@ -65,7 +70,7 @@ const FeedScreen = () => {
   const [loadingComments, setLoadingComments] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
 
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<FeedStackParamList>>();
 
   // Notifications state
   const [unreadCount, setUnreadCount] = useState(0);
@@ -101,7 +106,7 @@ const FeedScreen = () => {
     { key: "other", label: "Other" },
   ];
 
-  const searchTimeout = useRef<NodeJS.Timeout | null>(null);
+  const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstRender = useRef(true);
 
   const loadData = useCallback(async () => {
@@ -146,10 +151,21 @@ const FeedScreen = () => {
     } catch {}
   }, [showToast]);
 
+  // ── Recent searches persistence ────────────────────────────────────────
+  const RECENT_KEY = "hain_recent_searches";
+
+  const loadRecentSearches = useCallback(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(RECENT_KEY);
+      if (raw) setRecentSearches(JSON.parse(raw));
+    } catch {}
+  }, []);
+
   useEffect(() => {
     loadData();
     fetchUnreadCount();
-  }, [loadData, fetchUnreadCount]);
+    loadRecentSearches();
+  }, [loadData, fetchUnreadCount, loadRecentSearches]);
 
   // Listen for FAB trigger — navigate to CreatePost screen
   useEffect(() => {
@@ -167,6 +183,24 @@ const FeedScreen = () => {
     await Promise.all([fetchFeed(true), fetchFollowingUsers()]);
   }, [fetchFeed, fetchFollowingUsers]);
 
+  const saveRecentSearch = useCallback(async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setRecentSearches((prev) => {
+      const next = [trimmed, ...prev.filter((s) => s !== trimmed)].slice(0, 5);
+      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const removeRecentSearch = useCallback(async (q: string) => {
+    setRecentSearches((prev) => {
+      const next = prev.filter((s) => s !== q);
+      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
   // Search with debounce
   const handleSearch = useCallback((query: string) => {
     setSearchQuery(query);
@@ -176,20 +210,21 @@ const FeedScreen = () => {
     }
 
     if (query.trim().length < 2) {
-      setSearchResults([]);
+      setSearchData(null);
+      setIsSearching(false);
       return;
     }
 
     setIsSearching(true);
-    setShowSearchResults(true);
 
     searchTimeout.current = setTimeout(async () => {
       try {
-        const results = await feedApi.searchUsers(query);
-        setSearchResults(results);
+        const results = await feedApi.search(query);
+        setSearchData(results);
+        saveRecentSearch(query);
       } catch (error) {
         console.error("Search error:", error);
-        setSearchResults([]);
+        setSearchData(null);
       } finally {
         setIsSearching(false);
       }
@@ -198,11 +233,15 @@ const FeedScreen = () => {
 
   const handleFollowFromSearch = async (userId: string) => {
     await toggleFollow(userId);
-    setSearchResults((prev) =>
-      prev.map((u) =>
-        u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u,
-      ),
-    );
+    setSearchData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === userId ? { ...u, isFollowing: !u.isFollowing } : u,
+        ),
+      };
+    });
   };
 
   // Comments functions
@@ -416,9 +455,9 @@ const FeedScreen = () => {
           onPress={() => {
             if (isOwnPost(item.user.id)) {
               // Own profile → switch to ProfileTab
-              navigation.navigate("ProfileTab" as never);
+              (navigation as any).navigate("ProfileTab");
             } else {
-              navigation.navigate("UserProfile" as never, { userId: item.user.id } as never);
+              navigation.navigate("UserProfile", { userId: item.user.id });
             }
           }}
         >
@@ -906,7 +945,7 @@ const FeedScreen = () => {
         <View className="flex-row items-center bg-gray-100 rounded-2xl px-4 py-3">
           <Ionicons name="search-outline" size={16} color="#9ca3af" />
           <Text className="flex-1 ml-2.5 text-sm text-gray-400">
-            Search accounts...
+            Search people and recipes...
           </Text>
         </View>
       </TouchableOpacity>
@@ -925,7 +964,7 @@ const FeedScreen = () => {
               onPress={() => {
                 setShowSearchResults(false);
                 setSearchQuery("");
-                setSearchResults([]);
+                setSearchData(null);
                 Keyboard.dismiss();
               }}
               className="p-2 -ml-2"
@@ -944,7 +983,7 @@ const FeedScreen = () => {
                 returnKeyType="search"
               />
               {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setSearchQuery("")}>
+                <TouchableOpacity onPress={() => { setSearchQuery(""); setSearchData(null); }}>
                   <Ionicons name="close-circle" size={20} color="#9ca3af" />
                 </TouchableOpacity>
               )}
@@ -955,40 +994,106 @@ const FeedScreen = () => {
               <View className="items-center justify-center py-12">
                 <ActivityIndicator size="large" color="#194132" />
               </View>
-            ) : searchResults.length > 0 ? (
-              <FlatList
-                data={searchResults}
-                renderItem={renderSearchResult}
-                keyExtractor={(item) => item.id}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingVertical: 8 }}
-                ItemSeparatorComponent={() => (
-                  <View className="h-px bg-gray-50 mx-4" />
+            ) : searchData && (searchData.users.length > 0 || searchData.posts.length > 0) ? (
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 8 }}>
+                {/* People section */}
+                {searchData.users.length > 0 && (
+                  <>
+                    <Text className="px-4 py-2 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                      People
+                    </Text>
+                    {searchData.users.map((item) => (
+                      <React.Fragment key={item.id}>
+                        {renderSearchResult({ item })}
+                        <View className="h-px bg-gray-50 mx-4" />
+                      </React.Fragment>
+                    ))}
+                  </>
                 )}
-              />
+                {/* Posts section */}
+                {searchData.posts.length > 0 && (
+                  <>
+                    <Text className="px-4 py-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mt-2">
+                      Posts
+                    </Text>
+                    {searchData.posts.map((item) => (
+                      <TouchableOpacity
+                        key={item.id}
+                        className="flex-row items-center px-4 py-3"
+                        activeOpacity={0.7}
+                        onPress={() => {
+                          setShowSearchResults(false);
+                          setSearchData(null);
+                          setSearchQuery("");
+                        }}
+                      >
+                        <View className="w-14 h-14 rounded-xl bg-gray-100 items-center justify-center overflow-hidden">
+                          {item.image ? (
+                            <Image source={{ uri: item.image }} className="w-full h-full" resizeMode="cover" />
+                          ) : (
+                            <Ionicons name="image-outline" size={28} color="#9ca3af" />
+                          )}
+                        </View>
+                        <View className="flex-1 ml-4">
+                          <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
+                            {item.title}
+                          </Text>
+                          <Text className="text-sm text-gray-400 mt-0.5" numberOfLines={1}>
+                            {item.user.name}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
+              </ScrollView>
             ) : searchQuery.length >= 2 ? (
               <View className="items-center justify-center py-16">
                 <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
-                  <Ionicons name="person-outline" size={40} color="#d1d5db" />
+                  <Ionicons name="search-outline" size={40} color="#d1d5db" />
                 </View>
                 <Text className="text-lg font-semibold text-gray-800">
                   No results found
                 </Text>
                 <Text className="text-sm text-gray-400 mt-1">
-                  Try searching for a different name
+                  Try a different search term
                 </Text>
               </View>
             ) : (
-              <View className="items-center justify-center py-16">
-                <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
-                  <Ionicons name="search" size={36} color="#d1d5db" />
-                </View>
-                <Text className="text-lg font-semibold text-gray-800">
-                  Search for people
-                </Text>
-                <Text className="text-sm text-gray-400 mt-1">
-                  Find friends and family to follow
-                </Text>
+              <View className="px-4 pt-4">
+                {recentSearches.length > 0 ? (
+                  <>
+                    <View className="flex-row justify-between items-center mb-2">
+                      <Text className="text-sm font-semibold text-gray-700">Recent</Text>
+                    </View>
+                    {recentSearches.map((s) => (
+                      <TouchableOpacity
+                        key={s}
+                        className="flex-row items-center py-3"
+                        activeOpacity={0.7}
+                        onPress={() => handleSearch(s)}
+                      >
+                        <Ionicons name="time-outline" size={18} color="#9ca3af" />
+                        <Text className="flex-1 ml-3 text-sm text-gray-700">{s}</Text>
+                        <TouchableOpacity onPress={() => removeRecentSearch(s)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                          <Ionicons name="close" size={16} color="#9ca3af" />
+                        </TouchableOpacity>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                ) : (
+                  <View className="items-center justify-center py-12">
+                    <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
+                      <Ionicons name="search" size={36} color="#d1d5db" />
+                    </View>
+                    <Text className="text-lg font-semibold text-gray-800">
+                      Search Hain
+                    </Text>
+                    <Text className="text-sm text-gray-400 mt-1">
+                      Find people and recipes
+                    </Text>
+                  </View>
+                )}
               </View>
             )}
           </View>

@@ -7,6 +7,7 @@ export interface FeedUser {
   isVerified: boolean;
   isFollowing: boolean;
   followStatus: "none" | "pending" | "accepted";
+  isOnline?: boolean;
 }
 
 export interface Ingredient {
@@ -70,6 +71,21 @@ export type ReportReason =
   | "harassment"
   | "false_info"
   | "other";
+
+export interface SearchUser extends FeedUser {
+  score: number;
+}
+
+export interface SearchPost extends FeedPost {
+  score: number;
+}
+
+export interface SearchResults {
+  users: SearchUser[];
+  posts: SearchPost[];
+  userScore: number;
+  postScore: number;
+}
 
 export const feedApi = {
   getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
@@ -178,6 +194,13 @@ export const feedApi = {
 
   getFollowingUsers: async (): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/following");
+    return response.data;
+  },
+
+  search: async (query: string): Promise<SearchResults> => {
+    const response = await ApiClient.get<SearchResults>("/feed/search", {
+      params: { q: query },
+    });
     return response.data;
   },
 
