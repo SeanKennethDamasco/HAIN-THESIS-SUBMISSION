@@ -12,55 +12,28 @@ import Svg, { Path } from "react-native-svg";
 import { useFabStore } from "../store/fabStore";
 
 const { width } = Dimensions.get("window");
-const TAB_BAR_HEIGHT = 60;
-const CURVE_DEPTH = 15;
-const FAB_SIZE = 55;
-const CORNER_RADIUS = 30;
+
+const TAB_BAR_HEIGHT = 40;
+const CURVE_DEPTH = 24;
+const FAB_SIZE = 54;
+
+type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
+
+const getIcon = (routeName: string): { icon: IoniconName; label: string } => {
+  const map: Record<string, { icon: IoniconName; label: string }> = {
+    FeedTab: { icon: "newspaper-outline", label: "Feed" },
+    RecipesTab: { icon: "restaurant-outline", label: "Pantry" },
+    MealPlanTab: { icon: "clipboard-outline", label: "Plan" },
+    ProfileTab: { icon: "person-outline", label: "Profile" },
+  };
+  return map[routeName] ?? { icon: "home-outline", label: "" };
+};
 
 const CustomTabBar = ({
   state,
   descriptors,
   navigation,
 }: BottomTabBarProps) => {
-  const getIcon = (routeName: string, focused: boolean) => {
-    const iconColor = focused ? "#CD6C37" : "#fff";
-    const size = 26;
-
-    switch (routeName) {
-      case "FeedTab":
-        return (
-          <View className=" items-center">
-            <Ionicons name="newspaper-outline" size={size} color={iconColor} />
-            <Text className={`text-[${iconColor}] text-white`}>Feed</Text>
-          </View>
-        );
-      case "RecipesTab":
-        return (
-          <View className=" items-center">
-            <Ionicons name="restaurant-outline" size={size} color={iconColor} />
-            <Text className={`text-[${iconColor}] text-white`}>Pantry</Text>
-          </View>
-        );
-      case "MealPlanTab":
-        return (
-          <View className=" items-center">
-            <Ionicons name="clipboard-outline" size={size} color={iconColor} />
-            <Text className={`text-[${iconColor}] text-white`}>Plan</Text>
-          </View>
-        );
-      case "ProfileTab":
-        return (
-          <View className=" items-center">
-            <Ionicons name="person-outline" size={size} color={iconColor} />
-            <Text className={`text-[${iconColor}] text-white`}>Profile</Text>
-          </View>
-        );
-      default:
-        return <Ionicons name="home-outline" size={size} color={iconColor} />;
-    }
-  };
-
-  // Filter out the center "Add" tab from rendering in the tab bar
   const activeRoute = state.routes[state.index];
   const isProfileSubScreen =
     activeRoute?.name === "ProfileTab" &&
@@ -69,29 +42,62 @@ const CustomTabBar = ({
 
   if (isProfileSubScreen) return null;
 
-  const tabRoutes = state.routes.filter((route) => route.name !== "AddTab");
+  const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 
-  // Shallow, wide curve path with rounded corners
-  const curveWidth = 100;
+  // Flat top, curve only around the FAB notch
+  const curveWidth = 110;
   const startX = (width - curveWidth) / 2;
   const endX = (width + curveWidth) / 2;
 
   const path = `
-    M0,${CORNER_RADIUS}
-    Q0,0 ${CORNER_RADIUS},0
+    M0,0
     L${startX},0
-    Q${startX + 10},0 ${startX + 20},${CURVE_DEPTH}
-    Q${width / 2},${CURVE_DEPTH + 50} ${endX - 20},${CURVE_DEPTH}
-    Q${endX - 10},0 ${endX},0
-    L${width - CORNER_RADIUS},0
-    Q${width},0 ${width},${CORNER_RADIUS}
+    Q${startX + 12},0 ${startX + 22},${CURVE_DEPTH}
+    Q${width / 2},${CURVE_DEPTH + 44} ${endX - 22},${CURVE_DEPTH}
+    Q${endX - 12},0 ${endX},0
+    L${width},0
     L${width},${TAB_BAR_HEIGHT + CURVE_DEPTH + 40}
     L0,${TAB_BAR_HEIGHT + CURVE_DEPTH + 40}
     Z
   `;
 
-  const bottomPadding = Platform.OS === "ios" ? 25 : 15;
+  const bottomPadding = Platform.OS === "ios" ? 24 : 12;
   const totalHeight = TAB_BAR_HEIGHT + CURVE_DEPTH + bottomPadding;
+
+  const renderTab = (route: (typeof tabRoutes)[0]) => {
+    const focused =
+      state.index === state.routes.findIndex((r) => r.name === route.name);
+    const { icon, label } = getIcon(route.name);
+    const color = focused ? "#CD6C37" : "#fff";
+
+    return (
+      <TouchableOpacity
+        key={route.key}
+        onPress={() => navigation.navigate(route.name)}
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingTop: CURVE_DEPTH + 6,
+          paddingBottom: bottomPadding,
+        }}
+        activeOpacity={0.7}
+      >
+        <Ionicons name={icon} size={26} color={color} />
+        <Text
+          style={{
+            color,
+            fontSize: 10,
+            fontWeight: focused ? "700" : "500",
+            marginTop: 2,
+            marginBottom: 6,
+          }}
+        >
+          {label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View
@@ -103,7 +109,7 @@ const CustomTabBar = ({
         height: totalHeight,
       }}
     >
-      {/* Curved Background */}
+      {/* Background with FAB notch curve */}
       <Svg
         width={width}
         height={totalHeight}
@@ -112,65 +118,29 @@ const CustomTabBar = ({
         <Path d={path} fill="#194132" />
       </Svg>
 
-      {/* Tab Icons */}
+      {/* Tab icons row */}
       <View
         style={{
           position: "absolute",
           left: 0,
           right: 0,
-          top: CURVE_DEPTH + 8,
-          height: TAB_BAR_HEIGHT - 10,
+          top: 0,
+          bottom: 0,
           flexDirection: "row",
-          justifyContent: "space-evenly",
-          alignItems: "center",
-          paddingHorizontal: 10,
+          alignItems: "stretch",
         }}
       >
-        {tabRoutes.slice(0, 2).map((route) => {
-          const focused =
-            state.index ===
-            state.routes.findIndex((r) => r.name === route.name);
-
-          return (
-            <TouchableOpacity
-              key={route.key}
-              onPress={() => navigation.navigate(route.name)}
-              style={{
-                alignItems: "center",
-                justifyContent: "center",
-                padding: 12,
-              }}
-            >
-              {getIcon(route.name, focused)}
-            </TouchableOpacity>
-          );
-        })}
+        {/* Left two tabs */}
+        {tabRoutes.slice(0, 2).map(renderTab)}
 
         {/* Spacer for FAB */}
-        <View style={{ width: FAB_SIZE }} />
+        <View style={{ width: FAB_SIZE + 16 }} />
 
-        {tabRoutes.slice(2).map((route) => {
-          const focused =
-            state.index ===
-            state.routes.findIndex((r) => r.name === route.name);
-
-          return (
-            <TouchableOpacity
-              key={route.key}
-              onPress={() => navigation.navigate(route.name)}
-              style={{
-                alignItems: "center",
-                justifyContent: "center",
-                padding: 12,
-              }}
-            >
-              {getIcon(route.name, focused)}
-            </TouchableOpacity>
-          );
-        })}
+        {/* Right two tabs */}
+        {tabRoutes.slice(2).map(renderTab)}
       </View>
 
-      {/* Center FAB - positioned above the curve */}
+      {/* Center FAB */}
       <TouchableOpacity
         style={{
           position: "absolute",
@@ -179,7 +149,7 @@ const CustomTabBar = ({
           borderRadius: FAB_SIZE / 2,
           backgroundColor: "#CD6C37",
           left: width / 2 - FAB_SIZE / 2,
-          top: -30,
+          top: -FAB_SIZE / 2 + 6,
           justifyContent: "center",
           alignItems: "center",
           shadowColor: "#000",
@@ -188,9 +158,14 @@ const CustomTabBar = ({
           shadowRadius: 6,
           elevation: 8,
         }}
+        activeOpacity={0.85}
         onPress={() => {
           const activeRouteName = state.routes[state.index]?.name;
-          if (activeRouteName === "RecipesTab" || activeRouteName === "FeedTab" || activeRouteName === "MealPlanTab") {
+          if (
+            activeRouteName === "RecipesTab" ||
+            activeRouteName === "FeedTab" ||
+            activeRouteName === "MealPlanTab"
+          ) {
             useFabStore.getState().fire(activeRouteName);
           } else {
             navigation.navigate("AddTab");

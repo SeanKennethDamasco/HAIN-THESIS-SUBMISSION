@@ -1,4 +1,10 @@
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import React, {
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+} from "react";
 import {
   View,
   Text,
@@ -21,6 +27,14 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, NavigationProp } from "@react-navigation/native";
 import { RootStackParamList } from "../../navigation/types";
+import ReAnimated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  interpolate,
+  runOnJS,
+} from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
 import {
   format,
@@ -95,7 +109,13 @@ const MealPlanScreen = () => {
   const calendarAnim = useRef(new Animated.Value(0)).current; // modal calendar
   const calendarNaturalHeight = useRef(0);
   const headerCalendarAnim = useRef(new Animated.Value(1)).current; // header WeekCalendar
-  const headerFilterAnim = useRef(new Animated.Value(1)).current; // header tab switcher
+  // Reanimated shared values for filter section — 1 = expanded, 0 = collapsed
+  const filterProgress = useSharedValue(1);
+  // Mirrors filterVisible as a shared value so gesture worklets never read JS state
+  const filterVisibleSV = useSharedValue(1);
+  // Shopping list bar toggle
+  const [shoppingBarVisible, setShoppingBarVisible] = useState(false);
+  const shoppingBarProgress = useSharedValue(0);
   const [collapsedMealTypes, setCollapsedMealTypes] = useState<
     Record<string, boolean>
   >({});
@@ -237,15 +257,68 @@ const MealPlanScreen = () => {
     }).start();
   };
 
-  const toggleFilter = () => {
+  const toggleFilter = useCallback(() => {
     const expanding = !filterVisible;
     setFilterVisible(expanding);
-    Animated.timing(headerFilterAnim, {
-      toValue: expanding ? 1 : 0,
-      duration: 300,
-      useNativeDriver: false,
-    }).start();
-  };
+    filterVisibleSV.value = expanding ? 1 : 0;
+    filterProgress.value = withSpring(expanding ? 1 : 0, {
+      damping: 18,
+      stiffness: 180,
+      mass: 0.8,
+    });
+  }, [filterVisible]);
+
+  // Pan gesture — reads shared value only (no JS state inside worklet)
+  const filterPanGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .onUpdate((e) => {
+          filterProgress.value = Math.max(
+            0,
+            Math.min(1, filterVisibleSV.value - e.translationY / 60),
+          );
+        })
+        .onEnd((e) => {
+          const target =
+            filterVisibleSV.value === 1
+              ? e.translationY < -20
+                ? 0
+                : 1
+              : e.translationY > 20
+                ? 1
+                : 0;
+          filterVisibleSV.value = target;
+          filterProgress.value = withSpring(target, {
+            damping: 18,
+            stiffness: 180,
+            mass: 0.8,
+          });
+          runOnJS(setFilterVisible)(target === 1);
+        }),
+    [], // stable refs — shared values never change identity
+  );
+
+  const filterAnimStyle = useAnimatedStyle(() => ({
+    maxHeight: interpolate(filterProgress.value, [0, 1], [0, 80]),
+    opacity: interpolate(filterProgress.value, [0, 1], [0, 1]),
+    overflow: "hidden",
+  }));
+
+  const toggleShoppingBar = useCallback(() => {
+    const expanding = !shoppingBarVisible;
+    setShoppingBarVisible(expanding);
+    shoppingBarProgress.value = withSpring(expanding ? 1 : 0, {
+      damping: 18,
+      stiffness: 180,
+      mass: 0.8,
+    });
+  }, [shoppingBarVisible]);
+
+  const shoppingBarAnimStyle = useAnimatedStyle(() => ({
+    maxHeight: interpolate(shoppingBarProgress.value, [0, 1], [0, 64]),
+    opacity: interpolate(shoppingBarProgress.value, [0, 1], [0, 1]),
+    overflow: "hidden",
+  }));
 
   const toggleMealType = (type: string) => {
     setSelectedMealTypes((prev) =>
@@ -765,7 +838,7 @@ const MealPlanScreen = () => {
   ): { type: string; recipes: Recipe[] }[] => {
     const groups: { type: string; recipes: Recipe[] }[] = [];
     const add = (type: string, recipes: Recipe[] | undefined) => {
-      const valid = (recipes ?? []).filter(Boolean);
+      const valid = Array.isArray(recipes) ? recipes.filter(Boolean) : [];
       if (valid.length > 0) groups.push({ type, recipes: valid });
     };
     add("Breakfast", day.breakfast);
@@ -783,7 +856,8 @@ const MealPlanScreen = () => {
   const renderDayCard = (day: MealPlanDay, index: number) => {
     const date = parseISO(day.date);
     const dayName = format(date, "EEEE");
-    const dateStr = format(date, "MMM d");
+    const dateNum = format(date, "d");
+    const monthAbbr = format(date, "MMM");
     const isToday = isSameDay(date, new Date());
     const groups = buildMealGroups(day);
     const dayKey = day.date;
@@ -797,28 +871,87 @@ const MealPlanScreen = () => {
     };
 
     return (
-      <View key={index} className="mb-3">
-        {/* Day header — tappable */}
+      <View
+        key={index}
+        className="mb-5 rounded-2xl overflow-hidden bg-gray-50"
+        style={{
+          shadowColor: isToday ? "#194132" : "#000",
+          shadowOffset: { width: 0, height: isToday ? 3 : 1 },
+          shadowOpacity: isToday ? 0.18 : 0.06,
+          shadowRadius: isToday ? 8 : 6,
+          elevation: isToday ? 5 : 2,
+          borderWidth: isToday ? 1.5 : 0,
+          borderColor: isToday ? "#194132" : "transparent",
+        }}
+      >
+        {/* Day header */}
         <TouchableOpacity
-          className="flex-row items-center justify-between px-3 py-2.5 bg-primary-800 rounded-2xl"
+          className={`flex-row items-center px-4 py-3 ${
+            isToday ? "bg-[#194132]" : "bg-white"
+          }`}
+          style={{
+            borderBottomWidth: 1,
+            borderBottomColor: isToday ? "#2d6b55" : "#f3f4f6",
+          }}
           onPress={toggleDay}
-          activeOpacity={0.8}
+          activeOpacity={0.75}
         >
-          <View className="flex-row items-center">
-            <Text className="text-base font-bold text-white">
-              {isToday ? "Today" : dayName}
+          {/* Date badge */}
+          <View
+            className={`items-center justify-center rounded-xl mr-3 ${
+              isToday ? "bg-white/20" : "bg-gray-100"
+            }`}
+            style={{ width: 44, height: 44 }}
+          >
+            <Text
+              className={`text-base font-bold leading-tight ${
+                isToday ? "text-white" : "text-[#194132]"
+              }`}
+            >
+              {dateNum}
             </Text>
-            <Text className="text-xs text-primary-200 ml-2">{dateStr}</Text>
+            <Text
+              className={`text-[9px] font-semibold uppercase ${
+                isToday ? "text-green-200" : "text-gray-400"
+              }`}
+            >
+              {monthAbbr}
+            </Text>
           </View>
+
+          {/* Day name + today chip */}
+          <View className="flex-1">
+            <View className="flex-row items-center gap-2">
+              <Text
+                className={`text-base font-bold ${isToday ? "text-white" : "text-[#194132]"}`}
+              >
+                {dayName}
+              </Text>
+              {isToday && (
+                <View className="bg-white/20 rounded-full px-2 py-0.5">
+                  <Text className="text-[10px] font-bold text-white">
+                    TODAY
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text
+              className={`text-xs mt-0.5 ${isToday ? "text-green-200" : "text-gray-400"}`}
+            >
+              {groups.length} meal type{groups.length !== 1 ? "s" : ""}
+            </Text>
+          </View>
+
           <Ionicons
             name={isDayCollapsed ? "chevron-down" : "chevron-up"}
             size={18}
-            color="#fff"
+            color={isToday ? "rgba(255,255,255,0.7)" : "#9ca3af"}
           />
         </TouchableOpacity>
 
+        {/* Meal groups inside the folder */}
         {!isDayCollapsed && (
-          <View className="mt-2">
+          <View className="px-3 pt-3 pb-2">
             {groups.map((group) => {
               const isCollapsed =
                 collapsedMealTypes[`${dayKey}-${group.type}`] ?? false;
@@ -875,22 +1008,26 @@ const MealPlanScreen = () => {
     onToggle: () => void,
   ) => (
     <TouchableOpacity
-      className="flex-row items-center bg-[#eef8f5] rounded-xl px-3 py-2.5 mb-2"
+      className="flex-row items-center bg-[#eef8f5] rounded-xl px-3 mb-2"
+      style={{ minHeight: 52 }}
       onPress={onToggle}
-      activeOpacity={0.75}
+      activeOpacity={0.7}
+      hitSlop={{ top: 4, bottom: 4, left: 0, right: 0 }}
     >
-      <View className="w-8 h-8 rounded-full bg-[#194132] items-center justify-center mr-3">
-        <Ionicons name={getMealIcon(type)} size={15} color="#fff" />
+      <View className="w-9 h-9 rounded-full bg-[#194132] items-center justify-center mr-3">
+        <Ionicons name={getMealIcon(type)} size={16} color="#fff" />
       </View>
       <Text className="flex-1 text-base font-bold text-[#194132]">{type}</Text>
-      <View className="bg-[#194132] rounded-full w-5 h-5 items-center justify-center mr-2">
+      <View className="bg-[#194132] rounded-full w-5 h-5 items-center justify-center mr-2.5">
         <Text className="text-[10px] font-bold text-white">{count}</Text>
       </View>
-      <Ionicons
-        name={isCollapsed ? "chevron-down" : "chevron-up"}
-        size={16}
-        color="#194132"
-      />
+      <View className="w-7 h-7 rounded-full bg-[#d4ece5] items-center justify-center">
+        <Ionicons
+          name={isCollapsed ? "chevron-down" : "chevron-up"}
+          size={14}
+          color="#194132"
+        />
+      </View>
     </TouchableOpacity>
   );
 
@@ -936,17 +1073,6 @@ const MealPlanScreen = () => {
     return (
       <View>
         {currentMealPlan.days.map((day, index) => renderDayCard(day, index))}
-        <TouchableOpacity
-          className="flex-row items-center justify-center bg-primary-600 rounded-2xl p-4 mt-2"
-          onPress={() =>
-            navigation.getParent()?.navigate("GroceryList" as never)
-          }
-        >
-          <Ionicons name="cart-outline" size={20} color="#fff" />
-          <Text className="text-white text-base font-semibold ml-2">
-            View Shopping List
-          </Text>
-        </TouchableOpacity>
       </View>
     );
   };
@@ -1963,15 +2089,26 @@ const MealPlanScreen = () => {
         }}
         className="px-4 bg-white rounded-b-3xl"
       >
-        {/* Title row — title centered, buttons on right */}
+        {/* Title row */}
         <View className="flex-row items-center justify-between mt-5 mb-2 px-2">
-          {/* Title now naturally stays on the left */}
           <View>
             <Text className="text-3xl font-bold text-[#194132]">Meal Plan</Text>
           </View>
 
           {/* Buttons container on the right */}
           <View className="flex-row items-center gap-2">
+            {currentMealPlan && (
+              <TouchableOpacity
+                className={`p-2.5 rounded-full ${shoppingBarVisible ? "bg-[#194132]" : "bg-slate-100"}`}
+                onPress={toggleShoppingBar}
+              >
+                <Ionicons
+                  name="cart-outline"
+                  size={18}
+                  color={shoppingBarVisible ? "#fff" : "#194132"}
+                />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               className={`p-2.5 rounded-full ${calendarVisible ? "bg-[#194132]" : "bg-slate-100"}`}
               onPress={toggleCalendar}
@@ -2010,77 +2147,80 @@ const MealPlanScreen = () => {
           />
         </Animated.View>
 
-        {/* Collapsible: Tab Switcher (toggled by drag handle) */}
-        <Animated.View
-          style={{
-            maxHeight: headerFilterAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, 80],
-            }),
-            opacity: headerFilterAnim,
-            overflow: "hidden",
-          }}
-        >
-          <View className="flex-row bg-gray-200 rounded-xl p-1 mt-3 mb-3">
-            <TouchableOpacity
-              className={`flex-1 py-2.5 rounded-xl items-center ${
-                viewMode === "today" ? "bg-primary-800" : ""
-              }`}
-              onPress={() => setViewMode("today")}
-            >
-              <Text
-                className={`text-sm font-semibold ${
-                  viewMode === "today" ? "text-white" : "text-gray-500"
+        {/* Collapsible: Tab Switcher — Reanimated + pan gesture */}
+        <GestureDetector gesture={filterPanGesture}>
+          <ReAnimated.View style={filterAnimStyle}>
+            <View className="flex-row bg-gray-200 rounded-xl p-1 mt-3 mb-3">
+              <TouchableOpacity
+                className={`flex-1 py-2.5 rounded-xl items-center ${
+                  viewMode === "today" ? "bg-primary-800" : ""
                 }`}
+                onPress={() => setViewMode("today")}
               >
-                Today
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              className={`flex-1 py-2.5 rounded-xl items-center ${
-                viewMode === "weekly" ? "bg-primary-800" : ""
-              }`}
-              onPress={() => setViewMode("weekly")}
-            >
-              <Text
-                className={`text-sm font-semibold ${
-                  viewMode === "weekly" ? "text-white" : "text-gray-500"
+                <Text
+                  className={`text-sm font-semibold ${
+                    viewMode === "today" ? "text-white" : "text-gray-500"
+                  }`}
+                >
+                  Today
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                className={`flex-1 py-2.5 rounded-xl items-center ${
+                  viewMode === "weekly" ? "bg-primary-800" : ""
                 }`}
+                onPress={() => setViewMode("weekly")}
               >
-                Weekly
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </Animated.View>
+                <Text
+                  className={`text-sm font-semibold ${
+                    viewMode === "weekly" ? "text-white" : "text-gray-500"
+                  }`}
+                >
+                  Weekly
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </ReAnimated.View>
+        </GestureDetector>
 
-        {/* Drag handle — collapses/expands the Today/Weekly filter */}
-        <TouchableOpacity
-          onPress={toggleFilter}
-          activeOpacity={0.6}
-          className="items-center py-2"
-        >
-          <View className="w-10 h-1 bg-gray-300 rounded-full" />
-          <Ionicons
-            name={filterVisible ? "chevron-up" : "chevron-down"}
-            size={14}
-            color="#9ca3af"
-            style={{ marginTop: 2 }}
-          />
-        </TouchableOpacity>
+        {/* Drag handle — pill only, no chevron */}
+        <GestureDetector gesture={filterPanGesture}>
+          <TouchableOpacity
+            onPress={toggleFilter}
+            activeOpacity={0.5}
+            className="items-center py-3"
+          >
+            <View className="w-10 h-1.5 bg-gray-300 rounded-full" />
+          </TouchableOpacity>
+        </GestureDetector>
       </View>
 
       {currentMealPlan?.title ? (
-        <View className="mx-4 mt-4 items-center">
-          {/* Idinagdag ang items-center sa View para ma-center ang children */}
-          <Text
-            className="text-3xl font-bold text-[#194132] text-center"
-            numberOfLines={2}
-          >
-            {/* Idinagdag ang text-center para sa text alignment */}
+        <View className="mx-4 mt-4 border-l-4 border-[#194132] pl-3">
+          <Text className="text-3xl font-bold text-[#194132]" numberOfLines={2}>
             {currentMealPlan.title}
           </Text>
         </View>
       ) : null}
+
+      {/* Shopping List bar — slides in when cart icon is tapped */}
+      <ReAnimated.View style={shoppingBarAnimStyle} className="mx-4">
+        <TouchableOpacity
+          onPress={() =>
+            navigation.getParent()?.navigate("GroceryList" as never)
+          }
+          activeOpacity={0.85}
+          className="mt-3 flex-row items-center bg-[#eef8f5] border border-[#c6e8de] rounded-2xl px-4 py-3"
+        >
+          <View className="w-8 h-8 rounded-full bg-[#194132] items-center justify-center mr-3">
+            <Ionicons name="cart-outline" size={16} color="#fff" />
+          </View>
+          <Text className="flex-1 text-sm font-semibold text-[#194132]">
+            View Shopping List
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color="#194132" />
+        </TouchableOpacity>
+      </ReAnimated.View>
 
       {/* Content */}
       <ScrollView
