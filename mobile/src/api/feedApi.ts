@@ -5,6 +5,7 @@ export interface FeedUser {
   name: string;
   avatar?: string;
   isVerified: boolean;
+  isPremium?: boolean;
   isFollowing: boolean;
   followStatus: "none" | "pending" | "accepted";
   isOnline?: boolean;
@@ -74,17 +75,46 @@ export type ReportReason =
 
 export interface SearchUser extends FeedUser {
   score: number;
+  latestPost?: {
+    id: string;
+    title?: string;
+    image?: string;
+  } | null;
 }
 
 export interface SearchPost extends FeedPost {
+  isRecipePost: boolean;
+  source: "user";
+  score: number;
+}
+
+export interface OfficialRecipe {
+  id: string;
+  title: string;
+  cuisine: string;
+  region: string;
+  image?: string;
+  cookingTime: string;
+  servings: number;
+  tags: string[];
+  ingredients: Ingredient[];
+  instructions: string[];
+  source: "official";
   score: number;
 }
 
 export interface SearchResults {
   users: SearchUser[];
   posts: SearchPost[];
+  officialRecipes: OfficialRecipe[];
   userScore: number;
   postScore: number;
+  officialScore: number;
+}
+
+export interface RelatedPostsResult {
+  focalPost: FeedPost;
+  relatedPosts: FeedPost[];
 }
 
 export const feedApi = {
@@ -204,10 +234,27 @@ export const feedApi = {
     return response.data;
   },
 
+  searchSuggestions: async (query: string): Promise<string[]> => {
+    const response = await ApiClient.get<string[]>("/feed/search/suggestions", {
+      params: { q: query },
+    });
+    return response.data;
+  },
+
   searchUsers: async (query: string): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/search", {
       params: { q: query },
     });
+    return response.data;
+  },
+
+  getRelatedPosts: async (postId: string): Promise<RelatedPostsResult> => {
+    const response = await ApiClient.get<RelatedPostsResult>(`/feed/posts/${postId}/related`);
+    return response.data;
+  },
+
+  getOfficialRecipe: async (recipeId: string): Promise<OfficialRecipe> => {
+    const response = await ApiClient.get<OfficialRecipe>(`/meals/${recipeId}`);
     return response.data;
   },
 

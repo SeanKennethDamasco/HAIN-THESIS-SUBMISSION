@@ -22,6 +22,8 @@ export type FeedStackParamList = {
   Notifications: undefined;
   CreatePost: undefined;
   UserProfile: { userId: string };
+  PostFeed: { postId: string; query?: string };
+  OfficialRecipeDetail: { recipeId: string; title?: string };
 };
 
 // Main Tab Params

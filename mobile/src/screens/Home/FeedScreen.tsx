@@ -30,6 +30,7 @@ import {
   PostComment,
   ReportReason,
   SearchResults,
+  OfficialRecipe,
   feedApi,
 } from "../../api/feedApi";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -55,8 +56,11 @@ const FeedScreen = () => {
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [searchData, setSearchData] = useState<SearchResults | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [hasSubmittedSearch, setHasSubmittedSearch] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
@@ -195,35 +199,52 @@ const FeedScreen = () => {
     });
   }, []);
 
-  // Search with debounce
-  const handleSearch = useCallback((query: string) => {
-    setSearchQuery(query);
+  // While typing → fetch lightweight suggestions (does NOT save to recent)
+  const handleSearch = useCallback((q: string) => {
+    setSearchQuery(q);
+    setHasSubmittedSearch(false);
+    setSearchData(null);
 
-    if (searchTimeout.current) {
-      clearTimeout(searchTimeout.current);
-    }
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
 
-    if (query.trim().length < 2) {
-      setSearchData(null);
-      setIsSearching(false);
+    if (q.trim().length < 2) {
+      setSuggestions([]);
+      setIsSuggesting(false);
       return;
     }
 
-    setIsSearching(true);
-
+    setIsSuggesting(true);
     searchTimeout.current = setTimeout(async () => {
       try {
-        const results = await feedApi.search(query);
-        setSearchData(results);
-        saveRecentSearch(query);
-      } catch (error) {
-        console.error("Search error:", error);
-        setSearchData(null);
+        const s = await feedApi.searchSuggestions(q);
+        setSuggestions(s);
+      } catch {
+        setSuggestions([]);
       } finally {
-        setIsSearching(false);
+        setIsSuggesting(false);
       }
-    }, 300);
+    }, 250);
   }, []);
+
+  // On Enter or suggestion click → run full search AND save to recent
+  const handleSubmitSearch = useCallback(async (q: string) => {
+    const trimmed = q.trim();
+    if (trimmed.length < 2) return;
+    Keyboard.dismiss();
+    setSearchQuery(trimmed);
+    setSuggestions([]);
+    setHasSubmittedSearch(true);
+    setIsSearching(true);
+    try {
+      const results = await feedApi.search(trimmed);
+      setSearchData(results);
+      saveRecentSearch(trimmed);
+    } catch {
+      setSearchData(null);
+    } finally {
+      setIsSearching(false);
+    }
+  }, [saveRecentSearch]);
 
   const handleFollowFromSearch = async (userId: string) => {
     await toggleFollow(userId);
@@ -444,6 +465,14 @@ const FeedScreen = () => {
               <Text className="text-base font-semibold text-primary-800">
                 {item.user.name}
               </Text>
+              {item.user.isPremium && (
+                <View
+                  className="ml-1.5 px-1.5 py-0.5 rounded"
+                  style={{ backgroundColor: "#194132" }}
+                >
+                  <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
+                </View>
+              )}
             </View>
             <View className="flex-row items-center mt-0.5">
               <Text className="text-sm text-gray-400">
@@ -769,27 +798,49 @@ const FeedScreen = () => {
     );
   };
 
-  // ─── Render: Search result row ───────────────────────────────────────────
-  const renderSearchResult = ({ item }: { item: FeedUser }) => (
+  // ─── Render: Search result row (people) ─────────────────────────────────
+  const renderSearchResult = ({ item }: { item: any }) => (
     <TouchableOpacity
       className="flex-row items-center px-4 py-3"
       activeOpacity={0.7}
+      onPress={() => {
+        setShowSearchResults(false);
+        setSearchData(null);
+        setSearchQuery("");
+        setHasSubmittedSearch(false);
+        if (isOwnPost(item.id)) {
+          (navigation as any).navigate("ProfileTab");
+        } else {
+          navigation.navigate("UserProfile", { userId: item.id });
+        }
+      }}
     >
-      <View className="w-14 h-14 rounded-full bg-gray-100 items-center justify-center overflow-hidden border-2 border-gray-100">
+      {/* User avatar */}
+      <View className="w-12 h-12 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
         {item.avatar ? (
           <Image source={{ uri: item.avatar }} className="w-full h-full" />
         ) : (
-          <Ionicons name="person" size={28} color="#9ca3af" />
+          <Ionicons name="person" size={24} color="#9ca3af" />
         )}
       </View>
-      <View className="flex-1 ml-4">
-        <View className="flex-row items-center">
-          <Text className="font-semibold text-gray-900 text-base">
+
+      {/* Name + badges */}
+      <View className="flex-1 ml-3">
+        <View className="flex-row items-center flex-wrap">
+          <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
             {item.name}
           </Text>
           {item.isVerified && (
-            <View className="ml-1.5 w-4 h-4 rounded-full bg-blue-500 items-center justify-center">
+            <View className="ml-1.5 w-4 h-4 rounded-full bg-primary-700 items-center justify-center">
               <Ionicons name="checkmark" size={10} color="white" />
+            </View>
+          )}
+          {item.isPremium && (
+            <View
+              className="ml-1.5 px-1.5 py-0.5 rounded"
+              style={{ backgroundColor: "#194132" }}
+            >
+              <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
             </View>
           )}
         </View>
@@ -797,15 +848,31 @@ const FeedScreen = () => {
           {item.isFollowing ? "Following" : "Suggested for you"}
         </Text>
       </View>
+
+      {/* Latest recipe post thumbnail — image if available, food icon if not */}
+      {item.latestPost !== undefined && (
+        <View
+          className="w-12 h-12 rounded-xl overflow-hidden mx-3"
+          style={{ backgroundColor: "#f1f5f9" }}
+        >
+          {item.latestPost?.image ? (
+            <Image source={{ uri: item.latestPost.image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
+          ) : (
+            <View className="flex-1 items-center justify-center">
+              <Ionicons name="restaurant-outline" size={20} color="#9ca3af" />
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* Follow / Following button */}
       <TouchableOpacity
-        className={`px-4 py-2 rounded-xl ${item.isFollowing ? "bg-gray-100" : "bg-primary-600"}`}
-        onPress={() => handleFollowFromSearch(item.id)}
+        className={`px-3 py-2 rounded-xl ${item.isFollowing ? "bg-gray-100" : "bg-primary-600"}`}
+        onPress={(e) => { e.stopPropagation(); handleFollowFromSearch(item.id); }}
         activeOpacity={0.8}
       >
-        <Text
-          className={`text-sm font-semibold ${item.isFollowing ? "text-gray-600" : "text-white"}`}
-        >
-          {item.isFollowing ? "Following" : "Follow"}
+        <Text className={`text-sm font-semibold ${item.isFollowing ? "text-gray-600" : "text-white"}`}>
+          {item.followStatus === "pending" ? "Requested" : item.isFollowing ? "Following" : "Follow"}
         </Text>
       </TouchableOpacity>
     </TouchableOpacity>
@@ -970,12 +1037,15 @@ const FeedScreen = () => {
         statusBarTranslucent
       >
         <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+          {/* Search bar */}
           <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
             <TouchableOpacity
               onPress={() => {
                 setShowSearchResults(false);
                 setSearchQuery("");
                 setSearchData(null);
+                setSuggestions([]);
+                setHasSubmittedSearch(false);
                 Keyboard.dismiss();
               }}
               className="p-2 -ml-2"
@@ -990,27 +1060,79 @@ const FeedScreen = () => {
                 placeholderTextColor="#9ca3af"
                 value={searchQuery}
                 onChangeText={handleSearch}
+                onSubmitEditing={() => handleSubmitSearch(searchQuery)}
                 autoFocus
                 returnKeyType="search"
               />
               {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => { setSearchQuery(""); setSearchData(null); }}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setSearchQuery("");
+                    setSearchData(null);
+                    setSuggestions([]);
+                    setHasSubmittedSearch(false);
+                  }}
+                >
                   <Ionicons name="close-circle" size={20} color="#9ca3af" />
                 </TouchableOpacity>
               )}
             </View>
           </View>
+
           <View className="flex-1">
+            {/* ── Loading spinner ── */}
             {isSearching ? (
               <View className="items-center justify-center py-12">
                 <ActivityIndicator size="large" color="#194132" />
               </View>
-            ) : searchData && (searchData.users.length > 0 || searchData.posts.length > 0) ? (
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 8 }}>
-                {/* People section */}
-                {searchData.users.length > 0 && (
+
+            ) : hasSubmittedSearch && searchData ? (
+              /* ── Full search results (after Enter / click) ── */
+              (() => {
+                const hasResults =
+                  searchData.users.length > 0 ||
+                  searchData.posts.length > 0 ||
+                  searchData.officialRecipes.length > 0;
+
+                // ── Empty state ────────────────────────────────────────────
+                if (!hasResults) {
+                  return (
+                    <View className="items-center justify-center py-16 px-6">
+                      <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
+                        <Ionicons name="search-outline" size={40} color="#d1d5db" />
+                      </View>
+                      <Text className="text-lg font-semibold text-gray-800 text-center">
+                        No results found for "{searchQuery}"
+                      </Text>
+                      <Text className="text-sm text-gray-400 mt-1 text-center">
+                        Try a different term or check the spelling
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setSearchQuery("");
+                          setSearchData(null);
+                          setHasSubmittedSearch(false);
+                          setSuggestions([]);
+                        }}
+                        className="mt-5 px-6 py-2.5 rounded-full border border-gray-300"
+                        activeOpacity={0.7}
+                      >
+                        <Text className="text-sm font-semibold text-gray-600">Clear Search</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                }
+
+                // ── Weighted section order ─────────────────────────────────
+                // If people score > recipe scores → People first
+                // User recipe posts ALWAYS render before official recipes
+                const showPeopleFirst =
+                  searchData.userScore > (searchData.postScore + searchData.officialScore);
+
+                // ── People section ─────────────────────────────────────────
+                const PeopleSection = searchData.users.length > 0 ? (
                   <>
-                    <Text className="px-4 py-2 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                    <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider">
                       People
                     </Text>
                     {searchData.users.map((item) => (
@@ -1020,12 +1142,13 @@ const FeedScreen = () => {
                       </React.Fragment>
                     ))}
                   </>
-                )}
-                {/* Posts section */}
-                {searchData.posts.length > 0 && (
+                ) : null;
+
+                // ── User recipe posts ──────────────────────────────────────
+                const UserPostsSection = searchData.posts.length > 0 ? (
                   <>
-                    <Text className="px-4 py-2 text-xs font-semibold text-gray-400 uppercase tracking-wider mt-2">
-                      Posts
+                    <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                      Recipes
                     </Text>
                     {searchData.posts.map((item) => (
                       <TouchableOpacity
@@ -1034,60 +1157,198 @@ const FeedScreen = () => {
                         activeOpacity={0.7}
                         onPress={() => {
                           setShowSearchResults(false);
-                          setSearchData(null);
-                          setSearchQuery("");
+                          setHasSubmittedSearch(false);
+                          navigation.navigate("PostFeed", { postId: item.id, query: searchQuery });
                         }}
                       >
-                        <View className="w-14 h-14 rounded-xl bg-gray-100 items-center justify-center overflow-hidden">
+                        {/* Recipe image or food icon */}
+                        <View
+                          className="w-14 h-14 rounded-xl overflow-hidden"
+                          style={{ backgroundColor: "#f1f5f9" }}
+                        >
                           {item.image ? (
-                            <Image source={{ uri: item.image }} className="w-full h-full" resizeMode="cover" />
+                            <Image source={{ uri: item.image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
                           ) : (
-                            <Ionicons name="image-outline" size={28} color="#9ca3af" />
+                            <View className="flex-1 items-center justify-center">
+                              <Ionicons name="restaurant-outline" size={26} color="#9ca3af" />
+                            </View>
                           )}
                         </View>
+
                         <View className="flex-1 ml-4">
                           <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
                             {item.title}
                           </Text>
-                          <Text className="text-sm text-gray-400 mt-0.5" numberOfLines={1}>
-                            {item.user.name}
-                          </Text>
+                          <View className="flex-row items-center mt-0.5 flex-wrap">
+                            <Text className="text-sm text-gray-400" numberOfLines={1}>
+                              {item.user.name}
+                            </Text>
+                            {(item.user as any).isPremium && (
+                              <View
+                                className="ml-1.5 px-1.5 py-0.5 rounded"
+                                style={{ backgroundColor: "#194132" }}
+                              >
+                                <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
+                              </View>
+                            )}
+                          </View>
+                          {item.tags && item.tags.length > 0 && (
+                            <Text className="text-xs text-gray-300 mt-0.5" numberOfLines={1}>
+                              {item.tags.slice(0, 3).join(" · ")}
+                            </Text>
+                          )}
+                        </View>
+                        <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                ) : null;
+
+                // ── Official HAIN Library (always below user posts) ────────
+                const OfficialSection = searchData.officialRecipes.length > 0 ? (
+                  <>
+                    {/* Only show header if there are no user posts above (to avoid double "Recipes" label) */}
+                    {searchData.posts.length === 0 && (
+                      <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                        Recipes
+                      </Text>
+                    )}
+                    <Text className="px-4 pt-2 pb-1 text-xs font-medium text-gray-300">
+                      From HAIN Library
+                    </Text>
+                    {searchData.officialRecipes.map((item: OfficialRecipe) => (
+                      <TouchableOpacity
+                        key={item.id}
+                        className="flex-row items-center px-4 py-3"
+                        activeOpacity={0.7}
+                        onPress={() => {
+                          setShowSearchResults(false);
+                          setHasSubmittedSearch(false);
+                          navigation.navigate("OfficialRecipeDetail", { recipeId: item.id, title: item.title });
+                        }}
+                      >
+                        {/* Recipe image or HAIN leaf icon */}
+                        <View
+                          className="w-14 h-14 rounded-xl overflow-hidden items-center justify-center"
+                          style={{ backgroundColor: "#e8f5f0" }}
+                        >
+                          {item.image ? (
+                            <Image source={{ uri: item.image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
+                          ) : (
+                            <Ionicons name="leaf-outline" size={26} color="#194132" />
+                          )}
+                        </View>
+
+                        <View className="flex-1 ml-4">
+                          <View className="flex-row items-center flex-wrap">
+                            <Text className="font-semibold text-gray-900 text-base mr-2" numberOfLines={1} style={{ flexShrink: 1 }}>
+                              {item.title}
+                            </Text>
+                            <View
+                              className="px-1.5 py-0.5 rounded-full"
+                              style={{ backgroundColor: "#194132" }}
+                            >
+                              <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>OFFICIAL</Text>
+                            </View>
+                          </View>
+                          <Text className="text-sm text-gray-400 mt-0.5">HAIN Official</Text>
+                          {item.cookingTime ? (
+                            <Text className="text-xs text-gray-300 mt-0.5">
+                              {item.cookingTime}{item.cuisine ? ` · ${item.cuisine}` : ""}
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        {/* "Cook" action — navigates to detail screen */}
+                        <View
+                          className="px-3 py-1.5 rounded-xl"
+                          style={{ backgroundColor: "#194132" }}
+                        >
+                          <Text style={{ color: "white", fontSize: 12, fontWeight: "600" }}>Cook</Text>
                         </View>
                       </TouchableOpacity>
                     ))}
                   </>
+                ) : null;
+
+                return (
+                  <ScrollView
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={{ paddingBottom: 24 }}
+                    showsVerticalScrollIndicator={false}
+                  >
+                    {showPeopleFirst ? (
+                      // People-intent: People → User Recipe Posts → Official
+                      <>{PeopleSection}{UserPostsSection}{OfficialSection}</>
+                    ) : (
+                      // Recipe-intent: User Recipe Posts → Official → People
+                      <>{UserPostsSection}{OfficialSection}{PeopleSection}</>
+                    )}
+                  </ScrollView>
+                );
+              })()
+
+            ) : !hasSubmittedSearch && searchQuery.length >= 2 ? (
+              /* ── Suggestions while typing (no recent save) ── */
+              <View className="px-4 pt-2">
+                {isSuggesting ? (
+                  <ActivityIndicator size="small" color="#194132" style={{ marginTop: 20 }} />
+                ) : suggestions.length > 0 ? (
+                  suggestions.map((s) => (
+                    <TouchableOpacity
+                      key={s}
+                      className="flex-row items-center py-3.5 border-b border-gray-50"
+                      activeOpacity={0.7}
+                      onPress={() => handleSubmitSearch(s)}
+                    >
+                      <Ionicons name="search-outline" size={17} color="#9ca3af" />
+                      <Text className="flex-1 ml-3 text-sm text-gray-700">{s}</Text>
+                      {/* Diagonal arrow = fill search bar with this term */}
+                      <TouchableOpacity
+                        onPress={() => { setSearchQuery(s); handleSearch(s); }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Ionicons name="arrow-up-outline" size={16} color="#d1d5db" style={{ transform: [{ rotate: "45deg" }] }} />
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  ))
+                ) : (
+                  /* No suggestions — offer direct search */
+                  <TouchableOpacity
+                    className="flex-row items-center py-3.5"
+                    activeOpacity={0.7}
+                    onPress={() => handleSubmitSearch(searchQuery)}
+                  >
+                    <Ionicons name="search-outline" size={17} color="#9ca3af" />
+                    <Text className="flex-1 ml-3 text-sm text-gray-700">
+                      Search for "<Text className="font-semibold">{searchQuery}</Text>"
+                    </Text>
+                  </TouchableOpacity>
                 )}
-              </ScrollView>
-            ) : searchQuery.length >= 2 ? (
-              <View className="items-center justify-center py-16">
-                <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
-                  <Ionicons name="search-outline" size={40} color="#d1d5db" />
-                </View>
-                <Text className="text-lg font-semibold text-gray-800">
-                  No results found
-                </Text>
-                <Text className="text-sm text-gray-400 mt-1">
-                  Try a different search term
-                </Text>
               </View>
+
             ) : (
+              /* ── Default: Recent searches (up to 5) ── */
               <View className="px-4 pt-4">
                 {recentSearches.length > 0 ? (
                   <>
-                    <View className="flex-row justify-between items-center mb-2">
-                      <Text className="text-sm font-semibold text-gray-700">Recent</Text>
-                    </View>
-                    {recentSearches.map((s) => (
+                    <Text className="text-sm font-semibold text-gray-700 mb-2">Recent</Text>
+                    {recentSearches.slice(0, 5).map((s) => (
                       <TouchableOpacity
                         key={s}
-                        className="flex-row items-center py-3"
+                        className="flex-row items-center py-3 border-b border-gray-50"
                         activeOpacity={0.7}
-                        onPress={() => handleSearch(s)}
+                        onPress={() => handleSubmitSearch(s)}
                       >
+                        {/* Clock icon on left */}
                         <Ionicons name="time-outline" size={18} color="#9ca3af" />
                         <Text className="flex-1 ml-3 text-sm text-gray-700">{s}</Text>
-                        <TouchableOpacity onPress={() => removeRecentSearch(s)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                          <Ionicons name="close" size={16} color="#9ca3af" />
+                        {/* Diagonal arrow on right (tap to fill the search bar) */}
+                        <TouchableOpacity
+                          onPress={() => { setSearchQuery(s); handleSearch(s); }}
+                          hitSlop={{ top: 8, bottom: 8, left: 12, right: 8 }}
+                        >
+                          <Ionicons name="arrow-up-outline" size={16} color="#9ca3af" style={{ transform: [{ rotate: "45deg" }] }} />
                         </TouchableOpacity>
                       </TouchableOpacity>
                     ))}
@@ -1097,12 +1358,8 @@ const FeedScreen = () => {
                     <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-4">
                       <Ionicons name="search" size={36} color="#d1d5db" />
                     </View>
-                    <Text className="text-lg font-semibold text-gray-800">
-                      Search Hain
-                    </Text>
-                    <Text className="text-sm text-gray-400 mt-1">
-                      Find people and recipes
-                    </Text>
+                    <Text className="text-lg font-semibold text-gray-800">Search Hain</Text>
+                    <Text className="text-sm text-gray-400 mt-1">Find people and recipes</Text>
                   </View>
                 )}
               </View>

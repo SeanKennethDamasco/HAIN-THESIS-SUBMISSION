@@ -44,6 +44,7 @@ const CreatePostScreen = () => {
   const navigation = useNavigation();
   const { fetchFeed } = useFeedStore();
 
+  const [postTitle, setPostTitle] = useState("");
   const [postCaption, setPostCaption] = useState("");
   const [postIngredients, setPostIngredients] = useState<
     { name: string; amount: string }[]
@@ -65,7 +66,7 @@ const CreatePostScreen = () => {
   const isRecipeMode = postMode === "recipe";
   const isPostEnabled = isRecipeMode
     ? !!(
-        postCaption.trim() &&
+        postTitle.trim() &&
         postMedia &&
         validIngredients.length > 0 &&
         validInstructions.length > 0
@@ -157,7 +158,7 @@ const CreatePostScreen = () => {
     if (isRecipeMode && !isPostEnabled) {
       Alert.alert(
         "Almost There!",
-        "Sharing a recipe? Make sure to include a photo, all ingredients, and the cooking steps so others can try it too!",
+        "Sharing a recipe? Make sure to include a recipe name, a photo, all ingredients, and the cooking steps so others can try it too!",
       );
       return;
     }
@@ -192,7 +193,7 @@ const CreatePostScreen = () => {
       const tags = validIngredients.map((i) => i.name.trim());
 
       await feedApi.createPost({
-        title: null,
+        title: isRecipeMode ? postTitle.trim() || null : null,
         description: postCaption.trim() || null,
         image: imageUrl,
         video: videoUrl,
@@ -348,85 +349,180 @@ const CreatePostScreen = () => {
 
           <View className="h-px bg-gray-100" />
 
+          {/* ── Food Title + Visibility (recipe mode) ── */}
+          {isRecipeMode && (
+            <>
+              <View className="px-6 pt-5 pb-4 relative">
+                <View className="flex-row items-center justify-between">
+                  <TextInput
+                    placeholder="Food title"
+                    placeholderTextColor="#d1d5db"
+                    value={postTitle}
+                    onChangeText={setPostTitle}
+                    style={{
+                      flex: 1,
+                      fontSize: 20,
+                      color: "#111827",
+                      paddingVertical: 4,
+                      marginRight: 12,
+                    }}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowVisibilityPicker((v) => !v)}
+                    className="flex-row items-center bg-gray-100 px-3 py-1.5 rounded-full"
+                    activeOpacity={0.7}
+                  >
+                    <Image
+                      source={currentVisibility.icon}
+                      style={{ width: 12, height: 12, tintColor: "#6B7280" }}
+                      resizeMode="contain"
+                    />
+                    <Text className="text-sm text-gray-500 font-medium ml-1.5">
+                      {currentVisibility.label}
+                    </Text>
+                    <Ionicons
+                      name={showVisibilityPicker ? "chevron-up" : "chevron-down"}
+                      size={10}
+                      color="#9ca3af"
+                      style={{ marginLeft: 4 }}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Visibility dropdown */}
+                {showVisibilityPicker && (
+                  <View
+                    className="absolute right-6 bg-white z-20 rounded-2xl overflow-hidden"
+                    style={{
+                      top: 56,
+                      width: 230,
+                      shadowColor: "#000",
+                      shadowOpacity: 0.1,
+                      shadowRadius: 16,
+                      shadowOffset: { width: 0, height: 4 },
+                      elevation: 8,
+                    }}
+                  >
+                    {VISIBILITY_OPTIONS.map((opt, idx) => (
+                      <TouchableOpacity
+                        key={opt.value}
+                        onPress={() => {
+                          setPostVisibility(opt.value);
+                          setShowVisibilityPicker(false);
+                        }}
+                        className={`flex-row items-center px-4 py-3.5 ${idx < VISIBILITY_OPTIONS.length - 1 ? "border-b border-gray-50" : ""}`}
+                        activeOpacity={0.7}
+                      >
+                        <Image
+                          source={opt.icon}
+                          style={{
+                            width: 16,
+                            height: 16,
+                            tintColor:
+                              postVisibility === opt.value ? "#194132" : "#9ca3af",
+                          }}
+                          resizeMode="contain"
+                        />
+                        <View className="flex-1 ml-3">
+                          <Text
+                            className={`text-sm font-medium ${postVisibility === opt.value ? "text-primary-800" : "text-gray-700"}`}
+                          >
+                            {opt.label}
+                          </Text>
+                          <Text className="text-xs text-gray-400 mt-0.5">
+                            {opt.desc}
+                          </Text>
+                        </View>
+                        {postVisibility === opt.value && (
+                          <Ionicons name="checkmark" size={16} color="#194132" />
+                        )}
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </>
+          )}
+
           {/* ── Caption ── */}
           <View className="px-6 pt-5 pb-4">
-            {/* Visibility pill */}
-            <View className="flex-row items-center justify-between mb-4 relative">
-              <Text className="text-sm font-semibold text-gray-700">
-                {isRecipeMode ? "Caption" : "Caption"}
-              </Text>
-              <TouchableOpacity
-                onPress={() => setShowVisibilityPicker((v) => !v)}
-                className="flex-row items-center bg-gray-100 px-3 py-1.5 rounded-full"
-                activeOpacity={0.7}
-              >
-                <Image
-                  source={currentVisibility.icon}
-                  style={{ width: 12, height: 12, tintColor: "#6B7280" }}
-                  resizeMode="contain"
-                />
-                <Text className="text-sm text-gray-500 font-medium ml-1.5">
-                  {currentVisibility.label}
-                </Text>
-                <Ionicons
-                  name={showVisibilityPicker ? "chevron-up" : "chevron-down"}
-                  size={10}
-                  color="#9ca3af"
-                  style={{ marginLeft: 4 }}
-                />
-              </TouchableOpacity>
-
-              {/* Visibility dropdown */}
-              {showVisibilityPicker && (
-                <View
-                  className="absolute right-0 top-9 bg-white z-20 rounded-2xl overflow-hidden"
-                  style={{
-                    width: 230,
-                    shadowColor: "#000",
-                    shadowOpacity: 0.1,
-                    shadowRadius: 16,
-                    shadowOffset: { width: 0, height: 4 },
-                    elevation: 8,
-                  }}
+            {/* Visibility pill — simple post only */}
+            {!isRecipeMode && (
+              <View className="flex-row items-center justify-between mb-4 relative">
+                <Text className="text-sm font-semibold text-gray-700">Caption</Text>
+                <TouchableOpacity
+                  onPress={() => setShowVisibilityPicker((v) => !v)}
+                  className="flex-row items-center bg-gray-100 px-3 py-1.5 rounded-full"
+                  activeOpacity={0.7}
                 >
-                  {VISIBILITY_OPTIONS.map((opt, idx) => (
-                    <TouchableOpacity
-                      key={opt.value}
-                      onPress={() => {
-                        setPostVisibility(opt.value);
-                        setShowVisibilityPicker(false);
-                      }}
-                      className={`flex-row items-center px-4 py-3.5 ${idx < VISIBILITY_OPTIONS.length - 1 ? "border-b border-gray-50" : ""}`}
-                      activeOpacity={0.7}
-                    >
-                      <Image
-                        source={opt.icon}
-                        style={{
-                          width: 16,
-                          height: 16,
-                          tintColor:
-                            postVisibility === opt.value ? "#194132" : "#9ca3af",
+                  <Image
+                    source={currentVisibility.icon}
+                    style={{ width: 12, height: 12, tintColor: "#6B7280" }}
+                    resizeMode="contain"
+                  />
+                  <Text className="text-sm text-gray-500 font-medium ml-1.5">
+                    {currentVisibility.label}
+                  </Text>
+                  <Ionicons
+                    name={showVisibilityPicker ? "chevron-up" : "chevron-down"}
+                    size={10}
+                    color="#9ca3af"
+                    style={{ marginLeft: 4 }}
+                  />
+                </TouchableOpacity>
+
+                {/* Visibility dropdown */}
+                {showVisibilityPicker && (
+                  <View
+                    className="absolute right-0 top-9 bg-white z-20 rounded-2xl overflow-hidden"
+                    style={{
+                      width: 230,
+                      shadowColor: "#000",
+                      shadowOpacity: 0.1,
+                      shadowRadius: 16,
+                      shadowOffset: { width: 0, height: 4 },
+                      elevation: 8,
+                    }}
+                  >
+                    {VISIBILITY_OPTIONS.map((opt, idx) => (
+                      <TouchableOpacity
+                        key={opt.value}
+                        onPress={() => {
+                          setPostVisibility(opt.value);
+                          setShowVisibilityPicker(false);
                         }}
-                        resizeMode="contain"
-                      />
-                      <View className="flex-1 ml-3">
-                        <Text
-                          className={`text-sm font-medium ${postVisibility === opt.value ? "text-primary-800" : "text-gray-700"}`}
-                        >
-                          {opt.label}
-                        </Text>
-                        <Text className="text-xs text-gray-400 mt-0.5">
-                          {opt.desc}
-                        </Text>
-                      </View>
-                      {postVisibility === opt.value && (
-                        <Ionicons name="checkmark" size={16} color="#194132" />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-            </View>
+                        className={`flex-row items-center px-4 py-3.5 ${idx < VISIBILITY_OPTIONS.length - 1 ? "border-b border-gray-50" : ""}`}
+                        activeOpacity={0.7}
+                      >
+                        <Image
+                          source={opt.icon}
+                          style={{
+                            width: 16,
+                            height: 16,
+                            tintColor:
+                              postVisibility === opt.value ? "#194132" : "#9ca3af",
+                          }}
+                          resizeMode="contain"
+                        />
+                        <View className="flex-1 ml-3">
+                          <Text
+                            className={`text-sm font-medium ${postVisibility === opt.value ? "text-primary-800" : "text-gray-700"}`}
+                          >
+                            {opt.label}
+                          </Text>
+                          <Text className="text-xs text-gray-400 mt-0.5">
+                            {opt.desc}
+                          </Text>
+                        </View>
+                        {postVisibility === opt.value && (
+                          <Ionicons name="checkmark" size={16} color="#194132" />
+                        )}
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
 
             <TextInput
               placeholder={
@@ -444,7 +540,6 @@ const CreatePostScreen = () => {
                 color: "#111827",
                 lineHeight: 24,
                 minHeight: 96,
-                marginTop: 8,
               }}
             />
           </View>
@@ -457,7 +552,7 @@ const CreatePostScreen = () => {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 16 }}
+                  contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 12 }}
                 >
                   {postIngredients
                     .filter((i) => i.name.trim())
@@ -474,11 +569,9 @@ const CreatePostScreen = () => {
                 </ScrollView>
               )}
 
-              <View className="h-px bg-gray-100" />
-
               {/* Ingredients */}
               <View className="px-6 pt-5 pb-2">
-                <View className="flex-row items-center justify-between mb-5">
+                <View className="flex-row items-center justify-between mb-4">
                   <Text className="text-base font-semibold text-gray-800">
                     Ingredients
                   </Text>
@@ -495,63 +588,58 @@ const CreatePostScreen = () => {
                 </View>
 
                 {postIngredients.map((ingredient, index) => (
-                  <View key={index}>
-                    {index > 0 && <View className="h-px bg-gray-100 my-2" />}
-                    <View className="flex-row items-center py-1">
-                      <View className="w-1.5 h-1.5 rounded-full bg-gray-300 mr-4 shrink-0" />
-                      <TextInput
-                        placeholder="Ingredient name"
-                        placeholderTextColor="#d1d5db"
-                        value={ingredient.name}
-                        onChangeText={(val) =>
-                          updateIngredient(index, "name", val)
+                  <View key={index} className="flex-row items-center py-2">
+                    <View className="w-1.5 h-1.5 rounded-full bg-gray-300 mr-4 shrink-0" />
+                    <TextInput
+                      placeholder="Ingredient name"
+                      placeholderTextColor="#d1d5db"
+                      value={ingredient.name}
+                      onChangeText={(val) =>
+                        updateIngredient(index, "name", val)
+                      }
+                      style={{
+                        flex: 1,
+                        fontSize: 15,
+                        color: "#111827",
+                        paddingVertical: 6,
+                      }}
+                    />
+                    <TextInput
+                      placeholder="Amount"
+                      placeholderTextColor="#d1d5db"
+                      value={ingredient.amount}
+                      onChangeText={(val) =>
+                        updateIngredient(index, "amount", val)
+                      }
+                      style={{
+                        width: 84,
+                        fontSize: 14,
+                        color: "#6B7280",
+                        textAlign: "right",
+                        paddingVertical: 6,
+                        marginRight: 12,
+                      }}
+                    />
+                    <TouchableOpacity
+                      onPress={() => removeIngredient(index)}
+                      disabled={postIngredients.length === 1}
+                      activeOpacity={0.6}
+                    >
+                      <Ionicons
+                        name="remove-circle-outline"
+                        size={20}
+                        color={
+                          postIngredients.length === 1 ? "#e5e7eb" : "#d1d5db"
                         }
-                        style={{
-                          flex: 1,
-                          fontSize: 15,
-                          color: "#111827",
-                          paddingVertical: 8,
-                        }}
                       />
-                      <TextInput
-                        placeholder="Amount"
-                        placeholderTextColor="#d1d5db"
-                        value={ingredient.amount}
-                        onChangeText={(val) =>
-                          updateIngredient(index, "amount", val)
-                        }
-                        style={{
-                          width: 84,
-                          fontSize: 14,
-                          color: "#6B7280",
-                          textAlign: "right",
-                          paddingVertical: 8,
-                          marginRight: 12,
-                        }}
-                      />
-                      <TouchableOpacity
-                        onPress={() => removeIngredient(index)}
-                        disabled={postIngredients.length === 1}
-                        activeOpacity={0.6}
-                      >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={20}
-                          color={
-                            postIngredients.length === 1 ? "#e5e7eb" : "#d1d5db"
-                          }
-                        />
-                      </TouchableOpacity>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                 ))}
               </View>
 
-              <View className="h-px bg-gray-100 mt-4" />
-
               {/* Instructions */}
-              <View className="px-6 pt-5 pb-2">
-                <View className="flex-row items-center justify-between mb-5">
+              <View className="px-6 pt-6 pb-2">
+                <View className="flex-row items-center justify-between mb-4">
                   <Text className="text-base font-semibold text-gray-800">
                     Steps
                   </Text>
@@ -568,56 +656,53 @@ const CreatePostScreen = () => {
                 </View>
 
                 {postInstructions.map((step, index) => (
-                  <View key={index}>
-                    {index > 0 && <View className="h-px bg-gray-100 my-2" />}
-                    <View className="flex-row items-start py-1">
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#9ca3af",
-                          minWidth: 22,
-                          paddingTop: 10,
-                          marginRight: 14,
-                        }}
-                      >
-                        {index + 1}
-                      </Text>
-                      <TextInput
-                        placeholder={
-                          index === 0
-                            ? "First, what do you do?"
-                            : `Step ${index + 1}...`
+                  <View key={index} className="flex-row items-start py-2">
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: "700",
+                        color: "#9ca3af",
+                        minWidth: 22,
+                        paddingTop: 8,
+                        marginRight: 14,
+                      }}
+                    >
+                      {index + 1}
+                    </Text>
+                    <TextInput
+                      placeholder={
+                        index === 0
+                          ? "First, what do you do?"
+                          : `Step ${index + 1}...`
+                      }
+                      placeholderTextColor="#d1d5db"
+                      value={step}
+                      onChangeText={(val) => updateInstruction(index, val)}
+                      multiline
+                      textAlignVertical="top"
+                      style={{
+                        flex: 1,
+                        fontSize: 15,
+                        color: "#111827",
+                        lineHeight: 24,
+                        paddingVertical: 6,
+                        marginRight: 12,
+                      }}
+                    />
+                    <TouchableOpacity
+                      onPress={() => removeInstruction(index)}
+                      disabled={postInstructions.length === 1}
+                      activeOpacity={0.6}
+                      style={{ paddingTop: 8 }}
+                    >
+                      <Ionicons
+                        name="remove-circle-outline"
+                        size={20}
+                        color={
+                          postInstructions.length === 1 ? "#e5e7eb" : "#d1d5db"
                         }
-                        placeholderTextColor="#d1d5db"
-                        value={step}
-                        onChangeText={(val) => updateInstruction(index, val)}
-                        multiline
-                        textAlignVertical="top"
-                        style={{
-                          flex: 1,
-                          fontSize: 15,
-                          color: "#111827",
-                          lineHeight: 24,
-                          paddingVertical: 8,
-                          marginRight: 12,
-                        }}
                       />
-                      <TouchableOpacity
-                        onPress={() => removeInstruction(index)}
-                        disabled={postInstructions.length === 1}
-                        activeOpacity={0.6}
-                        style={{ paddingTop: 10 }}
-                      >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={20}
-                          color={
-                            postInstructions.length === 1 ? "#e5e7eb" : "#d1d5db"
-                          }
-                        />
-                      </TouchableOpacity>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                 ))}
               </View>
