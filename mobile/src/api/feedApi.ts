@@ -72,6 +72,21 @@ export type ReportReason =
   | "false_info"
   | "other";
 
+export interface SearchUser extends FeedUser {
+  score: number;
+}
+
+export interface SearchPost extends FeedPost {
+  score: number;
+}
+
+export interface SearchResults {
+  users: SearchUser[];
+  posts: SearchPost[];
+  userScore: number;
+  postScore: number;
+}
+
 export const feedApi = {
   getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed", {
@@ -182,6 +197,13 @@ export const feedApi = {
     return response.data;
   },
 
+  search: async (query: string): Promise<SearchResults> => {
+    const response = await ApiClient.get<SearchResults>("/feed/search", {
+      params: { q: query },
+    });
+    return response.data;
+  },
+
   searchUsers: async (query: string): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/search", {
       params: { q: query },
@@ -205,6 +227,31 @@ export const feedApi = {
 
   getProfilePosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/profile/posts");
+    return response.data;
+  },
+
+  getUserProfile: async (
+    userId: string
+  ): Promise<{ id: string; name: string; bio?: string; avatar?: string }> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/profile`);
+    return response.data;
+  },
+
+  getUserStats: async (
+    userId: string
+  ): Promise<{
+    followersCount: number;
+    followingCount: number;
+    postsCount: number;
+    isFollowing: boolean;
+    followStatus: "none" | "pending" | "accepted";
+  }> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/stats`);
+    return response.data;
+  },
+
+  getUserPosts: async (userId: string): Promise<FeedPost[]> => {
+    const response = await ApiClient.get<FeedPost[]>(`/feed/users/${userId}/posts`);
     return response.data;
   },
 

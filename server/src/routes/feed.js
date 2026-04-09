@@ -86,6 +86,9 @@ const router = express.Router();
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
 
   // Ensure all optional columns allow NULL regardless of original table definition
   await run(`ALTER TABLE posts ALTER COLUMN title DROP NOT NULL`);
@@ -781,6 +784,164 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /feed/search
+ * Unified weighted search — returns users + posts scored by relevance.
+ * The caller determines section order by comparing userScore vs postScore.
+ */
+router.get("/search", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { q } = req.query;
+
+    if (!q || q.trim().length < 2) {
+      return res.json({ users: [], posts: [], userScore: 0, postScore: 0 });
+    }
+
+    const term  = q.trim().toLowerCase();
+    const like  = `%${term}%`;
+    const starts = `${term}%`;
+
+    // ── Users ──────────────────────────────────────────────────────────────
+    const userResult = await query(
+      `
+      SELECT
+        u.user_id,
+        u.first_name,
+        u.last_name,
+        u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        EXISTS(
+          SELECT 1 FROM user_followers uf
+          WHERE uf.follower_id = $1 AND uf.following_id = u.user_id
+        ) AS is_following,
+        (SELECT status FROM user_followers uf
+         WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) AS follow_status,
+        CASE
+          WHEN LOWER(CONCAT(u.first_name, ' ', u.last_name)) = $2 THEN 10
+          WHEN LOWER(u.first_name) = $2 OR LOWER(u.username) = $2 THEN 10
+          WHEN LOWER(u.first_name) LIKE $4 OR LOWER(CONCAT(u.first_name,' ',u.last_name)) LIKE $4 THEN 5
+          ELSE 2
+        END AS score
+      FROM users u
+      WHERE u.user_id != $1
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+        AND (
+          LOWER(u.first_name) LIKE $3
+          OR LOWER(u.last_name) LIKE $3
+          OR LOWER(u.username) LIKE $3
+          OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $3
+        )
+      ORDER BY score DESC, u.first_name
+      LIMIT 10
+      `,
+      [userId, term, like, starts]
+    );
+
+    // ── Posts ──────────────────────────────────────────────────────────────
+    const postResult = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
+        COALESCE(p.likes_count, 0) AS likes_count,
+        COALESCE(p.comments_count, 0) AS comments_count,
+        COALESCE(p.visibility, 'public') AS visibility,
+        p.created_at,
+        u.user_id,
+        u.first_name,
+        u.last_name,
+        u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status,
+        (
+          CASE
+            WHEN LOWER(p.title) = $2 THEN 10
+            WHEN LOWER(p.title) LIKE $4 THEN 6
+            WHEN LOWER(p.title) LIKE $3 THEN 3
+            ELSE 0
+          END
+          + (
+            SELECT COALESCE(COUNT(*), 0) * 2
+            FROM unnest(p.tags) t
+            WHERE LOWER(t) LIKE $3
+          )
+        ) AS score
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.is_active = TRUE
+        AND (
+          COALESCE(p.visibility, 'public') = 'public'
+          OR p.user_id = $1
+          OR (
+            COALESCE(p.visibility, 'public') = 'followers'
+            AND EXISTS(
+              SELECT 1 FROM user_followers uf
+              WHERE uf.follower_id = $1 AND uf.following_id = p.user_id AND uf.status = 'accepted'
+            )
+          )
+        )
+        AND (
+          LOWER(p.title) LIKE $3
+          OR EXISTS(SELECT 1 FROM unnest(p.tags) t WHERE LOWER(t) LIKE $3)
+        )
+      ORDER BY score DESC, p.created_at DESC
+      LIMIT 10
+      `,
+      [userId, term, like, starts]
+    );
+
+    const users = userResult.rows.map((row) => ({
+      id: row.user_id,
+      name: [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      isFollowing: row.is_following,
+      followStatus: row.follow_status || "none",
+      score: parseInt(row.score) || 0,
+    }));
+
+    const posts = postResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image_url,
+      tags: row.tags || [],
+      likesCount: parseInt(row.likes_count),
+      commentsCount: parseInt(row.comments_count),
+      visibility: row.visibility,
+      isLiked: row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      createdAt: row.created_at,
+      score: parseInt(row.score) || 0,
+      user: {
+        id: row.user_id,
+        name: [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isFollowing: row.follow_status === "accepted",
+        followStatus: row.follow_status || "none",
+      },
+    }));
+
+    const userScore = users.reduce((s, u) => s + u.score, 0);
+    const postScore = posts.reduce((s, p) => s + p.score, 0);
+
+    return res.json({ users, posts, userScore, postScore });
+  } catch (err) {
+    console.error("Unified search error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/users/search
  * Search users by name or username
  */
@@ -1169,6 +1330,165 @@ router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
     return res.json({ message: "Notification marked as read." });
   } catch (err) {
     console.error("Mark read error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/profile
+ * Get a user's public profile info (name, bio, avatar).
+ */
+router.get("/users/:id/profile", authMiddleware, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+
+    const result = await query(
+      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url
+       FROM users
+       WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
+      [targetId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const u = result.rows[0];
+    const name =
+      u.display_name ||
+      [u.first_name, u.last_name].filter(Boolean).join(" ") ||
+      u.username;
+
+    return res.json({
+      id: u.user_id,
+      name,
+      bio: u.bio || null,
+      avatar: u.profile_image_url || null,
+    });
+  } catch (err) {
+    console.error("Get user profile error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/stats
+ * Get a user's follower/following/posts counts + current user's follow status.
+ */
+router.get("/users/:id/stats", authMiddleware, async (req, res) => {
+  try {
+    const currentUserId = req.user.user_id;
+    const targetId = req.params.id;
+
+    const result = await query(
+      `
+      SELECT
+        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') AS followers_count,
+        (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
+        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE)                  AS posts_count,
+        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status
+      `,
+      [targetId, currentUserId]
+    );
+
+    const row = result.rows[0];
+    const followStatus = row.follow_status || "none";
+
+    return res.json({
+      followersCount: parseInt(row.followers_count),
+      followingCount: parseInt(row.following_count),
+      postsCount:     parseInt(row.posts_count),
+      isFollowing:    followStatus === "accepted",
+      followStatus,
+    });
+  } catch (err) {
+    console.error("Get user stats error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/posts
+ * Get a user's publicly visible posts (respects visibility rules).
+ */
+router.get("/users/:id/posts", authMiddleware, async (req, res) => {
+  try {
+    const currentUserId = req.user.user_id;
+    const targetId = req.params.id;
+
+    const result = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.video_url,
+        COALESCE(p.tags, ARRAY[]::TEXT[])    AS tags,
+        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.likes_count, 0)           AS likes_count,
+        COALESCE(p.comments_count, 0)        AS comments_count,
+        COALESCE(p.visibility, 'public')     AS visibility,
+        p.created_at,
+        u.user_id,
+        u.first_name,
+        u.last_name,
+        u.display_name,
+        u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE)       AS is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1)     AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)    AS follow_status
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.user_id = $2
+        AND p.is_active = TRUE
+        AND (
+          $1 = $2
+          OR COALESCE(p.visibility, 'public') = 'public'
+          OR (
+            COALESCE(p.visibility, 'public') = 'followers'
+            AND EXISTS(
+              SELECT 1 FROM user_followers uf
+              WHERE uf.follower_id = $1 AND uf.following_id = $2 AND uf.status = 'accepted'
+            )
+          )
+        )
+      ORDER BY p.created_at DESC
+      `,
+      [currentUserId, targetId]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id:           row.id,
+      title:        row.title ?? null,
+      description:  row.description ?? null,
+      image:        row.image_url ?? null,
+      video:        row.video_url ?? null,
+      tags:         row.tags || [],
+      ingredients:  row.ingredients || [],
+      instructions: row.instructions || [],
+      likesCount:   row.likes_count,
+      commentsCount: row.comments_count,
+      visibility:   row.visibility,
+      isLiked:      row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      createdAt:    row.created_at,
+      user: {
+        id:          row.user_id,
+        name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar:      row.profile_image_url ?? null,
+        isVerified:  row.is_verified,
+        isFollowing: row.follow_status === "accepted",
+        followStatus: row.follow_status || "none",
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Get user posts error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });

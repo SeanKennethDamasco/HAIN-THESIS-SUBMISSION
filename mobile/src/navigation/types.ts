@@ -20,6 +20,8 @@ export type AccountSetupStackParamList = {
 export type FeedStackParamList = {
   Feed: undefined;
   Notifications: undefined;
+  CreatePost: undefined;
+  UserProfile: { userId: string };
 };
 
 // Main Tab Params

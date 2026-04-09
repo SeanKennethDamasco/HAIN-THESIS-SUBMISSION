@@ -6,6 +6,8 @@ const USE_LOCAL = true; // Set to false for production (Render)
 
 // API URLs
 // const LOCAL_URL = "http://localhost:4000"; // iOS Simulator
+const LOCAL_URL = "http://10.0.2.2:4000"; // Android Emulator
+// const LOCAL_URL = "http://192.168.254.105:4000"; // Physical device
 // const LOCAL_URL = "http://10.0.2.2:4000"; // Android Emulator
 // const LOCAL_URL = "http://192.168.254.105:4000"; // Physical device
 
