@@ -16,6 +16,9 @@ export interface Recipe {
   region?: string;
   tags: string[];
   dietary_tags?: string[];
+  allergens?: string[];
+  substitution?: string[];
+  ner?: string[];
   food_image?: string;
   food_category?: string[];
   course_type?: string[];
