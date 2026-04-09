@@ -302,6 +302,32 @@ export const feedApi = {
     return response.data;
   },
 
+  updatePost: async (
+    postId: string,
+    data: {
+      title?: string | null;
+      description?: string | null;
+      ingredients?: Ingredient[] | null;
+      instructions?: string[] | null;
+      image?: string | null;
+      video?: string | null;
+    }
+  ): Promise<FeedPost> => {
+    const response = await ApiClient.patch<FeedPost>(`/feed/posts/${postId}`, data);
+    return response.data;
+  },
+
+  updatePostVisibility: async (
+    postId: string,
+    visibility: "public" | "followers" | "private"
+  ): Promise<void> => {
+    await ApiClient.patch(`/feed/posts/${postId}/visibility`, { visibility });
+  },
+
+  blockUser: async (userId: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/block`);
+  },
+
   reportPost: async (postId: string, reason: ReportReason): Promise<void> => {
     await ApiClient.post(`/feed/posts/${postId}/report`, { reason });
   },

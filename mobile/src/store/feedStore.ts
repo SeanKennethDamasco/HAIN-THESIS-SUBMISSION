@@ -46,11 +46,15 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   fetchFeed: async (refresh = false) => {
     set({ isLoading: !refresh, isRefreshing: refresh, error: null });
     try {
-      const posts = await feedApi.getFeed(PAGE_SIZE, 0);
+      // Fetch a larger batch on refresh so the weighted-random pool is big enough
+      // to feel varied. Offset-based pagination doesn't work reliably with random
+      // ordering, so we disable load-more after a refresh.
+      const fetchSize = refresh ? PAGE_SIZE * 3 : PAGE_SIZE;
+      const posts = await feedApi.getFeed(fetchSize, 0);
       set({
         posts,
         offset: posts.length,
-        hasMore: posts.length === PAGE_SIZE,
+        hasMore: !refresh && posts.length === PAGE_SIZE,
         isLoading: false,
         isRefreshing: false,
       });
