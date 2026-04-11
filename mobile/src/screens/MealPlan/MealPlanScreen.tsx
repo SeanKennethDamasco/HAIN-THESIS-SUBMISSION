@@ -181,6 +181,12 @@ const MealPlanScreen = () => {
   );
   const [selectedPanelCollapsed, setSelectedPanelCollapsed] = useState(false);
 
+  // Pan gesture for meal selection bottom panel drag handle
+  const selectionPanGesture = Gesture.Pan().onEnd((e) => {
+    if (e.translationY < -20) runOnJS(setSelectedPanelCollapsed)(false);
+    else if (e.translationY > 20) runOnJS(setSelectedPanelCollapsed)(true);
+  });
+
   // Listen for FAB press
   const fabTrigger = useFabStore((s) => s.trigger);
   const fabActiveTab = useFabStore((s) => s.activeTab);
@@ -2290,19 +2296,24 @@ const MealPlanScreen = () => {
               paddingBottom: Platform.OS === "ios" ? 34 : 16,
             }}
           >
-            {/* Drag handle + collapse toggle */}
-            <TouchableOpacity
-              onPress={() => setSelectedPanelCollapsed((v) => !v)}
-              activeOpacity={0.6}
-              className="items-center pt-2 pb-1"
-            >
-              <View className="w-10 h-1.5 bg-gray-200 rounded-full mb-1" />
-              <Ionicons
-                name={selectedPanelCollapsed ? "chevron-up" : "chevron-down"}
-                size={14}
-                color="#9ca3af"
-              />
-            </TouchableOpacity>
+            {/* Drag handle — swipe up to expand, swipe down to collapse */}
+            <GestureDetector gesture={selectionPanGesture}>
+              <View className="items-center pt-2 pb-1">
+                <View className="w-10 h-1.5 bg-gray-200 rounded-full mb-1" />
+                <Ionicons
+                  name={selectedPanelCollapsed ? "chevron-up" : "chevron-down"}
+                  size={14}
+                  color="#9ca3af"
+                />
+              </View>
+            </GestureDetector>
+
+            {/* Meal type label */}
+            {selectionTarget && (
+              <Text className="text-xs font-semibold text-[#194132] uppercase tracking-widest px-6 pb-1">
+                {mealAssignments[selectionTarget.dateKey]?.[selectionTarget.slotIndex]?.label ?? ""}
+              </Text>
+            )}
 
             {selectedPanelCollapsed ? (
               // Collapsed: compact summary row
@@ -2389,23 +2400,6 @@ const MealPlanScreen = () => {
           </View>
         )}
       </View>
-
-      <Animated.View style={{ height: calendarAnim, overflow: "hidden" }}>
-        <View
-          onLayout={(e) => {
-            const h = e.nativeEvent.layout.height;
-            if (h > 0 && calendarNaturalHeight.current === 0) {
-              calendarNaturalHeight.current = h;
-            }
-          }}
-        >
-          <WeekCalendar
-            selectedDate={selectedDate}
-            onSelectDate={setSelectedDate}
-            markedDates={markedDates}
-          />
-        </View>
-      </Animated.View>
     </Modal>
   );
 
