@@ -13,7 +13,10 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Keyboard,
+  StyleSheet,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { uploadApi } from "../../api/uploadApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
@@ -70,6 +73,16 @@ const RecipeDetailScreen = () => {
   // Privacy picker
   const [showPrivacyPicker, setShowPrivacyPicker] = useState(false);
   const [updatingPrivacy, setUpdatingPrivacy]     = useState(false);
+
+  // Edit post
+  const [showEditModal, setShowEditModal]         = useState(false);
+  const [editTitle, setEditTitle]                 = useState("");
+  const [editDescription, setEditDescription]     = useState("");
+  const [editIngredients, setEditIngredients]     = useState<{ name: string; amount: string }[]>([]);
+  const [editInstructions, setEditInstructions]   = useState<string[]>([]);
+  const [editMedia, setEditMedia]                 = useState<{ uri: string; type: "image" | "video" } | "keep" | null>(null);
+  const [uploadingMedia, setUploadingMedia]       = useState(false);
+  const [savingEdit, setSavingEdit]               = useState(false);
 
   // Comments
   const [showComments, setShowComments]         = useState(false);
@@ -350,6 +363,87 @@ const RecipeDetailScreen = () => {
             : c,
         ),
       );
+    }
+  };
+
+  // ── Open Edit Modal ─────────────────────────────────────────────────────
+  const openEditModal = () => {
+    if (!post) return;
+    setEditTitle(post.title ?? "");
+    setEditDescription(post.description ?? "");
+    setEditIngredients(
+      post.ingredients && post.ingredients.length > 0
+        ? (post.ingredients as { name: string; amount: string }[])
+        : []
+    );
+    setEditInstructions(
+      post.instructions && post.instructions.length > 0 ? (post.instructions as string[]) : []
+    );
+    setEditMedia(post.image || post.video ? "keep" : null);
+    setShowEditModal(true);
+  };
+
+  const pickEditMedia = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      allowsEditing: false,
+      quality: 0.85,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      setEditMedia({ uri: asset.uri, type: asset.type === "video" ? "video" : "image" });
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!post || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const isRecipe =
+        (post.ingredients && post.ingredients.length > 0) ||
+        (post.instructions && post.instructions.length > 0);
+
+      let imageUpdate: string | null | undefined = undefined;
+      let videoUpdate: string | null | undefined = undefined;
+
+      if (editMedia === null) {
+        if (post.image) imageUpdate = null;
+        if (post.video) videoUpdate = null;
+      } else if (editMedia !== "keep") {
+        setUploadingMedia(true);
+        try {
+          if (editMedia.type === "image") {
+            const uploaded = await uploadApi.uploadImage(editMedia.uri);
+            imageUpdate = uploaded.url;
+            if (post.video) videoUpdate = null;
+          } else {
+            const uploaded = await uploadApi.uploadVideo(editMedia.uri);
+            videoUpdate = uploaded.url;
+            if (post.image) imageUpdate = null;
+          }
+        } finally {
+          setUploadingMedia(false);
+        }
+      }
+
+      const updated = await feedApi.updatePost(post.id, {
+        title: isRecipe ? editTitle || null : null,
+        description: editDescription || null,
+        ingredients: isRecipe ? editIngredients.filter((i) => i.name.trim()) : null,
+        instructions: isRecipe ? editInstructions.filter((s) => s.trim()) : null,
+        ...(imageUpdate !== undefined && { image: imageUpdate }),
+        ...(videoUpdate !== undefined && { video: videoUpdate }),
+      });
+
+      setPost((prev) => prev ? { ...prev, ...updated } : prev);
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) => p.id === post.id ? { ...p, ...updated } : p),
+      }));
+      setShowEditModal(false);
+    } catch {
+      Alert.alert("Error", "Failed to save changes. Please try again.");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -706,7 +800,7 @@ const RecipeDetailScreen = () => {
                   className="flex-row items-center px-5 py-4 border-b border-gray-50"
                   onPress={() => {
                     setShowOptions(false);
-                    setTimeout(() => Alert.alert("Edit Post", "Open this post from your main feed to edit it."), 300);
+                    setTimeout(() => openEditModal(), 300);
                   }}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
@@ -1118,6 +1212,211 @@ const RecipeDetailScreen = () => {
             </View>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ══════════════════════════════════════════════════════
+          EDIT POST MODAL
+          ══════════════════════════════════════════════════════ */}
+      <Modal
+        visible={showEditModal}
+        animationType="slide"
+        onRequestClose={() => setShowEditModal(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: "white" }}>
+          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+            {/* Header */}
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f3f4f6", paddingTop: insets.top + 16 }}>
+              <TouchableOpacity onPress={() => setShowEditModal(false)} disabled={savingEdit}>
+                <Text style={{ fontSize: 16, color: "#9ca3af" }}>Cancel</Text>
+              </TouchableOpacity>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Edit Post</Text>
+              <TouchableOpacity onPress={saveEdit} disabled={savingEdit}>
+                {savingEdit
+                  ? <ActivityIndicator size="small" color={BRAND_GREEN} />
+                  : <Text style={{ fontSize: 16, fontWeight: "600", color: BRAND_GREEN }}>Save</Text>
+                }
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+              {/* Media */}
+              <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 16 }}>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Media</Text>
+                {editMedia !== null ? (
+                  <View>
+                    <View style={{ borderRadius: 16, overflow: "hidden" }}>
+                      {(() => {
+                        const isVideo = editMedia === "keep" ? !post?.image && !!post?.video : (editMedia as { type: string }).type === "video";
+                        const uri = editMedia === "keep" ? (post?.image || post?.video || "") : (editMedia as { uri: string }).uri;
+                        return isVideo ? (
+                          <View style={{ height: 180, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center" }}>
+                            <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: BRAND_GREEN, alignItems: "center", justifyContent: "center" }}>
+                              <Ionicons name="play" size={22} color="white" />
+                            </View>
+                            <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 8 }}>Video</Text>
+                          </View>
+                        ) : (
+                          <Image source={{ uri }} style={{ width: "100%", height: 180 }} resizeMode="cover" />
+                        );
+                      })()}
+                    </View>
+                    <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                      <TouchableOpacity
+                        style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingVertical: 10, borderRadius: 16, backgroundColor: "#f3f4f6" }}
+                        onPress={pickEditMedia}
+                        disabled={savingEdit}
+                      >
+                        <Ionicons name="swap-horizontal-outline" size={16} color="#374151" />
+                        <Text style={{ fontSize: 14, fontWeight: "500", color: "#374151", marginLeft: 6 }}>Change</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingVertical: 10, borderRadius: 16, backgroundColor: "#fef2f2" }}
+                        onPress={() => setEditMedia(null)}
+                        disabled={savingEdit}
+                      >
+                        <Ionicons name="trash-outline" size={16} color="#ef4444" />
+                        <Text style={{ fontSize: 14, fontWeight: "500", color: "#ef4444", marginLeft: 6 }}>Remove</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={{ borderWidth: 2, borderStyle: "dashed", borderColor: "#e5e7eb", borderRadius: 16, alignItems: "center", justifyContent: "center", paddingVertical: 32 }}
+                    onPress={pickEditMedia}
+                    disabled={savingEdit}
+                  >
+                    <Ionicons name="image-outline" size={28} color="#9ca3af" />
+                    <Text style={{ fontSize: 14, color: "#9ca3af", marginTop: 8 }}>Add Photo or Video</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <View style={{ height: 1, backgroundColor: "#f3f4f6", marginHorizontal: 20, marginBottom: 4 }} />
+
+              {/* Recipe fields */}
+              {post && ((post.ingredients?.length ?? 0) > 0 || (post.instructions?.length ?? 0) > 0) ? (
+                <>
+                  {/* Title */}
+                  <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 16 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Food Title</Text>
+                    <TextInput
+                      value={editTitle}
+                      onChangeText={setEditTitle}
+                      placeholder="Recipe name"
+                      placeholderTextColor="#d1d5db"
+                      style={{ fontSize: 20, color: "#111827", paddingVertical: 4 }}
+                    />
+                  </View>
+                  <View style={{ height: 1, backgroundColor: "#f3f4f6", marginHorizontal: 20 }} />
+
+                  {/* Caption */}
+                  <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Caption</Text>
+                    <TextInput
+                      value={editDescription}
+                      onChangeText={setEditDescription}
+                      placeholder="What makes this dish special?"
+                      placeholderTextColor="#d1d5db"
+                      multiline
+                      textAlignVertical="top"
+                      style={{ fontSize: 15, color: "#111827", lineHeight: 24, minHeight: 80 }}
+                    />
+                  </View>
+                  <View style={{ height: 1, backgroundColor: "#f3f4f6", marginHorizontal: 20 }} />
+
+                  {/* Ingredients */}
+                  <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: "#1f2937" }}>Ingredients</Text>
+                      <TouchableOpacity
+                        onPress={() => setEditIngredients((p) => [...p, { name: "", amount: "" }])}
+                        style={{ flexDirection: "row", alignItems: "center" }}
+                      >
+                        <Ionicons name="add" size={18} color={BRAND_GREEN} />
+                        <Text style={{ fontSize: 14, color: BRAND_GREEN, fontWeight: "500", marginLeft: 2 }}>Add</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {editIngredients.map((ing, idx) => (
+                      <View key={idx} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 8 }}>
+                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#d1d5db", marginRight: 16 }} />
+                        <TextInput
+                          value={ing.name}
+                          onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, name: v } : x))}
+                          placeholder="Ingredient name"
+                          placeholderTextColor="#d1d5db"
+                          style={{ flex: 1, fontSize: 15, color: "#111827", paddingVertical: 6 }}
+                        />
+                        <TextInput
+                          value={ing.amount}
+                          onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, amount: v } : x))}
+                          placeholder="Amount"
+                          placeholderTextColor="#d1d5db"
+                          style={{ width: 84, fontSize: 14, color: "#6B7280", textAlign: "right", paddingVertical: 6, marginRight: 12 }}
+                        />
+                        <TouchableOpacity
+                          onPress={() => setEditIngredients((p) => p.filter((_, i) => i !== idx))}
+                          disabled={editIngredients.length === 1}
+                        >
+                          <Ionicons name="remove-circle-outline" size={20} color={editIngredients.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* Steps */}
+                  <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: "#1f2937" }}>Steps</Text>
+                      <TouchableOpacity
+                        onPress={() => setEditInstructions((p) => [...p, ""])}
+                        style={{ flexDirection: "row", alignItems: "center" }}
+                      >
+                        <Ionicons name="add" size={18} color={BRAND_GREEN} />
+                        <Text style={{ fontSize: 14, color: BRAND_GREEN, fontWeight: "500", marginLeft: 2 }}>Add step</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {editInstructions.map((step, idx) => (
+                      <View key={idx} style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 8 }}>
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: "#9ca3af", minWidth: 22, paddingTop: 8, marginRight: 14 }}>
+                          {idx + 1}
+                        </Text>
+                        <TextInput
+                          value={step}
+                          onChangeText={(v) => setEditInstructions((p) => p.map((x, i) => i === idx ? v : x))}
+                          placeholder={idx === 0 ? "First, what do you do?" : `Step ${idx + 1}...`}
+                          placeholderTextColor="#d1d5db"
+                          multiline
+                          textAlignVertical="top"
+                          style={{ flex: 1, fontSize: 15, color: "#111827", lineHeight: 24, paddingVertical: 6, marginRight: 12 }}
+                        />
+                        <TouchableOpacity
+                          onPress={() => setEditInstructions((p) => p.filter((_, i) => i !== idx))}
+                          disabled={editInstructions.length === 1}
+                          style={{ paddingTop: 8 }}
+                        >
+                          <Ionicons name="remove-circle-outline" size={20} color={editInstructions.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                </>
+              ) : (
+                /* Simple post — caption only */
+                <View style={{ paddingHorizontal: 20, paddingTop: 20 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Caption</Text>
+                  <TextInput
+                    value={editDescription}
+                    onChangeText={setEditDescription}
+                    placeholder="Share a food memory, tip, or moment..."
+                    placeholderTextColor="#d1d5db"
+                    multiline
+                    textAlignVertical="top"
+                    style={{ fontSize: 15, color: "#111827", lineHeight: 24, minHeight: 120 }}
+                  />
+                </View>
+              )}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </View>
       </Modal>
 
     </View>

@@ -14,6 +14,8 @@ export interface FeedUser {
 export interface Ingredient {
   name: string;
   amount: string;
+  unit?: string;
+  substitution?: string;
 }
 
 export interface FeedPost {
@@ -32,6 +34,15 @@ export interface FeedPost {
   isLiked: boolean;
   isBookmarked: boolean;
   createdAt: string;
+  // Extended recipe metadata
+  cuisine?: string;
+  cookingTime?: number;
+  servings?: number;
+  mealType?: string[];
+  course?: string[];
+  foodCategory?: string[];
+  allergens?: string[];
+  dietaryTags?: string[];
 }
 
 export interface PostComment {
@@ -44,6 +55,16 @@ export interface PostComment {
   createdAt: string;
 }
 
+export interface RecipeOptions {
+  cuisines: string[];
+  mealTypes: string[];
+  courses: string[];
+  foodCategories: string[];
+  allergens: string[];
+  dietaryTags: string[];
+  units: string[];
+}
+
 export interface CreatePostData {
   title: string | null;
   description?: string | null;
@@ -53,6 +74,15 @@ export interface CreatePostData {
   ingredients?: Ingredient[] | null;
   instructions?: string[] | null;
   visibility?: "public" | "followers" | "private";
+  // Extended recipe metadata
+  cuisine?: string | null;
+  cookingTime?: number | null;
+  servings?: number | null;
+  mealType?: string[] | null;
+  course?: string[] | null;
+  foodCategory?: string[] | null;
+  allergens?: string[] | null;
+  dietaryTags?: string[] | null;
 }
 
 export interface AppNotification {
@@ -118,6 +148,11 @@ export interface RelatedPostsResult {
 }
 
 export const feedApi = {
+  getRecipeOptions: async (): Promise<RecipeOptions> => {
+    const response = await ApiClient.get<RecipeOptions>("/feed/posts/recipe-options");
+    return response.data;
+  },
+
   getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed", {
       params: { limit, offset },
