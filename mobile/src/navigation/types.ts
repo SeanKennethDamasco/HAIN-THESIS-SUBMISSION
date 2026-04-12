@@ -24,6 +24,7 @@ export type FeedStackParamList = {
   UserProfile: { userId: string };
   PostFeed: { postId: string; query?: string };
   OfficialRecipeDetail: { recipeId: string; title?: string };
+  RecipeDetail: { postId: string };
 };
 
 // Main Tab Params

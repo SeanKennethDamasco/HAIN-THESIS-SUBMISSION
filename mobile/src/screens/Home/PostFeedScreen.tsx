@@ -34,10 +34,7 @@ const PostFeedScreen = () => {
   const [relatedPosts, setRelatedPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
-  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
-  const [expandedInstructions, setExpandedInstructions] = useState<Set<string>>(new Set());
 
   const loadData = useCallback(async () => {
     try {
@@ -80,13 +77,11 @@ const PostFeedScreen = () => {
   const isOwnPost = (uid: string) => currentUser?.user_id === uid;
 
   const renderPostCard = ({ item, index }: { item: FeedPost; index: number }) => {
-    const isRecipeExpanded     = expandedPosts.has(item.id);
     const isCaptionExpanded    = expandedCaptions.has(item.id);
-    const isIngredientsExpanded = expandedIngredients.has(item.id);
-    const isInstructionsExpanded = expandedInstructions.has(item.id);
-    const hasIngredients       = !!(item.ingredients && item.ingredients.length > 0);
-    const hasInstructions      = !!(item.instructions && item.instructions.length > 0);
-    const isRecipePost         = hasIngredients || hasInstructions;
+    const isRecipePost         = !!(
+      (item.ingredients && item.ingredients.length > 0) ||
+      (item.instructions && item.instructions.length > 0)
+    );
     const isOwn                = isOwnPost(item.user.id);
     const isFocal              = index === 0;
 
@@ -194,13 +189,26 @@ const PostFeedScreen = () => {
 
     return (
       <View className="bg-white">
+        {/* "Related Dishes" divider before first related post */}
+        {index === 1 && relatedPosts.length > 0 && (
+          <View className="px-5 py-3 bg-gray-50">
+            <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+              Related Dishes
+            </Text>
+          </View>
+        )}
         {UserHeader}
         {isRecipePost ? (
           <>
+            {/* Title — tappable → RecipeDetailScreen */}
             {!!item.title && (
-              <View className="px-5 mt-2 mb-2">
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                className="px-5 mt-2 mb-2"
+              >
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
-              </View>
+              </TouchableOpacity>
             )}
             {item.tags && item.tags.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
@@ -212,67 +220,29 @@ const PostFeedScreen = () => {
               </ScrollView>
             )}
             {Caption}
-            {Media}
-            {!isRecipeExpanded ? (
-              <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center px-5 pt-4 pb-2">
-                <Ionicons name="restaurant-outline" size={15} color="#194132" />
-                <Text className="text-sm font-semibold text-primary-700 ml-1.5">View recipe</Text>
-                <Ionicons name="chevron-down" size={14} color="#194132" style={{ marginLeft: 3 }} />
+            {/* Media — tappable → RecipeDetailScreen */}
+            {item.image ? (
+              <TouchableOpacity
+                activeOpacity={0.92}
+                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                className="px-5 mt-4"
+              >
+                <Image source={{ uri: item.image }} style={{ width: "100%", height: 340, borderRadius: 20 }} resizeMode="cover" />
               </TouchableOpacity>
-            ) : (
-              <View className="px-5 pt-5">
-                {hasIngredients && (
-                  <View>
-                    <TouchableOpacity
-                      className="flex-row items-center justify-between py-4 border-b border-gray-100"
-                      onPress={() => setExpandedIngredients(toggle(expandedIngredients, item.id))}
-                      activeOpacity={0.6}
-                    >
-                      <Text className="text-base font-semibold text-gray-800">
-                        Ingredients <Text className="font-normal text-gray-400">({item.ingredients!.length})</Text>
-                      </Text>
-                      <Ionicons name={isIngredientsExpanded ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
-                    </TouchableOpacity>
-                    {isIngredientsExpanded && item.ingredients!.map((ing, i) => {
-                      const name   = typeof ing === "string" ? ing : ing.name;
-                      const amount = typeof ing === "string" ? "" : ing.amount;
-                      return (
-                        <View key={i} className="flex-row items-center py-3.5 border-b border-gray-100">
-                          <View className="w-2 h-2 rounded-full bg-gray-300 mr-4 shrink-0" />
-                          <Text className="text-base text-gray-900 flex-1">
-                            {name}{amount ? <Text className="text-gray-600"> — {amount}</Text> : null}
-                          </Text>
-                        </View>
-                      );
-                    })}
+            ) : item.video ? (
+              <TouchableOpacity
+                activeOpacity={0.92}
+                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                className="px-5 mt-4"
+              >
+                <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
+                  <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
+                    <Ionicons name="play" size={30} color="white" />
                   </View>
-                )}
-                {hasInstructions && (
-                  <View className="mt-1">
-                    <TouchableOpacity
-                      className="flex-row items-center justify-between py-4 border-b border-gray-100"
-                      onPress={() => setExpandedInstructions(toggle(expandedInstructions, item.id))}
-                      activeOpacity={0.6}
-                    >
-                      <Text className="text-base font-semibold text-gray-800">Steps</Text>
-                      <Ionicons name={isInstructionsExpanded ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
-                    </TouchableOpacity>
-                    {isInstructionsExpanded && item.instructions!.map((step, i) => (
-                      <View key={i} className="flex-row items-start py-3.5 border-b border-gray-100">
-                        <Text style={{ fontSize: 15, fontWeight: "700", color: "#194132", minWidth: 32, marginRight: 12, marginTop: 2 }}>
-                          {String(i + 1).padStart(2, "0")}
-                        </Text>
-                        <Text className="text-base text-gray-900 flex-1 leading-[26px]">{step}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-                <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center py-4">
-                  <Ionicons name="chevron-up" size={15} color="#9ca3af" />
-                  <Text className="text-sm text-gray-400 ml-1.5">Hide recipe</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+                  <Text className="text-sm text-gray-400 mt-2">Tap to view recipe</Text>
+                </View>
+              </TouchableOpacity>
+            ) : null}
           </>
         ) : (
           <>
@@ -326,16 +296,6 @@ const PostFeedScreen = () => {
         keyExtractor={(item, i) => `${item.id}-${i}`}
         contentContainerStyle={{ paddingBottom: 110 }}
         showsVerticalScrollIndicator={false}
-        ListHeaderComponent={
-          relatedPosts.length > 0 ? (
-            <View className="px-5 py-3 bg-gray-50">
-              <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                Related Dishes
-              </Text>
-            </View>
-          ) : null
-        }
-        ListHeaderComponentStyle={{ marginTop: 0 }}
         ListFooterComponent={<ListFooter />}
         removeClippedSubviews={true}
         maxToRenderPerBatch={5}
