@@ -107,19 +107,22 @@ router.get(
   verifyToken,
   async (req: Request, res: Response) => {
     try {
-      const { range = "28" } = req.query;
+      const requestedRange = parseInt((req.query.range as string) || "28", 10);
+      const days = Math.min(Math.max(requestedRange || 28, 1), 365);
 
-      const result = await pool.query(`
+      const result = await pool.query(
+        `
       SELECT DATE(last_login_at AT TIME ZONE 'Asia/Manila') as date, 
              COUNT(DISTINCT user_id) as count
       FROM users
       WHERE last_login_at IS NOT NULL
-      AND last_login_at >= NOW() - INTERVAL '${range} days'
+      AND last_login_at >= NOW() - ($1 * INTERVAL '1 day')
       GROUP BY DATE(last_login_at AT TIME ZONE 'Asia/Manila')
       ORDER BY DATE(last_login_at AT TIME ZONE 'Asia/Manila') ASC
-    `);
+    `,
+        [days],
+      );
 
-      const days = parseInt(range as string);
       const allDates: { date: string; users: number }[] = [];
 
       for (let i = days; i >= 0; i--) {
@@ -171,7 +174,12 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
       page = "1",
       limit = "10",
     } = req.query;
-    const offset = (parseInt(page as string) - 1) * parseInt(limit as string);
+    const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit as string, 10) || 10, 1),
+      100,
+    );
+    const offset = (currentPage - 1) * pageLimit;
 
     const params: any[] = [];
     let paramCount = 1;
@@ -213,10 +221,10 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
       u.display_name, 
       u.email,
       u.profile_image_url, 
-      u.subscription_tier, 
+      COALESCE(u.subscription_tier, 'free') AS subscription_tier, 
       u.created_at, 
       u.last_login_at,
-      u.status, -- ETO ANG PALIT: u.status na ang gamitin, hindi na COALESCE(um.status...)
+      COALESCE(u.status, 'inactive') AS status,
       um.suspended_until, 
       um.ban_type, 
       um.reason
@@ -226,11 +234,11 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     ORDER BY u.created_at DESC
     LIMIT $${paramCount} OFFSET $${paramCount + 1}
   `,
-      [...params, parseInt(limit as string), offset],
+      [...params, pageLimit, offset],
     );
 
     const countResult = await pool.query(
-      `SELECT COUNT(*) FROM users u LEFT JOIN user_moderation um ON u.user_id = um.user_id ${whereClause}`,
+      `SELECT COUNT(*)::int AS total FROM users u ${whereClause}`,
       params,
     );
 
@@ -255,9 +263,10 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
         suspended: parseInt(countsResult.rows[0].suspended),
         banned: parseInt(countsResult.rows[0].banned),
         inactive: parseInt(countsResult.rows[0].inactive),
+        pendingDeletion: parseInt(countsResult.rows[0].pending_deletion),
       },
-      page: parseInt(page as string),
-      limit: parseInt(limit as string),
+      page: currentPage,
+      limit: pageLimit,
     });
   } catch (err) {
     console.error(err);
