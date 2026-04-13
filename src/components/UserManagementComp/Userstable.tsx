@@ -191,8 +191,25 @@ export default function UsersTable({
           `${import.meta.env.VITE_API_URL}/api/stats/users-list?${params}`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
-        setUsers(res.data.users);
-        setTotal(res.data.total);
+        const fetchedUsers = Array.isArray(res.data.users)
+          ? res.data.users
+          : [];
+        const fetchedTotal = Number(res.data.total);
+        const unfilteredTotal = Number(res.data.counts?.total);
+        const hasActiveFilters = Boolean(search || status || dateFrom || dateTo);
+        const resolvedTotal =
+          Number.isFinite(fetchedTotal) && fetchedTotal >= 0
+            ? fetchedTotal
+            : fetchedUsers.length;
+
+        setUsers(fetchedUsers);
+        setTotal(
+          !hasActiveFilters &&
+            Number.isFinite(unfilteredTotal) &&
+            unfilteredTotal > resolvedTotal
+            ? unfilteredTotal
+            : resolvedTotal,
+        );
       } catch (err) {
         console.error("API Error:", err);
       }
@@ -200,7 +217,7 @@ export default function UsersTable({
     if (token) fetchUsers();
   }, [token, search, status, dateFrom, dateTo, currentPage]);
 
-  const totalPages = Math.ceil(total / limit);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return (
     <section className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[750px]">
@@ -305,7 +322,7 @@ export default function UsersTable({
 
       <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between shrink-0 mt-auto">
         <p className="text-sm text-slate-500 font-medium">
-          Showing {users.length > 0 ? (currentPage - 1) * limit + 1 : 0}–
+          Showing {users.length > 0 ? (currentPage - 1) * limit + 1 : 0}-
           {Math.min(currentPage * limit, total)} of {total} users
         </p>
 
@@ -336,7 +353,7 @@ export default function UsersTable({
 
           <button
             onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-            disabled={currentPage === totalPages || totalPages === 0}
+            disabled={currentPage === totalPages || total === 0}
             className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
           >
             <span className="material-symbols-outlined text-base">

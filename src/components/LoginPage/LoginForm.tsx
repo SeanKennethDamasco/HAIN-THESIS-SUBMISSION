@@ -10,9 +10,11 @@ const LoginForm = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
+  const hasError = Boolean(error);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -27,7 +29,7 @@ const LoginForm = () => {
         },
         { timeout: 8000 },
       );
-      login(res.data.token);
+      login(res.data.token, rememberMe);
       navigate("/");
     } catch {
       setError("Invalid email or password.");
@@ -39,24 +41,32 @@ const LoginForm = () => {
   return (
     <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24 relative">
       {loading && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center z-50">
-          <div role="status">
-            <svg
-              aria-hidden="true"
-              className="w-10 h-10 text-green-200 animate-spin fill-green-600"
-              viewBox="0 0 100 101"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M100 50.5908C100 78.2051 77.6142 100.591 50 100.591C22.3858 100.591 0 78.2051 0 50.5908C0 22.9766 22.3858 0.59082 50 0.59082C77.6142 0.59082 100 22.9766 100 50.5908ZM9.08144 50.5908C9.08144 73.1895 27.4013 91.5094 50 91.5094C72.5987 91.5094 90.9186 73.1895 90.9186 50.5908C90.9186 27.9921 72.5987 9.67226 50 9.67226C27.4013 9.67226 9.08144 27.9921 9.08144 50.5908Z"
-                fill="currentColor"
-              />
-              <path
-                d="M93.9676 39.0409C96.393 38.4038 97.8624 35.9116 97.0079 33.5539C95.2932 28.8227 92.871 24.3692 89.8167 20.348C85.8452 15.1192 80.8826 10.7238 75.2124 7.41289C69.5422 4.10194 63.2754 1.94025 56.7698 1.05124C51.7666 0.367541 46.6976 0.446843 41.7345 1.27873C39.2613 1.69328 37.813 4.19778 38.4501 6.62326C39.0873 9.04874 41.5694 10.4717 44.0505 10.1071C47.8511 9.54855 51.7191 9.52689 55.5402 10.0491C60.8642 10.7766 65.9928 12.5457 70.6331 15.2552C75.2735 17.9648 79.3347 21.5619 82.5849 25.841C84.9175 28.9121 86.7997 32.2913 88.1811 35.8758C89.083 38.2158 91.5421 39.6781 93.9676 39.0409Z"
-                fill="currentFill"
-              />
-            </svg>
-            <span className="sr-only">Loading...</span>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-6 backdrop-blur-sm">
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-xs rounded-lg border border-white/20 bg-white p-6 text-center shadow-2xl shadow-slate-950/20"
+          >
+            <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#EEF8F5]">
+              <div className="absolute h-12 w-12 rounded-full border-2 border-[#194132]/15 border-t-[#194132] animate-spin"></div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm">
+                <span className="material-icons text-xl text-[#194132]">
+                  admin_panel_settings
+                </span>
+              </div>
+            </div>
+
+            <p className="mt-5 text-sm font-bold text-slate-900">
+              Signing you in
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Verifying admin credentials...
+            </p>
+
+            <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-[#194132]"></div>
+            </div>
+            <span className="sr-only">Logging in...</span>
           </div>
         </div>
       )}
@@ -96,8 +106,16 @@ const LoginForm = () => {
               autoComplete="email"
               placeholder="admin@hain.ph"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="block w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#194132]/50 focus:border-[#194132] text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError("");
+              }}
+              aria-invalid={hasError}
+              className={`block w-full pl-10 pr-3 py-2.5 border rounded-lg focus:ring-2 text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm ${
+                hasError
+                  ? "border-red-300 bg-red-50/40 focus:border-red-500 focus:ring-red-500/20"
+                  : "border-slate-300 focus:ring-[#194132]/50 focus:border-[#194132]"
+              }`}
             />
           </div>
         </div>
@@ -124,8 +142,16 @@ const LoginForm = () => {
               autoComplete="current-password"
               placeholder="••••••••"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="block w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#194132]/50 focus:border-[#194132] text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm"
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (error) setError("");
+              }}
+              aria-invalid={hasError}
+              className={`block w-full pl-10 pr-10 py-2.5 border rounded-lg focus:ring-2 text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm ${
+                hasError
+                  ? "border-red-300 bg-red-50/40 focus:border-red-500 focus:ring-red-500/20"
+                  : "border-slate-300 focus:ring-[#194132]/50 focus:border-[#194132]"
+              }`}
             />
             <button
               type="button"
@@ -148,6 +174,8 @@ const LoginForm = () => {
               id="remember-me"
               name="remember-me"
               type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
               className="h-4 w-4 text-[#194132] focus:ring-[#194132] border-slate-300 rounded cursor-pointer"
             />
             <label
@@ -160,7 +188,20 @@ const LoginForm = () => {
           <div className="text-sm"></div>
         </div>
 
-        {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-left"
+          >
+            <span className="material-icons mt-0.5 text-base text-red-600">
+              error
+            </span>
+            <div>
+              <p className="text-sm font-bold text-red-700">Login failed</p>
+              <p className="mt-0.5 text-xs leading-5 text-red-600">{error}</p>
+            </div>
+          </div>
+        )}
 
         <div>
           <button
