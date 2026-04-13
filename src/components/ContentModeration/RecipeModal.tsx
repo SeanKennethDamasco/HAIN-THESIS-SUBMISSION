@@ -84,20 +84,14 @@ const RecipeModal = ({
                 <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
                   — Step-by-Step Instructions
                 </p>
-                <ol className="space-y-4">
+                <ol className="list-decimal list-outside ml-4 space-y-4">
                   {[
                     "Clean the squid thoroughly under running water. Carefully remove the plastic-like cartilage and the beak.",
                     "Sauté the garlic, onions, and ginger in a large wok or pan until the onions are translucent.",
                     "Add the squid to the pan and cook for 2-3 minutes. Avoid overcooking at this stage.",
                     "Pour in the soy sauce and vinegar. Allow it to simmer without stirring for 2 minutes.",
                   ].map((step, idx) => (
-                    <li key={idx} className="flex gap-3">
-                      <span
-                        className="w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: "#1B4332" }}
-                      >
-                        {idx + 1}
-                      </span>
+                    <li key={idx} className="pl-2">
                       <p className="text-sm text-slate-600 leading-relaxed">
                         {step}
                       </p>
