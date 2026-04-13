@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 
@@ -9,7 +9,7 @@ interface DeletionEntry {
   email: string;
   profileImageUrl: string | null;
   requestDate: string;
-  daysRemaining: string;
+  daysRemaining: number;
 }
 
 export default function DeletionQueue() {
@@ -130,7 +130,7 @@ export default function DeletionQueue() {
                 queue.map((entry) => {
                   const daysLeft = Math.max(
                     0,
-                    parseInt(entry.daysRemaining) || 0,
+                    entry.daysRemaining || 0,
                   );
                   const progressPercent = (daysLeft / 30) * 100;
 
