@@ -1,5 +1,31 @@
 import React from "react";
-import { type RecipePost } from "../PostsComponents/PostCards";
+
+interface RecipePost {
+  post_metadata: {
+    author_avatar: string;
+    author_name: string;
+    created_at: string;
+  };
+  content: {
+    title: string;
+    description: string;
+    image_url?: string | null;
+  };
+  recipe_details: {
+    cuisine: string;
+    region: string;
+    meal_type: string;
+    course_type: string;
+    food_category: string;
+    cooking_time: string | number;
+    servings: string | number;
+    substitution?: string | null;
+    instructions: string[];
+    ingredients: string[];
+    allergens: string[];
+    dietary_tags: string[];
+  };
+}
 
 interface PostDetailViewProps {
   post: RecipePost;
@@ -98,15 +124,9 @@ const PostDetailView: React.FC<PostDetailViewProps> = ({
               </p>
             </div>
 
-            <ol className="space-y-4">
+            <ol className="list-decimal list-outside ml-4 space-y-4">
               {details.instructions.map((step, idx) => (
-                <li key={idx} className="flex gap-3">
-                  <span
-                    className="w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: "#1B4332" }}
-                  >
-                    {idx + 1}
-                  </span>
+                <li key={idx} className="pl-2">
                   <p className="text-sm text-slate-600 leading-relaxed">{step}</p>
                 </li>
               ))}

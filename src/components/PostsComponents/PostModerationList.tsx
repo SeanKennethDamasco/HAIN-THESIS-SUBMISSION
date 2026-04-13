@@ -73,13 +73,21 @@ export default function PostModerationList({
     id: string,
     postType: PostType,
   ) => {
-    if (action === "revision") {
-      window.alert("Needs Revision is not connected to the backend yet.");
-      return;
-    }
+    let body: Record<string, string> = { type: postType };
 
-    if (!window.confirm(`Are you sure you want to ${action} this content?`)) {
-      return;
+    if (action === "approve") {
+      if (!window.confirm("Approve this content? It will be published to the newsfeed.")) return;
+      body.status = "APPROVED";
+    } else if (action === "reject") {
+      const reason = window.prompt("Reason for rejection (optional):");
+      if (reason === null) return; // cancelled
+      body.status = "REJECTED";
+      if (reason.trim()) body.rejection_reason = reason.trim();
+    } else if (action === "revision") {
+      const notes = window.prompt("Enter revision notes for the user:");
+      if (notes === null) return; // cancelled
+      body.status = "REVISION";
+      if (notes.trim()) body.revision_notes = notes.trim();
     }
 
     try {
@@ -91,10 +99,7 @@ export default function PostModerationList({
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            status: action === "approve" ? "APPROVED" : "REJECTED",
-            type: postType,
-          }),
+          body: JSON.stringify(body),
         },
       );
 
@@ -143,7 +148,7 @@ export default function PostModerationList({
 
   return (
     <section className="mt-4 flex h-[750px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex-1 overflow-y-auto bg-slate-50/60 p-6 scrollbar-thin">
+      <div className="hide-scrollbar flex-1 overflow-y-auto bg-slate-50/60 p-6">
         {filtered.length > 0 ? (
           <div className="flex flex-col gap-6">
             {paginatedPosts.map((post) => (
