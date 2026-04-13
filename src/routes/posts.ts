@@ -13,30 +13,15 @@ const columnOrNull = (
   alias = column,
 ) => (hasColumn(columns, column) ? `${tableAlias}.${column}` : `NULL`) + ` AS ${alias}`;
 
-const textColumnOrEmptyArray = (
-  columns: Set<string>,
-  tableAlias: string,
-  column: string,
-) =>
-  hasColumn(columns, column)
-    ? `${tableAlias}.${column}::text AS ${column}`
-    : `'[]' AS ${column}`;
-
 const getTableColumns = async (tableName: string) => {
   const result = await pool.query(
-    `
-    SELECT column_name
-    FROM information_schema.columns
-    WHERE table_schema = 'public'
-      AND table_name = $1
-  `,
+    `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
     [tableName],
   );
-
   return new Set(result.rows.map((row) => row.column_name as string));
 };
 
-// GET: Tanging PENDING content lang mula sa staging table
+// GET: Pending posts — all pending content lives in posts table only
 router.get("/pending", verifyToken, async (req: Request, res: Response) => {
   try {
     const { type = "", search = "" } = req.query;
@@ -48,143 +33,80 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
       return res.status(400).json({ message: "Invalid post type" });
     }
 
-    const [postColumns, recipeColumns] = await Promise.all([
-      getTableColumns("posts"),
-      getTableColumns("recipes"),
-    ]);
-    const postAuthorColumn = hasColumn(postColumns, "user_id")
+    const postColumns = await getTableColumns("posts");
+
+    const authorColumn = hasColumn(postColumns, "user_id")
       ? "user_id"
       : hasColumn(postColumns, "author_id")
         ? "author_id"
         : null;
-    const recipeAuthorColumn = hasColumn(recipeColumns, "user_id")
-      ? "user_id"
-      : hasColumn(recipeColumns, "author_id")
-        ? "author_id"
-        : null;
-    const postAuthorJoin = postAuthorColumn
-      ? `LEFT JOIN users pu ON pu.user_id = p.${postAuthorColumn}`
-      : "LEFT JOIN users pu ON false";
-    const recipeAuthorJoin = recipeAuthorColumn
-      ? `LEFT JOIN users ru ON ru.user_id = r.${recipeAuthorColumn}`
-      : "LEFT JOIN users ru ON false";
 
-    const postConditions = ["UPPER(p.status::text) = 'PENDING'"];
-    const recipeConditions = ["UPPER(r.status::text) = 'PENDING'"];
+    const authorJoin = authorColumn
+      ? `LEFT JOIN users u ON u.user_id = p.${authorColumn}`
+      : "LEFT JOIN users u ON false";
 
-    if (requestedType === "standard") {
-      postConditions.push("p.post_type = 'standard'");
-      recipeConditions.push("false");
-    } else if (requestedType === "recipe") {
-      postConditions.push("false");
+    const conditions = ["UPPER(p.status::text) = 'PENDING'"];
+
+    if (requestedType) {
+      params.push(requestedType);
+      conditions.push(`p.post_type = $${params.length}`);
     }
 
     if (searchTerm) {
       params.push(`%${searchTerm}%`);
-      const searchParam = `$${params.length}`;
-      postConditions.push(`(
-        p.title ILIKE ${searchParam}
-        OR p.description ILIKE ${searchParam}
-        OR pu.display_name ILIKE ${searchParam}
-        OR pu.username ILIKE ${searchParam}
-        OR pu.email ILIKE ${searchParam}
-      )`);
-      recipeConditions.push(`(
-        r.title ILIKE ${searchParam}
-        OR ${hasColumn(recipeColumns, "description") ? `r.description ILIKE ${searchParam}` : "false"}
-        OR ru.display_name ILIKE ${searchParam}
-        OR ru.username ILIKE ${searchParam}
-        OR ru.email ILIKE ${searchParam}
+      const sp = `$${params.length}`;
+      conditions.push(`(
+        p.title ILIKE ${sp}
+        OR p.description ILIKE ${sp}
+        OR u.display_name ILIKE ${sp}
+        OR u.username ILIKE ${sp}
+        OR u.email ILIKE ${sp}
       )`);
     }
 
     const query = `
-      SELECT *
-      FROM (
-        SELECT
-          p.id::text AS id,
-          p.title,
-          p.description,
-          p.image_url,
-          p.post_type,
-          UPPER(p.status::text) AS status,
-          'user' AS source,
-          p.ingredients::text AS ingredients,
-          p.instructions::text AS instructions,
-          ${columnOrNull(postColumns, "p", "substitution", "substitution")},
-          p.created_at::timestamptz AS created_at,
-          json_build_object(
-            'id', pu.user_id,
-            'displayName', COALESCE(pu.display_name, pu.username, pu.email),
-            'email', pu.email,
-            'profileImageUrl', pu.profile_image_url
-          ) AS author
-        FROM posts p
-        ${postAuthorJoin}
-        WHERE ${postConditions.join(" AND ")}
-
-        UNION ALL
-
-        SELECT
-          r.recipe_id::text AS id,
-          r.title,
-          ${columnOrNull(recipeColumns, "r", "description", "description")},
-          ${
-            hasColumn(recipeColumns, "image_url")
-              ? "r.image_url"
-              : hasColumn(recipeColumns, "food_image")
-                ? "r.food_image"
-                : "NULL"
-          } AS image_url,
-          'recipe' AS post_type,
-          UPPER(r.status::text) AS status,
-          ${
-            hasColumn(recipeColumns, "source")
-              ? "COALESCE(r.source, 'user')"
-              : "'user'"
-          } AS source,
-          ${textColumnOrEmptyArray(recipeColumns, "r", "ingredients")},
-          ${textColumnOrEmptyArray(recipeColumns, "r", "instructions")},
-          ${columnOrNull(recipeColumns, "r", "substitution", "substitution")},
-          r.created_at::timestamptz AS created_at,
-          json_build_object(
-            'id', ru.user_id,
-            'displayName', COALESCE(ru.display_name, ru.username, ru.email),
-            'email', ru.email,
-            'profileImageUrl', ru.profile_image_url
-          ) AS author
-        FROM recipes r
-        ${recipeAuthorJoin}
-        WHERE ${recipeConditions.join(" AND ")}
-      ) pending_posts
-      ORDER BY created_at DESC
+      SELECT
+        p.id::text AS id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.post_type,
+        UPPER(p.status::text) AS status,
+        'user' AS source,
+        ${columnOrNull(postColumns, "p", "visibility")},
+        p.ingredients::text AS ingredients,
+        p.instructions::text AS instructions,
+        ${columnOrNull(postColumns, "p", "substitution")},
+        ${columnOrNull(postColumns, "p", "meal_type")},
+        ${columnOrNull(postColumns, "p", "course_type")},
+        ${columnOrNull(postColumns, "p", "food_category")},
+        ${columnOrNull(postColumns, "p", "allergens")},
+        ${columnOrNull(postColumns, "p", "dietary_tags")},
+        ${columnOrNull(postColumns, "p", "cuisine")},
+        ${columnOrNull(postColumns, "p", "cooking_time")},
+        ${columnOrNull(postColumns, "p", "servings")},
+        p.created_at::timestamptz AS created_at,
+        json_build_object(
+          'id', u.user_id,
+          'displayName', COALESCE(u.display_name, u.username, u.email),
+          'email', u.email,
+          'profileImageUrl', u.profile_image_url
+        ) AS author
+      FROM posts p
+      ${authorJoin}
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY p.created_at DESC
     `;
 
-    const countsResult = await pool.query(`
-      SELECT
-        (
-          SELECT COUNT(*)::int
-          FROM posts
-          WHERE UPPER(status::text) = 'PENDING'
-            AND post_type = 'standard'
-        ) AS standard,
-        (
-          SELECT (
-            (SELECT COUNT(*) FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'recipe')
-            +
-            (SELECT COUNT(*) FROM recipes WHERE UPPER(status::text) = 'PENDING')
-          )::int
-        ) AS recipe,
-        (
-          SELECT (
-            (SELECT COUNT(*) FROM posts WHERE UPPER(status::text) = 'PENDING')
-            +
-            (SELECT COUNT(*) FROM recipes WHERE UPPER(status::text) = 'PENDING')
-          )::int
-        ) AS total
-    `);
-
-    const result = await pool.query(query, params);
+    const [result, countsResult] = await Promise.all([
+      pool.query(query, params),
+      pool.query(`
+        SELECT
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'standard') AS standard,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'recipe') AS recipe,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING') AS total
+      `),
+    ]);
 
     res.status(200).json({
       posts: result.rows,
@@ -196,14 +118,21 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-// PATCH: Update status and Transfer logic
+// PATCH: Accept, reject, or request revision for a pending post
 router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => {
   const { id } = req.params;
-  const { newStatus: legacyStatus, status: bodyStatus, type } = req.body;
-  const newStatus = bodyStatus || legacyStatus;
+  const {
+    newStatus: legacyStatus,
+    status: bodyStatus,
+    type,
+    rejection_reason,
+    revision_notes,
+  } = req.body;
 
-  if (!["APPROVED", "REJECTED"].includes(newStatus)) {
-    return res.status(400).json({ message: "Invalid post status" });
+  const newStatus = (bodyStatus || legacyStatus)?.toUpperCase();
+
+  if (!["APPROVED", "REJECTED", "REVISION"].includes(newStatus)) {
+    return res.status(400).json({ message: "Invalid status" });
   }
 
   if (!["standard", "recipe"].includes(type)) {
@@ -215,116 +144,59 @@ router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => 
   try {
     await client.query("BEGIN");
 
-    let submissionResult;
-    let sourceTable: "posts" | "recipes" = "posts";
+    const { rows } = await client.query(
+      `SELECT * FROM posts WHERE id = $1 AND post_type = $2 AND UPPER(status::text) = 'PENDING' FOR UPDATE`,
+      [id, type],
+    );
 
-    if (type === "recipe") {
-      submissionResult = await client.query(
-        `
-        SELECT *
-        FROM recipes
-        WHERE recipe_id = $1
-          AND UPPER(status::text) = 'PENDING'
-        FOR UPDATE
-      `,
-        [id],
-      );
-
-      if (submissionResult.rowCount === 0) {
-        submissionResult = await client.query(
-          `
-          SELECT *
-          FROM posts
-          WHERE id = $1
-            AND post_type = 'recipe'
-            AND UPPER(status::text) = 'PENDING'
-          FOR UPDATE
-        `,
-          [id],
-        );
-      } else {
-        sourceTable = "recipes";
-      }
-    } else {
-      submissionResult = await client.query(
-        `
-        SELECT *
-        FROM posts
-        WHERE id = $1
-          AND post_type = 'standard'
-          AND UPPER(status::text) = 'PENDING'
-        FOR UPDATE
-      `,
-        [id],
-      );
-    }
-
-    const post = submissionResult.rows[0];
-
-    if (!post) {
-      throw new Error("Post not found");
-    }
+    const post = rows[0];
+    if (!post) throw new Error("Post not found or already reviewed");
 
     if (newStatus === "APPROVED") {
-      if (sourceTable === "recipes") {
+      await client.query(
+        `UPDATE posts SET status = 'APPROVED', reviewed_at = NOW() WHERE id = $1`,
+        [id],
+      );
+
+      // Copy accepted recipe to the recipes dataset table
+      if (type === "recipe") {
         await client.query(
-          `
-          UPDATE recipes
-          SET status = 'APPROVED'
-          WHERE recipe_id = $1
-            AND UPPER(status::text) = 'PENDING'
-        `,
-          [id],
-        );
-      } else if (type === "recipe") {
-        await client.query(
-          `
-          INSERT INTO recipes (title, ingredients, instructions, food_image, source, created_at)
-          VALUES ($1, $2, $3, $4, $5, NOW())
-        `,
+          `INSERT INTO recipes (
+            title, ingredients, instructions, food_image, source,
+            cuisine, cooking_time, servings,
+            meal_type, course_type, food_category,
+            allergens, dietary_tags, substitution,
+            user_post_id, created_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())`,
           [
             post.title,
-            // SIGURADUHIN na naka-stringify kung sakaling magka-error sa insertion
             JSON.stringify(post.ingredients),
             JSON.stringify(post.instructions),
             post.image_url,
-            "user",
+            "user_post",
+            post.cuisine ?? null,
+            post.cooking_time?.toString() ?? null,
+            post.servings?.toString() ?? null,
+            JSON.stringify(post.meal_type),
+            JSON.stringify(post.course_type),
+            JSON.stringify(post.food_category),
+            JSON.stringify(post.allergens),
+            JSON.stringify(post.dietary_tags),
+            JSON.stringify(post.substitution),
+            post.id,
           ],
         );
       }
-
-      if (sourceTable === "posts") {
-        await client.query(
-          `
-          UPDATE posts
-          SET status = 'APPROVED'
-          WHERE id = $1
-            AND post_type = $2
-            AND UPPER(status::text) = 'PENDING'
-        `,
-          [id, type],
-        );
-      }
-    } else {
+    } else if (newStatus === "REJECTED") {
       await client.query(
-        `
-        INSERT INTO rejected_submissions (original_data)
-        VALUES ($1::jsonb)
-      `,
-        [JSON.stringify(post)],
+        `UPDATE posts SET status = 'REJECTED', rejection_reason = $2, reviewed_at = NOW() WHERE id = $1`,
+        [id, rejection_reason ?? null],
       );
-
-      if (sourceTable === "recipes") {
-        await client.query(
-          `DELETE FROM recipes WHERE recipe_id = $1 AND UPPER(status::text) = 'PENDING'`,
-          [id],
-        );
-      } else {
-        await client.query(
-          `DELETE FROM posts WHERE id = $1 AND post_type = $2 AND UPPER(status::text) = 'PENDING'`,
-          [id, type],
-        );
-      }
+    } else if (newStatus === "REVISION") {
+      await client.query(
+        `UPDATE posts SET status = 'REVISION', admin_remarks = $2, reviewed_at = NOW() WHERE id = $1`,
+        [id, revision_notes ?? null],
+      );
     }
 
     await client.query("COMMIT");
