@@ -34,6 +34,7 @@ export interface FeedPost {
   isLiked: boolean;
   isBookmarked: boolean;
   createdAt: string;
+  postType?: "recipe" | "standard";
   // Extended recipe metadata
   cuisine?: string;
   cookingTime?: number;
@@ -43,6 +44,10 @@ export interface FeedPost {
   foodCategory?: string[];
   allergens?: string[];
   dietaryTags?: string[];
+  // Approval workflow (only present on own posts)
+  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected";
+  rejectionReason?: string | null;
+  canResubmit?: boolean;
 }
 
 export interface PostComment {
@@ -74,6 +79,7 @@ export interface CreatePostData {
   ingredients?: Ingredient[] | null;
   instructions?: string[] | null;
   visibility?: "public" | "followers" | "private";
+  postType?: "recipe" | "simple" | null;
   // Extended recipe metadata
   cuisine?: string | null;
   cookingTime?: number | null;
@@ -165,8 +171,27 @@ export const feedApi = {
     return response.data;
   },
 
-  createPost: async (data: CreatePostData): Promise<FeedPost> => {
-    const response = await ApiClient.post<FeedPost>("/feed/posts", data);
+  createPost: async (data: CreatePostData): Promise<{ id: string; status: string; message: string }> => {
+    const payload = {
+      title:        data.title,
+      description:  data.description,
+      image:        data.image,
+      video:        data.video,
+      tags:         data.tags,
+      ingredients:  data.ingredients,
+      instructions: data.instructions,
+      visibility:   data.visibility,
+      post_type:    data.postType,
+      cuisine:      data.cuisine,
+      cooking_time: data.cookingTime,
+      servings:     data.servings,
+      meal_type:    data.mealType,
+      course_type:  data.course,
+      food_category: data.foodCategory,
+      allergens:    data.allergens,
+      dietary_tags: data.dietaryTags,
+    };
+    const response = await ApiClient.post<{ id: string; status: string; message: string }>("/feed/posts", payload);
     return response.data;
   },
 
@@ -309,6 +334,11 @@ export const feedApi = {
 
   getProfilePosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/profile/posts");
+    return response.data;
+  },
+
+  getMyPosts: async (): Promise<FeedPost[]> => {
+    const response = await ApiClient.get<FeedPost[]>("/feed/posts/my");
     return response.data;
   },
 

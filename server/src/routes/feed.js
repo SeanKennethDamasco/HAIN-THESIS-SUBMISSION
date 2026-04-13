@@ -1,6 +1,7 @@
 import express from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { createPost, resubmitPost } from "../services/postService.js";
 
 const router = express.Router();
 
@@ -126,6 +127,33 @@ const router = express.Router();
   // --- posts: updated_at for edit tracking ---
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
 
+  // --- approval workflow columns ---
+  // Default 'approved' so existing posts remain visible in the feed
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS edit_attempts INTEGER DEFAULT 0`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_type VARCHAR(20) DEFAULT 'standard'`);
+  // Extended recipe metadata on posts
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS cuisine TEXT`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS cooking_time INTEGER`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS servings INTEGER`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS meal_type JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS course_type JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
+  // Sync status column to recipes table
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS cuisine TEXT`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS cooking_time INTEGER`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS servings INTEGER`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS meal_type JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS course_type JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+
   // --- user_blocks ---
   await run(`
     CREATE TABLE IF NOT EXISTS user_blocks (
@@ -173,6 +201,9 @@ router.get("/", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        p.cuisine, p.cooking_time, p.servings,
+        p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
         p.created_at,
         u.user_id,
         u.username,
@@ -187,6 +218,7 @@ router.get("/", authMiddleware, async (req, res) => {
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
         AND (
           p.user_id = $1
           OR COALESCE(p.visibility, 'public') = 'public'
@@ -219,6 +251,15 @@ router.get("/", authMiddleware, async (req, res) => {
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       visibility: row.visibility,
+      postType: row.post_type,
+      cuisine: row.cuisine,
+      cookingTime: row.cooking_time,
+      servings: row.servings,
+      mealType: row.meal_type || [],
+      course: row.course_type || [],
+      foodCategory: row.food_category || [],
+      allergens: row.allergens || [],
+      dietaryTags: row.dietary_tags || [],
       isLiked: row.is_liked,
       isBookmarked: row.is_bookmarked,
       createdAt: row.created_at,
@@ -246,87 +287,287 @@ router.get("/", authMiddleware, async (req, res) => {
 router.post("/posts", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
-    const { title, description, image, video, tags, ingredients, instructions, visibility } = req.body;
+    const {
+      title, description, image, video, tags,
+      ingredients, instructions, visibility,
+      post_type,
+      cuisine, cooking_time, servings,
+      meal_type, course_type, food_category,
+      allergens, dietary_tags, substitutions,
+    } = req.body;
 
     if (!title && !description) {
       return res.status(400).json({ error: "A title or caption is required." });
     }
 
-    const ingredientsJson = Array.isArray(ingredients) ? JSON.stringify(ingredients) : null;
-    const safeVisibility = ['public', 'followers', 'private'].includes(visibility) ? visibility : 'public';
+    const safeVisibility = ["public", "followers", "private"].includes(visibility) ? visibility : "public";
+    const safePostType   = post_type === "recipe" ? "recipe" : "standard";
 
-    const result = await query(
-      `
-      INSERT INTO posts (user_id, title, description, image_url, video_url, tags, ingredients, instructions, visibility)
-      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
-      RETURNING id, title, description, image_url, video_url, tags, ingredients, instructions, visibility, likes_count, comments_count, created_at
-      `,
-      [
-        userId,
-        title || null,
-        description || null,
-        image || null,
-        video || null,
-        tags || [],
-        ingredientsJson,
-        instructions || null,
-        safeVisibility,
-      ]
-    );
-
-    const post = result.rows[0];
-
-    // Dual-save: recipe posts (those with ingredients or instructions) also go into the recipes table
-    const hasIngredients = Array.isArray(ingredients) && ingredients.length > 0;
-    const hasInstructions = Array.isArray(instructions) && instructions.length > 0;
-    if (hasIngredients || hasInstructions) {
-      try {
-        // Use title if provided, otherwise fall back to description/caption
-        const recipeTitle = title || description || "Untitled Recipe";
-        await query(
-          `INSERT INTO recipes (recipe_id, title, ingredients, instructions, food_image, dietary_tags, source, user_post_id)
-           VALUES (gen_random_uuid(), $1, $2::jsonb, $3::text[], $4, $5, 'user', $6)`,
-          [recipeTitle, ingredientsJson, instructions || null, image || null, tags || [], post.id]
-        );
-        console.log(`[dual-save] Recipe post ${post.id} saved to recipes table as "${recipeTitle}"`);
-      } catch (e) {
-        console.error("[dual-save] Recipe insert error:", e.message);
-      }
-    }
-
-    const userResult = await query(
-      `SELECT user_id, username, display_name, first_name, last_name, profile_image_url, is_verified, subscription_tier
-       FROM users WHERE user_id = $1`,
-      [userId]
-    );
-    const user = userResult.rows[0];
+    const { post_id } = await createPost({
+      user_id:      userId,
+      title:        title        || null,
+      description:  description  || null,
+      image_url:    image        || null,
+      video_url:    video        || null,
+      post_type:    safePostType,
+      visibility:   safeVisibility,
+      tags:         tags         || [],
+      ingredients:  ingredients  || [],
+      instructions: instructions || null,
+      cuisine, cooking_time, servings,
+      meal_type, course_type, food_category,
+      allergens, dietary_tags, substitutions,
+    });
 
     return res.status(201).json({
-      id: post.id,
-      title: post.title ?? null,
-      description: post.description ?? null,
-      image: post.image_url ?? null,
-      video: post.video_url ?? null,
-      tags: post.tags || [],
-      ingredients: post.ingredients || [],
-      instructions: post.instructions || [],
-      likesCount: post.likes_count ?? 0,
-      commentsCount: post.comments_count ?? 0,
-      isLiked: false,
-      isBookmarked: false,
-      createdAt: post.created_at,
-      user: {
-        id: user.user_id,
-        name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
-        avatar: user.profile_image_url ?? null,
-        isVerified: user.is_verified || false,
-        isPremium: user.subscription_tier === 'premium',
-        isFollowing: false,
-      },
+      id: post_id,
+      status: "pending",
+      message: "Post submitted for review. It will appear in the feed once approved.",
     });
   } catch (err) {
     console.error("Create post error:", err);
+    return res.status(500).json({ error: err.message || "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/posts/my
+ * Returns the current user's own posts with full status info (pending, approved, rejected, etc.)
+ */
+router.get("/posts/my", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { limit = 50, offset = 0 } = req.query;
+
+    const result = await query(
+      `SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.video_url,
+        p.post_type,
+        p.visibility,
+        p.status,
+        p.rejection_reason,
+        p.edit_attempts,
+        p.tags,
+        p.ingredients,
+        p.instructions,
+        p.cuisine,
+        p.cooking_time,
+        p.servings,
+        p.meal_type,
+        p.course_type,
+        p.food_category,
+        p.allergens,
+        p.dietary_tags,
+        p.created_at,
+        p.updated_at,
+        COALESCE(p.likes_count, 0)    AS likes_count,
+        COALESCE(p.comments_count, 0) AS comments_count,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.user_id = $1
+        AND p.is_active = TRUE
+      ORDER BY p.created_at DESC
+      LIMIT $2 OFFSET $3`,
+      [userId, parseInt(limit), parseInt(offset)]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id:              row.id,
+      title:           row.title,
+      description:     row.description,
+      image:           row.image_url,
+      video:           row.video_url,
+      postType:        row.post_type,
+      visibility:      row.visibility,
+      status:          row.status,
+      rejectionReason: row.rejection_reason ?? null,
+      editAttempts:    row.edit_attempts ?? 0,
+      canResubmit:     row.status === "rejected" && (row.edit_attempts ?? 0) < 1,
+      tags:            row.tags         || [],
+      ingredients:     row.ingredients  || [],
+      instructions:    row.instructions || [],
+      cuisine:         row.cuisine,
+      cookingTime:     row.cooking_time,
+      servings:        row.servings,
+      mealType:        row.meal_type     || [],
+      course:          row.course_type   || [],
+      foodCategory:    row.food_category || [],
+      allergens:       row.allergens     || [],
+      dietaryTags:     row.dietary_tags  || [],
+      likesCount:      row.likes_count,
+      commentsCount:   row.comments_count,
+      isLiked:         row.is_liked,
+      isBookmarked:    row.is_bookmarked,
+      createdAt:       row.created_at,
+      updatedAt:       row.updated_at,
+      user: {
+        id:          row.user_id,
+        name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar:      row.profile_image_url ?? null,
+        isVerified:  row.is_verified,
+        isFollowing: true,
+        followStatus: 'accepted',
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Get my posts error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/posts/recipe-options
+ * Returns the static option lists used by the create/edit recipe form.
+ */
+router.get("/posts/recipe-options", authMiddleware, (req, res) => {
+  return res.json({
+    cuisines:       ["Filipino", "American", "Chinese", "Italian", "Japanese", "Korean", "Indian", "Mexican", "Thai", "Spanish", "French", "Middle Eastern", "Other"],
+    mealTypes:      ["All Day", "Breakfast", "Brunch", "Lunch", "Dinner", "Snack", "Midnight Snack"],
+    courses:        ["Appetizer", "Starch", "Main Course", "Side Course", "Palate Cleanser", "Dessert", "Soup", "Salad"],
+    foodCategories: ["Legumes", "Bread", "Rice", "Fruit", "Protein", "Grain", "Egg", "Vegetable", "Nuts", "Seafood", "Beverage", "Dairy", "Condiment", "Noodles", "Pasta", "Rice Cake"],
+    allergens:      ["Contains Nuts", "Contains Gluten", "Contains Dairy", "Contains Eggs", "Contains Shellfish", "Contains Soy", "Contains Sesame", "Dairy-Free", "Gluten-Free", "Nut-Free"],
+    dietaryTags:    ["High-Protein", "High-Carb", "Dairy-Free", "Pescatarian", "Vegetarian", "Vegan", "Egg-Free", "Soy-Free", "Shellfish-Free", "Gluten-Free", "Nut-Free", "Low-Carb", "Keto-Friendly"],
+    units:          ["g", "kg", "mg", "oz", "lb", "ml", "L", "cups", "tbsp", "tsp", "pcs", "cloves", "slices", "leaves", "stalks", "pinch"],
+  });
+});
+
+/**
+ * GET /feed/posts/:id
+ * Get a single post by ID.
+ */
+router.get("/posts/:id", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    const result = await query(
+      `SELECT
+        p.id, p.title, p.description, p.image_url, p.video_url,
+        COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
+        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.likes_count, 0) AS likes_count,
+        COALESCE(p.comments_count, 0) AS comments_count,
+        COALESCE(p.visibility, 'public') AS visibility,
+        p.status, p.rejection_reason, p.edit_attempts,
+        p.cuisine, p.cooking_time, p.servings,
+        p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
+        p.created_at,
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url, COALESCE(u.is_verified, FALSE) AS is_verified,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.id = $2 AND p.is_active = TRUE`,
+      [userId, postId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Post not found." });
+    }
+
+    const row = result.rows[0];
+    const isOwner = row.user_id === userId;
+
+    return res.json({
+      id:           row.id,
+      title:        row.title,
+      description:  row.description,
+      image:        row.image_url,
+      video:        row.video_url,
+      tags:         row.tags || [],
+      ingredients:  row.ingredients || [],
+      instructions: row.instructions || [],
+      likesCount:   row.likes_count,
+      commentsCount: row.comments_count,
+      visibility:   row.visibility,
+      isLiked:      row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      createdAt:    row.created_at,
+      cuisine:      row.cuisine,
+      cookingTime:  row.cooking_time,
+      servings:     row.servings,
+      mealType:     row.meal_type || [],
+      course:       row.course_type || [],
+      foodCategory: row.food_category || [],
+      allergens:    row.allergens || [],
+      dietaryTags:  row.dietary_tags || [],
+      ...(isOwner ? {
+        status:          row.status,
+        rejectionReason: row.rejection_reason ?? null,
+        canResubmit:     row.status === 'rejected' && (row.edit_attempts ?? 0) < 1,
+      } : {}),
+      user: {
+        id:          row.user_id,
+        name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar:      row.profile_image_url,
+        isVerified:  row.is_verified,
+        isFollowing: row.follow_status === 'accepted',
+        followStatus: row.follow_status || 'none',
+      },
+    });
+  } catch (err) {
+    console.error("Get post by id error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * PATCH /feed/posts/:id/resubmit
+ * User edits a rejected post and resubmits for review (one chance only).
+ */
+router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const postId = req.params.id;
+
+    const {
+      title, description, image, video,
+      cuisine, cooking_time, servings,
+      meal_type, course_type, food_category,
+      allergens, dietary_tags,
+      ingredients, instructions, substitutions,
+    } = req.body;
+
+    await resubmitPost({
+      post_id:      postId,
+      user_id:      userId,
+      title:        title        || null,
+      description:  description  || null,
+      image_url:    image        || null,
+      video_url:    video        || null,
+      cuisine, cooking_time, servings,
+      meal_type, course_type, food_category,
+      allergens, dietary_tags,
+      ingredients:  ingredients  || [],
+      instructions: instructions || null,
+      substitutions: substitutions || [],
+    });
+
+    return res.json({
+      message: "Post resubmitted for review. This was your one edit chance.",
+      status: "resubmitted",
+    });
+  } catch (err) {
+    console.error("Resubmit post error:", err);
+    return res.status(400).json({ error: err.message });
   }
 });
 
@@ -559,6 +800,7 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
 
     // Only notify if the like was actually inserted (not a duplicate)
     if (insert.rowCount > 0) {
+      await query(`UPDATE posts SET likes_count = likes_count + 1 WHERE id = $1`, [postId]);
       const [postResult, senderResult] = await Promise.all([
         query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
         query(`SELECT first_name, last_name FROM users WHERE user_id = $1`, [userId]),
@@ -598,10 +840,13 @@ router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const postId = req.params.id;
 
-    await query(
+    const unlikeResult = await query(
       `DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2`,
       [postId, userId]
     );
+    if (unlikeResult.rowCount > 0) {
+      await query(`UPDATE posts SET likes_count = GREATEST(0, likes_count - 1) WHERE id = $1`, [postId]);
+    }
 
     return res.json({ message: "Post unliked." });
   } catch (err) {
@@ -778,6 +1023,8 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 
     const comment = result.rows[0];
 
+    await query(`UPDATE posts SET comments_count = comments_count + 1 WHERE id = $1`, [postId]);
+
     const [userResult, postResult] = await Promise.all([
       query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
       query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
@@ -866,6 +1113,34 @@ router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (
     return res.json({ message: "Comment unliked." });
   } catch (err) {
     console.error("Unlike comment error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/posts/:postId/comments/:commentId
+ * Soft-delete a comment. Owner only.
+ */
+router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { postId, commentId } = req.params;
+
+    const result = await query(
+      `UPDATE post_comments SET is_active = FALSE
+       WHERE id = $1 AND post_id = $2 AND user_id = $3 RETURNING id`,
+      [commentId, postId, userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Comment not found or not authorized." });
+    }
+
+    await query(`UPDATE posts SET comments_count = GREATEST(0, comments_count - 1) WHERE id = $1`, [postId]);
+
+    return res.json({ message: "Comment deleted." });
+  } catch (err) {
+    console.error("Delete comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -1568,7 +1843,7 @@ router.get("/profile/stats", authMiddleware, async (req, res) => {
       SELECT
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1) as followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1) as following_count,
-        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE) as posts_count
+        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND COALESCE(status, 'approved') = 'approved') as posts_count
       `,
       [userId]
     );
@@ -1619,7 +1894,9 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
-      WHERE p.user_id = $1 AND p.is_active = TRUE
+      WHERE p.user_id = $1
+        AND p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
       ORDER BY p.created_at DESC
       `,
       [userId]
@@ -1941,7 +2218,7 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
       SELECT
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') AS followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
-        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE)                  AS posts_count,
+        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND COALESCE(status, 'approved') = 'approved') AS posts_count,
         (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status
       `,
       [targetId, currentUserId]
@@ -2001,6 +2278,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.user_id = $2
         AND p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
         AND (
           $1 = $2
           OR COALESCE(p.visibility, 'public') = 'public'

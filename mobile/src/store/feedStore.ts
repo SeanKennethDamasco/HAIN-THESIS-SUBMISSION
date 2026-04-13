@@ -18,6 +18,7 @@ interface FeedState {
   hasMore: boolean;
   offset: number;
   error: string | null;
+  postJustSubmitted: boolean;
 
   // Actions
   fetchFeed: (refresh?: boolean) => Promise<void>;
@@ -30,6 +31,7 @@ interface FeedState {
   toggleBookmark: (postId: string) => Promise<void>;
   toggleFollow: (userId: string) => Promise<void>;
   clearError: () => void;
+  clearPostSubmittedBanner: () => void;
 }
 
 export const useFeedStore = create<FeedState>((set, get) => ({
@@ -42,6 +44,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   hasMore: true,
   offset: 0,
   error: null,
+  postJustSubmitted: false,
 
   fetchFeed: async (refresh = false) => {
     set({ isLoading: !refresh, isRefreshing: refresh, error: null });
@@ -110,13 +113,9 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   createPost: async (data) => {
     set({ isLoading: true, error: null });
     try {
-      const newPost = await feedApi.createPost(data);
-      // Prepend optimistically — no need to re-fetch the whole feed
-      set((state) => ({
-        posts: [newPost, ...state.posts],
-        offset: state.offset + 1,
-        isLoading: false,
-      }));
+      await feedApi.createPost(data);
+      // Post goes into 'pending' review — don't prepend to feed
+      set({ isLoading: false, postJustSubmitted: true });
     } catch (error: any) {
       set({
         error: error.response?.data?.message || "Failed to create post",
@@ -257,4 +256,5 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+  clearPostSubmittedBanner: () => set({ postJustSubmitted: false }),
 }));

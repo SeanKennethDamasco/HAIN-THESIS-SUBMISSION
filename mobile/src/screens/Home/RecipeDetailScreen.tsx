@@ -607,6 +607,24 @@ const RecipeDetailScreen = () => {
           )}
         </View>
 
+        {/* ── META ROW: cooking time / servings / difficulty ── */}
+        {(post.cookingTime || post.servings) && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 24, paddingTop: 12, paddingBottom: 4, gap: 8 }}>
+            {!!post.cookingTime && (
+              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
+                <Ionicons name="time-outline" size={14} color="#6b7280" />
+                <Text style={{ fontSize: 13, color: "#374151", fontWeight: "500", marginLeft: 5 }}>{post.cookingTime} min</Text>
+              </View>
+            )}
+            {!!post.servings && (
+              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
+                <Ionicons name="people-outline" size={14} color="#6b7280" />
+                <Text style={{ fontSize: 13, color: "#374151", fontWeight: "500", marginLeft: 5 }}>{post.servings} pax</Text>
+              </View>
+            )}
+          </View>
+        )}
+
         {/* ── MEDIA: between description and ingredients ── */}
         {post.image ? (
           <View className="px-6 mt-5 mb-5">

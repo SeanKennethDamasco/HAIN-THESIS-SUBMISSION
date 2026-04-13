@@ -32,22 +32,29 @@ const VISIBILITY_OPTIONS = [
 const DEFAULT_OPTIONS: RecipeOptions = {
   cuisines:       ["Filipino", "American", "Chinese", "Italian", "Japanese", "Korean", "Indian", "Mexican", "Thai", "Spanish", "French", "Middle Eastern", "Other"],
   mealTypes:      ["All Day", "Breakfast", "Brunch", "Lunch", "Dinner", "Snack", "Midnight Snack"],
-  courses:        ["Main Dish", "Dessert", "Appetizer", "Side Dish", "Soup", "Salad", "Beverage"],
-  foodCategories: ["Meat", "Poultry", "Seafood", "Vegetable", "Pasta", "Rice", "Bread", "Egg", "Dairy", "Fruit", "Noodles"],
+  courses:        ["Appetizer", "Starch", "Main Course", "Side Course", "Palate Cleanser", "Dessert", "Soup", "Salad"],
+  foodCategories: ["Legumes", "Bread", "Rice", "Fruit", "Protein", "Grain", "Egg", "Vegetable", "Nuts", "Seafood", "Beverage", "Dairy", "Condiment", "Noodles", "Pasta", "Rice Cake"],
   allergens:      ["Contains Nuts", "Contains Gluten", "Contains Dairy", "Contains Eggs", "Contains Shellfish", "Contains Soy", "Contains Sesame", "Dairy-Free", "Gluten-Free", "Nut-Free"],
-  dietaryTags:    ["Keto-Friendly", "Low Sodium", "High Protein", "Vegan", "Vegetarian", "Low Carb", "Low Fat", "Sugar-Free", "Halal", "Kosher", "Paleo"],
+  dietaryTags:    ["High-Protein", "High-Carb", "Dairy-Free", "Pescatarian", "Vegetarian", "Vegan", "Egg-Free", "Soy-Free", "Shellfish-Free", "Gluten-Free", "Nut-Free", "Low-Carb", "Keto-Friendly"],
   units:          ["g", "kg", "mg", "oz", "lb", "ml", "L", "cups", "tbsp", "tsp", "pcs", "cloves", "slices", "leaves", "stalks", "pinch"],
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const SectionHeader = ({ icon, title, subtitle }: { icon: string; title: string; subtitle?: string }) => (
+const SectionHeader = ({ icon, title, subtitle, onAdd }: { icon: string; title: string; subtitle?: string; onAdd?: () => void }) => (
   <View style={{ paddingHorizontal: 20, paddingTop: 28, paddingBottom: 12 }}>
     <View style={{ flexDirection: "row", alignItems: "center", marginBottom: subtitle ? 4 : 0 }}>
       <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
         <Ionicons name={icon as any} size={15} color="#194132" />
       </View>
-      <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>{title}</Text>
+      <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", flex: 1 }}>{title}</Text>
+      {onAdd && (
+        <TouchableOpacity onPress={onAdd} activeOpacity={0.7} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+          <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="add" size={17} color="#194132" />
+          </View>
+        </TouchableOpacity>
+      )}
     </View>
     {subtitle ? <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2, marginLeft: 38 }}>{subtitle}</Text> : null}
   </View>
@@ -59,7 +66,7 @@ const Divider = () => <View style={{ height: 1, backgroundColor: "#f3f4f6", marg
 
 const CreatePostScreen = () => {
   const navigation = useNavigation();
-  const { fetchFeed } = useFeedStore();
+  const { fetchFeed, createPost: submitPost } = useFeedStore();
 
   // ── Mode ──────────────────────────────────────────────────────────────────
   const [postMode, setPostMode] = useState<"simple" | "recipe">("simple");
@@ -153,6 +160,14 @@ const CreatePostScreen = () => {
   const removeIngredient = (idx: number) => {
     if (ingredients.length === 1) return;
     setIngredients((prev) => prev.filter((_, i) => i !== idx));
+    setExpandedSubs((prev) => {
+      const next = new Set<number>();
+      prev.forEach((i) => {
+        if (i < idx) next.add(i);
+        else if (i > idx) next.add(i - 1);
+      });
+      return next;
+    });
   };
 
   const updateIngredient = (idx: number, field: keyof typeof ingredients[0], value: string) =>
@@ -214,7 +229,7 @@ const CreatePostScreen = () => {
         autoTags.push(...mealTypes, ...courses, ...foodCategories, ...dietaryTags);
       }
 
-      await feedApi.createPost({
+      await submitPost({
         title:       isRecipeMode ? postTitle.trim() || null : null,
         description: postCaption.trim() || null,
         image:       imageUrl,
@@ -230,6 +245,7 @@ const CreatePostScreen = () => {
           : null,
         instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
         visibility:   postVisibility,
+        postType:     isRecipeMode ? "recipe" : "simple",
         // Extended metadata
         cuisine:      isRecipeMode ? effectiveCuisine || null : null,
         cookingTime:  isRecipeMode && cookingTime ? parseInt(cookingTime, 10) : null,
@@ -468,12 +484,13 @@ const CreatePostScreen = () => {
                     />
                   )}
                 </View>
+
               </View>
 
               <Divider />
 
               {/* ── 2. Ingredients ── */}
-              <SectionHeader icon="list-outline" title="Ingredients" />
+              <SectionHeader icon="list-outline" title="Ingredients" onAdd={addIngredient} />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {ingredients.map((ing, idx) => (
@@ -544,22 +561,12 @@ const CreatePostScreen = () => {
                   </View>
                 ))}
 
-                <TouchableOpacity
-                  onPress={addIngredient}
-                  activeOpacity={0.7}
-                  style={{ flexDirection: "row", alignItems: "center", paddingVertical: 12, marginTop: 4 }}
-                >
-                  <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
-                    <Ionicons name="add" size={15} color="#194132" />
-                  </View>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#194132" }}>Add ingredient</Text>
-                </TouchableOpacity>
               </View>
 
               <Divider />
 
               {/* ── 3. Method & Prep ── */}
-              <SectionHeader icon="flame-outline" title="Method & Prep" />
+              <SectionHeader icon="flame-outline" title="Method & Prep" onAdd={addStep} />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {/* Steps */}
@@ -592,17 +599,6 @@ const CreatePostScreen = () => {
                     )}
                   </View>
                 ))}
-
-                <TouchableOpacity
-                  onPress={addStep}
-                  activeOpacity={0.7}
-                  style={{ flexDirection: "row", alignItems: "center", paddingVertical: 12, marginTop: 4, marginBottom: 20 }}
-                >
-                  <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
-                    <Ionicons name="add" size={15} color="#194132" />
-                  </View>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#194132" }}>Add step</Text>
-                </TouchableOpacity>
 
                 {/* Cooking Time + Servings */}
                 <View style={{ flexDirection: "row", gap: 12, marginBottom: 4 }}>

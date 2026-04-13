@@ -16,7 +16,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../../api/feedApi";
@@ -107,7 +107,7 @@ const ProfileScreen = () => {
       await Promise.all([
         loadUser(),
         feedApi.getProfileStats().then(setStats),
-        feedApi.getProfilePosts().then(setPosts),
+        feedApi.getMyPosts().then(setPosts),
         feedApi.getBookmarkedPosts().then(setSavedPosts),
       ]);
     } catch (error) {
@@ -118,9 +118,11 @@ const ProfileScreen = () => {
     }
   }, [loadUser]);
 
-  useEffect(() => {
-    fetchProfileData();
-  }, [fetchProfileData]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchProfileData();
+    }, [fetchProfileData])
+  );
 
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
@@ -568,13 +570,81 @@ const ProfileScreen = () => {
       </View>
     ) : null;
 
+    // ── Status Banner (pending / rejected / permanently_rejected) ────────────
+    const postStatus = item.status;
+    const isApproved = !postStatus || postStatus === "approved";
+
+    const StatusBanner = !isApproved ? (
+      <View style={{ marginHorizontal: 20, marginTop: 12, marginBottom: 16, borderRadius: 14, overflow: "hidden" }}>
+        {/* ── Pending / Resubmitted ── */}
+        {(postStatus === "pending" || postStatus === "resubmitted") && (
+          <View style={{ backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", borderRadius: 14, padding: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
+              <Ionicons name="time-outline" size={16} color="#d97706" />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "#92400e", marginLeft: 6 }}>
+                {postStatus === "resubmitted" ? "Resubmitted · Under Review" : "Under Review"}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 12, color: "#b45309", lineHeight: 18 }}>
+              {postStatus === "resubmitted"
+                ? "Your edited post has been resubmitted and is waiting for admin approval."
+                : "Your post is waiting for admin approval before it appears in the feed."}
+            </Text>
+          </View>
+        )}
+
+        {/* ── Rejected (can still edit) ── */}
+        {postStatus === "rejected" && (
+          <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 14, padding: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
+              <Ionicons name="close-circle" size={16} color="#dc2626" />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
+                Post Rejected
+              </Text>
+            </View>
+            {!!item.rejectionReason && (
+              <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18, marginBottom: 10 }}>
+                {item.rejectionReason}
+              </Text>
+            )}
+            {item.canResubmit && (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
+                onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {/* ── Permanently Rejected ── */}
+        {postStatus === "permanently_rejected" && (
+          <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fca5a5", borderRadius: 14, padding: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
+              <Ionicons name="ban-outline" size={16} color="#dc2626" />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
+                Not Approved
+              </Text>
+            </View>
+            <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18 }}>
+              {item.rejectionReason
+                ? item.rejectionReason
+                : "This post did not meet our community guidelines and cannot be reposted."}
+            </Text>
+          </View>
+        )}
+      </View>
+    ) : null;
+
     // ── Engagement Bar ───────────────────────────────────────────────────────
     const EngagementBar = (
-      <View className="flex-row items-center px-5 pt-4 pb-6">
+      <View style={{ opacity: isApproved ? 1 : 0.35 }} className="flex-row items-center px-5 pt-4 pb-6">
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => toggleLike(item.id)}
-          activeOpacity={0.6}
+          onPress={() => isApproved && toggleLike(item.id)}
+          activeOpacity={isApproved ? 0.6 : 1}
         >
           <Ionicons
             name={item.isLiked ? "heart" : "heart-outline"}
@@ -588,8 +658,8 @@ const ProfileScreen = () => {
 
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => openComments(item)}
-          activeOpacity={0.6}
+          onPress={() => isApproved && openComments(item)}
+          activeOpacity={isApproved ? 0.6 : 1}
         >
           <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
           <Text className="text-base text-gray-400 ml-2">{formatCount(item.commentsCount)}</Text>
@@ -599,8 +669,8 @@ const ProfileScreen = () => {
 
         <TouchableOpacity
           className="mr-6"
-          onPress={() => toggleBookmark(item.id)}
-          activeOpacity={0.6}
+          onPress={() => isApproved && toggleBookmark(item.id)}
+          activeOpacity={isApproved ? 0.6 : 1}
         >
           <Ionicons
             name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
@@ -609,7 +679,10 @@ const ProfileScreen = () => {
           />
         </TouchableOpacity>
 
-        <TouchableOpacity activeOpacity={0.6} onPress={() => handleOpenShare(item)}>
+        <TouchableOpacity
+          activeOpacity={isApproved ? 0.6 : 1}
+          onPress={() => isApproved && handleOpenShare(item)}
+        >
           <Ionicons name="share-outline" size={24} color="#9ca3af" />
         </TouchableOpacity>
       </View>
@@ -726,6 +799,8 @@ const ProfileScreen = () => {
             ) : null}
           </>
         )}
+
+        {StatusBanner}
 
         {EngagementBar}
 
