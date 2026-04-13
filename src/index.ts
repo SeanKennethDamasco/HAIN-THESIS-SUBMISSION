@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import authRoutes from "./routes/auth";
 import statsRoutes from "./routes/stats";
 import usersRoutes from "./routes/users";
+import postsRoutes from "./routes/posts";
 
 dotenv.config();
 
@@ -24,10 +25,23 @@ app.use(express.json());
 app.use("/api", authRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/users", usersRoutes);
+app.use("/api/posts", postsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });
 });
+
+app.use(
+  (
+    err: any,
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    console.error(err.stack);
+    res.status(500).json({ error: "Something went wrong!" });
+  },
+);
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

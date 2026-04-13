@@ -14,22 +14,49 @@ router.get(
   verifyToken,
   async (req: Request, res: Response) => {
     try {
-      const result = await pool.query(`
+      const page = Math.max(parseInt((req.query.page as string) || "1", 10), 1);
+      const limit = Math.min(
+        Math.max(parseInt((req.query.limit as string) || "10", 10), 1),
+        100,
+      );
+      const offset = (page - 1) * limit;
+
+      const result = await pool.query(
+        `
       SELECT 
         user_id AS "userId",
-        username,
-        display_name AS "displayName",
+        COALESCE(username, display_name, email) AS username,
+        COALESCE(display_name, username, email) AS "displayName",
         email,
         profile_image_url AS "profileImageUrl",
         deletion_requested_at AS "requestDate",
-        status, -- Idagdag ito
-        GREATEST(0, 30 - EXTRACT(DAY FROM (NOW() - deletion_requested_at))) AS "daysRemaining"
+        status,
+        GREATEST(
+          0,
+          30 - FLOOR(EXTRACT(EPOCH FROM (NOW() - deletion_requested_at)) / 86400)
+        )::int AS "daysRemaining"
       FROM users 
-      WHERE status = 'pending_deletion' -- Gamitin ang bagong status column
+      WHERE status = 'pending_deletion'
       AND deleted_at IS NULL
       ORDER BY deletion_requested_at ASC
-    `);
-      res.json(result.rows);
+      LIMIT $1 OFFSET $2
+    `,
+        [limit, offset],
+      );
+
+      const countResult = await pool.query(`
+        SELECT COUNT(*)::int AS total
+        FROM users
+        WHERE status = 'pending_deletion'
+        AND deleted_at IS NULL
+      `);
+
+      res.json({
+        users: result.rows,
+        total: countResult.rows[0]?.total || 0,
+        page,
+        limit,
+      });
     } catch (err) {
       console.error("Error fetching deletion queue:", err);
       res.status(500).json({ message: "Server error" });
@@ -85,20 +112,37 @@ router.post(
   verifyToken,
   async (req: Request, res: Response) => {
     const { userId } = req.params;
-    const { action, reason, suspendedUntil, banType } = req.body;
+    const { action, reason = null, suspendedUntil = null, banType = null } = req.body;
     const adminId = (req as any).user.id;
+    const allowedActions = new Set(["suspend", "ban", "unban", "unsuspend"]);
+
+    if (!allowedActions.has(action)) {
+      return res.status(400).json({ message: "Invalid moderation action" });
+    }
+
+    const client = await pool.connect();
 
     try {
-      await pool.query("BEGIN");
+      await client.query("BEGIN");
 
       // 1. Sync sa user_moderation table
-      const existing = await pool.query(
+      const userResult = await client.query(
+        "SELECT user_id FROM users WHERE user_id = $1 AND deleted_at IS NULL",
+        [userId],
+      );
+
+      if (userResult.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const existing = await client.query(
         "SELECT id FROM user_moderation WHERE user_id = $1",
         [userId],
       );
 
       if (existing.rows.length > 0) {
-        await pool.query(
+        await client.query(
           `UPDATE user_moderation 
            SET status = $1, reason = $2, suspended_until = $3, ban_type = $4, 
                actioned_by = $5, updated_at = NOW()
@@ -113,7 +157,7 @@ router.post(
           ],
         );
       } else {
-        await pool.query(
+        await client.query(
           `INSERT INTO user_moderation 
             (user_id, status, reason, suspended_until, ban_type, actioned_by)
             VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -139,17 +183,25 @@ router.post(
         finalStatus = "banned";
       }
 
-      await pool.query(
-        `UPDATE users SET status = $1, is_active = $2 WHERE user_id = $3`,
+      const updatedUser = await client.query(
+        `UPDATE users
+         SET status = $1, is_active = $2
+         WHERE user_id = $3
+         RETURNING user_id, status`,
         [finalStatus, finalStatus === "active", userId],
       );
 
-      await pool.query("COMMIT");
-      res.json({ message: "User status updated successfully" });
+      await client.query("COMMIT");
+      res.json({
+        message: "User status updated successfully",
+        user: updatedUser.rows[0],
+      });
     } catch (err) {
-      await pool.query("ROLLBACK");
+      await client.query("ROLLBACK");
       console.error("Moderation Error:", err);
       res.status(500).json({ message: "Server error" });
+    } finally {
+      client.release();
     }
   },
 );
