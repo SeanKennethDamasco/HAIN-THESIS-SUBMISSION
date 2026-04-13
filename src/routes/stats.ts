@@ -256,7 +256,7 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
 
     res.json({
       users: result.rows,
-      total: parseInt(countResult.rows[0].count),
+      total: parseInt(countResult.rows[0].total),
       counts: {
         total: parseInt(countsResult.rows[0].total),
         active: parseInt(countsResult.rows[0].active),
@@ -267,6 +267,10 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
       },
       page: currentPage,
       limit: pageLimit,
+      totalPages: Math.max(
+        1,
+        Math.ceil(parseInt(countResult.rows[0].total) / pageLimit),
+      ),
     });
   } catch (err) {
     console.error(err);
