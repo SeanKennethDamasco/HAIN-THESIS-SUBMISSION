@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmationModal from "./Modals/ConfirmationModal";
@@ -56,12 +56,10 @@ function StatusBadge({ status }: { status: UserStatus }) {
 
 function ActionButtons({
   status,
-  userId,
   user,
   onAction,
 }: {
   status: UserStatus;
-  userId: string;
   user: User;
   onAction: (type: "suspend" | "ban" | "unban", user: User) => void;
 }) {
@@ -131,7 +129,7 @@ export default function UsersTable({
 
   const handleAction = async (userId: string, action: string) => {
     try {
-      await axios.post(
+      const res = await axios.post(
         `${import.meta.env.VITE_API_URL}/api/users/${userId}/moderate`,
         { action },
         { headers: { Authorization: `Bearer ${token}` } },
@@ -142,11 +140,12 @@ export default function UsersTable({
         suspend: "suspended",
         unban: "active",
       };
+      const nextStatus = res.data.user?.status || statusMap[action] || action;
 
       setUsers((prev) =>
         prev.map((u) =>
           u.user_id === userId
-            ? { ...u, status: statusMap[action] || (action as UserStatus) }
+            ? { ...u, status: nextStatus as UserStatus }
             : u,
         ),
       );
@@ -198,8 +197,8 @@ export default function UsersTable({
         console.error("API Error:", err);
       }
     };
-    fetchUsers();
-  }, [token, search, status, currentPage]);
+    if (token) fetchUsers();
+  }, [token, search, status, dateFrom, dateTo, currentPage]);
 
   const totalPages = Math.ceil(total / limit);
 
@@ -284,7 +283,6 @@ export default function UsersTable({
                   <td className="px-6 py-4 text-right">
                     <ActionButtons
                       status={user.status}
-                      userId={user.user_id}
                       user={user}
                       onAction={openModal}
                     />

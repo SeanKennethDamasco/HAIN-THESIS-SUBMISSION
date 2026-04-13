@@ -1,0 +1,215 @@
+import React, { useEffect, useState } from "react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { useAuth } from "../../context/AuthContext";
+import PostCard, { type ModerationAction, type Post } from "./PostCards";
+import { type PostType } from "./PostsNavbar";
+
+interface PostModerationListProps {
+  activeType: PostType;
+  search: string;
+  onCountsChange: React.Dispatch<React.SetStateAction<Record<PostType, number>>>;
+}
+
+const ITEMS_PER_PAGE = 10;
+
+export default function PostModerationList({
+  activeType,
+  search,
+  onCountsChange,
+}: PostModerationListProps) {
+  const { token } = useAuth();
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    const fetchPosts = async () => {
+      if (!token) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        setError("");
+        const params = new URLSearchParams({
+          type: activeType,
+          ...(search.trim() && { search: search.trim() }),
+        });
+        const response = await fetch(
+          `${import.meta.env.VITE_API_URL}/api/posts/pending?${params}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+
+        if (!response.ok) throw new Error("Failed to fetch");
+
+        const data = await response.json();
+        const fetchedPosts = Array.isArray(data) ? data : data.posts || [];
+        setPosts(fetchedPosts);
+        onCountsChange({
+          standard: data.counts?.standard || 0,
+          recipe: data.counts?.recipe || 0,
+        });
+      } catch (error) {
+        console.error("Fetch error:", error);
+        setError("Unable to load moderation queue.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchPosts();
+  }, [activeType, search, token, onCountsChange]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeType, search]);
+
+  const handleAction = async (
+    action: ModerationAction,
+    id: string,
+    postType: PostType,
+  ) => {
+    if (action === "revision") {
+      window.alert("Needs Revision is not connected to the backend yet.");
+      return;
+    }
+
+    if (!window.confirm(`Are you sure you want to ${action} this content?`)) {
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/posts/${id}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            status: action === "approve" ? "APPROVED" : "REJECTED",
+            type: postType,
+          }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to update post");
+
+      const removedPost = posts.find((post) => post.id === id);
+      setPosts((prev) => prev.filter((post) => post.id !== id));
+      if (removedPost) {
+        onCountsChange((prev) => ({
+          ...prev,
+          [removedPost.post_type]: Math.max(0, prev[removedPost.post_type] - 1),
+        }));
+      }
+    } catch (err) {
+      console.error("Action failed:", err);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20">
+        <div className="w-10 h-10 border-4 border-[#1a3a32] border-t-transparent rounded-full animate-spin mb-4"></div>
+        <p className="text-sm text-gray-500 font-medium tracking-tight">
+          Scanning moderation queue...
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center py-32 opacity-70">
+        <h3 className="text-base font-bold text-gray-800">{error}</h3>
+        <p className="text-xs text-gray-500 mt-1">
+          Please check the API connection and try again.
+        </p>
+      </div>
+    );
+  }
+
+  const filtered = posts.filter((post) => post.post_type === activeType);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
+  const paginatedPosts = filtered.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+  return (
+    <section className="mt-4 flex h-[750px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex-1 overflow-y-auto bg-slate-50/60 p-6 scrollbar-thin">
+        {filtered.length > 0 ? (
+          <div className="flex flex-col gap-6">
+            {paginatedPosts.map((post) => (
+              <PostCard key={post.id} post={post} onAction={handleAction} />
+            ))}
+          </div>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center px-6 py-32 text-center">
+            <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mb-4 text-primary">
+              <Check size={24} />
+            </div>
+            <h3 className="text-base font-bold text-slate-800">
+              Queue Cleared
+            </h3>
+            <p className="text-xs text-slate-500 mt-1">
+              There are no pending items to review at the moment.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-auto flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6 py-4">
+        <p className="text-sm text-slate-500 font-medium">
+          Showing {filtered.length > 0 ? startIndex + 1 : 0}-
+          {Math.min(startIndex + ITEMS_PER_PAGE, filtered.length)} of{" "}
+          {filtered.length} submissions
+        </p>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+            disabled={safePage === 1}
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+            aria-label="Previous page"
+          >
+            <ChevronLeft size={16} />
+          </button>
+
+          {Array.from({ length: totalPages }, (_, index) => index + 1).map(
+            (page) => (
+              <button
+                key={page}
+                onClick={() => setCurrentPage(page)}
+                className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
+                  safePage === page
+                    ? "bg-primary text-white"
+                    : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
+                }`}
+              >
+                {page}
+              </button>
+            ),
+          )}
+
+          <button
+            onClick={() =>
+              setCurrentPage((page) => Math.min(totalPages, page + 1))
+            }
+            disabled={safePage === totalPages || totalPages === 0}
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+            aria-label="Next page"
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
