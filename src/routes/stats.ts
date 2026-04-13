@@ -112,38 +112,38 @@ router.get(
 
       const result = await pool.query(
         `
-      SELECT DATE(last_login_at AT TIME ZONE 'Asia/Manila') as date, 
-             COUNT(DISTINCT user_id) as count
-      FROM users
-      WHERE last_login_at IS NOT NULL
-      AND last_login_at >= NOW() - ($1 * INTERVAL '1 day')
-      GROUP BY DATE(last_login_at AT TIME ZONE 'Asia/Manila')
-      ORDER BY DATE(last_login_at AT TIME ZONE 'Asia/Manila') ASC
-    `,
+        WITH date_series AS (
+          SELECT generate_series(
+            (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1),
+            (NOW() AT TIME ZONE 'Asia/Manila')::date,
+            INTERVAL '1 day'
+          )::date AS activity_date
+        ),
+        daily_counts AS (
+          SELECT
+            activity_date,
+            COUNT(DISTINCT user_id)::int AS active_users
+          FROM daily_active_users
+          WHERE activity_date >= (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1)
+          GROUP BY activity_date
+        )
+        SELECT
+          ds.activity_date,
+          TO_CHAR(ds.activity_date, 'Mon DD') AS label,
+          COALESCE(dc.active_users, 0)::int AS active_users
+        FROM date_series ds
+        LEFT JOIN daily_counts dc ON dc.activity_date = ds.activity_date
+        ORDER BY ds.activity_date ASC
+      `,
         [days],
       );
 
-      const allDates: { date: string; users: number }[] = [];
-
-      for (let i = days; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        const dateStr = d.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-        });
-        const isoDate = d.toISOString().split("T")[0];
-
-        const found = result.rows.find((row: any) => {
-          const rowDate = new Date(row.date).toISOString().split("T")[0];
-          return rowDate === isoDate;
-        });
-
-        allDates.push({
-          date: dateStr,
-          users: found ? parseInt(found.count) : 0,
-        });
-      }
+      const allDates: { date: string; users: number }[] = result.rows.map(
+        (row) => ({
+          date: row.label,
+          users: Number(row.active_users) || 0,
+        }),
+      );
 
       const avgDaily = Math.round(
         allDates.reduce((sum, d) => sum + d.users, 0) / allDates.length,
@@ -157,6 +157,46 @@ router.get(
         peakDaily,
         total: allDates.reduce((sum, d) => sum + d.users, 0),
       });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ message: "Server error" });
+    }
+  },
+);
+
+router.post(
+  "/active-users/track",
+  verifyToken,
+  async (req: Request, res: Response) => {
+    const authUser = (req as any).user || {};
+    const userId =
+      authUser.user_id || authUser.userId || authUser.sub || authUser.id;
+
+    if (!userId) {
+      return res.status(400).json({ message: "Missing authenticated user id" });
+    }
+
+    try {
+      const userResult = await pool.query(
+        "SELECT user_id FROM users WHERE user_id = $1 AND deleted_at IS NULL",
+        [userId],
+      );
+
+      if (userResult.rowCount === 0) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      await pool.query(
+        `
+        INSERT INTO daily_active_users (user_id, activity_date)
+        VALUES ($1, (NOW() AT TIME ZONE 'Asia/Manila')::date)
+        ON CONFLICT (user_id, activity_date)
+        DO UPDATE SET last_seen_at = NOW()
+      `,
+        [userId],
+      );
+
+      res.json({ ok: true });
     } catch (err) {
       console.error(err);
       res.status(500).json({ message: "Server error" });

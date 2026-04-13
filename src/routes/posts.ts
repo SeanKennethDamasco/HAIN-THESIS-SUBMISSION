@@ -76,7 +76,7 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
         ${columnOrNull(postColumns, "p", "visibility")},
         p.ingredients::text AS ingredients,
         p.instructions::text AS instructions,
-        ${columnOrNull(postColumns, "p", "substitution")},
+        ${columnOrNull(postColumns, "p", "substitutions")},
         ${columnOrNull(postColumns, "p", "meal_type")},
         ${columnOrNull(postColumns, "p", "course_type")},
         ${columnOrNull(postColumns, "p", "food_category")},
@@ -182,7 +182,7 @@ router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => 
             JSON.stringify(post.food_category),
             JSON.stringify(post.allergens),
             JSON.stringify(post.dietary_tags),
-            JSON.stringify(post.substitution),
+            JSON.stringify(post.substitutions),
             post.id,
           ],
         );
