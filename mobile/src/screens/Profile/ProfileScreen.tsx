@@ -640,11 +640,11 @@ const ProfileScreen = () => {
 
     // ── Engagement Bar ───────────────────────────────────────────────────────
     const EngagementBar = (
-      <View style={{ opacity: isApproved ? 1 : 0.35 }} className="flex-row items-center px-5 pt-4 pb-6">
+      <View className="flex-row items-center px-5 pt-4 pb-6">
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => isApproved && toggleLike(item.id)}
-          activeOpacity={isApproved ? 0.6 : 1}
+          onPress={() => toggleLike(item.id)}
+          activeOpacity={0.6}
         >
           <Ionicons
             name={item.isLiked ? "heart" : "heart-outline"}
@@ -658,8 +658,8 @@ const ProfileScreen = () => {
 
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => isApproved && openComments(item)}
-          activeOpacity={isApproved ? 0.6 : 1}
+          onPress={() => openComments(item)}
+          activeOpacity={0.6}
         >
           <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
           <Text className="text-base text-gray-400 ml-2">{formatCount(item.commentsCount)}</Text>
@@ -669,8 +669,8 @@ const ProfileScreen = () => {
 
         <TouchableOpacity
           className="mr-6"
-          onPress={() => isApproved && toggleBookmark(item.id)}
-          activeOpacity={isApproved ? 0.6 : 1}
+          onPress={() => toggleBookmark(item.id)}
+          activeOpacity={0.6}
         >
           <Ionicons
             name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
@@ -680,8 +680,8 @@ const ProfileScreen = () => {
         </TouchableOpacity>
 
         <TouchableOpacity
-          activeOpacity={isApproved ? 0.6 : 1}
-          onPress={() => isApproved && handleOpenShare(item)}
+          activeOpacity={0.6}
+          onPress={() => handleOpenShare(item)}
         >
           <Ionicons name="share-outline" size={24} color="#9ca3af" />
         </TouchableOpacity>
@@ -698,7 +698,7 @@ const ProfileScreen = () => {
             ══════════════════════════════════════ */}
         {isRecipePost ? (
           <>
-            {/* 1. Food title — tappable → RecipeDetailScreen */}
+            {/* 1. Food title — tappable → RecipeDetailScreen (owner can always view) */}
             {!!item.title && (
               <TouchableOpacity
                 activeOpacity={0.75}
@@ -729,7 +729,7 @@ const ProfileScreen = () => {
             {/* 3. Caption */}
             {Caption}
 
-            {/* 4. Media — tappable → RecipeDetailScreen */}
+            {/* 4. Media — tappable → RecipeDetailScreen (owner can always view) */}
             {item.image ? (
               <TouchableOpacity
                 activeOpacity={0.92}

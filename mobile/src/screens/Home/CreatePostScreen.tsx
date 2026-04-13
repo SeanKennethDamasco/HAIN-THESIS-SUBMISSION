@@ -84,8 +84,8 @@ const CreatePostScreen = () => {
   const [customCuisine, setCustomCuisine] = useState("");
 
   // ── Recipe: Ingredients ───────────────────────────────────────────────────
-  const [ingredients, setIngredients] = useState<(Ingredient & { unit: string; substitution: string })[]>([
-    { name: "", amount: "", unit: "", substitution: "" },
+  const [ingredients, setIngredients] = useState<(Ingredient & { unit: string; substitutions: string[] })[]>([
+    { name: "", amount: "", unit: "", substitutions: [] },
   ]);
   const [showUnitPicker,  setShowUnitPicker]  = useState(false);
   const [unitPickerIndex, setUnitPickerIndex] = useState<number | null>(null);
@@ -155,7 +155,7 @@ const CreatePostScreen = () => {
 
   // ─── Ingredient helpers ─────────────────────────────────────────────────────
   const addIngredient = () =>
-    setIngredients((prev) => [...prev, { name: "", amount: "", unit: "", substitution: "" }]);
+    setIngredients((prev) => [...prev, { name: "", amount: "", unit: "", substitutions: [] }]);
 
   const removeIngredient = (idx: number) => {
     if (ingredients.length === 1) return;
@@ -170,8 +170,35 @@ const CreatePostScreen = () => {
     });
   };
 
-  const updateIngredient = (idx: number, field: keyof typeof ingredients[0], value: string) =>
+  const updateIngredient = (idx: number, field: "name" | "amount" | "unit", value: string) =>
     setIngredients((prev) => prev.map((item, i) => i === idx ? { ...item, [field]: value } : item));
+
+  const addSubstitution = (idx: number) =>
+    setIngredients((prev) => prev.map((item, i) =>
+      i === idx ? { ...item, substitutions: [...item.substitutions, ""] } : item
+    ));
+
+  const updateSubstitution = (ingredientIdx: number, subIdx: number, value: string) =>
+    setIngredients((prev) => prev.map((item, i) =>
+      i === ingredientIdx
+        ? { ...item, substitutions: item.substitutions.map((s, j) => j === subIdx ? value : s) }
+        : item
+    ));
+
+  const removeSubstitution = (ingredientIdx: number, subIdx: number) => {
+    setIngredients((prev) => {
+      const updated = prev.map((item, i) =>
+        i === ingredientIdx
+          ? { ...item, substitutions: item.substitutions.filter((_, j) => j !== subIdx) }
+          : item
+      );
+      // Auto-collapse when last substitution is removed
+      if (updated[ingredientIdx].substitutions.length === 0) {
+        setExpandedSubs((s) => { const n = new Set(s); n.delete(ingredientIdx); return n; });
+      }
+      return updated;
+    });
+  };
 
   // ─── Step helpers ───────────────────────────────────────────────────────────
   const addStep = () => setSteps((prev) => [...prev, ""]);
@@ -236,11 +263,13 @@ const CreatePostScreen = () => {
         video:       videoUrl,
         tags:        autoTags.length > 0 ? autoTags : undefined,
         ingredients: isRecipeMode && validIngredients.length > 0
-          ? validIngredients.map(({ name, amount, unit, substitution }) => ({
+          ? validIngredients.map(({ name, amount, unit, substitutions }) => ({
               name: name.trim(),
               amount: [amount.trim(), unit.trim()].filter(Boolean).join(" "),
               unit: unit.trim() || undefined,
-              substitution: substitution.trim() || undefined,
+              substitutions: substitutions.filter(s => s.trim()).length > 0
+                ? substitutions.filter(s => s.trim())
+                : undefined,
             }))
           : null,
         instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
@@ -532,25 +561,52 @@ const CreatePostScreen = () => {
                       </TouchableOpacity>
                     </View>
 
-                    {/* Substitution (collapsible) */}
+                    {/* Substitutions (collapsible, multiple) */}
                     {expandedSubs.has(idx) ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 14, paddingBottom: 8, gap: 8 }}>
-                        <Ionicons name="swap-horizontal-outline" size={13} color="#9ca3af" />
-                        <TextInput
-                          placeholder="Substitute with..."
-                          placeholderTextColor="#d1d5db"
-                          value={ing.substitution}
-                          onChangeText={(v) => updateIngredient(idx, "substitution", v)}
-                          autoFocus
-                          style={{ flex: 1, fontSize: 13, color: "#6b7280", paddingVertical: 6 }}
-                        />
-                        <TouchableOpacity onPress={() => { updateIngredient(idx, "substitution", ""); toggleSub(idx); }} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                          <Ionicons name="close" size={14} color="#d1d5db" />
-                        </TouchableOpacity>
+                      <View style={{ paddingLeft: 14, paddingBottom: 8 }}>
+                        {ing.substitutions.map((sub, subIdx) => (
+                          <View key={subIdx} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                            <Ionicons name="swap-horizontal-outline" size={13} color="#9ca3af" />
+                            <TextInput
+                              placeholder="Substitute with..."
+                              placeholderTextColor="#d1d5db"
+                              value={sub}
+                              onChangeText={(v) => updateSubstitution(idx, subIdx, v)}
+                              style={{ flex: 1, fontSize: 13, color: "#6b7280", paddingVertical: 6 }}
+                            />
+                            <TouchableOpacity onPress={() => removeSubstitution(idx, subIdx)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                              <Ionicons name="close" size={14} color="#d1d5db" />
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 2 }}>
+                          <TouchableOpacity
+                            onPress={() => addSubstitution(idx)}
+                            activeOpacity={0.6}
+                            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+                          >
+                            <Ionicons name="add" size={13} color="#9ca3af" />
+                            <Text style={{ fontSize: 12, color: "#9ca3af" }}>add substitute</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => toggleSub(idx)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Text style={{ fontSize: 11, color: "#d1d5db" }}>done</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     ) : (
-                      <TouchableOpacity onPress={() => toggleSub(idx)} activeOpacity={0.6} style={{ paddingLeft: 14, paddingBottom: 8 }}>
-                        <Text style={{ fontSize: 12, color: "#c4c4c4" }}>+ substitute</Text>
+                      <TouchableOpacity
+                        onPress={() => {
+                          toggleSub(idx);
+                          if (ing.substitutions.length === 0) addSubstitution(idx);
+                        }}
+                        activeOpacity={0.6}
+                        style={{ paddingLeft: 14, paddingBottom: 8 }}
+                      >
+                        <Text style={{ fontSize: 12, color: "#c4c4c4" }}>
+                          {ing.substitutions.length > 0
+                            ? `${ing.substitutions.length} substitute${ing.substitutions.length > 1 ? "s" : ""}`
+                            : "+ substitute"}
+                        </Text>
                       </TouchableOpacity>
                     )}
 

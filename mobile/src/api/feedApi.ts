@@ -15,7 +15,7 @@ export interface Ingredient {
   name: string;
   amount: string;
   unit?: string;
-  substitution?: string;
+  substitutions?: string[];
 }
 
 export interface FeedPost {

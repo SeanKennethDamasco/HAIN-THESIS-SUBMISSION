@@ -18,7 +18,7 @@ import {
   Linking,
   StyleSheet,
 } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -222,8 +222,8 @@ const FeedScreen = () => {
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstRender = useRef(true);
 
-  const loadData = useCallback(async () => {
-    await Promise.all([fetchFeed(), fetchSuggestedUsers()]);
+  const loadData = useCallback(async (silent = false) => {
+    await Promise.all([fetchFeed(silent), fetchSuggestedUsers()]);
   }, [fetchFeed, fetchSuggestedUsers]);
 
   const showToast = useCallback(
@@ -270,11 +270,14 @@ const FeedScreen = () => {
     } catch {}
   }, []);
 
-  useEffect(() => {
-    loadData();
-    fetchUnreadCount();
-    loadRecentSearches();
-  }, [loadData, fetchUnreadCount, loadRecentSearches]);
+  useFocusEffect(
+    useCallback(() => {
+      // true = refresh silently (keeps existing posts visible while fetching)
+      loadData(true);
+      fetchUnreadCount();
+      loadRecentSearches();
+    }, [loadData, fetchUnreadCount, loadRecentSearches])
+  );
 
   // Listen for FAB trigger — navigate to CreatePost screen
   useEffect(() => {

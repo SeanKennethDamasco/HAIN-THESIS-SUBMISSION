@@ -142,6 +142,36 @@ const router = express.Router();
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+  // Backfill posts.substitutions from per-ingredient substitution field in posts.ingredients
+  // Produces [{ name, substitutions: [string] }] format and strips key from ingredients JSONB
+  await run(`
+    UPDATE posts
+    SET
+      substitutions = (
+        SELECT COALESCE(
+          jsonb_agg(
+            jsonb_build_object(
+              'name', elem->>'name',
+              'substitutions', jsonb_build_array(elem->>'substitution')
+            )
+          ) FILTER (
+            WHERE elem->>'substitution' IS NOT NULL AND elem->>'substitution' != ''
+          ),
+          '[]'::jsonb
+        )
+        FROM jsonb_array_elements(COALESCE(ingredients, '[]'::jsonb)) AS elem
+      ),
+      ingredients = (
+        SELECT COALESCE(
+          jsonb_agg(elem - 'substitution'),
+          '[]'::jsonb
+        )
+        FROM jsonb_array_elements(COALESCE(ingredients, '[]'::jsonb)) AS elem
+      )
+    WHERE post_type = 'recipe'
+      AND (substitutions IS NULL OR substitutions = '[]'::jsonb)
+  `);
   // Sync status column to recipes table
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS cuisine TEXT`);
@@ -153,6 +183,91 @@ const router = express.Router();
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+  // Backfill substitutions for existing recipe records from posts.substitutions
+  await run(`
+    UPDATE recipes r
+    SET substitutions = COALESCE(p.substitutions, '[]'::jsonb)
+    FROM posts p
+    WHERE p.id = r.user_post_id
+      AND (r.substitutions IS NULL OR r.substitutions = '[]'::jsonb)
+      AND (p.substitutions IS NOT NULL AND p.substitutions != '[]'::jsonb)
+  `);
+
+  // ── Backfill all existing approved posts ──────────────────────────────────
+
+  // 1. Set reviewed_at = created_at for approved posts missing it
+  //    (so feed priority via reviewed_at works for old posts)
+  await run(`
+    UPDATE posts
+    SET reviewed_at = created_at
+    WHERE COALESCE(status, 'approved') = 'approved'
+      AND reviewed_at IS NULL
+  `);
+
+  // 2. Ensure every approved recipe post has a row in the recipes table
+  //    (covers posts approved before the new approvePost logic was added)
+  await run(`
+    INSERT INTO recipes (
+      recipe_id, user_post_id, title,
+      food_image, cuisine, cooking_time, servings,
+      ingredients, instructions,
+      meal_type, course_type, food_category,
+      allergens, dietary_tags, substitutions,
+      source, status, reviewed_at, created_at
+    )
+    SELECT
+      gen_random_uuid(),
+      p.id,
+      COALESCE(p.title, p.description, 'Untitled Recipe'),
+      p.image_url,
+      p.cuisine,
+      p.cooking_time::TEXT,
+      p.servings,
+      COALESCE(p.ingredients, '[]'::jsonb),
+      COALESCE(p.instructions, ARRAY[]::TEXT[]),
+      COALESCE(p.meal_type,     '[]'::jsonb),
+      COALESCE(p.course_type,   '[]'::jsonb),
+      COALESCE(p.food_category, '[]'::jsonb),
+      COALESCE(p.allergens,     '[]'::jsonb),
+      COALESCE(p.dietary_tags,  '[]'::jsonb),
+      COALESCE(p.substitutions, '[]'::jsonb),
+      'user',
+      'approved',
+      COALESCE(p.reviewed_at, p.created_at),
+      p.created_at
+    FROM posts p
+    WHERE p.post_type = 'recipe'
+      AND COALESCE(p.status, 'approved') = 'approved'
+      AND p.is_active = TRUE
+      AND NOT EXISTS (
+        SELECT 1 FROM recipes r WHERE r.user_post_id = p.id
+      )
+  `);
+
+  // 3. Sync all existing recipes rows with latest post data
+  //    (updates title, images, metadata, and substitutions from the linked post)
+  await run(`
+    UPDATE recipes r
+    SET
+      title         = COALESCE(p.title, p.description, 'Untitled Recipe'),
+      food_image    = p.image_url,
+      cuisine       = p.cuisine,
+      cooking_time  = p.cooking_time::TEXT,
+      servings      = p.servings,
+      ingredients   = COALESCE(p.ingredients,   '[]'::jsonb),
+      instructions  = COALESCE(p.instructions,  ARRAY[]::TEXT[]),
+      meal_type     = COALESCE(p.meal_type,     '[]'::jsonb),
+      course_type   = COALESCE(p.course_type,   '[]'::jsonb),
+      food_category = COALESCE(p.food_category, '[]'::jsonb),
+      allergens     = COALESCE(p.allergens,     '[]'::jsonb),
+      dietary_tags  = COALESCE(p.dietary_tags,  '[]'::jsonb),
+      substitutions = COALESCE(p.substitutions, '[]'::jsonb),
+      status        = 'approved',
+      reviewed_at   = COALESCE(p.reviewed_at, p.created_at)
+    FROM posts p
+    WHERE p.id = r.user_post_id
+      AND COALESCE(p.status, 'approved') = 'approved'
+  `);
 
   // --- user_blocks ---
   await run(`
@@ -231,8 +346,8 @@ router.get("/", authMiddleware, async (req, res) => {
           )
         )
       ORDER BY (
-        RANDOM() * 0.7
-        + GREATEST(0.0, 1.0 - EXTRACT(EPOCH FROM (NOW() - p.created_at)) / 604800.0) * 0.3
+        RANDOM() * 0.4
+        + GREATEST(0.0, 1.0 - EXTRACT(EPOCH FROM (NOW() - COALESCE(p.reviewed_at, p.created_at))) / 604800.0) * 0.6
       ) DESC
       LIMIT $2 OFFSET $3
       `,
@@ -485,6 +600,12 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
 
     const row = result.rows[0];
     const isOwner = row.user_id === userId;
+
+    // Non-owners cannot view posts that are not approved
+    const status = row.status ?? 'approved';
+    if (!isOwner && status !== 'approved') {
+      return res.status(404).json({ error: "Post not found." });
+    }
 
     return res.json({
       id:           row.id,
@@ -1177,6 +1298,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       JOIN post_bookmarks pb ON pb.post_id = p.id AND pb.user_id = $1
       WHERE p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
       ORDER BY pb.created_at DESC
       `,
       [userId]
@@ -1411,6 +1533,7 @@ router.get("/search", authMiddleware, async (req, res) => {
           SELECT p.image_url FROM posts p
           WHERE p.user_id = u.user_id
             AND p.is_active = TRUE
+            AND COALESCE(p.status, 'approved') = 'approved'
             AND COALESCE(p.visibility, 'public') = 'public'
             AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
           ORDER BY p.created_at DESC LIMIT 1
@@ -1419,6 +1542,7 @@ router.get("/search", authMiddleware, async (req, res) => {
           SELECT p.title FROM posts p
           WHERE p.user_id = u.user_id
             AND p.is_active = TRUE
+            AND COALESCE(p.status, 'approved') = 'approved'
             AND COALESCE(p.visibility, 'public') = 'public'
             AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
           ORDER BY p.created_at DESC LIMIT 1
@@ -1427,6 +1551,7 @@ router.get("/search", authMiddleware, async (req, res) => {
           SELECT p.id FROM posts p
           WHERE p.user_id = u.user_id
             AND p.is_active = TRUE
+            AND COALESCE(p.status, 'approved') = 'approved'
             AND COALESCE(p.visibility, 'public') = 'public'
             AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
           ORDER BY p.created_at DESC LIMIT 1
@@ -1504,6 +1629,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
         -- Privacy rules: public = everyone, followers = accepted followers only, private = NEVER
         AND COALESCE(p.visibility, 'public') != 'private'
         AND (
@@ -1733,7 +1859,9 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
-      WHERE p.id = $2 AND p.is_active = TRUE
+      WHERE p.id = $2
+        AND p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
       `,
       [userId, postId]
     );
@@ -1799,6 +1927,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.id != $2
         AND p.is_active = TRUE
+        AND COALESCE(p.status, 'approved') = 'approved'
         AND COALESCE(p.visibility, 'public') != 'private'
         AND (
           COALESCE(p.visibility, 'public') = 'public'
