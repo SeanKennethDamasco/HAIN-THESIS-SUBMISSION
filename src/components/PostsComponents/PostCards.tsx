@@ -29,7 +29,7 @@ export interface Post {
   dietary_tags?: unknown;
   ingredients: unknown;
   instructions: unknown;
-  substitution?: unknown;
+  substitutions?: unknown;
 }
 
 const parseData = (data: unknown) => {
@@ -372,20 +372,26 @@ const RecipeDetails = ({
             Substitutions
           </h4>
           {substitutions.length > 0 ? (
-            <ul className="space-y-1.5 text-sm leading-6 text-slate-600">
-              {substitutions.map((substitution, index) => (
-                <li key={`${post.id}-substitution-${index}`} className="flex gap-2">
-                  <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-green-500"></span>
-                  <span>
-                    <span className="font-medium text-slate-700">
-                      {substitution.ingredient}
-                    </span>
-                    {" -> "}
-                    {substitution.substitute}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div className="overflow-hidden rounded-md border border-slate-200">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2">Ingredient</th>
+                    <th className="px-3 py-2">Substitute</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-600">
+                  {substitutions.map((substitution, index) => (
+                    <tr key={`${post.id}-substitution-${index}`}>
+                      <td className="px-3 py-2 font-medium text-slate-700">
+                        {substitution.ingredient}
+                      </td>
+                      <td className="px-3 py-2">{substitution.substitute}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <p className="text-sm leading-6 text-slate-500">No substitutions listed.</p>
           )}
@@ -428,7 +434,7 @@ const ModerationCard = ({
 }) => {
   const ingredients = formatList(post.ingredients);
   const instructions = formatList(post.instructions);
-  const substitutions = formatSubstitutions(post.substitution);
+  const substitutions = formatSubstitutions(post.substitutions);
   const authorName = getAuthorName(post);
   const visibility = getVisibility(post.visibility);
   const initials = getInitials(authorName);
