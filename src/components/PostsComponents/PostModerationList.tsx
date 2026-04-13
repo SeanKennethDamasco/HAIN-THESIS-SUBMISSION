@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import ContentModerationActionModal from "./ContentModerationActionModal";
 import PostCard, { type ModerationAction, type Post } from "./PostCards";
 import { type PostType } from "./PostsNavbar";
 
@@ -22,6 +23,17 @@ export default function PostModerationList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [actionError, setActionError] = useState("");
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [actionModal, setActionModal] = useState<{
+    isOpen: boolean;
+    action: ModerationAction;
+    post: Post | null;
+  }>({
+    isOpen: false,
+    action: "approve",
+    post: null,
+  });
 
   useEffect(() => {
     const fetchPosts = async () => {
@@ -68,31 +80,53 @@ export default function PostModerationList({
     setCurrentPage(1);
   }, [activeType, search]);
 
-  const handleAction = async (
+  const openActionModal = (
     action: ModerationAction,
     id: string,
     postType: PostType,
   ) => {
-    let body: Record<string, string> = { type: postType };
+    const selectedPost = posts.find(
+      (post) => post.id === id && post.post_type === postType,
+    );
+
+    if (!selectedPost) return;
+
+    setActionError("");
+    setActionModal({
+      isOpen: true,
+      action,
+      post: selectedPost,
+    });
+  };
+
+  const closeActionModal = () => {
+    if (isSubmittingAction) return;
+
+    setActionError("");
+    setActionModal((prev) => ({ ...prev, isOpen: false }));
+  };
+
+  const handleActionConfirm = async (notes: string) => {
+    if (!actionModal.post) return;
+
+    const { action, post } = actionModal;
+    let body: Record<string, string> = { type: post.post_type };
 
     if (action === "approve") {
-      if (!window.confirm("Approve this content? It will be published to the newsfeed.")) return;
       body.status = "APPROVED";
     } else if (action === "reject") {
-      const reason = window.prompt("Reason for rejection (optional):");
-      if (reason === null) return; // cancelled
       body.status = "REJECTED";
-      if (reason.trim()) body.rejection_reason = reason.trim();
+      if (notes) body.rejection_reason = notes;
     } else if (action === "revision") {
-      const notes = window.prompt("Enter revision notes for the user:");
-      if (notes === null) return; // cancelled
       body.status = "REVISION";
-      if (notes.trim()) body.revision_notes = notes.trim();
+      if (notes) body.revision_notes = notes;
     }
 
     try {
+      setIsSubmittingAction(true);
+      setActionError("");
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/api/posts/${id}/status`,
+        `${import.meta.env.VITE_API_URL}/api/posts/${post.id}/status`,
         {
           method: "PATCH",
           headers: {
@@ -105,16 +139,17 @@ export default function PostModerationList({
 
       if (!response.ok) throw new Error("Failed to update post");
 
-      const removedPost = posts.find((post) => post.id === id);
-      setPosts((prev) => prev.filter((post) => post.id !== id));
-      if (removedPost) {
-        onCountsChange((prev) => ({
-          ...prev,
-          [removedPost.post_type]: Math.max(0, prev[removedPost.post_type] - 1),
-        }));
-      }
+      setPosts((prev) => prev.filter((item) => item.id !== post.id));
+      onCountsChange((prev) => ({
+        ...prev,
+        [post.post_type]: Math.max(0, prev[post.post_type] - 1),
+      }));
+      setActionModal((prev) => ({ ...prev, isOpen: false, post: null }));
     } catch (err) {
       console.error("Action failed:", err);
+      setActionError("Unable to update this post. Please try again.");
+    } finally {
+      setIsSubmittingAction(false);
     }
   };
 
@@ -152,7 +187,7 @@ export default function PostModerationList({
         {filtered.length > 0 ? (
           <div className="flex flex-col gap-6">
             {paginatedPosts.map((post) => (
-              <PostCard key={post.id} post={post} onAction={handleAction} />
+              <PostCard key={post.id} post={post} onAction={openActionModal} />
             ))}
           </div>
         ) : (
@@ -215,6 +250,16 @@ export default function PostModerationList({
           </button>
         </div>
       </div>
+
+      <ContentModerationActionModal
+        isOpen={actionModal.isOpen}
+        action={actionModal.action}
+        post={actionModal.post}
+        isSubmitting={isSubmittingAction}
+        error={actionError}
+        onClose={closeActionModal}
+        onConfirm={handleActionConfirm}
+      />
     </section>
   );
 }

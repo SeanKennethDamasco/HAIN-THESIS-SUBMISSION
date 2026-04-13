@@ -36,35 +36,84 @@ const parseData = (data: unknown) => {
   if (!data) return null;
   if (typeof data !== "string") return data;
 
-  const trimmed = data.trim();
-  if (!trimmed) return null;
+  let parsed: unknown = data.trim();
+  if (!parsed) return null;
 
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    return trimmed;
+  for (let attempt = 0; attempt < 3 && typeof parsed === "string"; attempt += 1) {
+    const trimmed = parsed.trim();
+    if (!trimmed) return null;
+
+    try {
+      const next = JSON.parse(trimmed);
+      if (next === parsed) return next;
+      parsed = next;
+    } catch {
+      return trimmed;
+    }
   }
+
+  return parsed;
+};
+
+const parsePostgresArray = (value: string): string[] | null => {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+
+  const content = trimmed.slice(1, -1);
+  if (!content) return [];
+
+  return Array.from(content.matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g))
+    .map((match) => match[1] ?? match[2] ?? "")
+    .map((item) => item.replace(/\\"/g, '"').trim())
+    .filter(Boolean);
 };
 
 const formatList = (data: unknown): unknown[] => {
   const parsed = parseData(data);
   if (!parsed) return [];
 
-  if (Array.isArray(parsed)) return parsed;
+  if (Array.isArray(parsed)) {
+    return parsed.flatMap((item) => {
+      if (typeof item !== "string") return [item];
+
+      const nested = parseData(item);
+      if (nested && nested !== item && (Array.isArray(nested) || typeof nested === "object")) {
+        return formatList(nested);
+      }
+
+      return [item];
+    });
+  }
+
   if (typeof parsed === "object") {
     const record = parsed as Record<string, unknown>;
     if (Array.isArray(record.items)) return record.items;
     return Object.values(record);
   }
 
-  return String(parsed)
+  const value = String(parsed).trim();
+  const postgresArray = parsePostgresArray(value);
+  if (postgresArray) return postgresArray;
+
+  const reparsed = parseData(value.replace(/\\"/g, '"'));
+  if (reparsed && reparsed !== value && (Array.isArray(reparsed) || typeof reparsed === "object")) {
+    return formatList(reparsed);
+  }
+
+  return value
     .split(/\r?\n/)
     .map((item) => item.trim())
     .filter(Boolean);
 };
 
 const itemText = (item: unknown) => {
-  if (typeof item === "string" || typeof item === "number") return String(item);
+  if (typeof item === "string") {
+    const parsed = parseData(item);
+    if (parsed && parsed !== item) return itemText(parsed);
+    return item;
+  }
+
+  if (typeof item === "number") return String(item);
   if (typeof item === "object" && item !== null) {
     const record = item as Record<string, unknown>;
     return String(
@@ -96,9 +145,24 @@ const formatSubstitutions = (
   if (Array.isArray(parsed)) {
     return parsed
       .map((item) => {
-        if (typeof item === "string") return splitSubstitutionText(item);
+        if (typeof item === "string") {
+          const nested = parseData(item);
+          if (nested && nested !== item) return formatSubstitutions(nested);
+
+          return splitSubstitutionText(item);
+        }
+
         if (typeof item === "object" && item !== null) {
           const record = item as Record<string, unknown>;
+          const substitute =
+            record.substitute ||
+            record.substitution ||
+            record.replacement ||
+            record.swap ||
+            record.alternative ||
+            record.value ||
+            "";
+
           return {
             ingredient: String(
               record.ingredient ||
@@ -106,13 +170,12 @@ const formatSubstitutions = (
                 record.name ||
                 "Ingredient",
             ),
-            substitute: String(
-              record.substitute || record.replacement || record.swap || "",
-            ),
+            substitute: itemText(substitute),
           };
         }
         return null;
       })
+      .flat()
       .filter(
         (item): item is { ingredient: string; substitute: string } =>
           Boolean(item?.ingredient && item?.substitute),
@@ -208,7 +271,6 @@ const ActionButtons = ({
       }}
       className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-green-600 px-5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
     >
-      <span className="material-icons text-base leading-none">check_circle</span>
       Approve
     </button>
     <button
@@ -219,7 +281,6 @@ const ActionButtons = ({
       }}
       className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-red-600 px-5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
     >
-      <span className="material-icons text-base leading-none">cancel</span>
       Reject
     </button>
     <button
@@ -230,76 +291,10 @@ const ActionButtons = ({
       }}
       className="inline-flex h-8 min-w-40 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
     >
-      <span className="material-icons text-base leading-none">edit_note</span>
       Needs Revision
     </button>
   </div>
 );
-
-const TagChips = ({ label, items }: { label: string; items: unknown[] }) => {
-  if (items.length === 0) return null;
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-xs font-semibold text-slate-500 shrink-0">{label}:</span>
-      {items.map((item, index) => (
-        <span
-          key={index}
-          className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
-        >
-          {itemText(item)}
-        </span>
-      ))}
-    </div>
-  );
-};
-
-const RecipeMetadata = ({ post }: { post: Post }) => {
-  const mealTypes = formatList(post.meal_type);
-  const courseTypes = formatList(post.course_type);
-  const foodCategories = formatList(post.food_category);
-  const allergens = formatList(post.allergens);
-  const dietaryTags = formatList(post.dietary_tags);
-
-  const hasMetaInfo =
-    post.cuisine || post.cooking_time || post.servings ||
-    mealTypes.length > 0 || courseTypes.length > 0 || foodCategories.length > 0 ||
-    allergens.length > 0 || dietaryTags.length > 0;
-
-  if (!hasMetaInfo) return null;
-
-  return (
-    <div className="mt-4 rounded-md border border-slate-100 bg-slate-50 px-4 py-3 flex flex-col gap-2">
-      {(post.cuisine || post.cooking_time || post.servings) && (
-        <div className="flex flex-wrap gap-4 text-xs text-slate-600">
-          {post.cuisine && (
-            <span className="flex items-center gap-1">
-              <span className="material-icons text-sm text-green-600">restaurant_menu</span>
-              {post.cuisine}
-            </span>
-          )}
-          {post.cooking_time && (
-            <span className="flex items-center gap-1">
-              <span className="material-icons text-sm text-green-600">schedule</span>
-              {post.cooking_time} mins
-            </span>
-          )}
-          {post.servings && (
-            <span className="flex items-center gap-1">
-              <span className="material-icons text-sm text-green-600">group</span>
-              {post.servings} servings
-            </span>
-          )}
-        </div>
-      )}
-      <TagChips label="Meal" items={mealTypes} />
-      <TagChips label="Course" items={courseTypes} />
-      <TagChips label="Category" items={foodCategories} />
-      <TagChips label="Allergens" items={allergens} />
-      <TagChips label="Dietary" items={dietaryTags} />
-    </div>
-  );
-};
 
 const RecipeSummary = ({
   post,
@@ -352,8 +347,6 @@ const RecipeDetails = ({
   substitutions: { ingredient: string; substitute: string }[];
 }) => (
   <div className="mt-4 flex flex-col gap-4">
-    <RecipeMetadata post={post} />
-
     <div className="grid h-auto gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <section>
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
@@ -373,28 +366,30 @@ const RecipeDetails = ({
           <p className="text-sm leading-6 text-slate-500">No ingredients listed.</p>
         )}
 
-        {substitutions.length > 0 && (
-          <div className="mt-4 overflow-hidden rounded-md border border-slate-200">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Ingredient</th>
-                  <th className="px-3 py-2">Substitute</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-600">
-                {substitutions.map((substitution, index) => (
-                  <tr key={`${post.id}-substitution-${index}`}>
-                    <td className="px-3 py-2 font-medium text-slate-700">
+        <div className="mt-5">
+          <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
+            <span className="material-icons text-base text-green-700">swap_horiz</span>
+            Substitutions
+          </h4>
+          {substitutions.length > 0 ? (
+            <ul className="space-y-1.5 text-sm leading-6 text-slate-600">
+              {substitutions.map((substitution, index) => (
+                <li key={`${post.id}-substitution-${index}`} className="flex gap-2">
+                  <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-green-500"></span>
+                  <span>
+                    <span className="font-medium text-slate-700">
                       {substitution.ingredient}
-                    </td>
-                    <td className="px-3 py-2">{substitution.substitute}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                    </span>
+                    {" -> "}
+                    {substitution.substitute}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm leading-6 text-slate-500">No substitutions listed.</p>
+          )}
+        </div>
       </section>
 
       <section>
@@ -403,10 +398,16 @@ const RecipeDetails = ({
           Instructions
         </h4>
         {instructions.length > 0 ? (
-          <ol className="list-decimal list-outside ml-4 space-y-2 text-sm leading-6 text-slate-600">
+          <ol className="space-y-2 text-sm leading-6 text-slate-600">
             {instructions.map((instruction, index) => (
-              <li key={`${post.id}-instruction-${index}`}>
-                {itemText(instruction)}
+              <li
+                key={`${post.id}-instruction-${index}`}
+                className="flex gap-2"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-100 text-xs font-bold text-green-700">
+                  {index + 1}
+                </span>
+                <span>{itemText(instruction)}</span>
               </li>
             ))}
           </ol>
