@@ -92,7 +92,7 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="FoodPreference"
         component={FoodPreference}
-        options={{ title: "Food Preference" }}
+        options={{ headerShown: false }}
       />
 
       <ProfileStack.Screen
