@@ -21,6 +21,50 @@ const getTableColumns = async (tableName: string) => {
   return new Set(result.rows.map((row) => row.column_name as string));
 };
 
+// GET: Lightweight pending queue version for auto-refresh checks
+router.get("/pending/version", verifyToken, async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      WITH pending AS (
+        SELECT *
+        FROM posts
+        WHERE UPPER(status::text) = 'PENDING'
+      )
+      SELECT
+        COUNT(*)::int AS total,
+        (COUNT(*) FILTER (WHERE post_type = 'standard'))::int AS standard,
+        (COUNT(*) FILTER (WHERE post_type = 'recipe'))::int AS recipe,
+        COALESCE(MAX(created_at)::text, '') AS latest_created_at,
+        COALESCE(
+          MD5(
+            COALESCE(
+              STRING_AGG(
+                ROW_TO_JSON(pending)::text,
+                ',' ORDER BY created_at DESC, id::text
+              ),
+              ''
+            )
+          ),
+          ''
+        ) AS signature
+      FROM pending
+    `);
+
+    res.status(200).json(
+      result.rows[0] || {
+        total: 0,
+        standard: 0,
+        recipe: 0,
+        latest_created_at: "",
+        signature: "",
+      },
+    );
+  } catch (error) {
+    console.error("[DATABASE ERROR]:", error);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+});
+
 // GET: Pending posts — all pending content lives in posts table only
 router.get("/pending", verifyToken, async (req: Request, res: Response) => {
   try {
