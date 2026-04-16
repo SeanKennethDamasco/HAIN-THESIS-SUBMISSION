@@ -36,11 +36,17 @@ const WeekCalendar = ({
             >
               <Text
                 style={[styles.dayLabel, isSelected && styles.selectedText]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
               >
-                {format(day, "EEEEE")}
+                {format(day, "EEE")}
               </Text>
               <Text
-                style={[styles.dateLabel, isSelected && styles.selectedText]}
+                style={[
+                  styles.dateLabel,
+                  isSelected && styles.selectedDateText,
+                ]}
               >
                 {format(day, "d")}
               </Text>
@@ -63,35 +69,47 @@ const styles = StyleSheet.create({
   },
   weekRow: {
     flexDirection: "row",
-    justifyContent: "space-around",
-    paddingHorizontal: 8,
+    alignItems: "flex-start",
+    justifyContent: "flex-start",
+    width: "100%",
   },
   dayContainer: {
+    width: `${100 / 7}%`,
+    minWidth: 0,
     alignItems: "center",
-    paddingVertical: 10,
-    gap: 3,
-    paddingHorizontal: 6,
-    borderRadius: 16,
+    paddingVertical: 8,
+    gap: 2,
+    borderRadius: 10,
   },
   selectedContainer: {
     backgroundColor: "#1B4332",
     borderRadius: 10,
   },
   dayLabel: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: "600",
     color: "#6b7280",
     marginBottom: 4,
+    textAlign: "center",
+    width: "100%",
+    paddingHorizontal: 2,
   },
   dateLabel: {
-    fontSize: 16,
+    width: 32,
+    height: 32,
+    fontSize: 15,
     fontWeight: "500",
     backgroundColor: "#EEF8F5",
     color: "#374151",
-    padding: 10,
-    borderRadius: 10,
+    borderRadius: 8,
+    textAlign: "center",
+    textAlignVertical: "center",
+    lineHeight: 32,
   },
   selectedText: {
+    color: "#ffffff",
+  },
+  selectedDateText: {
     color: "#ffffff",
     backgroundColor: "#1B4332",
   },

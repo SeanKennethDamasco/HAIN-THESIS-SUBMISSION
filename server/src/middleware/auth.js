@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
+import { trackDailyActiveUser } from "../../db.js";
 
 dotenv.config();
 
@@ -19,6 +20,7 @@ export function authMiddleware(req, res, next) {
     }
 
     req.user = payload; // { user_id, email }
+    trackDailyActiveUser(payload.user_id); // fire-and-forget DAU tracking
     next();
   });
 }
