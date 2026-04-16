@@ -128,7 +128,7 @@ export async function resubmitPost({
 
     const post = check.rows[0];
 
-    if (post.status !== "rejected") {
+    if (post.status?.toLowerCase() !== "rejected") {
       throw new Error("Only rejected posts can be resubmitted.");
     }
     if (post.edit_attempts >= 1) {
@@ -208,7 +208,7 @@ export async function approvePost(post_id) {
     const postResult = await client.query(
       `UPDATE posts
        SET status = 'approved', rejection_reason = NULL, reviewed_at = NOW()
-       WHERE id = $1 AND status IN ('pending', 'resubmitted')
+       WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')
        RETURNING id, post_type, title, description, image_url, cuisine,
                  cooking_time, servings, ingredients, instructions,
                  meal_type, course_type, food_category, allergens, dietary_tags,
@@ -300,7 +300,7 @@ export async function rejectPost(post_id, rejection_reason) {
     // Check current state to determine final status
     const check = await client.query(
       `SELECT id, post_type, status, edit_attempts
-       FROM posts WHERE id = $1 AND status IN ('pending', 'resubmitted')`,
+       FROM posts WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')`,
       [post_id]
     );
 

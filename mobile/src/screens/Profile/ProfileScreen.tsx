@@ -13,17 +13,18 @@ import {
   KeyboardAvoidingView,
   Platform,
   TextInput,
-  StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
-import { feedApi, FeedPost, PostComment, ReportReason } from "../../api/feedApi";
+import { useFeedStore } from "../../store/feedStore";
+import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
 import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
+import CommentModal from "../../components/CommentModal";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -46,10 +47,6 @@ const ProfileScreen = () => {
   // Comments modal
   const [showComments, setShowComments] = useState(false);
   const [selectedPost, setSelectedPost] = useState<FeedPost | null>(null);
-  const [comments, setComments] = useState<PostComment[]>([]);
-  const [newComment, setNewComment] = useState("");
-  const [loadingComments, setLoadingComments] = useState(false);
-  const [submittingComment, setSubmittingComment] = useState(false);
 
   // Options bottom sheet
   const [activeDropdown, setActiveDropdown] = useState<FeedPost | null>(null);
@@ -164,22 +161,48 @@ const ProfileScreen = () => {
     const target = [...posts, ...savedPosts].find((p) => p.id === postId);
     if (!target) return;
     const wasLiked = target.isLiked;
+    const optimisticCount = wasLiked ? target.likesCount - 1 : target.likesCount + 1;
+
+    // Optimistic update
     updateBothLists((prev) =>
       prev.map((p) =>
-        p.id === postId
-          ? { ...p, isLiked: !wasLiked, likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1 }
-          : p
+        p.id === postId ? { ...p, isLiked: !wasLiked, likesCount: optimisticCount } : p
       )
     );
+    useFeedStore.setState((state) => ({
+      posts: state.posts.map((p) =>
+        p.id === postId ? { ...p, isLiked: !wasLiked, likesCount: optimisticCount } : p
+      ),
+    }));
+
     try {
-      if (wasLiked) await feedApi.unlikePost(postId);
-      else await feedApi.likePost(postId);
+      const result = wasLiked
+        ? await feedApi.unlikePost(postId)
+        : await feedApi.likePost(postId);
+
+      // Overwrite with server-confirmed values
+      updateBothLists((prev) =>
+        prev.map((p) =>
+          p.id === postId ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        )
+      );
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === postId ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        ),
+      }));
     } catch {
+      // Revert on failure
       updateBothLists((prev) =>
         prev.map((p) =>
           p.id === postId ? { ...p, isLiked: wasLiked, likesCount: target.likesCount } : p
         )
       );
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === postId ? { ...p, isLiked: wasLiked, likesCount: target.likesCount } : p
+        ),
+      }));
     }
   };
 
@@ -187,9 +210,18 @@ const ProfileScreen = () => {
     const target = [...posts, ...savedPosts].find((p) => p.id === postId);
     if (!target) return;
     const wasBookmarked = target.isBookmarked;
+
+    // Update local state
     updateBothLists((prev) =>
       prev.map((p) => p.id === postId ? { ...p, isBookmarked: !wasBookmarked } : p)
     );
+    // Sync feedStore
+    useFeedStore.setState((state) => ({
+      posts: state.posts.map((p) =>
+        p.id === postId ? { ...p, isBookmarked: !wasBookmarked } : p
+      ),
+    }));
+
     try {
       if (wasBookmarked) await feedApi.removeBookmark(postId);
       else await feedApi.bookmarkPost(postId);
@@ -197,62 +229,18 @@ const ProfileScreen = () => {
       updateBothLists((prev) =>
         prev.map((p) => p.id === postId ? { ...p, isBookmarked: wasBookmarked } : p)
       );
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === postId ? { ...p, isBookmarked: wasBookmarked } : p
+        ),
+      }));
     }
   };
 
   // ── Comments ───────────────────────────────────────────────────────────────
-  const openComments = async (post: FeedPost) => {
+  const openComments = (post: FeedPost) => {
     setSelectedPost(post);
     setShowComments(true);
-    setLoadingComments(true);
-    try {
-      const fetched = await feedApi.getComments(post.id);
-      setComments(fetched || []);
-    } catch {
-      setComments([]);
-    } finally {
-      setLoadingComments(false);
-    }
-  };
-
-  const submitComment = async () => {
-    if (!newComment.trim() || !selectedPost || submittingComment) return;
-    setSubmittingComment(true);
-    try {
-      const comment = await feedApi.addComment(selectedPost.id, newComment.trim());
-      setComments((prev) => [...prev, comment]);
-      setNewComment("");
-      updateBothLists((prev) =>
-        prev.map((p) => p.id === selectedPost.id ? { ...p, commentsCount: p.commentsCount + 1 } : p)
-      );
-    } catch {
-      console.error("Failed to submit comment");
-    } finally {
-      setSubmittingComment(false);
-    }
-  };
-
-  const toggleCommentLike = async (commentId: string) => {
-    const comment = comments.find((c) => c.id === commentId);
-    setComments((prev) =>
-      prev.map((c) =>
-        c.id === commentId
-          ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
-          : c
-      )
-    );
-    try {
-      if (comment?.isLiked) await feedApi.unlikeComment(selectedPost!.id, commentId);
-      else await feedApi.likeComment(selectedPost!.id, commentId);
-    } catch {
-      setComments((prev) =>
-        prev.map((c) =>
-          c.id === commentId
-            ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
-            : c
-        )
-      );
-    }
   };
 
   // ── Options menu ───────────────────────────────────────────────────────────
@@ -571,7 +559,7 @@ const ProfileScreen = () => {
     ) : null;
 
     // ── Status Banner (pending / rejected / permanently_rejected) ────────────
-    const postStatus = item.status;
+    const postStatus = item.status?.toLowerCase();
     const isApproved = !postStatus || postStatus === "approved";
 
     const StatusBanner = !isApproved ? (
@@ -640,11 +628,12 @@ const ProfileScreen = () => {
 
     // ── Engagement Bar ───────────────────────────────────────────────────────
     const EngagementBar = (
-      <View className="flex-row items-center px-5 pt-4 pb-6">
+      <View className="flex-row items-center px-5 pt-4 pb-6" style={{ opacity: isApproved ? 1 : 0.4 }}>
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => toggleLike(item.id)}
-          activeOpacity={0.6}
+          onPress={() => isApproved && toggleLike(item.id)}
+          activeOpacity={isApproved ? 0.6 : 1}
+          disabled={!isApproved}
         >
           <Ionicons
             name={item.isLiked ? "heart" : "heart-outline"}
@@ -658,8 +647,9 @@ const ProfileScreen = () => {
 
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => openComments(item)}
-          activeOpacity={0.6}
+          onPress={() => isApproved && openComments(item)}
+          activeOpacity={isApproved ? 0.6 : 1}
+          disabled={!isApproved}
         >
           <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
           <Text className="text-base text-gray-400 ml-2">{formatCount(item.commentsCount)}</Text>
@@ -669,8 +659,9 @@ const ProfileScreen = () => {
 
         <TouchableOpacity
           className="mr-6"
-          onPress={() => toggleBookmark(item.id)}
-          activeOpacity={0.6}
+          onPress={() => isApproved && toggleBookmark(item.id)}
+          activeOpacity={isApproved ? 0.6 : 1}
+          disabled={!isApproved}
         >
           <Ionicons
             name={item.isBookmarked ? "bookmark" : "bookmark-outline"}
@@ -680,8 +671,9 @@ const ProfileScreen = () => {
         </TouchableOpacity>
 
         <TouchableOpacity
-          activeOpacity={0.6}
-          onPress={() => handleOpenShare(item)}
+          activeOpacity={isApproved ? 0.6 : 1}
+          onPress={() => isApproved && handleOpenShare(item)}
+          disabled={!isApproved}
         >
           <Ionicons name="share-outline" size={24} color="#9ca3af" />
         </TouchableOpacity>
@@ -810,47 +802,6 @@ const ProfileScreen = () => {
     );
   };
 
-  // ── Comments row ───────────────────────────────────────────────────────────
-  const renderComment = ({ item }: { item: PostComment }) => (
-    <View className="flex-row px-4 py-3">
-      <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
-        {item.user.avatar ? (
-          <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
-        ) : (
-          <Ionicons name="person" size={18} color="#9ca3af" />
-        )}
-      </View>
-      <View className="flex-1 ml-3">
-        <View className="flex-row items-center mb-1">
-          <Text className="font-semibold text-gray-800 text-sm">{item.user.name}</Text>
-          {item.user.isVerified && (
-            <View className="ml-1 w-3.5 h-3.5 rounded-full bg-primary-500 items-center justify-center">
-              <Ionicons name="checkmark" size={8} color="white" />
-            </View>
-          )}
-        </View>
-        <Text className="text-sm text-gray-700 leading-[22px]">{item.content}</Text>
-        <View className="flex-row items-center mt-2">
-          <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
-          <TouchableOpacity
-            className="flex-row items-center ml-4"
-            onPress={() => toggleCommentLike(item.id)}
-          >
-            <Ionicons
-              name={item.isLiked ? "heart" : "heart-outline"}
-              size={14}
-              color={item.isLiked ? "#ef4444" : "#9ca3af"}
-            />
-            <Text className="text-xs text-gray-400 ml-1">{item.likesCount || 0}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity className="ml-4">
-            <Text className="text-xs text-gray-500 font-medium">Reply</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
-  );
-
   // ── Profile header ─────────────────────────────────────────────────────────
   const ProfileHeader = () => (
     <View>
@@ -970,98 +921,22 @@ const ProfileScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
-      <Modal
+      <CommentModal
         visible={showComments}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowComments(false)}
-      >
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-          <View style={{ flex: 1, justifyContent: "flex-end" }}>
-            <TouchableOpacity
-              style={{ ...StyleSheet.absoluteFillObject }}
-              activeOpacity={1}
-              onPress={() => setShowComments(false)}
-            />
-            <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, height: "100%", overflow: "hidden" }}>
-              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 4 }} />
-
-              <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
-                <TouchableOpacity onPress={() => setShowComments(false)} className="p-1 -ml-1 mr-3">
-                  <Ionicons name="arrow-back" size={22} color="#374151" />
-                </TouchableOpacity>
-                <View className="flex-1">
-                  <Text className="text-base font-bold text-gray-900">Comments</Text>
-                  {selectedPost && (
-                    <Text className="text-xs text-gray-400 mt-0.5" numberOfLines={1}>
-                      {selectedPost.title ? `${selectedPost.title} · ` : ""}{selectedPost.user.name}
-                    </Text>
-                  )}
-                </View>
-                {selectedPost && (
-                  <Text className="text-sm text-gray-400">{selectedPost.commentsCount}</Text>
-                )}
-              </View>
-
-              {loadingComments ? (
-                <View className="flex-1 items-center justify-center">
-                  <ActivityIndicator size="large" color="#194132" />
-                </View>
-              ) : (
-                <FlatList
-                  data={comments}
-                  extraData={comments}
-                  renderItem={renderComment}
-                  keyExtractor={(item) => item.id}
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
-                  showsVerticalScrollIndicator={false}
-                  ListEmptyComponent={
-                    <View className="flex-1 items-center justify-center py-20">
-                      <Ionicons name="chatbubble-outline" size={52} color="#e5e7eb" />
-                      <Text className="text-gray-400 mt-3 font-medium text-base">No comments yet</Text>
-                      <Text className="text-gray-300 text-sm mt-1">Be the first to comment</Text>
-                    </View>
-                  }
-                />
-              )}
-
-              <View
-                className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white"
-                style={{ paddingBottom: Platform.OS === "ios" ? 24 : 12 }}
-              >
-                <View className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center overflow-hidden mr-3">
-                  {user?.profile_image_url ? (
-                    <Image source={{ uri: user.profile_image_url }} style={{ width: 36, height: 36 }} />
-                  ) : (
-                    <Ionicons name="person" size={18} color="#9ca3af" />
-                  )}
-                </View>
-                <TextInput
-                  className="flex-1 bg-gray-100 rounded-full px-4 py-2 text-sm text-gray-800"
-                  placeholder="Write a comment..."
-                  placeholderTextColor="#9ca3af"
-                  value={newComment}
-                  onChangeText={setNewComment}
-                  multiline
-                />
-                <TouchableOpacity
-                  onPress={submitComment}
-                  disabled={!newComment.trim() || submittingComment}
-                  className="w-9 h-9 rounded-full items-center justify-center ml-3"
-                  style={{ backgroundColor: newComment.trim() ? "#194132" : "#e5e7eb" }}
-                >
-                  {submittingComment ? (
-                    <ActivityIndicator size="small" color="white" />
-                  ) : (
-                    <Ionicons name="send" size={15} color={newComment.trim() ? "white" : "#9ca3af"} />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        onClose={() => setShowComments(false)}
+        post={selectedPost}
+        currentUser={user}
+        onCommentsCountChange={(postId, count) => {
+          updateBothLists((prev) =>
+            prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
+          );
+          useFeedStore.setState((state) => ({
+            posts: state.posts.map((p) =>
+              p.id === postId ? { ...p, commentsCount: count } : p
+            ),
+          }));
+        }}
+      />
 
       {/* ── Post Options Bottom Sheet ── */}
       <Modal

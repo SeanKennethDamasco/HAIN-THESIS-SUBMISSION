@@ -32,6 +32,34 @@ const router = express.Router();
       PRIMARY KEY (post_id, user_id)
     )
   `);
+  // Remove duplicate like rows (keep earliest per post+user) before creating unique index
+  await run(`
+    DELETE FROM post_likes
+    WHERE ctid NOT IN (
+      SELECT MIN(ctid)
+      FROM post_likes
+      GROUP BY post_id, user_id
+    )
+  `);
+  // Ensure unique constraint exists even if table was created before PK was defined
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS post_likes_unique ON post_likes (post_id, user_id)`);
+  // Resync likes_count from actual post_likes rows (fixes inflated counts from old duplicates)
+  await run(`
+    UPDATE posts p
+    SET likes_count = (
+      SELECT COUNT(*) FROM post_likes pl WHERE pl.post_id = p.id
+    )
+  `);
+  // Resync comments_count from active top-level post_comments rows only
+  await run(`
+    UPDATE posts p
+    SET comments_count = (
+      SELECT COUNT(*) FROM post_comments pc
+      WHERE pc.post_id = p.id
+      AND COALESCE(pc.is_active, TRUE) = TRUE
+      AND pc.parent_comment_id IS NULL
+    )
+  `);
 
   // --- post_bookmarks ---
   await run(`
@@ -42,6 +70,16 @@ const router = express.Router();
       PRIMARY KEY (post_id, user_id)
     )
   `);
+  // Remove duplicate bookmark rows before creating unique index
+  await run(`
+    DELETE FROM post_bookmarks
+    WHERE ctid NOT IN (
+      SELECT MIN(ctid)
+      FROM post_bookmarks
+      GROUP BY post_id, user_id
+    )
+  `);
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS post_bookmarks_unique ON post_bookmarks (post_id, user_id)`);
 
   // --- post_comments ---
   await run(`
@@ -200,7 +238,7 @@ const router = express.Router();
   await run(`
     UPDATE posts
     SET reviewed_at = created_at
-    WHERE COALESCE(status, 'approved') = 'approved'
+    WHERE LOWER(COALESCE(status, 'approved')) = 'approved'
       AND reviewed_at IS NULL
   `);
 
@@ -237,7 +275,7 @@ const router = express.Router();
       p.created_at
     FROM posts p
     WHERE p.post_type = 'recipe'
-      AND COALESCE(p.status, 'approved') = 'approved'
+      AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
       AND p.is_active = TRUE
       AND NOT EXISTS (
         SELECT 1 FROM recipes r WHERE r.user_post_id = p.id
@@ -266,7 +304,7 @@ const router = express.Router();
       reviewed_at   = COALESCE(p.reviewed_at, p.created_at)
     FROM posts p
     WHERE p.id = r.user_post_id
-      AND COALESCE(p.status, 'approved') = 'approved'
+      AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
   `);
 
   // --- user_blocks ---
@@ -290,6 +328,34 @@ const router = express.Router();
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+
+  // --- post_comments: reply support ---
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS replies_count INTEGER DEFAULT 0`);
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`);
+
+  // --- comment_reports ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS comment_reports (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      comment_id UUID NOT NULL,
+      reporter_id UUID NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(comment_id, reporter_id)
+    )
+  `);
+
+  // --- comment_likes (ensure with unique constraint) ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS comment_likes (
+      comment_id UUID NOT NULL,
+      user_id UUID NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (comment_id, user_id)
+    )
+  `);
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`);
 })();
 
 /**
@@ -333,7 +399,7 @@ router.get("/", authMiddleware, async (req, res) => {
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
         AND (
           p.user_id = $1
           OR COALESCE(p.visibility, 'public') = 'public'
@@ -507,10 +573,10 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
       video:           row.video_url,
       postType:        row.post_type,
       visibility:      row.visibility,
-      status:          row.status,
+      status:          row.status?.toLowerCase(),
       rejectionReason: row.rejection_reason ?? null,
       editAttempts:    row.edit_attempts ?? 0,
-      canResubmit:     row.status === "rejected" && (row.edit_attempts ?? 0) < 1,
+      canResubmit:     row.status?.toLowerCase() === "rejected" && (row.edit_attempts ?? 0) < 1,
       tags:            row.tags         || [],
       ingredients:     row.ingredients  || [],
       instructions:    row.instructions || [],
@@ -602,7 +668,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
     const isOwner = row.user_id === userId;
 
     // Non-owners cannot view posts that are not approved
-    const status = row.status ?? 'approved';
+    const status = (row.status ?? 'approved').toLowerCase();
     if (!isOwner && status !== 'approved') {
       return res.status(404).json({ error: "Post not found." });
     }
@@ -631,9 +697,9 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
       allergens:    row.allergens || [],
       dietaryTags:  row.dietary_tags || [],
       ...(isOwner ? {
-        status:          row.status,
+        status:          row.status?.toLowerCase(),
         rejectionReason: row.rejection_reason ?? null,
-        canResubmit:     row.status === 'rejected' && (row.edit_attempts ?? 0) < 1,
+        canResubmit:     row.status?.toLowerCase() === 'rejected' && (row.edit_attempts ?? 0) < 1,
       } : {}),
       user: {
         id:          row.user_id,
@@ -919,7 +985,7 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
       [postId, userId]
     );
 
-    // Only notify if the like was actually inserted (not a duplicate)
+    // Only increment and notify if the like was actually inserted (not a duplicate)
     if (insert.rowCount > 0) {
       await query(`UPDATE posts SET likes_count = likes_count + 1 WHERE id = $1`, [postId]);
       const [postResult, senderResult] = await Promise.all([
@@ -946,7 +1012,15 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
       }
     }
 
-    return res.json({ message: "Post liked." });
+    // Always return the real confirmed count from DB
+    const confirmed = await query(
+      `SELECT likes_count FROM posts WHERE id = $1`,
+      [postId]
+    );
+    return res.json({
+      isLiked: true,
+      likesCount: confirmed.rows[0]?.likes_count ?? 0,
+    });
   } catch (err) {
     console.error("Like post error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -969,7 +1043,15 @@ router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
       await query(`UPDATE posts SET likes_count = GREATEST(0, likes_count - 1) WHERE id = $1`, [postId]);
     }
 
-    return res.json({ message: "Post unliked." });
+    // Always return the real confirmed count from DB
+    const confirmed = await query(
+      `SELECT likes_count FROM posts WHERE id = $1`,
+      [postId]
+    );
+    return res.json({
+      isLiked: false,
+      likesCount: confirmed.rows[0]?.likes_count ?? 0,
+    });
   } catch (err) {
     console.error("Unlike post error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -1080,6 +1162,9 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         c.id,
         c.content,
         c.created_at,
+        c.edited_at,
+        c.parent_comment_id,
+        COALESCE(c.replies_count, 0) as replies_count,
         u.user_id,
         u.username,
         u.display_name,
@@ -1091,7 +1176,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         ${isLikedQuery} as is_liked
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
-      WHERE c.post_id = $2 AND COALESCE(c.is_active, TRUE) = TRUE
+      WHERE c.post_id = $2 AND COALESCE(c.is_active, TRUE) = TRUE AND c.parent_comment_id IS NULL
       ORDER BY c.created_at ASC
       `,
       [userId, postId]
@@ -1100,9 +1185,13 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
     const comments = result.rows.map((row) => ({
       id: row.id,
       postId: postId,
+      parentCommentId: row.parent_comment_id ?? null,
       content: row.content,
       likesCount: parseInt(row.likes_count) || 0,
       isLiked: row.is_liked,
+      repliesCount: parseInt(row.replies_count) || 0,
+      isEdited: !!row.edited_at,
+      editedAt: row.edited_at ?? null,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
@@ -1110,6 +1199,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isFollowing: false,
+        followStatus: 'none',
       },
     }));
 
@@ -1146,12 +1236,14 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 
     await query(`UPDATE posts SET comments_count = comments_count + 1 WHERE id = $1`, [postId]);
 
-    const [userResult, postResult] = await Promise.all([
+    const [userResult, postResult, countResult] = await Promise.all([
       query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
       query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
+      query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]),
     ]);
     const user = userResult.rows[0];
     const postOwner = postResult.rows[0];
+    const commentsCount = countResult.rows[0]?.comments_count ?? 0;
 
     // Notify post owner (skip if commenting on own post)
     if (postOwner && postOwner.user_id !== userId) {
@@ -1169,20 +1261,27 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
     }
 
     return res.status(201).json({
-      id: comment.id,
-      postId: postId,
-      content: comment.content,
-      likesCount: 0,
-      isLiked: false,
-      createdAt: comment.created_at,
-      user: {
-        id: user.user_id,
-        name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
-        avatar: user.profile_image_url,
-        isVerified: user.is_verified || false,
-        isFollowing: false,
-        followStatus: 'none',
+      comment: {
+        id: comment.id,
+        postId: postId,
+        parentCommentId: null,
+        content: comment.content,
+        likesCount: 0,
+        isLiked: false,
+        repliesCount: 0,
+        isEdited: false,
+        editedAt: null,
+        createdAt: comment.created_at,
+        user: {
+          id: user.user_id,
+          name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
+          avatar: user.profile_image_url,
+          isVerified: user.is_verified || false,
+          isFollowing: false,
+          followStatus: 'none',
+        },
       },
+      commentsCount,
     });
   } catch (err) {
     console.error("Add comment error:", err);
@@ -1240,28 +1339,201 @@ router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (
 
 /**
  * DELETE /feed/posts/:postId/comments/:commentId
- * Soft-delete a comment. Owner only.
+ * Soft-delete a comment or reply. Owner only.
  */
 router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const { postId, commentId } = req.params;
 
-    const result = await query(
-      `UPDATE post_comments SET is_active = FALSE
-       WHERE id = $1 AND post_id = $2 AND user_id = $3 RETURNING id`,
+    // Read the comment first to check if it's top-level or a reply
+    const readResult = await query(
+      `SELECT id, parent_comment_id FROM post_comments WHERE id = $1 AND post_id = $2 AND user_id = $3 AND COALESCE(is_active, TRUE) = TRUE`,
       [commentId, postId, userId]
     );
 
-    if (result.rowCount === 0) {
+    if (readResult.rowCount === 0) {
       return res.status(404).json({ error: "Comment not found or not authorized." });
     }
 
-    await query(`UPDATE posts SET comments_count = GREATEST(0, comments_count - 1) WHERE id = $1`, [postId]);
+    const parentCommentId = readResult.rows[0].parent_comment_id ?? null;
 
-    return res.json({ message: "Comment deleted." });
+    await query(
+      `UPDATE post_comments SET is_active = FALSE WHERE id = $1`,
+      [commentId]
+    );
+
+    let commentsCount = 0;
+    let repliesCount = 0;
+
+    if (!parentCommentId) {
+      // Top-level comment: decrement post's comments_count
+      await query(`UPDATE posts SET comments_count = GREATEST(0, comments_count - 1) WHERE id = $1`, [postId]);
+      const countResult = await query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]);
+      commentsCount = countResult.rows[0]?.comments_count ?? 0;
+    } else {
+      // Reply: decrement parent's replies_count
+      await query(`UPDATE post_comments SET replies_count = GREATEST(0, replies_count - 1) WHERE id = $1`, [parentCommentId]);
+      const parentResult = await query(`SELECT replies_count FROM post_comments WHERE id = $1`, [parentCommentId]);
+      repliesCount = parentResult.rows[0]?.replies_count ?? 0;
+      const countResult = await query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]);
+      commentsCount = countResult.rows[0]?.comments_count ?? 0;
+    }
+
+    return res.json({ commentsCount, repliesCount, parentCommentId });
   } catch (err) {
     console.error("Delete comment error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * PATCH /feed/posts/:postId/comments/:commentId
+ * Edit a comment or reply. Owner only.
+ */
+router.patch("/posts/:postId/comments/:commentId", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { postId, commentId } = req.params;
+    const { content } = req.body;
+    if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
+
+    const result = await query(
+      `UPDATE post_comments SET content = $1, edited_at = NOW()
+       WHERE id = $2 AND post_id = $3 AND user_id = $4 AND COALESCE(is_active, TRUE) = TRUE
+       RETURNING id, content, edited_at, parent_comment_id`,
+      [content.trim(), commentId, postId, userId]
+    );
+    if (result.rowCount === 0) return res.status(404).json({ error: "Comment not found or not authorized." });
+    const row = result.rows[0];
+    return res.json({ id: row.id, content: row.content, isEdited: true, editedAt: row.edited_at, parentCommentId: row.parent_comment_id ?? null });
+  } catch (err) {
+    console.error("Edit comment error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/posts/:postId/comments/:commentId/replies
+ * Get replies for a comment.
+ */
+router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { postId, commentId } = req.params;
+
+    const result = await query(`
+      SELECT c.id, c.content, c.created_at, c.edited_at, c.parent_comment_id,
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0) as likes_count,
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked
+      FROM post_comments c
+      JOIN users u ON c.user_id = u.user_id
+      WHERE c.post_id = $2 AND c.parent_comment_id = $3 AND COALESCE(c.is_active, TRUE) = TRUE
+      ORDER BY c.created_at ASC
+    `, [userId, postId, commentId]);
+
+    const replies = result.rows.map((row) => ({
+      id: row.id,
+      postId,
+      parentCommentId: row.parent_comment_id,
+      content: row.content,
+      likesCount: parseInt(row.likes_count) || 0,
+      isLiked: row.is_liked,
+      repliesCount: 0,
+      isEdited: !!row.edited_at,
+      editedAt: row.edited_at ?? null,
+      createdAt: row.created_at,
+      user: {
+        id: row.user_id,
+        name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isFollowing: false,
+        followStatus: "none",
+      },
+    }));
+    return res.json(replies);
+  } catch (err) {
+    console.error("Get replies error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts/:postId/comments/:commentId/replies
+ * Add a reply to a comment.
+ */
+router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { postId, commentId } = req.params;
+    const { content } = req.body;
+    if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
+
+    const result = await query(
+      `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
+       VALUES ($1, $2, $3, $4) RETURNING id, content, created_at`,
+      [postId, userId, content.trim(), commentId]
+    );
+    const reply = result.rows[0];
+
+    await query(`UPDATE post_comments SET replies_count = replies_count + 1 WHERE id = $1`, [commentId]);
+
+    const [userResult, parentResult] = await Promise.all([
+      query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
+      query(`SELECT replies_count FROM post_comments WHERE id = $1`, [commentId]),
+    ]);
+    const user = userResult.rows[0];
+    const repliesCount = parseInt(parentResult.rows[0]?.replies_count) || 0;
+
+    return res.status(201).json({
+      reply: {
+        id: reply.id,
+        postId,
+        parentCommentId: commentId,
+        content: reply.content,
+        likesCount: 0,
+        isLiked: false,
+        repliesCount: 0,
+        isEdited: false,
+        editedAt: null,
+        createdAt: reply.created_at,
+        user: {
+          id: user.user_id,
+          name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" "),
+          avatar: user.profile_image_url,
+          isVerified: user.is_verified || false,
+          isFollowing: false,
+          followStatus: "none",
+        },
+      },
+      repliesCount,
+    });
+  } catch (err) {
+    console.error("Add reply error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/posts/:postId/comments/:commentId/report
+ * Report a comment.
+ */
+router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { commentId } = req.params;
+    const { reason } = req.body;
+    if (!reason) return res.status(400).json({ error: "Reason required." });
+    await query(
+      `INSERT INTO comment_reports (comment_id, reporter_id, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+      [commentId, userId, reason]
+    );
+    return res.json({ message: "Comment reported." });
+  } catch (err) {
+    console.error("Report comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -1298,7 +1570,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       JOIN post_bookmarks pb ON pb.post_id = p.id AND pb.user_id = $1
       WHERE p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
       ORDER BY pb.created_at DESC
       `,
       [userId]
@@ -1533,7 +1805,7 @@ router.get("/search", authMiddleware, async (req, res) => {
           SELECT p.image_url FROM posts p
           WHERE p.user_id = u.user_id
             AND p.is_active = TRUE
-            AND COALESCE(p.status, 'approved') = 'approved'
+            AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
             AND COALESCE(p.visibility, 'public') = 'public'
             AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
           ORDER BY p.created_at DESC LIMIT 1
@@ -1542,7 +1814,7 @@ router.get("/search", authMiddleware, async (req, res) => {
           SELECT p.title FROM posts p
           WHERE p.user_id = u.user_id
             AND p.is_active = TRUE
-            AND COALESCE(p.status, 'approved') = 'approved'
+            AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
             AND COALESCE(p.visibility, 'public') = 'public'
             AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
           ORDER BY p.created_at DESC LIMIT 1
@@ -1551,7 +1823,7 @@ router.get("/search", authMiddleware, async (req, res) => {
           SELECT p.id FROM posts p
           WHERE p.user_id = u.user_id
             AND p.is_active = TRUE
-            AND COALESCE(p.status, 'approved') = 'approved'
+            AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
             AND COALESCE(p.visibility, 'public') = 'public'
             AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
           ORDER BY p.created_at DESC LIMIT 1
@@ -1629,7 +1901,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
         -- Privacy rules: public = everyone, followers = accepted followers only, private = NEVER
         AND COALESCE(p.visibility, 'public') != 'private'
         AND (
@@ -1861,7 +2133,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.id = $2
         AND p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
       `,
       [userId, postId]
     );
@@ -1927,7 +2199,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.id != $2
         AND p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
         AND COALESCE(p.visibility, 'public') != 'private'
         AND (
           COALESCE(p.visibility, 'public') = 'public'
@@ -1972,7 +2244,7 @@ router.get("/profile/stats", authMiddleware, async (req, res) => {
       SELECT
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1) as followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1) as following_count,
-        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND COALESCE(status, 'approved') = 'approved') as posts_count
+        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') as posts_count
       `,
       [userId]
     );
@@ -2025,7 +2297,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.user_id = $1
         AND p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
       ORDER BY p.created_at DESC
       `,
       [userId]
@@ -2347,7 +2619,7 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
       SELECT
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') AS followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
-        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND COALESCE(status, 'approved') = 'approved') AS posts_count,
+        (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') AS posts_count,
         (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status
       `,
       [targetId, currentUserId]
@@ -2407,7 +2679,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.user_id = $2
         AND p.is_active = TRUE
-        AND COALESCE(p.status, 'approved') = 'approved'
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
         AND (
           $1 = $2
           OR COALESCE(p.visibility, 'public') = 'public'

@@ -36,7 +36,7 @@ async function generateUsernameFromEmail(email) {
       [username],
     );
     if (existing.rowCount === 0) return username;
-    username = '${base}${suffix}'; // FIXED: Added bacticks
+    username = `${base}${suffix}`;
     suffix++;
   }
 }
@@ -110,20 +110,13 @@ router.post("/login", async (req, res) => {
 
     const match = await bcrypt.compare(password, user.password_hash);
     if (!match) return res.status(401).json({ error: "Invalid credentials." });
-    if (!match) {
-      return res.status(401).json({ error: "Invalid email or password." });
-    }
 
     // Update last_login_at (non-fatal if column missing)
     try {
-      await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [
-        user.user_id,
-      ]);
+      await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [user.user_id]);
     } catch (_) {
       // Ignore — login should not fail because of this
     }
-
-    await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [user.user_id]);
 
     const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     delete user.password_hash;
