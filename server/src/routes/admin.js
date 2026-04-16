@@ -1,77 +1,80 @@
 import express from "express";
 import { query } from "../../db.js";
-<<<<<<< HEAD
+import { authMiddleware } from "../middleware/auth.js";
 import { adminMiddleware } from "../middleware/adminAuth.js";
 import { approvePost, rejectPost } from "../services/postService.js";
 
-// API key middleware — used by the admin panel web app
+const router = express.Router();
+
 function apiKeyMiddleware(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (!key || key !== process.env.ADMIN_API_KEY) {
     return res.status(403).json({ error: "Invalid admin API key." });
-=======
-import { authMiddleware } from "../middleware/auth.js";
-
-const router = express.Router();
-
-// Verify the requesting user is an admin
-async function adminOnly(req, res, next) {
-  const result = await query(
-    "SELECT 1 FROM admins WHERE user_id = $1 LIMIT 1",
-    [req.user.user_id]
-  );
-  if (result.rowCount === 0) {
-    return res.status(403).json({ error: "Admin access required." });
->>>>>>> origin/main
   }
   next();
 }
 
-<<<<<<< HEAD
-const router = express.Router();
+async function adminOnly(req, res, next) {
+  try {
+    const result = await query(
+      "SELECT 1 FROM admins WHERE user_id = $1 LIMIT 1",
+      [req.user.user_id],
+    );
 
-// Ensure is_admin column exists on users table
+    if (result.rowCount === 0) {
+      return res.status(403).json({ error: "Admin access required." });
+    }
+
+    next();
+  } catch (err) {
+    console.error("Admin check error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+}
+
 (async () => {
   const run = async (sql) => {
-    try { await query(sql); } catch (e) { console.error("Admin migration error:", e.message); }
+    try {
+      await query(sql);
+    } catch (err) {
+      console.error("Admin migration error:", err.message);
+    }
   };
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE`);
+
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE`,
+  );
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
 })();
 
-// Allow either JWT admin token OR the panel API key
 function adminAuth(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (key) return apiKeyMiddleware(req, res, next);
   return adminMiddleware(req, res, next);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GET /admin/stats
-// Dashboard counts: posts by status, total users, open reports
-// ─────────────────────────────────────────────────────────────────────────────
 router.get("/stats", apiKeyMiddleware, async (req, res) => {
   try {
     const result = await query(`
       SELECT
-        (SELECT COUNT(*) FROM users WHERE is_active = TRUE)                                                          AS total_users,
-        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND COALESCE(status,'approved') = 'approved')            AS approved_posts,
-        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('pending','resubmitted'))                 AS pending_posts,
-        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('rejected','permanently_rejected'))       AS rejected_posts,
-        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE)                                                         AS total_posts,
-        (SELECT COUNT(*) FROM post_reports)                                                                         AS open_reports
+        (SELECT COUNT(*) FROM users WHERE is_active = TRUE) AS total_users,
+        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND COALESCE(status,'approved') = 'approved') AS approved_posts,
+        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('pending','resubmitted')) AS pending_posts,
+        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('rejected','permanently_rejected')) AS rejected_posts,
+        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE) AS total_posts,
+        (SELECT COUNT(*) FROM post_reports) AS open_reports
     `);
 
     const row = result.rows[0];
     return res.json({
-      totalUsers:    parseInt(row.total_users),
-      totalPosts:    parseInt(row.total_posts),
+      totalUsers: parseInt(row.total_users),
+      totalPosts: parseInt(row.total_posts),
       approvedPosts: parseInt(row.approved_posts),
-      pendingPosts:  parseInt(row.pending_posts),
+      pendingPosts: parseInt(row.pending_posts),
       rejectedPosts: parseInt(row.rejected_posts),
-      openReports:   parseInt(row.open_reports),
+      openReports: parseInt(row.open_reports),
     });
   } catch (err) {
     console.error("Admin stats error:", err);
@@ -79,15 +82,17 @@ router.get("/stats", apiKeyMiddleware, async (req, res) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GET /admin/posts
-// All posts pending admin review (status: 'pending' or 'resubmitted')
-// ─────────────────────────────────────────────────────────────────────────────
 router.get("/posts", adminAuth, async (req, res) => {
   try {
     const { status = "pending", limit = 50, offset = 0 } = req.query;
 
-    const allowedStatuses = ["pending", "resubmitted", "approved", "rejected", "permanently_rejected"];
+    const allowedStatuses = [
+      "pending",
+      "resubmitted",
+      "approved",
+      "rejected",
+      "permanently_rejected",
+    ];
     const safeStatus = allowedStatuses.includes(status) ? status : "pending";
 
     const result = await query(
@@ -125,7 +130,7 @@ router.get("/posts", adminAuth, async (req, res) => {
         AND p.is_active = TRUE
       ORDER BY p.created_at ASC
       LIMIT $2 OFFSET $3`,
-      [safeStatus, parseInt(limit), parseInt(offset)]
+      [safeStatus, parseInt(limit), parseInt(offset)],
     );
 
     const posts = result.rows.map((row) => ({
@@ -163,17 +168,10 @@ router.get("/posts", adminAuth, async (req, res) => {
     return res.json(posts);
   } catch (err) {
     console.error("Admin get posts error:", err);
-=======
-/**
- * GET /admin/dau
- * Returns daily active user counts.
- *
- * Query params:
- *   days  — how many past days to return (default: 30, max: 90)
- *
- * Example response:
- *   { data: [{ date: "2026-04-14", count: 42 }, ...] }
- */
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
 router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
   try {
     const days = Math.min(parseInt(req.query.days) || 30, 90);
@@ -186,22 +184,34 @@ router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
        WHERE activity_date >= CURRENT_DATE - ($1 - 1) * INTERVAL '1 day'
        GROUP BY activity_date
        ORDER BY activity_date DESC`,
-      [days]
+      [days],
     );
 
     return res.json({ data: result.rows });
   } catch (err) {
     console.error("Admin DAU error:", err);
->>>>>>> origin/main
     return res.status(500).json({ error: "Internal server error." });
   }
 });
 
-<<<<<<< HEAD
-// ─────────────────────────────────────────────────────────────────────────────
-// PATCH /admin/posts/:id/approve
-// Approves the post — syncs both posts + recipes atomically
-// ─────────────────────────────────────────────────────────────────────────────
+router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
+  try {
+    const result = await query(
+      `SELECT COUNT(DISTINCT user_id)::int AS count
+       FROM daily_active_users
+       WHERE activity_date = CURRENT_DATE`,
+    );
+
+    return res.json({
+      date: new Date().toISOString().split("T")[0],
+      count: result.rows[0].count,
+    });
+  } catch (err) {
+    console.error("Admin DAU today error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
 router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
   try {
     const result = await approvePost(req.params.id);
@@ -212,12 +222,6 @@ router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// PATCH /admin/posts/:id/reject
-// Rejects with a reason.
-//   - edit_attempts = 0  → status: 'rejected'               (1 edit chance)
-//   - edit_attempts >= 1 → status: 'permanently_rejected'   (no more chances)
-// ─────────────────────────────────────────────────────────────────────────────
 router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
   try {
     const { reason } = req.body;
@@ -227,33 +231,15 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
     }
 
     const result = await rejectPost(req.params.id, reason.trim());
-
-    const message = result.final_status === "permanently_rejected"
-      ? "Post permanently rejected. User has no more edit chances."
-      : "Post rejected. User has been given one chance to edit and resubmit.";
+    const message =
+      result.final_status === "permanently_rejected"
+        ? "Post permanently rejected. User has no more edit chances."
+        : "Post rejected. User has been given one chance to edit and resubmit.";
 
     return res.json({ message, ...result });
   } catch (err) {
     console.error("Admin reject error:", err);
     return res.status(400).json({ error: err.message });
-=======
-/**
- * GET /admin/dau/today
- * Returns today's active user count only.
- */
-router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
-  try {
-    const result = await query(
-      `SELECT COUNT(DISTINCT user_id)::int AS count
-       FROM daily_active_users
-       WHERE activity_date = CURRENT_DATE`
-    );
-
-    return res.json({ date: new Date().toISOString().split("T")[0], count: result.rows[0].count });
-  } catch (err) {
-    console.error("Admin DAU today error:", err);
-    return res.status(500).json({ error: "Internal server error." });
->>>>>>> origin/main
   }
 });
 

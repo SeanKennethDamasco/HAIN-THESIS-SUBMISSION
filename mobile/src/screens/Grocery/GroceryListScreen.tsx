@@ -14,7 +14,7 @@ const GroceryListScreen = () => {
           Grocery List
         </Text>
         <Text className="text-base text-gray-500 text-center">
-          This screen will display your shopping list generated from meal plans or manually added items.
+          This screen will display your grocery list generated from meal plans or manually added items.
         </Text>
       </View>
     </SafeAreaView>

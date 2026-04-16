@@ -90,7 +90,6 @@ export type RootStackParamList = {
   GroceryList: undefined;
   GroceryItem: { itemId?: string };
   GenerateMealPlan: undefined;
-  MealPlanDetail: { mealPlanId: string };
   SuggestionDetail: SuggestionDetailParams;
   CookingAssistant: {
     name: string;

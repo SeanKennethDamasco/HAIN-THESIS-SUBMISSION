@@ -76,7 +76,7 @@ type TabType = "pantry" | "meals" | "shoplist";
 const TABS = [
   { key: "pantry" as TabType, label: "My Pantry" },
   { key: "meals" as TabType, label: "Meals" },
-  { key: "shoplist" as TabType, label: "Shop List" },
+  { key: "shoplist" as TabType, label: "Grocery" },
 ];
 
 // Helper: get variant image from category string
@@ -139,7 +139,7 @@ const PantryTabScreen = () => {
     setActiveTab(tab);
   };
 
-  // Shop list stays local
+  // Grocery list stays local
   const [shopListItems, setShopListItems] = useState<ShopListItem[]>([]);
 
   // Detail modal
@@ -198,7 +198,7 @@ const PantryTabScreen = () => {
     }
 
     if (activeTab === "shoplist") {
-      // Shop list stays local
+      // Grocery list stays local
       setShopListItems((prev) => [
         ...prev,
         { id: Date.now().toString(), name: newItemName.trim() },
@@ -533,7 +533,7 @@ const PantryTabScreen = () => {
     </ScrollView>
   );
 
-  // ─── Tab: Shop List ───
+  // ─── Tab: Grocery ───
   const renderShopList = () => (
     <ScrollView
       className="flex-1"
@@ -542,7 +542,7 @@ const PantryTabScreen = () => {
     >
       <View className="px-5 mt-4">
         <Text className="text-base font-bold text-gray-800 mb-3">
-          Shopping List
+          Grocery List
         </Text>
         {shopListItems.length > 0 ? (
           shopListItems.map((item) => (
@@ -568,7 +568,7 @@ const PantryTabScreen = () => {
           <View className="items-center justify-center py-16">
             <Ionicons name="cart-outline" size={64} color="#d1d5db" />
             <Text className="text-base text-gray-400 mt-4 text-center">
-              Your shopping list is empty
+              Your grocery list is empty
             </Text>
           </View>
         )}
@@ -774,7 +774,7 @@ const PantryTabScreen = () => {
               <Text className="text-lg font-bold text-gray-800">
                 Add{" "}
                 {activeTab === "shoplist"
-                  ? "to Shop List"
+                  ? "to Grocery"
                   : activeTab === "pantry"
                     ? "to Pantry"
                     : "Item"}
@@ -789,7 +789,7 @@ const PantryTabScreen = () => {
             >
               <Text className="text-sm text-gray-500 mb-5">
                 {activeTab === "shoplist"
-                  ? "Add an item to your shopping list."
+                  ? "Add an item to your grocery list."
                   : "Add an ingredient to your pantry."}
               </Text>
 

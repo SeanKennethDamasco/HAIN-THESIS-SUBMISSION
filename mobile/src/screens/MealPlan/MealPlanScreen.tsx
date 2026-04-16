@@ -99,15 +99,25 @@ const MealPlanScreen = () => {
     updateMealPlan,
     fetchMealPlans,
     mealPlans,
+    setCurrentMealPlan,
+    deleteMealPlan,
+    reuseMealPlan,
     editMealPlanDraft,
     consumeEditMealPlanDraft,
   } = useMealPlanStore();
   const [refreshing, setRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isReusing, setIsReusing] = useState(false);
+  const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [editingOriginalStartDate, setEditingOriginalStartDate] =
+    useState<Date | null>(null);
 
   // Meal plan list modal state
   const [showDrawer, setShowDrawer] = useState(false);
+  const [reusePlanId, setReusePlanId] = useState<string | null>(null);
+  const [reuseStartDate, setReuseStartDate] = useState(new Date());
+  const [showReuseDatePicker, setShowReuseDatePicker] = useState(false);
   const drawerAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current;
 
   // Planner title input
@@ -123,9 +133,6 @@ const MealPlanScreen = () => {
   const filterProgress = useSharedValue(1);
   // Mirrors filterVisible as a shared value so gesture worklets never read JS state
   const filterVisibleSV = useSharedValue(1);
-  // Shopping list bar toggle
-  const [shoppingBarVisible, setShoppingBarVisible] = useState(false);
-  const shoppingBarProgress = useSharedValue(0);
   const [collapsedMealTypes, setCollapsedMealTypes] = useState<
     Record<string, boolean>
   >({});
@@ -213,6 +220,11 @@ const MealPlanScreen = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editMealPlanDraft]);
 
+  useEffect(() => {
+    if (!currentMealPlan?.startDate) return;
+    setSelectedDate(parseISO(currentMealPlan.startDate));
+  }, [currentMealPlan?.id, currentMealPlan?.startDate]);
+
   const loadMealPlan = async () => {
     await fetchCurrentMealPlan();
   };
@@ -225,6 +237,7 @@ const MealPlanScreen = () => {
 
   const openPlanner = () => {
     setEditingPlanId(null);
+    setEditingOriginalStartDate(null);
     setPlanTitle("");
     setPlannerStep("config");
     setStartDate(new Date());
@@ -242,6 +255,7 @@ const MealPlanScreen = () => {
   const closePlanner = () => {
     setShowPlanner(false);
     setEditingPlanId(null);
+    setEditingOriginalStartDate(null);
   };
 
   const normalizeRecipes = (
@@ -290,19 +304,140 @@ const MealPlanScreen = () => {
     return assignments;
   };
 
+  const getMealTypesFromAssignments = (assignments: Record<string, MealSlot[]>) => {
+    const labels = Object.values(assignments)
+      .flat()
+      .map((slot) => slot.label);
+    return Array.from(new Set(labels));
+  };
+
+  const reconcileAssignmentsForConfig = () => {
+    const days = eachDayOfInterval({ start: startDate, end: endDate });
+    const next: Record<string, MealSlot[]> = {};
+
+    days.forEach((day, index) => {
+      const dateKey = format(day, "yyyy-MM-dd");
+      const sourceDateKey = editingOriginalStartDate
+        ? format(addDays(editingOriginalStartDate, index), "yyyy-MM-dd")
+        : dateKey;
+      const existingSlots =
+        mealAssignments[sourceDateKey] || mealAssignments[dateKey] || [];
+      const slots: MealSlot[] = [];
+
+      selectedMealTypes.forEach((type) => {
+        const matchingSlots = existingSlots.filter((slot) => slot.label === type);
+        if (matchingSlots.length > 0) {
+          slots.push(...matchingSlots);
+        } else {
+          slots.push({
+            label: type,
+            isDefault: DEFAULT_MEAL_TYPES.includes(type),
+            recipe: null,
+            recipeId: null,
+            recipeImage: null,
+            recipeTime: null,
+          });
+        }
+      });
+
+      next[dateKey] = slots;
+    });
+
+    setMealAssignments(next);
+  };
+
   const openPlanForEditing = (plan: MealPlan) => {
+    const assignments = buildAssignmentsFromPlan(plan);
+    const mealTypes = getMealTypesFromAssignments(assignments);
+    const resolvedMealTypes =
+      mealTypes.length > 0 ? mealTypes : DEFAULT_MEAL_TYPES;
+    const customTypes = resolvedMealTypes.filter(
+      (type) => !DEFAULT_MEAL_TYPES.includes(type),
+    );
+
     setEditingPlanId(plan.id);
+    setEditingOriginalStartDate(parseISO(plan.startDate));
     setPlanTitle(plan.title || "");
     setStartDate(parseISO(plan.startDate));
     setEndDate(parseISO(plan.endDate));
+    setSelectedMealTypes(resolvedMealTypes);
+    setCustomMealTypes(customTypes);
     setUsePantry(false);
     setUseAI(false);
-    setMealAssignments(buildAssignmentsFromPlan(plan));
-    setPlannerStep("assign");
+    setMealAssignments(assignments);
+    setPlannerStep("config");
     setShowPlanner(true);
   };
 
+  const openReusePicker = (planId: string) => {
+    setReusePlanId(planId);
+    setReuseStartDate(new Date());
+    setShowReuseDatePicker(true);
+  };
+
+  const closeReusePicker = () => {
+    setShowReuseDatePicker(false);
+    setReusePlanId(null);
+  };
+
+  const confirmReusePlan = async (date = reuseStartDate) => {
+    if (!reusePlanId) return;
+
+    try {
+      setIsReusing(true);
+      await reuseMealPlan(reusePlanId, format(date, "yyyy-MM-dd"));
+      closeReusePicker();
+      closeDrawer();
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.error ||
+        err?.message ||
+        "Failed to reuse meal plan. Please try again.";
+      Alert.alert("Error", msg);
+    } finally {
+      setIsReusing(false);
+    }
+  };
+
   // ─── Plan list modal functions ────────────────────────────────
+  const confirmDeletePlan = (plan: MealPlan) => {
+    const planLabel = (() => {
+      try {
+        const start = format(parseISO(plan.startDate), "MMM d");
+        const end = format(parseISO(plan.endDate), "MMM d");
+        return `${start} - ${end}`;
+      } catch {
+        return "this meal plan";
+      }
+    })();
+
+    Alert.alert(
+      "Delete Meal Plan",
+      `Delete "${plan.title || planLabel}"? This cannot be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              setDeletingPlanId(plan.id);
+              await deleteMealPlan(plan.id);
+            } catch (err: any) {
+              const msg =
+                err?.response?.data?.error ||
+                err?.message ||
+                "Failed to delete meal plan. Please try again.";
+              Alert.alert("Error", msg);
+            } finally {
+              setDeletingPlanId(null);
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const openDrawer = () => {
     drawerAnim.setValue(SCREEN_WIDTH);
     setShowDrawer(true);
@@ -387,22 +522,6 @@ const MealPlanScreen = () => {
     overflow: "hidden",
   }));
 
-  const toggleShoppingBar = useCallback(() => {
-    const expanding = !shoppingBarVisible;
-    setShoppingBarVisible(expanding);
-    shoppingBarProgress.value = withSpring(expanding ? 1 : 0, {
-      damping: 18,
-      stiffness: 180,
-      mass: 0.8,
-    });
-  }, [shoppingBarVisible]);
-
-  const shoppingBarAnimStyle = useAnimatedStyle(() => ({
-    maxHeight: interpolate(shoppingBarProgress.value, [0, 1], [0, 64]),
-    opacity: interpolate(shoppingBarProgress.value, [0, 1], [0, 1]),
-    overflow: "hidden",
-  }));
-
   const toggleMealType = (type: string) => {
     setSelectedMealTypes((prev) =>
       prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type],
@@ -443,6 +562,13 @@ const MealPlanScreen = () => {
       handleCreateMealPlan();
       return;
     }
+
+    if (editingPlanId) {
+      reconcileAssignmentsForConfig();
+      setPlannerStep("assign");
+      return;
+    }
+
     const days = eachDayOfInterval({ start: startDate, end: endDate });
     const assignments: Record<string, MealSlot[]> = {};
     days.forEach((day) => {
@@ -826,9 +952,10 @@ const MealPlanScreen = () => {
     return currentMealPlan.days
       .filter(
         (day) =>
-          (day.breakfast?.length ?? 0) > 0 ||
-          (day.lunch?.length ?? 0) > 0 ||
-          (day.dinner?.length ?? 0) > 0 ||
+          normalizeRecipes(day.breakfast as Recipe[] | Recipe | null).length >
+            0 ||
+          normalizeRecipes(day.lunch as Recipe[] | Recipe | null).length > 0 ||
+          normalizeRecipes(day.dinner as Recipe[] | Recipe | null).length > 0 ||
           (day.customMeals?.length ?? 0) > 0,
       )
       .map((day) => format(parseISO(day.date), "yyyy-MM-dd"));
@@ -1287,10 +1414,8 @@ const MealPlanScreen = () => {
                       >
                         <TouchableOpacity
                           onPress={() => {
+                            setCurrentMealPlan(plan);
                             closeDrawer();
-                            navigation.navigate("MealPlanDetail", {
-                              mealPlanId: plan.id,
-                            });
                           }}
                           className="flex-row items-center flex-1 p-4"
                           activeOpacity={0.75}
@@ -1320,11 +1445,47 @@ const MealPlanScreen = () => {
                               {(plan.days?.length ?? 0) !== 1 ? "s" : ""}
                             </Text>
                           </View>
-                          {isSelected && (
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          className="px-2 py-4"
+                          disabled={isReusing}
+                          onPress={() => openReusePicker(plan.id)}
+                        >
+                          {isReusing && reusePlanId === plan.id ? (
+                            <ActivityIndicator size="small" color="#194132" />
+                          ) : (
                             <Ionicons
-                              name="chevron-forward"
-                              size={22}
+                              name="repeat-outline"
+                              size={19}
                               color="#194132"
+                            />
+                          )}
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          className="pr-4 pl-2 py-4"
+                          onPress={() => {
+                            closeDrawer();
+                            openPlanForEditing(plan);
+                          }}
+                        >
+                          <Ionicons
+                            name="chevron-forward"
+                            size={22}
+                            color="#194132"
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          className="pr-4 pl-1 py-4"
+                          disabled={deletingPlanId === plan.id}
+                          onPress={() => confirmDeletePlan(plan)}
+                        >
+                          {deletingPlanId === plan.id ? (
+                            <ActivityIndicator size="small" color="#ef4444" />
+                          ) : (
+                            <Ionicons
+                              name="trash-outline"
+                              size={19}
+                              color="#ef4444"
                             />
                           )}
                         </TouchableOpacity>
@@ -1591,7 +1752,7 @@ const MealPlanScreen = () => {
           <View className="w-8" />
           <View className="flex-1 items-center">
             <Text className="text-3xl font-extrabold text-gray-900">
-              My Planner
+              {editingPlanId ? "Edit Meal Plan" : "My Planner"}
             </Text>
           </View>
           <TouchableOpacity className="w-8 items-end" onPress={closePlanner}>
@@ -1599,7 +1760,9 @@ const MealPlanScreen = () => {
           </TouchableOpacity>
         </View>
         <Text className="text-center text-sm text-gray-400 mb-8">
-          Set up your meal plan details
+          {editingPlanId
+            ? "Rename, adjust dates, and update meal types"
+            : "Set up your meal plan details"}
         </Text>
 
         {/* Plan Title */}
@@ -1646,7 +1809,7 @@ const MealPlanScreen = () => {
           <DateTimePicker
             value={startDate}
             mode="date"
-            minimumDate={new Date()}
+            minimumDate={editingPlanId ? undefined : new Date()}
             display={Platform.OS === "ios" ? "spinner" : "default"}
             onChange={(_, date) => {
               setShowStartPicker(Platform.OS === "ios");
@@ -1809,7 +1972,7 @@ const MealPlanScreen = () => {
           onPress={handleNext}
         >
           <Text className="text-white text-base font-bold">
-            {useAI ? "Create Meal Plan" : "Next"}
+            {useAI ? "Create Meal Plan" : editingPlanId ? "Edit Meals" : "Next"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -2460,13 +2623,15 @@ const MealPlanScreen = () => {
           <View className="flex-row items-center gap-2">
             {currentMealPlan && (
               <TouchableOpacity
-                className={`p-2.5 rounded-full ${shoppingBarVisible ? "bg-[#194132]" : "bg-slate-100"}`}
-                onPress={toggleShoppingBar}
+                className="p-2.5 rounded-full bg-slate-100"
+                onPress={() =>
+                  navigation.getParent()?.navigate("GroceryList" as never)
+                }
               >
                 <Ionicons
                   name="cart-outline"
                   size={18}
-                  color={shoppingBarVisible ? "#fff" : "#194132"}
+                  color="#194132"
                 />
               </TouchableOpacity>
             )}
@@ -2563,25 +2728,6 @@ const MealPlanScreen = () => {
           </Text>
         </View>
       ) : null}
-
-      {/* Shopping List bar — slides in when cart icon is tapped */}
-      <ReAnimated.View style={shoppingBarAnimStyle} className="mx-4">
-        <TouchableOpacity
-          onPress={() =>
-            navigation.getParent()?.navigate("GroceryList" as never)
-          }
-          activeOpacity={0.85}
-          className="mt-3 flex-row items-center bg-[#eef8f5] border border-[#c6e8de] rounded-2xl px-4 py-3"
-        >
-          <View className="w-8 h-8 rounded-full bg-[#194132] items-center justify-center mr-3">
-            <Ionicons name="cart-outline" size={16} color="#fff" />
-          </View>
-          <Text className="flex-1 text-sm font-semibold text-[#194132]">
-            View Shopping List
-          </Text>
-          <Ionicons name="chevron-forward" size={16} color="#194132" />
-        </TouchableOpacity>
-      </ReAnimated.View>
 
       {/* Content */}
       <ScrollView
@@ -2793,6 +2939,82 @@ const MealPlanScreen = () => {
 
       {/* ─── Plan Drawer Overlay ────────────────────────────────── */}
       {renderPlanDrawer()}
+
+      {showReuseDatePicker && Platform.OS === "android" && (
+        <DateTimePicker
+          value={reuseStartDate}
+          mode="date"
+          minimumDate={new Date()}
+          display="default"
+          onChange={(event, date) => {
+            setShowReuseDatePicker(false);
+            if (event.type === "set" && date) {
+              setReuseStartDate(date);
+              confirmReusePlan(date);
+            } else {
+              setReusePlanId(null);
+            }
+          }}
+        />
+      )}
+
+      <Modal
+        visible={showReuseDatePicker && Platform.OS === "ios"}
+        transparent
+        animationType="fade"
+        onRequestClose={closeReusePicker}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={closeReusePicker}
+          className="flex-1 justify-center items-center px-6"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            className="bg-white rounded-3xl p-5 w-full"
+            style={{ maxWidth: 380 }}
+          >
+            <Text className="text-lg font-extrabold text-gray-900">
+              Reuse Meal Plan
+            </Text>
+            <Text className="text-sm text-gray-400 mt-1 mb-3">
+              Choose the new start date.
+            </Text>
+            <DateTimePicker
+              value={reuseStartDate}
+              mode="date"
+              minimumDate={new Date()}
+              display="spinner"
+              onChange={(_, date) => {
+                if (date) setReuseStartDate(date);
+              }}
+            />
+            <View className="flex-row mt-3" style={{ gap: 10 }}>
+              <TouchableOpacity
+                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                onPress={closeReusePicker}
+                disabled={isReusing}
+              >
+                <Text className="text-sm font-semibold text-gray-600">
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                className="flex-1 bg-[#194132] rounded-2xl py-3 items-center"
+                onPress={() => confirmReusePlan()}
+                disabled={isReusing}
+              >
+                {isReusing ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text className="text-sm font-bold text-white">Reuse</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
     </SafeAreaView>
   );

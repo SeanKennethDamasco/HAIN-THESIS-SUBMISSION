@@ -1,10 +1,13 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   mealPlanApi,
   MealPlan,
   GenerateMealPlanRequest,
   ShoppingListItem,
 } from '../api/mealPlanApi';
+
+const ACTIVE_MEAL_PLAN_ID_KEY = '@hain_active_meal_plan_id';
 
 interface MealPlanState {
   currentMealPlan: MealPlan | null;
@@ -15,7 +18,7 @@ interface MealPlanState {
   error: string | null;
 
   // Actions
-  setCurrentMealPlan: (plan: MealPlan) => void;
+  setCurrentMealPlan: (plan: MealPlan | null) => void;
   generateMealPlan: (request: GenerateMealPlanRequest) => Promise<void>;
   fetchCurrentMealPlan: () => Promise<void>;
   fetchMealPlans: () => Promise<void>;
@@ -51,7 +54,14 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
   isLoading: false,
   error: null,
 
-  setCurrentMealPlan: (plan) => set({ currentMealPlan: plan }),
+  setCurrentMealPlan: (plan) => {
+    set({ currentMealPlan: plan });
+    if (plan?.id) {
+      AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, plan.id).catch(() => {});
+    } else {
+      AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY).catch(() => {});
+    }
+  },
 
   generateMealPlan: async (request) => {
     set({ isLoading: true, error: null });
@@ -74,13 +84,22 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
   fetchCurrentMealPlan: async () => {
     set({ isLoading: true, error: null });
     try {
-      const mealPlan = await mealPlanApi.getCurrentMealPlan();
+      const activeMealPlanId = await AsyncStorage.getItem(ACTIVE_MEAL_PLAN_ID_KEY);
+      const mealPlan = activeMealPlanId
+        ? await mealPlanApi.getMealPlanById(activeMealPlanId)
+        : await mealPlanApi.getCurrentMealPlan();
       set({ currentMealPlan: mealPlan, isLoading: false });
     } catch (error: any) {
-      set({
-        error: error.response?.data?.message || 'Failed to fetch meal plan',
-        isLoading: false,
-      });
+      try {
+        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+        const mealPlan = await mealPlanApi.getCurrentMealPlan();
+        set({ currentMealPlan: mealPlan, isLoading: false });
+      } catch {
+        set({
+          error: error.response?.data?.message || 'Failed to fetch meal plan',
+          isLoading: false,
+        });
+      }
     }
   },
 
@@ -149,6 +168,10 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
           state.currentMealPlan?.id === id ? null : state.currentMealPlan,
         isLoading: false,
       }));
+      const activeMealPlanId = await AsyncStorage.getItem(ACTIVE_MEAL_PLAN_ID_KEY);
+      if (activeMealPlanId === id) {
+        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+      }
     } catch (error: any) {
       set({
         error: error.response?.data?.message || 'Failed to delete meal plan',
@@ -168,6 +191,7 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
         mealPlans,
         isLoading: false,
       });
+      await AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, reusedPlan.id);
       return reusedPlan;
     } catch (error: any) {
       set({
@@ -226,6 +250,9 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
         mealPlanApi.getMealPlans(),
       ]);
       set({ currentMealPlan: mealPlan, mealPlans, isLoading: false });
+      if (mealPlan?.id) {
+        await AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, mealPlan.id);
+      }
     } catch (error: any) {
       set({
         error: error.response?.data?.message || 'Failed to save meal plan',

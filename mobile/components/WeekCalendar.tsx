@@ -77,7 +77,9 @@ const styles = StyleSheet.create({
     width: `${100 / 7}%`,
     minWidth: 0,
     alignItems: "center",
-    paddingVertical: 8,
+    minHeight: 74,
+    paddingTop: 8,
+    paddingBottom: 12,
     gap: 2,
     borderRadius: 10,
   },
@@ -114,11 +116,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#1B4332",
   },
   dot: {
-    width: 5,
-    height: 5,
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    backgroundColor: "orange",
-    marginTop: 4,
+    backgroundColor: "#f59e0b",
+    marginTop: 5,
   },
 });
 
