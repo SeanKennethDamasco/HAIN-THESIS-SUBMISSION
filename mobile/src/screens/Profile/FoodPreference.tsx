@@ -26,6 +26,15 @@ const COMMON_FOODS = [
   "Raisins", "Liver", "Tofu",
 ];
 
+// Terms that are dietary labels, not food/ingredients
+const DIETARY_LABELS = new Set([
+  "vegan", "vegetarian", "pescatarian", "halal", "kosher",
+  "gluten-free", "gluten free", "dairy-free", "dairy free",
+  "soy-free", "soy free", "nut-free", "nut free",
+  "low-carb", "low carb", "keto", "paleo",
+  "no restrictions", "omnivore",
+]);
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function FoodPreference() {
@@ -56,9 +65,7 @@ export default function FoodPreference() {
 
   // Sync selections from loaded user
   useEffect(() => {
-    if (user?.food_preferences) {
-      setSelected(user.food_preferences);
-    }
+    setSelected(user?.food_preferences ?? []);
   }, [user]);
 
   const toggleFood = (item: string) => {
@@ -74,6 +81,13 @@ export default function FoodPreference() {
   const addCustomItem = () => {
     const trimmed = customInput.trim();
     if (!trimmed) return;
+    if (DIETARY_LABELS.has(trimmed.toLowerCase())) {
+      Alert.alert(
+        "Invalid Entry",
+        "Please enter a specific food or ingredient only.",
+      );
+      return;
+    }
     if (selected.map((s) => s.toLowerCase()).includes(trimmed.toLowerCase())) {
       setCustomInput("");
       return;
@@ -90,9 +104,7 @@ export default function FoodPreference() {
     setIsSaving(true);
     try {
       await updateProfile({ foodPreferences: selected });
-      Alert.alert("Saved", "Your food preferences have been updated.", [
-        { text: "OK", onPress: () => navigation.goBack() },
-      ]);
+      Alert.alert("Saved", "Your food preferences have been updated.");
     } catch (error: any) {
       Alert.alert(
         "Error",
@@ -267,6 +279,7 @@ export default function FoodPreference() {
               Save Preferences
             </Text>
           )}
+          
         </TouchableOpacity>
       </View>
     </SafeAreaView>

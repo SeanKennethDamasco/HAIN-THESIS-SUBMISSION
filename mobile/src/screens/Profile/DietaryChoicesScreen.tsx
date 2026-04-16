@@ -96,10 +96,8 @@ export default function DietaryChoicesScreen() {
   }, []);
 
   // Sync selection from loaded user
-useEffect(() => {
-    if (user?.dietary_restrictions) {
-      setSelected(user.dietary_restrictions);
-    }
+  useEffect(() => {
+    setSelected(user?.dietary_restrictions ?? []);
   }, [user]);
 
   const toggle = (key: string) => {
@@ -126,9 +124,7 @@ useEffect(() => {
       // API call payload updated to dietaryRestrictions
       await updateProfile({ dietaryRestrictions: selected });
       
-      Alert.alert("Saved", "Your dietary preferences have been updated.", [
-        { text: "OK", onPress: () => navigation.goBack() },
-      ]);
+      Alert.alert("Saved", "Your dietary preferences have been updated.");
     } catch (error: any) {
       Alert.alert(
         "Error",
