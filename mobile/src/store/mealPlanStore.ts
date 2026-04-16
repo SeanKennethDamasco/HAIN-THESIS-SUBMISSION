@@ -10,6 +10,7 @@ interface MealPlanState {
   currentMealPlan: MealPlan | null;
   mealPlans: MealPlan[];
   shoppingList: ShoppingListItem[];
+  editMealPlanDraft: MealPlan | null;
   isLoading: boolean;
   error: string | null;
 
@@ -18,6 +19,7 @@ interface MealPlanState {
   generateMealPlan: (request: GenerateMealPlanRequest) => Promise<void>;
   fetchCurrentMealPlan: () => Promise<void>;
   fetchMealPlans: () => Promise<void>;
+  getMealPlanById: (id: string) => Promise<MealPlan>;
   updateMeal: (
     mealPlanId: string,
     date: string,
@@ -25,6 +27,14 @@ interface MealPlanState {
     recipeId: string
   ) => Promise<void>;
   deleteMealPlan: (id: string) => Promise<void>;
+  reuseMealPlan: (id: string, newStartDate: string) => Promise<MealPlan>;
+  updateMealPlan: (
+    id: string,
+    entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
+    meta: { title: string; startDate: string; endDate: string; usePantry?: boolean },
+  ) => Promise<MealPlan>;
+  startEditingMealPlan: (plan: MealPlan) => void;
+  consumeEditMealPlanDraft: () => void;
   generateShoppingList: (mealPlanId: string) => Promise<void>;
   saveMealPlan: (
     entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
@@ -37,6 +47,7 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
   currentMealPlan: null,
   mealPlans: [],
   shoppingList: [],
+  editMealPlanDraft: null,
   isLoading: false,
   error: null,
 
@@ -86,6 +97,26 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
     }
   },
 
+  getMealPlanById: async (id) => {
+    set({ isLoading: true, error: null });
+    try {
+      const mealPlan = await mealPlanApi.getMealPlanById(id);
+      set((state) => ({
+        mealPlans: state.mealPlans.some((plan) => plan.id === id)
+          ? state.mealPlans.map((plan) => (plan.id === id ? mealPlan : plan))
+          : [mealPlan, ...state.mealPlans],
+        isLoading: false,
+      }));
+      return mealPlan;
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to fetch meal plan',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
   updateMeal: async (mealPlanId, date, mealType, recipeId) => {
     set({ isLoading: true, error: null });
     try {
@@ -126,6 +157,51 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
       throw error;
     }
   },
+
+  reuseMealPlan: async (id, newStartDate) => {
+    set({ isLoading: true, error: null });
+    try {
+      const reusedPlan = await mealPlanApi.reuseMealPlan(id, newStartDate);
+      const mealPlans = await mealPlanApi.getMealPlans();
+      set({
+        currentMealPlan: reusedPlan,
+        mealPlans,
+        isLoading: false,
+      });
+      return reusedPlan;
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to reuse meal plan',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  updateMealPlan: async (id, entries, meta) => {
+    set({ isLoading: true, error: null });
+    try {
+      const updatedPlan = await mealPlanApi.updateMealPlan(id, entries, meta);
+      const mealPlans = await mealPlanApi.getMealPlans();
+      set((state) => ({
+        currentMealPlan:
+          state.currentMealPlan?.id === id ? updatedPlan : state.currentMealPlan,
+        mealPlans,
+        isLoading: false,
+      }));
+      return updatedPlan;
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.message || 'Failed to update meal plan',
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  startEditingMealPlan: (plan) => set({ editMealPlanDraft: plan }),
+
+  consumeEditMealPlanDraft: () => set({ editMealPlanDraft: null }),
 
   generateShoppingList: async (mealPlanId) => {
     set({ isLoading: true, error: null });

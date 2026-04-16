@@ -44,7 +44,7 @@ import {
   parseISO,
 } from "date-fns";
 import { useMealPlanStore } from "../../store/mealPlanStore";
-import { MealPlanDay } from "../../api/mealPlanApi";
+import { MealPlan, MealPlanDay } from "../../api/mealPlanApi";
 import { useFabStore } from "../../store/fabStore";
 import { Recipe } from "../../api/recipesApi";
 import ApiClient from "../../api/client";
@@ -96,17 +96,18 @@ const MealPlanScreen = () => {
     currentMealPlan,
     fetchCurrentMealPlan,
     saveMealPlan,
+    updateMealPlan,
     fetchMealPlans,
     mealPlans,
-    setCurrentMealPlan,
-    deleteMealPlan,
+    editMealPlanDraft,
+    consumeEditMealPlanDraft,
   } = useMealPlanStore();
   const [refreshing, setRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
 
   // Meal plan list modal state
   const [showDrawer, setShowDrawer] = useState(false);
-  const [pendingPlanId, setPendingPlanId] = useState<string | null>(null);
   const drawerAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current;
 
   // Planner title input
@@ -204,6 +205,14 @@ const MealPlanScreen = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!editMealPlanDraft) return;
+
+    openPlanForEditing(editMealPlanDraft);
+    consumeEditMealPlanDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editMealPlanDraft]);
+
   const loadMealPlan = async () => {
     await fetchCurrentMealPlan();
   };
@@ -215,6 +224,7 @@ const MealPlanScreen = () => {
   };
 
   const openPlanner = () => {
+    setEditingPlanId(null);
     setPlanTitle("");
     setPlannerStep("config");
     setStartDate(new Date());
@@ -231,11 +241,69 @@ const MealPlanScreen = () => {
 
   const closePlanner = () => {
     setShowPlanner(false);
+    setEditingPlanId(null);
+  };
+
+  const normalizeRecipes = (
+    recipes: Recipe[] | Recipe | null | undefined,
+  ): Recipe[] => {
+    if (!recipes) return [];
+    return Array.isArray(recipes) ? recipes.filter(Boolean) : [recipes];
+  };
+
+  const buildAssignmentsFromPlan = (plan: MealPlan) => {
+    const assignments: Record<string, MealSlot[]> = {};
+
+    plan.days?.forEach((day) => {
+      const slots: MealSlot[] = [];
+      const addRecipes = (
+        label: string,
+        recipes: Recipe[] | Recipe | null | undefined,
+      ) => {
+        normalizeRecipes(recipes).forEach((recipe) => {
+          slots.push({
+            label,
+            isDefault: DEFAULT_MEAL_TYPES.includes(label),
+            recipe: recipe.title,
+            recipeId: recipe.id,
+            recipeImage: recipe.food_image || null,
+            recipeTime:
+              recipe.prepTime || recipe.cookTime
+                ? (recipe.prepTime || 0) + (recipe.cookTime || 0)
+                : null,
+          });
+        });
+      };
+
+      addRecipes("Breakfast", day.breakfast as Recipe[] | Recipe | null);
+      addRecipes("Lunch", day.lunch as Recipe[] | Recipe | null);
+      addRecipes("Dinner", day.dinner as Recipe[] | Recipe | null);
+
+      day.customMeals?.forEach((customMeal) => {
+        if (!customMeal.recipe) return;
+        addRecipes(customMeal.label, customMeal.recipe as Recipe);
+      });
+
+      assignments[day.date] = slots.length > 0 ? slots : [];
+    });
+
+    return assignments;
+  };
+
+  const openPlanForEditing = (plan: MealPlan) => {
+    setEditingPlanId(plan.id);
+    setPlanTitle(plan.title || "");
+    setStartDate(parseISO(plan.startDate));
+    setEndDate(parseISO(plan.endDate));
+    setUsePantry(false);
+    setUseAI(false);
+    setMealAssignments(buildAssignmentsFromPlan(plan));
+    setPlannerStep("assign");
+    setShowPlanner(true);
   };
 
   // ─── Plan list modal functions ────────────────────────────────
   const openDrawer = () => {
-    setPendingPlanId(currentMealPlan?.id ?? null);
     drawerAnim.setValue(SCREEN_WIDTH);
     setShowDrawer(true);
     Animated.spring(drawerAnim, {
@@ -253,16 +321,7 @@ const MealPlanScreen = () => {
       useNativeDriver: true,
     }).start(() => {
       setShowDrawer(false);
-      setPendingPlanId(null);
     });
-  };
-
-  const confirmPlanSelection = () => {
-    if (pendingPlanId) {
-      const plan = mealPlans.find((p) => p.id === pendingPlanId);
-      if (plan) setCurrentMealPlan(plan);
-    }
-    closeDrawer();
   };
 
   const toggleCalendar = () => {
@@ -542,12 +601,19 @@ const MealPlanScreen = () => {
 
     try {
       setIsSaving(true);
-      await saveMealPlan(entries, {
+      const meta = {
         title: planTitle.trim(),
         startDate: format(startDate, "yyyy-MM-dd"),
         endDate: format(endDate, "yyyy-MM-dd"),
         usePantry,
-      });
+      };
+
+      if (editingPlanId) {
+        await updateMealPlan(editingPlanId, entries, meta);
+      } else {
+        await saveMealPlan(entries, meta);
+      }
+
       closePlanner();
     } catch (err: any) {
       const msg =
@@ -901,13 +967,16 @@ const MealPlanScreen = () => {
     day: MealPlanDay,
   ): { type: string; recipes: Recipe[] }[] => {
     const groups: { type: string; recipes: Recipe[] }[] = [];
-    const add = (type: string, recipes: Recipe[] | undefined) => {
-      const valid = Array.isArray(recipes) ? recipes.filter(Boolean) : [];
+    const add = (
+      type: string,
+      recipes: Recipe[] | Recipe | null | undefined,
+    ) => {
+      const valid = normalizeRecipes(recipes);
       if (valid.length > 0) groups.push({ type, recipes: valid });
     };
-    add("Breakfast", day.breakfast);
-    add("Lunch", day.lunch);
-    add("Dinner", day.dinner);
+    add("Breakfast", day.breakfast as Recipe[] | Recipe | null);
+    add("Lunch", day.lunch as Recipe[] | Recipe | null);
+    add("Dinner", day.dinner as Recipe[] | Recipe | null);
     day.customMeals?.forEach((cm) => {
       if (!cm.recipe) return;
       const existing = groups.find((g) => g.type === cm.label);
@@ -1206,7 +1275,7 @@ const MealPlanScreen = () => {
                   </View>
                 ) : (
                   mealPlans.map((plan) => {
-                    const isSelected = pendingPlanId === plan.id;
+                    const isSelected = currentMealPlan?.id === plan.id;
                     return (
                       <View
                         key={plan.id}
@@ -1217,7 +1286,12 @@ const MealPlanScreen = () => {
                         }`}
                       >
                         <TouchableOpacity
-                          onPress={() => setPendingPlanId(plan.id)}
+                          onPress={() => {
+                            closeDrawer();
+                            navigation.navigate("MealPlanDetail", {
+                              mealPlanId: plan.id,
+                            });
+                          }}
                           className="flex-row items-center flex-1 p-4"
                           activeOpacity={0.75}
                         >
@@ -1248,43 +1322,11 @@ const MealPlanScreen = () => {
                           </View>
                           {isSelected && (
                             <Ionicons
-                              name="checkmark-circle"
+                              name="chevron-forward"
                               size={22}
                               color="#194132"
                             />
                           )}
-                        </TouchableOpacity>
-                        {/* Delete button */}
-                        <TouchableOpacity
-                          className="pr-4 pl-1 py-4"
-                          onPress={() => {
-                            Alert.alert(
-                              "Delete Meal Plan",
-                              `Delete "${plan.title || formatPlanLabel(plan)}"? This cannot be undone.`,
-                              [
-                                { text: "Cancel", style: "cancel" },
-                                {
-                                  text: "Delete",
-                                  style: "destructive",
-                                  onPress: async () => {
-                                    await deleteMealPlan(plan.id);
-                                    if (currentMealPlan?.id === plan.id) {
-                                      setCurrentMealPlan(null as any);
-                                    }
-                                    if (pendingPlanId === plan.id) {
-                                      setPendingPlanId(null);
-                                    }
-                                  },
-                                },
-                              ],
-                            );
-                          }}
-                        >
-                          <Ionicons
-                            name="trash-outline"
-                            size={18}
-                            color="#ef4444"
-                          />
                         </TouchableOpacity>
                       </View>
                     );
@@ -1297,16 +1339,6 @@ const MealPlanScreen = () => {
                 className="px-4 pt-3 gap-3"
                 style={{ paddingBottom: Platform.OS === "ios" ? 36 : 20 }}
               >
-                {pendingPlanId && (
-                  <TouchableOpacity
-                    className="bg-[#194132] rounded-2xl py-4 items-center"
-                    onPress={confirmPlanSelection}
-                  >
-                    <Text className="text-white font-bold text-base">
-                      Confirm
-                    </Text>
-                  </TouchableOpacity>
-                )}
                 <TouchableOpacity
                   className="flex-row items-center justify-center border-2 border-[#194132] rounded-2xl py-3"
                   onPress={() => {
@@ -2122,7 +2154,7 @@ const MealPlanScreen = () => {
               <ActivityIndicator color="#fff" />
             ) : (
               <Text className="text-white text-base font-bold">
-                Save Meal Plan
+                {editingPlanId ? "Save Meals" : "Save Meal Plan"}
               </Text>
             )}
           </TouchableOpacity>
@@ -2761,6 +2793,7 @@ const MealPlanScreen = () => {
 
       {/* ─── Plan Drawer Overlay ────────────────────────────────── */}
       {renderPlanDrawer()}
+
     </SafeAreaView>
   );
 };

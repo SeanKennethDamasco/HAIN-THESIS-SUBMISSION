@@ -20,6 +20,7 @@ import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
 import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
 import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
 import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
+import MealPlanDetailScreen from "../screens/MealPlan/MealPlanDetailScreen";
 import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
 
@@ -94,6 +95,11 @@ export const RootNavigator = () => {
         ) : (
           <>
             <Stack.Screen name="Main" component={Main_Navigator} />
+            <Stack.Screen
+              name="MealPlanDetail"
+              component={MealPlanDetailScreen}
+              options={{ headerShown: false }}
+            />
 
             {/* Modal screens */}
             <Stack.Group screenOptions={{ presentation: "modal" }}>
