@@ -9,6 +9,13 @@ import {
 
 const ACTIVE_MEAL_PLAN_ID_KEY = '@hain_active_meal_plan_id';
 
+const toDateKey = (date = new Date()) => date.toISOString().split('T')[0];
+
+const isMealPlanEnded = (plan: MealPlan | null) => {
+  if (!plan?.endDate) return false;
+  return plan.endDate < toDateKey();
+};
+
 interface MealPlanState {
   currentMealPlan: MealPlan | null;
   mealPlans: MealPlan[];
@@ -55,6 +62,12 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
   error: null,
 
   setCurrentMealPlan: (plan) => {
+    if (isMealPlanEnded(plan)) {
+      set({ currentMealPlan: null });
+      AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY).catch(() => {});
+      return;
+    }
+
     set({ currentMealPlan: plan });
     if (plan?.id) {
       AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, plan.id).catch(() => {});
@@ -88,11 +101,22 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
       const mealPlan = activeMealPlanId
         ? await mealPlanApi.getMealPlanById(activeMealPlanId)
         : await mealPlanApi.getCurrentMealPlan();
+
+      if (isMealPlanEnded(mealPlan)) {
+        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+        set({ currentMealPlan: null, isLoading: false });
+        return;
+      }
+
       set({ currentMealPlan: mealPlan, isLoading: false });
     } catch (error: any) {
       try {
         await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
         const mealPlan = await mealPlanApi.getCurrentMealPlan();
+        if (isMealPlanEnded(mealPlan)) {
+          set({ currentMealPlan: null, isLoading: false });
+          return;
+        }
         set({ currentMealPlan: mealPlan, isLoading: false });
       } catch {
         set({
@@ -209,10 +233,17 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
       const mealPlans = await mealPlanApi.getMealPlans();
       set((state) => ({
         currentMealPlan:
-          state.currentMealPlan?.id === id ? updatedPlan : state.currentMealPlan,
+          state.currentMealPlan?.id === id && !isMealPlanEnded(updatedPlan)
+            ? updatedPlan
+            : state.currentMealPlan?.id === id
+              ? null
+              : state.currentMealPlan,
         mealPlans,
         isLoading: false,
       }));
+      if (isMealPlanEnded(updatedPlan)) {
+        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+      }
       return updatedPlan;
     } catch (error: any) {
       set({
