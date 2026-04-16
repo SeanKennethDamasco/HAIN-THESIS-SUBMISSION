@@ -5,6 +5,7 @@ export interface FeedUser {
   name: string;
   avatar?: string;
   isVerified: boolean;
+  isPremium?: boolean;
   isFollowing: boolean;
   followStatus: "none" | "pending" | "accepted";
   isOnline?: boolean;
@@ -13,6 +14,8 @@ export interface FeedUser {
 export interface Ingredient {
   name: string;
   amount: string;
+  unit?: string;
+  substitutions?: string[];
 }
 
 export interface FeedPost {
@@ -31,6 +34,20 @@ export interface FeedPost {
   isLiked: boolean;
   isBookmarked: boolean;
   createdAt: string;
+  postType?: "recipe" | "standard";
+  // Extended recipe metadata
+  cuisine?: string;
+  cookingTime?: number;
+  servings?: number;
+  mealType?: string[];
+  course?: string[];
+  foodCategory?: string[];
+  allergens?: string[];
+  dietaryTags?: string[];
+  // Approval workflow (only present on own posts)
+  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected";
+  rejectionReason?: string | null;
+  canResubmit?: boolean;
 }
 
 export interface PostComment {
@@ -43,6 +60,16 @@ export interface PostComment {
   createdAt: string;
 }
 
+export interface RecipeOptions {
+  cuisines: string[];
+  mealTypes: string[];
+  courses: string[];
+  foodCategories: string[];
+  allergens: string[];
+  dietaryTags: string[];
+  units: string[];
+}
+
 export interface CreatePostData {
   title: string | null;
   description?: string | null;
@@ -52,6 +79,16 @@ export interface CreatePostData {
   ingredients?: Ingredient[] | null;
   instructions?: string[] | null;
   visibility?: "public" | "followers" | "private";
+  postType?: "recipe" | "simple" | null;
+  // Extended recipe metadata
+  cuisine?: string | null;
+  cookingTime?: number | null;
+  servings?: number | null;
+  mealType?: string[] | null;
+  course?: string[] | null;
+  foodCategory?: string[] | null;
+  allergens?: string[] | null;
+  dietaryTags?: string[] | null;
 }
 
 export interface AppNotification {
@@ -74,20 +111,54 @@ export type ReportReason =
 
 export interface SearchUser extends FeedUser {
   score: number;
+  latestPost?: {
+    id: string;
+    title?: string;
+    image?: string;
+  } | null;
 }
 
 export interface SearchPost extends FeedPost {
+  isRecipePost: boolean;
+  source: "user";
+  score: number;
+}
+
+export interface OfficialRecipe {
+  id: string;
+  title: string;
+  cuisine: string;
+  region: string;
+  image?: string;
+  cookingTime: string;
+  servings: number;
+  tags: string[];
+  ingredients: Ingredient[];
+  instructions: string[];
+  source: "official";
   score: number;
 }
 
 export interface SearchResults {
   users: SearchUser[];
   posts: SearchPost[];
+  officialRecipes: OfficialRecipe[];
   userScore: number;
   postScore: number;
+  officialScore: number;
+}
+
+export interface RelatedPostsResult {
+  focalPost: FeedPost;
+  relatedPosts: FeedPost[];
 }
 
 export const feedApi = {
+  getRecipeOptions: async (): Promise<RecipeOptions> => {
+    const response = await ApiClient.get<RecipeOptions>("/feed/posts/recipe-options");
+    return response.data;
+  },
+
   getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed", {
       params: { limit, offset },
@@ -100,8 +171,27 @@ export const feedApi = {
     return response.data;
   },
 
-  createPost: async (data: CreatePostData): Promise<FeedPost> => {
-    const response = await ApiClient.post<FeedPost>("/feed/posts", data);
+  createPost: async (data: CreatePostData): Promise<{ id: string; status: string; message: string }> => {
+    const payload = {
+      title:        data.title,
+      description:  data.description,
+      image:        data.image,
+      video:        data.video,
+      tags:         data.tags,
+      ingredients:  data.ingredients,
+      instructions: data.instructions,
+      visibility:   data.visibility,
+      post_type:    data.postType,
+      cuisine:      data.cuisine,
+      cooking_time: data.cookingTime,
+      servings:     data.servings,
+      meal_type:    data.mealType,
+      course_type:  data.course,
+      food_category: data.foodCategory,
+      allergens:    data.allergens,
+      dietary_tags: data.dietaryTags,
+    };
+    const response = await ApiClient.post<{ id: string; status: string; message: string }>("/feed/posts", payload);
     return response.data;
   },
 
@@ -204,10 +294,27 @@ export const feedApi = {
     return response.data;
   },
 
+  searchSuggestions: async (query: string): Promise<string[]> => {
+    const response = await ApiClient.get<string[]>("/feed/search/suggestions", {
+      params: { q: query },
+    });
+    return response.data;
+  },
+
   searchUsers: async (query: string): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/search", {
       params: { q: query },
     });
+    return response.data;
+  },
+
+  getRelatedPosts: async (postId: string): Promise<RelatedPostsResult> => {
+    const response = await ApiClient.get<RelatedPostsResult>(`/feed/posts/${postId}/related`);
+    return response.data;
+  },
+
+  getOfficialRecipe: async (recipeId: string): Promise<OfficialRecipe> => {
+    const response = await ApiClient.get<OfficialRecipe>(`/meals/${recipeId}`);
     return response.data;
   },
 
@@ -227,6 +334,11 @@ export const feedApi = {
 
   getProfilePosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/profile/posts");
+    return response.data;
+  },
+
+  getMyPosts: async (): Promise<FeedPost[]> => {
+    const response = await ApiClient.get<FeedPost[]>("/feed/posts/my");
     return response.data;
   },
 
@@ -253,6 +365,32 @@ export const feedApi = {
   getUserPosts: async (userId: string): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>(`/feed/users/${userId}/posts`);
     return response.data;
+  },
+
+  updatePost: async (
+    postId: string,
+    data: {
+      title?: string | null;
+      description?: string | null;
+      ingredients?: Ingredient[] | null;
+      instructions?: string[] | null;
+      image?: string | null;
+      video?: string | null;
+    }
+  ): Promise<FeedPost> => {
+    const response = await ApiClient.patch<FeedPost>(`/feed/posts/${postId}`, data);
+    return response.data;
+  },
+
+  updatePostVisibility: async (
+    postId: string,
+    visibility: "public" | "followers" | "private"
+  ): Promise<void> => {
+    await ApiClient.patch(`/feed/posts/${postId}/visibility`, { visibility });
+  },
+
+  blockUser: async (userId: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/block`);
   },
 
   reportPost: async (postId: string, reason: ReportReason): Promise<void> => {

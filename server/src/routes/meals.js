@@ -681,4 +681,46 @@ router.get("/youtube-video", async (req, res) => {
   }
 });
 
+/**
+ * GET /meals/:id
+ * Fetch a single official recipe by recipe_id (used by OfficialRecipeDetailScreen).
+ */
+router.get("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT recipe_id, title, cuisine, region, food_image, cooking_time, servings,
+              COALESCE(dietary_tags, ARRAY[]::TEXT[]) AS dietary_tags,
+              COALESCE(ingredients, '[]'::jsonb) AS ingredients,
+              COALESCE(instructions, ARRAY[]::TEXT[]) AS instructions,
+              COALESCE(source, 'official') AS source
+       FROM recipes
+       WHERE recipe_id = $1`,
+      [id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Recipe not found." });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      id:          row.recipe_id,
+      title:       row.title,
+      cuisine:     row.cuisine || "",
+      region:      row.region  || "",
+      image:       row.food_image,
+      cookingTime: row.cooking_time || "",
+      servings:    row.servings || 0,
+      tags:        row.dietary_tags || [],
+      ingredients: row.ingredients  || [],
+      instructions: row.instructions || [],
+      source:      row.source,
+    });
+  } catch (err) {
+    console.error("GET /meals/:id error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
 export default router;

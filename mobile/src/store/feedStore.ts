@@ -18,6 +18,7 @@ interface FeedState {
   hasMore: boolean;
   offset: number;
   error: string | null;
+  postJustSubmitted: boolean;
 
   // Actions
   fetchFeed: (refresh?: boolean) => Promise<void>;
@@ -30,6 +31,7 @@ interface FeedState {
   toggleBookmark: (postId: string) => Promise<void>;
   toggleFollow: (userId: string) => Promise<void>;
   clearError: () => void;
+  clearPostSubmittedBanner: () => void;
 }
 
 export const useFeedStore = create<FeedState>((set, get) => ({
@@ -42,15 +44,20 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   hasMore: true,
   offset: 0,
   error: null,
+  postJustSubmitted: false,
 
   fetchFeed: async (refresh = false) => {
     set({ isLoading: !refresh, isRefreshing: refresh, error: null });
     try {
-      const posts = await feedApi.getFeed(PAGE_SIZE, 0);
+      // Fetch a larger batch on refresh so the weighted-random pool is big enough
+      // to feel varied. Offset-based pagination doesn't work reliably with random
+      // ordering, so we disable load-more after a refresh.
+      const fetchSize = refresh ? PAGE_SIZE * 3 : PAGE_SIZE;
+      const posts = await feedApi.getFeed(fetchSize, 0);
       set({
         posts,
         offset: posts.length,
-        hasMore: posts.length === PAGE_SIZE,
+        hasMore: !refresh && posts.length === PAGE_SIZE,
         isLoading: false,
         isRefreshing: false,
       });
@@ -106,13 +113,9 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   createPost: async (data) => {
     set({ isLoading: true, error: null });
     try {
-      const newPost = await feedApi.createPost(data);
-      // Prepend optimistically — no need to re-fetch the whole feed
-      set((state) => ({
-        posts: [newPost, ...state.posts],
-        offset: state.offset + 1,
-        isLoading: false,
-      }));
+      await feedApi.createPost(data);
+      // Post goes into 'pending' review — don't prepend to feed
+      set({ isLoading: false, postJustSubmitted: true });
     } catch (error: any) {
       set({
         error: error.response?.data?.message || "Failed to create post",
@@ -253,4 +256,5 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+  clearPostSubmittedBanner: () => set({ postJustSubmitted: false }),
 }));
