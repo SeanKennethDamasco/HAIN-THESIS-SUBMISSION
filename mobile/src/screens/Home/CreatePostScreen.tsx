@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -10,76 +10,131 @@ import {
   ActivityIndicator,
   Platform,
   KeyboardAvoidingView,
+  Modal,
+  FlatList,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useNavigation } from "@react-navigation/native";
-import { feedApi } from "../../api/feedApi";
+import { feedApi, Ingredient, RecipeOptions } from "../../api/feedApi";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
 
+// ─── Static Option Lists (fallback defaults) ──────────────────────────────────
+
 const VISIBILITY_OPTIONS = [
-  {
-    value: "public" as const,
-    label: "Public",
-    desc: "Anyone can see this post",
-    icon: require("../../../assets/images/globe-thin.png"),
-  },
-  {
-    value: "followers" as const,
-    label: "Followers",
-    desc: "Only accepted followers",
-    icon: require("../../../assets/images/followers-thin.png"),
-  },
-  {
-    value: "private" as const,
-    label: "Private",
-    desc: "Only you",
-    icon: require("../../../assets/images/lock-thin.png"),
-  },
+  { value: "public"    as const, label: "Public",    desc: "Anyone can see this post",       icon: require("../../../assets/images/globe-thin.png")      },
+  { value: "followers" as const, label: "Followers", desc: "Only accepted followers",         icon: require("../../../assets/images/followers-thin.png")  },
+  { value: "private"   as const, label: "Private",   desc: "Only you",                        icon: require("../../../assets/images/lock-thin.png")       },
 ];
+
+const DEFAULT_OPTIONS: RecipeOptions = {
+  cuisines:       ["Filipino", "American", "Chinese", "Italian", "Japanese", "Korean", "Indian", "Mexican", "Thai", "Spanish", "French", "Middle Eastern", "Other"],
+  mealTypes:      ["All Day", "Breakfast", "Brunch", "Lunch", "Dinner", "Snack", "Midnight Snack"],
+  courses:        ["Appetizer", "Starch", "Main Course", "Side Course", "Palate Cleanser", "Dessert", "Soup", "Salad"],
+  foodCategories: ["Legumes", "Bread", "Rice", "Fruit", "Protein", "Grain", "Egg", "Vegetable", "Nuts", "Seafood", "Beverage", "Dairy", "Condiment", "Noodles", "Pasta", "Rice Cake"],
+  allergens:      ["Contains Nuts", "Contains Gluten", "Contains Dairy", "Contains Eggs", "Contains Shellfish", "Contains Soy", "Contains Sesame", "Dairy-Free", "Gluten-Free", "Nut-Free"],
+  dietaryTags:    ["High-Protein", "High-Carb", "Dairy-Free", "Pescatarian", "Vegetarian", "Vegan", "Egg-Free", "Soy-Free", "Shellfish-Free", "Gluten-Free", "Nut-Free", "Low-Carb", "Keto-Friendly"],
+  units:          ["g", "kg", "mg", "oz", "lb", "ml", "L", "cups", "tbsp", "tsp", "pcs", "cloves", "slices", "leaves", "stalks", "pinch"],
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+const SectionHeader = ({ icon, title, subtitle, onAdd }: { icon: string; title: string; subtitle?: string; onAdd?: () => void }) => (
+  <View style={{ paddingHorizontal: 20, paddingTop: 28, paddingBottom: 12 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", marginBottom: subtitle ? 4 : 0 }}>
+      <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
+        <Ionicons name={icon as any} size={15} color="#194132" />
+      </View>
+      <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", flex: 1 }}>{title}</Text>
+      {onAdd && (
+        <TouchableOpacity onPress={onAdd} activeOpacity={0.7} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+          <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center" }}>
+            <Ionicons name="add" size={17} color="#194132" />
+          </View>
+        </TouchableOpacity>
+      )}
+    </View>
+    {subtitle ? <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2, marginLeft: 38 }}>{subtitle}</Text> : null}
+  </View>
+);
+
+const Divider = () => <View style={{ height: 1, backgroundColor: "#f3f4f6", marginTop: 8 }} />;
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 const CreatePostScreen = () => {
   const navigation = useNavigation();
-  const { fetchFeed } = useFeedStore();
+  const { fetchFeed, createPost: submitPost } = useFeedStore();
 
-  const [postCaption, setPostCaption] = useState("");
-  const [postIngredients, setPostIngredients] = useState<
-    { name: string; amount: string }[]
-  >([{ name: "", amount: "" }]);
-  const [postInstructions, setPostInstructions] = useState<string[]>([""]);
-  const [postMedia, setPostMedia] = useState<{
-    uri: string;
-    type: "image" | "video";
-  } | null>(null);
-  const [creatingPost, setCreatingPost] = useState(false);
+  // ── Mode ──────────────────────────────────────────────────────────────────
   const [postMode, setPostMode] = useState<"simple" | "recipe">("simple");
-  const [postVisibility, setPostVisibility] = useState<
-    "public" | "followers" | "private"
-  >("public");
-  const [showVisibilityPicker, setShowVisibilityPicker] = useState(false);
 
-  const validIngredients = postIngredients.filter((i) => i.name.trim());
-  const validInstructions = postInstructions.filter((s) => s.trim());
-  const isRecipeMode = postMode === "recipe";
+  // ── Shared ────────────────────────────────────────────────────────────────
+  const [postCaption,          setPostCaption]          = useState("");
+  const [postMedia,            setPostMedia]            = useState<{ uri: string; type: "image" | "video" } | null>(null);
+  const [postVisibility,       setPostVisibility]       = useState<"public" | "followers" | "private">("public");
+  const [showVisibilityPicker, setShowVisibilityPicker] = useState(false);
+  const [creatingPost,         setCreatingPost]         = useState(false);
+
+  // ── Recipe: General Info ──────────────────────────────────────────────────
+  const [postTitle,   setPostTitle]   = useState("");
+  const [cuisine,     setCuisine]     = useState("");
+  const [customCuisine, setCustomCuisine] = useState("");
+
+  // ── Recipe: Ingredients ───────────────────────────────────────────────────
+  const [ingredients, setIngredients] = useState<(Ingredient & { unit: string; substitutions: string[] })[]>([
+    { name: "", amount: "", unit: "", substitutions: [] },
+  ]);
+  const [showUnitPicker,  setShowUnitPicker]  = useState(false);
+  const [unitPickerIndex, setUnitPickerIndex] = useState<number | null>(null);
+
+  // ── Recipe: Method & Prep ─────────────────────────────────────────────────
+  const [steps,       setSteps]       = useState<string[]>([""]);
+  const [cookingTime, setCookingTime] = useState("");
+  const [servings,    setServings]    = useState("");
+
+  // ── Recipe options (fetched from backend, fallback to defaults) ──────────
+  const [options, setOptions] = useState<RecipeOptions>(DEFAULT_OPTIONS);
+
+  useEffect(() => {
+    feedApi.getRecipeOptions()
+      .then(setOptions)
+      .catch(() => { /* keep defaults */ });
+  }, []);
+
+  // ── Recipe: Classifications ───────────────────────────────────────────────
+  const [mealTypes,             setMealTypes]             = useState<string[]>([]);
+  const [courses,               setCourses]               = useState<string[]>([]);
+  const [foodCategories,        setFoodCategories]        = useState<string[]>([]);
+  const [showMealTypePicker,    setShowMealTypePicker]    = useState(false);
+  const [showCoursePicker,      setShowCoursePicker]      = useState(false);
+  const [showFoodCategoryPicker, setShowFoodCategoryPicker] = useState(false);
+
+  // ── Recipe: Smart Tags ────────────────────────────────────────────────────
+  const [allergens,    setAllergens]    = useState<string[]>([]);
+  const [dietaryTags,  setDietaryTags]  = useState<string[]>([]);
+  const [showCuisinePicker,  setShowCuisinePicker]  = useState(false);
+  const [showAllergenPicker, setShowAllergenPicker] = useState(false);
+  const [showDietaryPicker,  setShowDietaryPicker]  = useState(false);
+  const [expandedSubs,       setExpandedSubs]       = useState<Set<number>>(new Set());
+
+  // ─── Derived ───────────────────────────────────────────────────────────────
+  const isRecipeMode    = postMode === "recipe";
+  const validIngredients = ingredients.filter((i) => i.name.trim());
+  const validSteps       = steps.filter((s) => s.trim());
+  const effectiveCuisine = cuisine === "Other" ? customCuisine.trim() : cuisine;
+
   const isPostEnabled = isRecipeMode
-    ? !!(
-        postCaption.trim() &&
-        postMedia &&
-        validIngredients.length > 0 &&
-        validInstructions.length > 0
-      )
+    ? !!(postTitle.trim() && postMedia && validIngredients.length > 0 && validSteps.length > 0)
     : postCaption.trim().length > 0;
 
+  // ─── Media ─────────────────────────────────────────────────────────────────
   const pickMedia = async () => {
-    const { status } =
-      await ImagePicker.requestMediaLibraryPermissionsAsync();
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert(
-        "Permission needed",
-        "Please allow access to your media library.",
-      );
+      Alert.alert("Permission needed", "Please allow access to your media library.");
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -90,78 +145,93 @@ const CreatePostScreen = () => {
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
       const isVideo = asset.type === "video";
-      if (isVideo) {
-        if (asset.duration && asset.duration > 300000) {
-          Alert.alert(
-            "Video too long",
-            "Please select a video that is 5 minutes or shorter.",
-          );
-          return;
-        }
-        const ext = asset.uri.split(".").pop()?.toLowerCase();
-        if (ext && !["mp4", "mov"].includes(ext)) {
-          Alert.alert("Unsupported format", "Please select an MP4 video.");
-          return;
-        }
-      } else {
-        const ext = asset.uri.split(".").pop()?.toLowerCase();
-        if (ext && !["jpg", "jpeg", "png"].includes(ext)) {
-          Alert.alert(
-            "Unsupported format",
-            "Please select a PNG or JPEG image.",
-          );
-          return;
-        }
+      if (isVideo && asset.duration && asset.duration > 300000) {
+        Alert.alert("Video too long", "Please select a video 5 minutes or shorter.");
+        return;
       }
       setPostMedia({ uri: asset.uri, type: isVideo ? "video" : "image" });
     }
   };
 
+  // ─── Ingredient helpers ─────────────────────────────────────────────────────
   const addIngredient = () =>
-    setPostIngredients((prev) => [...prev, { name: "", amount: "" }]);
+    setIngredients((prev) => [...prev, { name: "", amount: "", unit: "", substitutions: [] }]);
 
-  const removeIngredient = (index: number) => {
-    if (postIngredients.length === 1) return;
-    setPostIngredients((prev) => prev.filter((_, i) => i !== index));
+  const removeIngredient = (idx: number) => {
+    if (ingredients.length === 1) return;
+    setIngredients((prev) => prev.filter((_, i) => i !== idx));
+    setExpandedSubs((prev) => {
+      const next = new Set<number>();
+      prev.forEach((i) => {
+        if (i < idx) next.add(i);
+        else if (i > idx) next.add(i - 1);
+      });
+      return next;
+    });
   };
 
-  const updateIngredient = (
-    index: number,
-    field: "name" | "amount",
-    value: string,
-  ) => {
-    setPostIngredients((prev) =>
-      prev.map((item, i) =>
-        i === index ? { ...item, [field]: value } : item,
-      ),
-    );
+  const updateIngredient = (idx: number, field: "name" | "amount" | "unit", value: string) =>
+    setIngredients((prev) => prev.map((item, i) => i === idx ? { ...item, [field]: value } : item));
+
+  const addSubstitution = (idx: number) =>
+    setIngredients((prev) => prev.map((item, i) =>
+      i === idx ? { ...item, substitutions: [...item.substitutions, ""] } : item
+    ));
+
+  const updateSubstitution = (ingredientIdx: number, subIdx: number, value: string) =>
+    setIngredients((prev) => prev.map((item, i) =>
+      i === ingredientIdx
+        ? { ...item, substitutions: item.substitutions.map((s, j) => j === subIdx ? value : s) }
+        : item
+    ));
+
+  const removeSubstitution = (ingredientIdx: number, subIdx: number) => {
+    setIngredients((prev) => {
+      const updated = prev.map((item, i) =>
+        i === ingredientIdx
+          ? { ...item, substitutions: item.substitutions.filter((_, j) => j !== subIdx) }
+          : item
+      );
+      // Auto-collapse when last substitution is removed
+      if (updated[ingredientIdx].substitutions.length === 0) {
+        setExpandedSubs((s) => { const n = new Set(s); n.delete(ingredientIdx); return n; });
+      }
+      return updated;
+    });
   };
 
-  const addInstruction = () =>
-    setPostInstructions((prev) => [...prev, ""]);
-
-  const removeInstruction = (index: number) => {
-    if (postInstructions.length === 1) return;
-    setPostInstructions((prev) => prev.filter((_, i) => i !== index));
+  // ─── Step helpers ───────────────────────────────────────────────────────────
+  const addStep = () => setSteps((prev) => [...prev, ""]);
+  const removeStep = (idx: number) => {
+    if (steps.length === 1) return;
+    setSteps((prev) => prev.filter((_, i) => i !== idx));
   };
+  const updateStep = (idx: number, value: string) =>
+    setSteps((prev) => prev.map((s, i) => i === idx ? value : s));
 
-  const updateInstruction = (index: number, value: string) => {
-    setPostInstructions((prev) =>
-      prev.map((item, i) => (i === index ? value : item)),
-    );
-  };
+  // ─── Toggle chip (multi-select) ─────────────────────────────────────────────
+  const toggleMulti = (list: string[], setList: (v: string[]) => void, value: string) =>
+    setList(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
+  // ─── Toggle substitution row visibility ────────────────────────────────────
+  const toggleSub = (idx: number) =>
+    setExpandedSubs((prev) => {
+      const next = new Set(prev);
+      next.has(idx) ? next.delete(idx) : next.add(idx);
+      return next;
+    });
+
+  // ─── Submit ─────────────────────────────────────────────────────────────────
   const handleCreatePost = async () => {
     if (creatingPost) return;
 
     if (isRecipeMode && !isPostEnabled) {
       Alert.alert(
         "Almost There!",
-        "Sharing a recipe? Make sure to include a photo, all ingredients, and the cooking steps so others can try it too!",
+        "A recipe needs a title, a photo, at least one ingredient, and one cooking step.",
       );
       return;
     }
-
     if (!isPostEnabled) return;
 
     setCreatingPost(true);
@@ -170,36 +240,50 @@ const CreatePostScreen = () => {
       let videoUrl: string | null = null;
 
       if (postMedia) {
-        try {
-          if (postMedia.type === "video") {
-            const uploadResult = await uploadApi.uploadVideo(postMedia.uri);
-            videoUrl = uploadResult.url;
-          } else {
-            const uploadResult = await uploadApi.uploadImage(postMedia.uri);
-            imageUrl = uploadResult.url;
-          }
-        } catch (uploadError) {
-          console.error("Media upload error:", uploadError);
-          Alert.alert(
-            "Upload Error",
-            "Failed to upload media. Please try again.",
-          );
-          setCreatingPost(false);
-          return;
+        if (postMedia.type === "video") {
+          const r = await uploadApi.uploadVideo(postMedia.uri);
+          videoUrl = r.url;
+        } else {
+          const r = await uploadApi.uploadImage(postMedia.uri);
+          imageUrl = r.url;
         }
       }
 
-      const tags = validIngredients.map((i) => i.name.trim());
+      // Build auto-tags from recipe metadata
+      const autoTags: string[] = [];
+      if (isRecipeMode) {
+        if (effectiveCuisine) autoTags.push(effectiveCuisine);
+        autoTags.push(...mealTypes, ...courses, ...foodCategories, ...dietaryTags);
+      }
 
-      await feedApi.createPost({
-        title: null,
+      await submitPost({
+        title:       isRecipeMode ? postTitle.trim() || null : null,
         description: postCaption.trim() || null,
-        image: imageUrl,
-        video: videoUrl,
-        tags,
-        ingredients: validIngredients.length > 0 ? validIngredients : null,
-        instructions: validInstructions.length > 0 ? validInstructions : null,
-        visibility: postVisibility,
+        image:       imageUrl,
+        video:       videoUrl,
+        tags:        autoTags.length > 0 ? autoTags : undefined,
+        ingredients: isRecipeMode && validIngredients.length > 0
+          ? validIngredients.map(({ name, amount, unit, substitutions }) => ({
+              name: name.trim(),
+              amount: [amount.trim(), unit.trim()].filter(Boolean).join(" "),
+              unit: unit.trim() || undefined,
+              substitutions: substitutions.filter(s => s.trim()).length > 0
+                ? substitutions.filter(s => s.trim())
+                : undefined,
+            }))
+          : null,
+        instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
+        visibility:   postVisibility,
+        postType:     isRecipeMode ? "recipe" : "simple",
+        // Extended metadata
+        cuisine:      isRecipeMode ? effectiveCuisine || null : null,
+        cookingTime:  isRecipeMode && cookingTime ? parseInt(cookingTime, 10) : null,
+        servings:     isRecipeMode && servings ? parseInt(servings, 10) : null,
+        mealType:     isRecipeMode && mealTypes.length > 0 ? mealTypes : null,
+        course:       isRecipeMode && courses.length > 0 ? courses : null,
+        foodCategory: isRecipeMode && foodCategories.length > 0 ? foodCategories : null,
+        allergens:    isRecipeMode && allergens.length > 0 ? allergens : null,
+        dietaryTags:  isRecipeMode && dietaryTags.length > 0 ? dietaryTags : null,
       });
 
       await fetchFeed(true);
@@ -212,419 +296,851 @@ const CreatePostScreen = () => {
     }
   };
 
-  const currentVisibility = VISIBILITY_OPTIONS.find(
-    (o) => o.value === postVisibility,
-  )!;
+  const currentVisibility = VISIBILITY_OPTIONS.find((o) => o.value === postVisibility)!;
 
+  // ─── Render ────────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{ flex: 1 }}
-      >
+    <SafeAreaView style={{ flex: 1, backgroundColor: "white" }} edges={["top"]}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+
         {/* ── Header ── */}
-        <View className="flex-row items-center justify-between px-6 py-5">
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
           <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.6}>
-            <Text className="text-base text-gray-400">Cancel</Text>
+            <Text style={{ fontSize: 15, color: "#9ca3af" }}>Cancel</Text>
           </TouchableOpacity>
-
-          <Text className="text-base font-semibold text-gray-900">
-            New Post
-          </Text>
-
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>New Post</Text>
           <TouchableOpacity
             onPress={handleCreatePost}
-            disabled={creatingPost}
+            disabled={creatingPost || !isPostEnabled}
             activeOpacity={0.6}
             style={{ opacity: isPostEnabled ? 1 : 0.3 }}
           >
-            {creatingPost ? (
-              <ActivityIndicator size="small" color="#194132" />
-            ) : (
-              <Text className="text-base font-semibold text-primary-800">
-                Share
+            {creatingPost
+              ? <ActivityIndicator size="small" color="#194132" />
+              : <Text style={{ fontSize: 15, fontWeight: "700", color: "#194132" }}>Share</Text>
+            }
+          </TouchableOpacity>
+        </View>
+
+        {/* ── Mode Tabs ── */}
+        <View style={{ flexDirection: "row", paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10, gap: 24 }}>
+          {(["simple", "recipe"] as const).map((mode) => (
+            <TouchableOpacity key={mode} onPress={() => setPostMode(mode)} activeOpacity={0.7}>
+              <Text style={{ fontSize: 15, fontWeight: "600", color: postMode === mode ? "#111827" : "#d1d5db" }}>
+                {mode === "simple" ? "Post" : "Recipe"}
               </Text>
+              {postMode === mode && (
+                <View style={{ height: 2, backgroundColor: "#111827", borderRadius: 2, marginTop: 5 }} />
+              )}
+            </TouchableOpacity>
+          ))}
+
+          {/* Visibility pill — always visible */}
+          <View style={{ flex: 1, alignItems: "flex-end" }}>
+            <TouchableOpacity
+              onPress={() => setShowVisibilityPicker((v) => !v)}
+              activeOpacity={0.7}
+              style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}
+            >
+              <Image source={currentVisibility.icon} style={{ width: 12, height: 12, tintColor: "#6B7280" }} resizeMode="contain" />
+              <Text style={{ fontSize: 13, color: "#6b7280", fontWeight: "500", marginLeft: 6 }}>{currentVisibility.label}</Text>
+              <Ionicons name={showVisibilityPicker ? "chevron-up" : "chevron-down"} size={10} color="#9ca3af" style={{ marginLeft: 4 }} />
+            </TouchableOpacity>
+
+            {showVisibilityPicker && (
+              <View style={{
+                position: "absolute", top: 36, right: 0, width: 220,
+                backgroundColor: "white", borderRadius: 16, zIndex: 30,
+                shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8,
+              }}>
+                {VISIBILITY_OPTIONS.map((opt, idx) => (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => { setPostVisibility(opt.value); setShowVisibilityPicker(false); }}
+                    style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: idx < 2 ? 1 : 0, borderBottomColor: "#f9fafb" }}
+                    activeOpacity={0.7}
+                  >
+                    <Image source={opt.icon} style={{ width: 16, height: 16, tintColor: postVisibility === opt.value ? "#194132" : "#9ca3af" }} resizeMode="contain" />
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: postVisibility === opt.value ? "#194132" : "#374151" }}>{opt.label}</Text>
+                      <Text style={{ fontSize: 11, color: "#9ca3af", marginTop: 1 }}>{opt.desc}</Text>
+                    </View>
+                    {postVisibility === opt.value && <Ionicons name="checkmark" size={16} color="#194132" />}
+                  </TouchableOpacity>
+                ))}
+              </View>
             )}
-          </TouchableOpacity>
+          </View>
         </View>
 
-        {/* ── Tab Switcher ── */}
-        <View className="flex-row px-6 pb-4">
-          <TouchableOpacity
-            onPress={() => setPostMode("simple")}
-            activeOpacity={0.7}
-            className="mr-7"
-          >
-            <Text
-              style={{ fontSize: 15 }}
-              className={`font-semibold ${postMode === "simple" ? "text-gray-900" : "text-gray-300"}`}
-            >
-              Post
-            </Text>
-            {postMode === "simple" && (
-              <View className="h-0.5 bg-gray-900 rounded-full mt-1.5" />
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setPostMode("recipe")}
-            activeOpacity={0.7}
-          >
-            <Text
-              style={{ fontSize: 15 }}
-              className={`font-semibold ${postMode === "recipe" ? "text-gray-900" : "text-gray-300"}`}
-            >
-              Recipe
-            </Text>
-            {postMode === "recipe" && (
-              <View className="h-0.5 bg-gray-900 rounded-full mt-1.5" />
-            )}
-          </TouchableOpacity>
-        </View>
+        <View style={{ height: 1, backgroundColor: "#f3f4f6" }} />
 
-        {/* ── Divider ── */}
-        <View className="h-px bg-gray-100" />
-
+        {/* ── Scrollable Form ── */}
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 60 }}
+          contentContainerStyle={{ paddingBottom: 80 }}
         >
-          {/* ── Media Area ── */}
+          {/* ════════════════════════════
+              MEDIA
+              ════════════════════════════ */}
           {postMedia ? (
             <View>
               {postMedia.type === "image" ? (
-                <Image
-                  source={{ uri: postMedia.uri }}
-                  style={{ width: "100%", height: 340 }}
-                  resizeMode="cover"
-                />
+                <Image source={{ uri: postMedia.uri }} style={{ width: "100%", height: 300 }} resizeMode="cover" />
               ) : (
-                <View
-                  style={{ height: 340 }}
-                  className="bg-gray-50 items-center justify-center"
-                >
-                  <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
+                <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
+                  <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
                     <Ionicons name="videocam" size={28} color="white" />
                   </View>
-                  <Text className="text-sm text-gray-400 mt-3">
-                    Video selected
-                  </Text>
+                  <Text style={{ color: "#9ca3af", fontSize: 13, marginTop: 10 }}>Video selected</Text>
                 </View>
               )}
-              {/* Remove media */}
               <TouchableOpacity
                 onPress={() => setPostMedia(null)}
-                className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/50 items-center justify-center"
+                style={{ position: "absolute", top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
               >
-                <Ionicons name="close" size={18} color="white" />
+                <Ionicons name="close" size={17} color="white" />
               </TouchableOpacity>
-              {/* Change media */}
               <TouchableOpacity
                 onPress={pickMedia}
-                className="absolute bottom-4 right-4 flex-row items-center bg-black/50 px-3 py-1.5 rounded-full"
+                style={{ position: "absolute", bottom: 12, right: 12, flexDirection: "row", alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}
               >
                 <Ionicons name="images-outline" size={14} color="white" />
-                <Text className="text-white text-xs font-medium ml-1.5">
-                  Change
-                </Text>
+                <Text style={{ color: "white", fontSize: 12, fontWeight: "500", marginLeft: 5 }}>Change</Text>
               </TouchableOpacity>
             </View>
           ) : (
             <TouchableOpacity
               onPress={pickMedia}
               activeOpacity={0.6}
-              style={{ height: 280 }}
-              className="items-center justify-center bg-gray-50"
+              style={{ height: 240, backgroundColor: "#f9fafb", alignItems: "center", justifyContent: "center", borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}
             >
-              <Ionicons name="add" size={36} color="#d1d5db" />
-              <Text className="text-gray-400 text-sm mt-3">
-                Add photo or video
+              <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+                <Ionicons name="camera-outline" size={28} color="#194132" />
+              </View>
+              <Text style={{ fontSize: 15, fontWeight: "600", color: "#374151" }}>
+                {isRecipeMode ? "Add Dish Photo / Video" : "Add Photo or Video"}
               </Text>
-              <Text className="text-gray-300 text-xs mt-1">
-                PNG, JPEG · MP4 up to 5 min
-              </Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 4 }}>PNG, JPEG · MP4 up to 5 min</Text>
             </TouchableOpacity>
           )}
 
-          <View className="h-px bg-gray-100" />
-
-          {/* ── Caption ── */}
-          <View className="px-6 pt-5 pb-4">
-            {/* Visibility pill */}
-            <View className="flex-row items-center justify-between mb-4 relative">
-              <Text className="text-sm font-semibold text-gray-700">
-                {isRecipeMode ? "Caption" : "Caption"}
-              </Text>
-              <TouchableOpacity
-                onPress={() => setShowVisibilityPicker((v) => !v)}
-                className="flex-row items-center bg-gray-100 px-3 py-1.5 rounded-full"
-                activeOpacity={0.7}
-              >
-                <Image
-                  source={currentVisibility.icon}
-                  style={{ width: 12, height: 12, tintColor: "#6B7280" }}
-                  resizeMode="contain"
-                />
-                <Text className="text-sm text-gray-500 font-medium ml-1.5">
-                  {currentVisibility.label}
-                </Text>
-                <Ionicons
-                  name={showVisibilityPicker ? "chevron-up" : "chevron-down"}
-                  size={10}
-                  color="#9ca3af"
-                  style={{ marginLeft: 4 }}
-                />
-              </TouchableOpacity>
-
-              {/* Visibility dropdown */}
-              {showVisibilityPicker && (
-                <View
-                  className="absolute right-0 top-9 bg-white z-20 rounded-2xl overflow-hidden"
-                  style={{
-                    width: 230,
-                    shadowColor: "#000",
-                    shadowOpacity: 0.1,
-                    shadowRadius: 16,
-                    shadowOffset: { width: 0, height: 4 },
-                    elevation: 8,
-                  }}
-                >
-                  {VISIBILITY_OPTIONS.map((opt, idx) => (
-                    <TouchableOpacity
-                      key={opt.value}
-                      onPress={() => {
-                        setPostVisibility(opt.value);
-                        setShowVisibilityPicker(false);
-                      }}
-                      className={`flex-row items-center px-4 py-3.5 ${idx < VISIBILITY_OPTIONS.length - 1 ? "border-b border-gray-50" : ""}`}
-                      activeOpacity={0.7}
-                    >
-                      <Image
-                        source={opt.icon}
-                        style={{
-                          width: 16,
-                          height: 16,
-                          tintColor:
-                            postVisibility === opt.value ? "#194132" : "#9ca3af",
-                        }}
-                        resizeMode="contain"
-                      />
-                      <View className="flex-1 ml-3">
-                        <Text
-                          className={`text-sm font-medium ${postVisibility === opt.value ? "text-primary-800" : "text-gray-700"}`}
-                        >
-                          {opt.label}
-                        </Text>
-                        <Text className="text-xs text-gray-400 mt-0.5">
-                          {opt.desc}
-                        </Text>
-                      </View>
-                      {postVisibility === opt.value && (
-                        <Ionicons name="checkmark" size={16} color="#194132" />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+          {/* ════════════════════════════
+              SIMPLE POST
+              ════════════════════════════ */}
+          {!isRecipeMode && (
+            <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 }}>
+              <TextInput
+                placeholder="Share a food memory, tip, or moment..."
+                placeholderTextColor="#d1d5db"
+                value={postCaption}
+                onChangeText={setPostCaption}
+                multiline
+                textAlignVertical="top"
+                style={{ fontSize: 16, color: "#111827", lineHeight: 26, minHeight: 120 }}
+              />
             </View>
+          )}
 
-            <TextInput
-              placeholder={
-                isRecipeMode
-                  ? "What makes this dish special?"
-                  : "Share a food memory, tip, or moment..."
-              }
-              placeholderTextColor="#d1d5db"
-              value={postCaption}
-              onChangeText={setPostCaption}
-              multiline
-              textAlignVertical="top"
-              style={{
-                fontSize: 15,
-                color: "#111827",
-                lineHeight: 24,
-                minHeight: 96,
-                marginTop: 8,
-              }}
-            />
-          </View>
-
-          {/* ── Recipe-only sections ── */}
+          {/* ════════════════════════════
+              RECIPE MODE
+              ════════════════════════════ */}
           {isRecipeMode && (
             <>
-              {/* Live ingredient tag preview */}
-              {postIngredients.some((i) => i.name.trim()) && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 16 }}
-                >
-                  {postIngredients
-                    .filter((i) => i.name.trim())
-                    .map((i, index) => (
-                      <View
-                        key={index}
-                        className="bg-primary-50 px-3 py-1 rounded-full mr-2"
-                      >
-                        <Text className="text-xs font-medium text-primary-700">
-                          {i.name.trim()}
-                        </Text>
-                      </View>
-                    ))}
-                </ScrollView>
-              )}
+              {/* ── 1. General Info ── */}
+              <SectionHeader icon="information-circle-outline" title="General Info" />
 
-              <View className="h-px bg-gray-100" />
-
-              {/* Ingredients */}
-              <View className="px-6 pt-5 pb-2">
-                <View className="flex-row items-center justify-between mb-5">
-                  <Text className="text-base font-semibold text-gray-800">
-                    Ingredients
+              <View style={{ paddingHorizontal: 20 }}>
+                {/* Dish Title */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Dish Title
                   </Text>
-                  <TouchableOpacity
-                    onPress={addIngredient}
-                    activeOpacity={0.6}
-                    className="flex-row items-center"
-                  >
-                    <Ionicons name="add" size={18} color="#194132" />
-                    <Text className="text-sm text-primary-800 font-medium ml-0.5">
-                      Add
-                    </Text>
-                  </TouchableOpacity>
+                  <TextInput
+                    placeholder="Dish title"
+                    placeholderTextColor="#d1d5db"
+                    value={postTitle}
+                    onChangeText={setPostTitle}
+                    style={{ fontSize: 20, fontWeight: "600", color: "#111827", paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: postTitle ? "#194132" : "#e5e7eb" }}
+                  />
                 </View>
 
-                {postIngredients.map((ingredient, index) => (
-                  <View key={index}>
-                    {index > 0 && <View className="h-px bg-gray-100 my-2" />}
-                    <View className="flex-row items-center py-1">
-                      <View className="w-1.5 h-1.5 rounded-full bg-gray-300 mr-4 shrink-0" />
-                      <TextInput
-                        placeholder="Ingredient name"
-                        placeholderTextColor="#d1d5db"
-                        value={ingredient.name}
-                        onChangeText={(val) =>
-                          updateIngredient(index, "name", val)
-                        }
-                        style={{
-                          flex: 1,
-                          fontSize: 15,
-                          color: "#111827",
-                          paddingVertical: 8,
-                        }}
-                      />
-                      <TextInput
-                        placeholder="Amount"
-                        placeholderTextColor="#d1d5db"
-                        value={ingredient.amount}
-                        onChangeText={(val) =>
-                          updateIngredient(index, "amount", val)
-                        }
-                        style={{
-                          width: 84,
-                          fontSize: 14,
-                          color: "#6B7280",
-                          textAlign: "right",
-                          paddingVertical: 8,
-                          marginRight: 12,
-                        }}
-                      />
-                      <TouchableOpacity
-                        onPress={() => removeIngredient(index)}
-                        disabled={postIngredients.length === 1}
-                        activeOpacity={0.6}
-                      >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={20}
-                          color={
-                            postIngredients.length === 1 ? "#e5e7eb" : "#d1d5db"
-                          }
-                        />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ))}
+                {/* Short Story / Intro */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Short Story / Intro
+                  </Text>
+                  <TextInput
+                    placeholder="Write a caption..."
+                    placeholderTextColor="#d1d5db"
+                    value={postCaption}
+                    onChangeText={setPostCaption}
+                    multiline
+                    textAlignVertical="top"
+                    style={{ fontSize: 15, color: "#111827", lineHeight: 24, minHeight: 80, backgroundColor: "#fafafa", borderRadius: 12, padding: 12 }}
+                  />
+                </View>
+
+                {/* Cuisine */}
+                <View style={{ marginBottom: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Cuisine
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowCuisinePicker(true)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
+                  >
+                    <Text style={{ fontSize: 14, color: effectiveCuisine ? "#111827" : "#d1d5db" }}>
+                      {effectiveCuisine || "Select cuisine..."}
+                    </Text>
+                    {cuisine
+                      ? <TouchableOpacity onPress={() => { setCuisine(""); setCustomCuisine(""); }} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                          <Ionicons name="close-circle" size={16} color="#9ca3af" />
+                        </TouchableOpacity>
+                      : <Ionicons name="chevron-down" size={16} color="#9ca3af" />
+                    }
+                  </TouchableOpacity>
+                  {cuisine === "Other" && (
+                    <TextInput
+                      placeholder="Enter cuisine name..."
+                      placeholderTextColor="#d1d5db"
+                      value={customCuisine}
+                      onChangeText={setCustomCuisine}
+                      autoFocus
+                      style={{ fontSize: 14, color: "#111827", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#194132", paddingHorizontal: 14, paddingVertical: 12, marginTop: 8 }}
+                    />
+                  )}
+                </View>
+
               </View>
 
-              <View className="h-px bg-gray-100 mt-4" />
+              <Divider />
 
-              {/* Instructions */}
-              <View className="px-6 pt-5 pb-2">
-                <View className="flex-row items-center justify-between mb-5">
-                  <Text className="text-base font-semibold text-gray-800">
-                    Steps
-                  </Text>
-                  <TouchableOpacity
-                    onPress={addInstruction}
-                    activeOpacity={0.6}
-                    className="flex-row items-center"
-                  >
-                    <Ionicons name="add" size={18} color="#194132" />
-                    <Text className="text-sm text-primary-800 font-medium ml-0.5">
-                      Add step
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+              {/* ── 2. Ingredients ── */}
+              <SectionHeader icon="list-outline" title="Ingredients" onAdd={addIngredient} />
 
-                {postInstructions.map((step, index) => (
-                  <View key={index}>
-                    {index > 0 && <View className="h-px bg-gray-100 my-2" />}
-                    <View className="flex-row items-start py-1">
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#9ca3af",
-                          minWidth: 22,
-                          paddingTop: 10,
-                          marginRight: 14,
-                        }}
-                      >
-                        {index + 1}
-                      </Text>
+              <View style={{ paddingHorizontal: 20 }}>
+                {ingredients.map((ing, idx) => (
+                  <View key={idx}>
+                    {/* Main row: bullet · name · qty · unit · remove */}
+                    <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 10, gap: 8 }}>
+                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#194132", flexShrink: 0 }} />
                       <TextInput
-                        placeholder={
-                          index === 0
-                            ? "First, what do you do?"
-                            : `Step ${index + 1}...`
-                        }
+                        placeholder="Ingredient"
                         placeholderTextColor="#d1d5db"
-                        value={step}
-                        onChangeText={(val) => updateInstruction(index, val)}
-                        multiline
-                        textAlignVertical="top"
-                        style={{
-                          flex: 1,
-                          fontSize: 15,
-                          color: "#111827",
-                          lineHeight: 24,
-                          paddingVertical: 8,
-                          marginRight: 12,
-                        }}
+                        value={ing.name}
+                        onChangeText={(v) => updateIngredient(idx, "name", v)}
+                        style={{ flex: 1, fontSize: 15, color: "#111827", fontWeight: "500", paddingVertical: 8 }}
+                      />
+                      <TextInput
+                        placeholder="Qty"
+                        placeholderTextColor="#d1d5db"
+                        value={ing.amount}
+                        onChangeText={(v) => updateIngredient(idx, "amount", v)}
+                        keyboardType="decimal-pad"
+                        style={{ width: 48, fontSize: 14, color: "#111827", textAlign: "center", backgroundColor: "#f3f4f6", borderRadius: 8, paddingVertical: 8 }}
                       />
                       <TouchableOpacity
-                        onPress={() => removeInstruction(index)}
-                        disabled={postInstructions.length === 1}
-                        activeOpacity={0.6}
-                        style={{ paddingTop: 10 }}
+                        onPress={() => { setUnitPickerIndex(idx); setShowUnitPicker(true); }}
+                        activeOpacity={0.7}
+                        style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 8, gap: 2 }}
                       >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={20}
-                          color={
-                            postInstructions.length === 1 ? "#e5e7eb" : "#d1d5db"
-                          }
+                        <Text style={{ fontSize: 13, color: ing.unit ? "#111827" : "#9ca3af", minWidth: 28 }}>
+                          {ing.unit || "Unit"}
+                        </Text>
+                        <Ionicons name="chevron-down" size={11} color="#9ca3af" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => removeIngredient(idx)}
+                        disabled={ingredients.length === 1}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      >
+                        <Ionicons name="close" size={16} color={ingredients.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Substitutions (collapsible, multiple) */}
+                    {expandedSubs.has(idx) ? (
+                      <View style={{ paddingLeft: 14, paddingBottom: 8 }}>
+                        {ing.substitutions.map((sub, subIdx) => (
+                          <View key={subIdx} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                            <Ionicons name="swap-horizontal-outline" size={13} color="#9ca3af" />
+                            <TextInput
+                              placeholder="Substitute with..."
+                              placeholderTextColor="#d1d5db"
+                              value={sub}
+                              onChangeText={(v) => updateSubstitution(idx, subIdx, v)}
+                              style={{ flex: 1, fontSize: 13, color: "#6b7280", paddingVertical: 6 }}
+                            />
+                            <TouchableOpacity onPress={() => removeSubstitution(idx, subIdx)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                              <Ionicons name="close" size={14} color="#d1d5db" />
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 2 }}>
+                          <TouchableOpacity
+                            onPress={() => addSubstitution(idx)}
+                            activeOpacity={0.6}
+                            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+                          >
+                            <Ionicons name="add" size={13} color="#9ca3af" />
+                            <Text style={{ fontSize: 12, color: "#9ca3af" }}>add substitute</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => toggleSub(idx)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Text style={{ fontSize: 11, color: "#d1d5db" }}>done</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        onPress={() => {
+                          toggleSub(idx);
+                          if (ing.substitutions.length === 0) addSubstitution(idx);
+                        }}
+                        activeOpacity={0.6}
+                        style={{ paddingLeft: 14, paddingBottom: 8 }}
+                      >
+                        <Text style={{ fontSize: 12, color: "#c4c4c4" }}>
+                          {ing.substitutions.length > 0
+                            ? `${ing.substitutions.length} substitute${ing.substitutions.length > 1 ? "s" : ""}`
+                            : "+ substitute"}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {/* Separator */}
+                    {idx < ingredients.length - 1 && (
+                      <View style={{ height: 1, backgroundColor: "#f3f4f6" }} />
+                    )}
+                  </View>
+                ))}
+
+              </View>
+
+              <Divider />
+
+              {/* ── 3. Method & Prep ── */}
+              <SectionHeader icon="flame-outline" title="Method & Prep" onAdd={addStep} />
+
+              <View style={{ paddingHorizontal: 20 }}>
+                {/* Steps */}
+                {steps.map((step, idx) => (
+                  <View key={idx}>
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 10, gap: 12 }}>
+                      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: "#194132", alignItems: "center", justifyContent: "center", marginTop: 10, flexShrink: 0 }}>
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: "white" }}>{idx + 1}</Text>
+                      </View>
+                      <TextInput
+                        placeholder={`Step ${idx + 1}`}
+                        placeholderTextColor="#d1d5db"
+                        value={step}
+                        onChangeText={(v) => updateStep(idx, v)}
+                        multiline
+                        textAlignVertical="top"
+                        style={{ flex: 1, fontSize: 15, color: "#111827", lineHeight: 22, paddingVertical: 8 }}
+                      />
+                      <TouchableOpacity
+                        onPress={() => removeStep(idx)}
+                        disabled={steps.length === 1}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        style={{ marginTop: 10 }}
+                      >
+                        <Ionicons name="close" size={16} color={steps.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                      </TouchableOpacity>
+                    </View>
+                    {idx < steps.length - 1 && (
+                      <View style={{ height: 1, backgroundColor: "#f3f4f6", marginLeft: 34 }} />
+                    )}
+                  </View>
+                ))}
+
+                {/* Cooking Time + Servings */}
+                <View style={{ flexDirection: "row", gap: 12, marginBottom: 4 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                      Cooking Time
+                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", overflow: "hidden" }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const v = Math.max(0, (parseInt(cookingTime || "0", 10)) - 5);
+                          setCookingTime(v === 0 ? "" : String(v));
+                        }}
+                        activeOpacity={0.6}
+                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                      >
+                        <Ionicons name="remove" size={16} color="#6b7280" />
+                      </TouchableOpacity>
+                      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center" }}>
+                        <TextInput
+                          placeholder="—"
+                          placeholderTextColor="#d1d5db"
+                          value={cookingTime}
+                          onChangeText={(v) => setCookingTime(v.replace(/\D/g, ""))}
+                          keyboardType="number-pad"
+                          style={{ fontSize: 16, fontWeight: "600", color: "#111827", textAlign: "center", minWidth: 32 }}
                         />
+                        {cookingTime ? <Text style={{ fontSize: 12, color: "#9ca3af", marginLeft: 4 }}>min</Text> : null}
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const v = (parseInt(cookingTime || "0", 10)) + 5;
+                          setCookingTime(String(v));
+                        }}
+                        activeOpacity={0.6}
+                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                      >
+                        <Ionicons name="add" size={16} color="#194132" />
                       </TouchableOpacity>
                     </View>
                   </View>
-                ))}
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                      Servings
+                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", overflow: "hidden" }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const v = Math.max(1, (parseInt(servings || "1", 10)) - 1);
+                          setServings(String(v));
+                        }}
+                        activeOpacity={0.6}
+                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                      >
+                        <Ionicons name="remove" size={16} color="#6b7280" />
+                      </TouchableOpacity>
+                      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center" }}>
+                        <TextInput
+                          placeholder="—"
+                          placeholderTextColor="#d1d5db"
+                          value={servings}
+                          onChangeText={(v) => setServings(v.replace(/\D/g, ""))}
+                          keyboardType="number-pad"
+                          style={{ fontSize: 16, fontWeight: "600", color: "#111827", textAlign: "center", minWidth: 32 }}
+                        />
+                        {servings ? <Text style={{ fontSize: 12, color: "#9ca3af", marginLeft: 4 }}>pax</Text> : null}
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const v = (parseInt(servings || "0", 10)) + 1;
+                          setServings(String(v));
+                        }}
+                        activeOpacity={0.6}
+                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                      >
+                        <Ionicons name="add" size={16} color="#194132" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <Divider />
+
+              {/* ── 4. Classifications ── */}
+              <SectionHeader icon="grid-outline" title="Classifications" subtitle="Helps others discover your recipe" />
+
+              <View style={{ paddingHorizontal: 20 }}>
+                {/* Meal Type */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Meal Type
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowMealTypePicker(true)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
+                  >
+                    <Text style={{ fontSize: 14, color: mealTypes.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
+                      {mealTypes.length > 0 ? mealTypes.join(", ") : "Select meal type(s)..."}
+                    </Text>
+                    <Ionicons name="chevron-down" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                  {mealTypes.length > 0 && (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
+                      {mealTypes.map((m) => (
+                        <View key={m} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#dbeafe", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#1d4ed8" }}>{m}</Text>
+                          <TouchableOpacity onPress={() => toggleMulti(mealTypes, setMealTypes, m)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Ionicons name="close" size={12} color="#1d4ed8" style={{ marginLeft: 5 }} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+
+                {/* Course */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Course
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowCoursePicker(true)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
+                  >
+                    <Text style={{ fontSize: 14, color: courses.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
+                      {courses.length > 0 ? courses.join(", ") : "Select course(s)..."}
+                    </Text>
+                    <Ionicons name="chevron-down" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                  {courses.length > 0 && (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
+                      {courses.map((c) => (
+                        <View key={c} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#ede9fe", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#6d28d9" }}>{c}</Text>
+                          <TouchableOpacity onPress={() => toggleMulti(courses, setCourses, c)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Ionicons name="close" size={12} color="#6d28d9" style={{ marginLeft: 5 }} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+
+                {/* Food Category */}
+                <View style={{ marginBottom: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Food Category
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowFoodCategoryPicker(true)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
+                  >
+                    <Text style={{ fontSize: 14, color: foodCategories.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
+                      {foodCategories.length > 0 ? foodCategories.join(", ") : "Select food category(s)..."}
+                    </Text>
+                    <Ionicons name="chevron-down" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                  {foodCategories.length > 0 && (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
+                      {foodCategories.map((c) => (
+                        <View key={c} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#ffedd5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#c2410c" }}>{c}</Text>
+                          <TouchableOpacity onPress={() => toggleMulti(foodCategories, setFoodCategories, c)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Ionicons name="close" size={12} color="#c2410c" style={{ marginLeft: 5 }} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              </View>
+
+              <Divider />
+
+              {/* ── 5. Smart Tags ── */}
+              <SectionHeader icon="sparkles-outline" title="Smart Tags" subtitle="AI-powered discoverability" />
+
+              <View style={{ paddingHorizontal: 20 }}>
+                {/* Allergens */}
+                <View style={{ marginBottom: 16 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Allergens
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowAllergenPicker(true)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
+                  >
+                    <Text style={{ fontSize: 14, color: allergens.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
+                      {allergens.length > 0 ? allergens.join(", ") : "Select allergens..."}
+                    </Text>
+                    <Ionicons name="chevron-down" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                  {allergens.length > 0 && (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
+                      {allergens.map((a) => (
+                        <View key={a} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fee2e2", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#b91c1c" }}>{a}</Text>
+                          <TouchableOpacity onPress={() => toggleMulti(allergens, setAllergens, a)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Ionicons name="close" size={12} color="#b91c1c" style={{ marginLeft: 5 }} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
+
+                {/* Dietary Tags */}
+                <View style={{ marginBottom: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
+                    Dietary Tags
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowDietaryPicker(true)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
+                  >
+                    <Text style={{ fontSize: 14, color: dietaryTags.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
+                      {dietaryTags.length > 0 ? dietaryTags.join(", ") : "Select dietary tags..."}
+                    </Text>
+                    <Ionicons name="chevron-down" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                  {dietaryTags.length > 0 && (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
+                      {dietaryTags.map((d) => (
+                        <View key={d} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#dcfce7", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#15803d" }}>{d}</Text>
+                          <TouchableOpacity onPress={() => toggleMulti(dietaryTags, setDietaryTags, d)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                            <Ionicons name="close" size={12} color="#15803d" style={{ marginLeft: 5 }} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
               </View>
             </>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* ── Cuisine Picker Modal ── */}
+      <Modal visible={showCuisinePicker} transparent animationType="slide" onRequestClose={() => setShowCuisinePicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowCuisinePicker(false)}>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 12 }}>Select Cuisine</Text>
+            <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+              {options.cuisines.map((item, idx) => {
+                const selected = cuisine === item;
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    onPress={() => { setCuisine(selected ? "" : item); if (item !== "Other") setCustomCuisine(""); setShowCuisinePicker(false); }}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
+                  >
+                    <Text style={{ fontSize: 15, color: selected ? "#194132" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                    {selected && <Ionicons name="checkmark" size={18} color="#194132" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Meal Type Picker Modal ── */}
+      <Modal visible={showMealTypePicker} transparent animationType="slide" onRequestClose={() => setShowMealTypePicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowMealTypePicker(false)}>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Meal Type</Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+              {options.mealTypes.map((item, idx) => {
+                const selected = mealTypes.includes(item);
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    onPress={() => toggleMulti(mealTypes, setMealTypes, item)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
+                  >
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#0ea5e9" : "#d1d5db", backgroundColor: selected ? "#0ea5e9" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                      {selected && <Ionicons name="checkmark" size={13} color="white" />}
+                    </View>
+                    <Text style={{ fontSize: 15, color: selected ? "#0c4a6e" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity onPress={() => setShowMealTypePicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Course Picker Modal ── */}
+      <Modal visible={showCoursePicker} transparent animationType="slide" onRequestClose={() => setShowCoursePicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowCoursePicker(false)}>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Course</Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+              {options.courses.map((item, idx) => {
+                const selected = courses.includes(item);
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    onPress={() => toggleMulti(courses, setCourses, item)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
+                  >
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#8b5cf6" : "#d1d5db", backgroundColor: selected ? "#8b5cf6" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                      {selected && <Ionicons name="checkmark" size={13} color="white" />}
+                    </View>
+                    <Text style={{ fontSize: 15, color: selected ? "#4c1d95" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity onPress={() => setShowCoursePicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Food Category Picker Modal ── */}
+      <Modal visible={showFoodCategoryPicker} transparent animationType="slide" onRequestClose={() => setShowFoodCategoryPicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowFoodCategoryPicker(false)}>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Food Category</Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
+            <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+              {options.foodCategories.map((item, idx) => {
+                const selected = foodCategories.includes(item);
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    onPress={() => toggleMulti(foodCategories, setFoodCategories, item)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
+                  >
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#f97316" : "#d1d5db", backgroundColor: selected ? "#f97316" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                      {selected && <Ionicons name="checkmark" size={13} color="white" />}
+                    </View>
+                    <Text style={{ fontSize: 15, color: selected ? "#7c2d12" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity onPress={() => setShowFoodCategoryPicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Allergen Picker Modal ── */}
+      <Modal visible={showAllergenPicker} transparent animationType="slide" onRequestClose={() => setShowAllergenPicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowAllergenPicker(false)}>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Allergens</Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
+            <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+              {options.allergens.map((item, idx) => {
+                const selected = allergens.includes(item);
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    onPress={() => toggleMulti(allergens, setAllergens, item)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
+                  >
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#ef4444" : "#d1d5db", backgroundColor: selected ? "#ef4444" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                      {selected && <Ionicons name="checkmark" size={13} color="white" />}
+                    </View>
+                    <Text style={{ fontSize: 15, color: selected ? "#7f1d1d" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity onPress={() => setShowAllergenPicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Dietary Tags Picker Modal ── */}
+      <Modal visible={showDietaryPicker} transparent animationType="slide" onRequestClose={() => setShowDietaryPicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowDietaryPicker(false)}>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Dietary Tags</Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
+            <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+              {options.dietaryTags.map((item, idx) => {
+                const selected = dietaryTags.includes(item);
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    onPress={() => toggleMulti(dietaryTags, setDietaryTags, item)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
+                  >
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#16a34a" : "#d1d5db", backgroundColor: selected ? "#16a34a" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                      {selected && <Ionicons name="checkmark" size={13} color="white" />}
+                    </View>
+                    <Text style={{ fontSize: 15, color: selected ? "#14532d" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity onPress={() => setShowDietaryPicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Unit Picker Modal ── */}
+      <Modal
+        visible={showUnitPicker}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowUnitPicker(false)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          activeOpacity={1}
+          onPress={() => setShowUnitPicker(false)}
+        >
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 12 }}>Select Unit</Text>
+            <FlatList
+              data={options.units}
+              keyExtractor={(item) => item}
+              numColumns={4}
+              contentContainerStyle={{ paddingHorizontal: 16 }}
+              renderItem={({ item }) => {
+                const isSelected = unitPickerIndex !== null && ingredients[unitPickerIndex]?.unit === item;
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (unitPickerIndex !== null) updateIngredient(unitPickerIndex, "unit", item);
+                      setShowUnitPicker(false);
+                    }}
+                    style={{
+                      flex: 1, margin: 5, paddingVertical: 10,
+                      backgroundColor: isSelected ? "#194132" : "#f3f4f6",
+                      borderRadius: 10, alignItems: "center",
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={{ fontSize: 14, fontWeight: "600", color: isSelected ? "white" : "#374151" }}>{item}</Text>
+                  </TouchableOpacity>
+                );
+              }}
+            />
+            {/* Clear button */}
+            <TouchableOpacity
+              onPress={() => {
+                if (unitPickerIndex !== null) updateIngredient(unitPickerIndex, "unit", "");
+                setShowUnitPicker(false);
+              }}
+              style={{ marginHorizontal: 20, marginTop: 12, paddingVertical: 12, borderRadius: 14, backgroundColor: "#f9fafb", alignItems: "center" }}
+              activeOpacity={0.7}
+            >
+              <Text style={{ fontSize: 14, fontWeight: "600", color: "#9ca3af" }}>Clear Unit</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 };

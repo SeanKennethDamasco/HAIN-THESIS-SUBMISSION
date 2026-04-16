@@ -15,6 +15,9 @@ import CustomTabBar from "../components/CustomTabBar";
 import FeedScreen from "../screens/Home/FeedScreen";
 import NotificationsScreen from "../screens/Home/NotificationsScreen";
 import CreatePostScreen from "../screens/Home/CreatePostScreen";
+import PostFeedScreen from "../screens/Home/PostFeedScreen";
+import OfficialRecipeDetailScreen from "../screens/Home/OfficialRecipeDetailScreen";
+import RecipeDetailScreen from "../screens/Home/RecipeDetailScreen";
 import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 // import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
 // import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
@@ -46,6 +49,9 @@ const FeedStackNavigator = () => (
     <FeedStack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="PostFeed" component={PostFeedScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="OfficialRecipeDetail" component={OfficialRecipeDetailScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
   </FeedStack.Navigator>
 );
 

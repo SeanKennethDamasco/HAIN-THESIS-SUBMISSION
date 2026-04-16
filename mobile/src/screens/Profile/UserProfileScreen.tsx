@@ -169,69 +169,69 @@ const UserProfileScreen = () => {
     const isRecipePost          = hasIngredients || hasInstructions;
 
     const UserHeader = (
-      <View className="flex-row items-center px-4 pt-5 pb-3">
-        <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
+      <View className="flex-row items-center px-5 pt-5 pb-4">
+        <View className="w-12 h-12 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
           {item.user.avatar ? (
             <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
           ) : (
-            <Ionicons name="person" size={20} color="#9ca3af" />
+            <Ionicons name="person" size={24} color="#9ca3af" />
           )}
         </View>
         <View className="flex-1 ml-3 justify-center">
-          <Text className="text-sm font-semibold text-primary-800">{item.user.name}</Text>
-          <Text className="text-xs text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+          <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
+          <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
         </View>
       </View>
     );
 
     const Caption = !!item.description ? (
-      <View className="px-4 mt-2">
+      <View className="px-5 mt-3">
         <Text
-          className="text-sm text-gray-900 leading-[22px]"
+          className="text-base text-gray-900 leading-[26px]"
           numberOfLines={isCaptionExpanded ? undefined : 3}
         >
           {item.description}
         </Text>
         {!isCaptionExpanded && item.description.length > 120 && (
           <TouchableOpacity onPress={() => setExpandedCaptions(toggle(expandedCaptions, item.id))} activeOpacity={0.6}>
-            <Text className="text-xs font-semibold text-primary-700 mt-1">See more</Text>
+            <Text className="text-sm font-semibold text-primary-700 mt-1.5">See more</Text>
           </TouchableOpacity>
         )}
         {isCaptionExpanded && (
           <TouchableOpacity onPress={() => setExpandedCaptions(toggle(expandedCaptions, item.id))} activeOpacity={0.6}>
-            <Text className="text-xs font-semibold text-gray-400 mt-1">See less</Text>
+            <Text className="text-sm font-semibold text-gray-400 mt-1.5">See less</Text>
           </TouchableOpacity>
         )}
       </View>
     ) : null;
 
     const Media = item.image ? (
-      <View className="px-4 mt-3">
-        <Image source={{ uri: item.image }} style={{ width: "100%", height: 320, borderRadius: 20 }} resizeMode="cover" />
+      <View className="px-5 mt-4">
+        <Image source={{ uri: item.image }} style={{ width: "100%", height: 340, borderRadius: 20 }} resizeMode="cover" />
       </View>
     ) : item.video ? (
-      <View className="px-4 mt-3">
-        <View style={{ height: 320, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
+      <View className="px-5 mt-4">
+        <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
           <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
-            <Ionicons name="play" size={28} color="white" />
+            <Ionicons name="play" size={30} color="white" />
           </View>
-          <Text className="text-xs text-gray-400 mt-2">Video post</Text>
+          <Text className="text-sm text-gray-400 mt-2">Video post</Text>
         </View>
       </View>
     ) : null;
 
     const EngagementBar = (
-      <View className="flex-row items-center px-4 pt-3 pb-5">
-        <View className="flex-row items-center mr-6">
-          <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={22} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
-          <Text className={`text-sm ml-1.5 ${item.isLiked ? "text-red-400" : "text-gray-400"}`}>{formatCount(item.likesCount)}</Text>
+      <View className="flex-row items-center px-5 pt-4 pb-6">
+        <View className="flex-row items-center mr-7">
+          <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={24} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
+          <Text className={`text-base ml-2 ${item.isLiked ? "text-red-400" : "text-gray-400"}`}>{formatCount(item.likesCount)}</Text>
         </View>
-        <View className="flex-row items-center mr-6">
-          <Ionicons name="chatbubble-outline" size={20} color="#9ca3af" />
-          <Text className="text-sm text-gray-400 ml-1.5">{formatCount(item.commentsCount)}</Text>
+        <View className="flex-row items-center mr-7">
+          <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
+          <Text className="text-base text-gray-400 ml-2">{formatCount(item.commentsCount)}</Text>
         </View>
         <View className="flex-1" />
-        <Ionicons name={item.isBookmarked ? "bookmark" : "bookmark-outline"} size={22} color={item.isBookmarked ? "#194132" : "#9ca3af"} />
+        <Ionicons name={item.isBookmarked ? "bookmark" : "bookmark-outline"} size={24} color={item.isBookmarked ? "#194132" : "#9ca3af"} />
       </View>
     );
 
@@ -242,15 +242,15 @@ const UserProfileScreen = () => {
         {isRecipePost ? (
           <>
             {!!item.title && (
-              <View className="px-4 mt-1 mb-2">
-                <Text className="text-xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
+              <View className="px-5 mt-2 mb-2">
+                <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
               </View>
             )}
             {item.tags && item.tags.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 4 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
                 {item.tags.map((tag, i) => (
-                  <View key={i} className="bg-primary-50 px-3 py-1 rounded-full mr-2">
-                    <Text className="text-xs font-medium text-primary-700">{tag}</Text>
+                  <View key={i} className="bg-primary-50 px-4 py-1.5 rounded-full mr-2">
+                    <Text className="text-sm font-medium text-primary-700">{tag}</Text>
                   </View>
                 ))}
               </ScrollView>
@@ -258,27 +258,27 @@ const UserProfileScreen = () => {
             {Caption}
             {Media}
             {!isRecipeExpanded && (
-              <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center px-4 pt-3 pb-1">
-                <Ionicons name="restaurant-outline" size={13} color="#194132" />
-                <Text className="text-xs font-semibold text-primary-700 ml-1.5">View recipe</Text>
-                <Ionicons name="chevron-down" size={12} color="#194132" style={{ marginLeft: 3 }} />
+              <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center px-5 pt-4 pb-2">
+                <Ionicons name="restaurant-outline" size={15} color="#194132" />
+                <Text className="text-sm font-semibold text-primary-700 ml-1.5">View recipe</Text>
+                <Ionicons name="chevron-down" size={14} color="#194132" style={{ marginLeft: 3 }} />
               </TouchableOpacity>
             )}
             {isRecipeExpanded && (
-              <View className="px-5 pt-4">
+              <View className="px-5 pt-5">
                 {hasIngredients && (
                   <View>
-                    <TouchableOpacity className="flex-row items-center justify-between py-3 border-b border-gray-100" onPress={() => setExpandedIngredients(toggle(expandedIngredients, item.id))} activeOpacity={0.6}>
-                      <Text className="text-sm font-semibold text-gray-800">Ingredients <Text className="font-normal text-gray-400">({item.ingredients!.length})</Text></Text>
-                      <Ionicons name={isIngredientsExpanded ? "chevron-up" : "chevron-down"} size={14} color="#9ca3af" />
+                    <TouchableOpacity className="flex-row items-center justify-between py-4 border-b border-gray-100" onPress={() => setExpandedIngredients(toggle(expandedIngredients, item.id))} activeOpacity={0.6}>
+                      <Text className="text-base font-semibold text-gray-800">Ingredients <Text className="font-normal text-gray-400">({item.ingredients!.length})</Text></Text>
+                      <Ionicons name={isIngredientsExpanded ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
                     </TouchableOpacity>
                     {isIngredientsExpanded && item.ingredients!.map((ing, i) => {
                       const name   = typeof ing === "string" ? ing : ing.name;
                       const amount = typeof ing === "string" ? "" : ing.amount;
                       return (
-                        <View key={i} className="flex-row items-center py-3 border-b border-gray-100">
-                          <View className="w-1.5 h-1.5 rounded-full bg-gray-300 mr-4 shrink-0" />
-                          <Text className="text-sm text-gray-900 flex-1">{name}{amount ? <Text className="text-gray-600"> — {amount}</Text> : null}</Text>
+                        <View key={i} className="flex-row items-center py-3.5 border-b border-gray-100">
+                          <View className="w-2 h-2 rounded-full bg-gray-300 mr-4 shrink-0" />
+                          <Text className="text-base text-gray-900 flex-1">{name}{amount ? <Text className="text-gray-600"> — {amount}</Text> : null}</Text>
                         </View>
                       );
                     })}
@@ -286,21 +286,21 @@ const UserProfileScreen = () => {
                 )}
                 {hasInstructions && (
                   <View className="mt-1">
-                    <TouchableOpacity className="flex-row items-center justify-between py-3 border-b border-gray-100" onPress={() => setExpandedInstructions(toggle(expandedInstructions, item.id))} activeOpacity={0.6}>
-                      <Text className="text-sm font-semibold text-gray-800">Steps</Text>
-                      <Ionicons name={isInstructionsExpanded ? "chevron-up" : "chevron-down"} size={14} color="#9ca3af" />
+                    <TouchableOpacity className="flex-row items-center justify-between py-4 border-b border-gray-100" onPress={() => setExpandedInstructions(toggle(expandedInstructions, item.id))} activeOpacity={0.6}>
+                      <Text className="text-base font-semibold text-gray-800">Steps</Text>
+                      <Ionicons name={isInstructionsExpanded ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
                     </TouchableOpacity>
                     {isInstructionsExpanded && item.instructions!.map((step, i) => (
-                      <View key={i} className="flex-row items-start py-3 border-b border-gray-100">
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: "#194132", minWidth: 28, marginRight: 12, marginTop: 2 }}>{String(i + 1).padStart(2, "0")}</Text>
-                        <Text className="text-sm text-gray-900 flex-1 leading-[22px]">{step}</Text>
+                      <View key={i} className="flex-row items-start py-3.5 border-b border-gray-100">
+                        <Text style={{ fontSize: 15, fontWeight: "700", color: "#194132", minWidth: 32, marginRight: 12, marginTop: 2 }}>{String(i + 1).padStart(2, "0")}</Text>
+                        <Text className="text-base text-gray-900 flex-1 leading-[26px]">{step}</Text>
                       </View>
                     ))}
                   </View>
                 )}
-                <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center py-3">
-                  <Ionicons name="chevron-up" size={13} color="#9ca3af" />
-                  <Text className="text-xs text-gray-400 ml-1.5">Hide recipe</Text>
+                <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center py-4">
+                  <Ionicons name="chevron-up" size={15} color="#9ca3af" />
+                  <Text className="text-sm text-gray-400 ml-1.5">Hide recipe</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -313,7 +313,7 @@ const UserProfileScreen = () => {
         )}
 
         {EngagementBar}
-        <View className="h-3 bg-gray-50" />
+        <View className="h-4 bg-gray-50" />
       </View>
     );
   };
