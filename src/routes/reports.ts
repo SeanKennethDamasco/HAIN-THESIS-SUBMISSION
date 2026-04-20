@@ -433,6 +433,24 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
               'status', NULL,
               'created_at', ai_target.created_at
             )
+          END
+          ||
+          CASE
+            WHEN post_comment_target.id IS NULL THEN '{}'::jsonb
+            ELSE to_jsonb(post_comment_target) || jsonb_build_object(
+              'target_kind', 'post_comment',
+              'id', post_comment_target.id,
+              'created_at', post_comment_target.created_at
+            )
+          END
+          ||
+          CASE
+            WHEN recipe_comment_target.comment_id IS NULL THEN '{}'::jsonb
+            ELSE to_jsonb(recipe_comment_target) || jsonb_build_object(
+              'target_kind', 'recipe_comment',
+              'id', recipe_comment_target.comment_id,
+              'created_at', recipe_comment_target.created_at
+            )
           END AS target,
           json_build_object(
             'user_id', reporter.user_id,
@@ -458,6 +476,14 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
           ON r.report_type = 'recipe'
           AND r.target_subtype = 'ai_suggestion'
           AND ai_target.suggestion_id = r.target_id
+        LEFT JOIN post_comments post_comment_target
+          ON r.report_type = 'comment'
+          AND r.target_subtype = 'post_comment'
+          AND post_comment_target.id = r.target_id
+        LEFT JOIN comments recipe_comment_target
+          ON r.report_type = 'comment'
+          AND r.target_subtype = 'recipe_comment'
+          AND recipe_comment_target.comment_id = r.target_id
         ${whereClause}
         ORDER BY r.created_at DESC
         LIMIT 200
@@ -546,14 +572,11 @@ const getTargetSummary = async (report: any) => {
   }
 
   if (reportType === "comment" && targetSubtype === "post_comment") {
-    const columns = await getTableColumns("post_comments");
     const result = await pool.query(
       `
-        SELECT json_build_object(
+        SELECT to_jsonb(c) || jsonb_build_object(
+          'target_kind', 'post_comment',
           'id', c.id,
-          ${optionalTextColumn(columns, "c", "comment_text", "comment_text")},
-          ${optionalTextColumn(columns, "c", "content", "content")},
-          ${optionalTextColumn(columns, "c", "status", "status")},
           'created_at', c.created_at
         ) AS target
         FROM post_comments c
@@ -566,14 +589,11 @@ const getTargetSummary = async (report: any) => {
   }
 
   if (reportType === "comment" && targetSubtype === "recipe_comment") {
-    const columns = await getTableColumns("comments");
     const result = await pool.query(
       `
-        SELECT json_build_object(
-          'comment_id', c.comment_id,
-          ${optionalTextColumn(columns, "c", "comment_text", "comment_text")},
-          ${optionalTextColumn(columns, "c", "content", "content")},
-          ${optionalTextColumn(columns, "c", "status", "status")},
+        SELECT to_jsonb(c) || jsonb_build_object(
+          'target_kind', 'recipe_comment',
+          'id', c.comment_id,
           'created_at', c.created_at
         ) AS target
         FROM comments c
