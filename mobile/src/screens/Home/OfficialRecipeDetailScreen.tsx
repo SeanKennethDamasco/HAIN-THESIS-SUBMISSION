@@ -157,7 +157,6 @@ const OfficialRecipeDetailScreen = () => {
               left: 0,
               right: 0,
               height: 80,
-              background: "linear-gradient(transparent, rgba(0,0,0,0.4))",
               backgroundColor: "rgba(0,0,0,0.1)",
             }}
           />
