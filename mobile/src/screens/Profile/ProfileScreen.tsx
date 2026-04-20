@@ -1181,7 +1181,7 @@ const ProfileScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Unfollow</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {activeDropdown?.user.name}'s posts
+                      Stop seeing {activeDropdown?.user.name}&apos;s posts
                     </Text>
                   </View>
                 </TouchableOpacity>
