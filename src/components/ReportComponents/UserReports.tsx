@@ -1,4 +1,13 @@
 import { useState } from "react";
+import {
+  ReportActionButton,
+  ReportBadge,
+  ReportPagination,
+  ReportTableShell,
+  reportCellClass,
+  reportHeaderCellClass,
+  reportRowClass,
+} from "./ReportTableUI";
 
 interface UserReport {
   id: number;
@@ -66,162 +75,62 @@ const UserReports = () => {
   );
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      <div
-        className="overflow-x-auto w-full"
-        style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
-      >
-        <style>{`.hide-scroll::-webkit-scrollbar { display: none; }`}</style>
-        <table
-          className="hide-scroll w-full text-left border-collapse" // Ginamit ang w-full dito
-          style={{ minWidth: "900px" }} // Maintain min-width para sa horizontal scroll sa mobile
-        >
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
-              {/* Dito natin aayusin: 
-          - Walang fixed % width para mag-expand sila 
-          - Pwede tayong maglagay ng padding (px-6) para lumuwag
-      */}
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider">
-                Reported By
-              </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider">
-                Reported User
-              </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-center">
-                Reason
-              </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider">
-                Timestamp
-              </th>
-              {/* Itong Actions, gawin nating right-aligned para dumikit sa dulo ng container */}
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-right">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {paginated.map((report) => (
-              <tr
-                key={report.id}
-                className="hover:bg-slate-50/50 transition-colors"
-              >
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <p className="text-sm font-semibold text-slate-700">
-                    {report.reportedBy}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Context: {report.context}
-                  </p>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={report.reportedUser.avatar}
-                      className="w-8 h-8 rounded-full"
-                      alt=""
-                    />
-                    <span className="text-sm font-semibold text-slate-700">
-                      {report.reportedUser.name}
-                    </span>
-                  </div>
-                </td>
-                <td className="px-6 py-4 text-center">
-                  <span
-                    style={reasonStyles[report.reason]}
-                    className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase"
-                  >
-                    {report.reason}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-sm text-slate-500 whitespace-nowrap">
-                  {report.timestamp}
-                </td>
-                <td className="px-6 py-4">
-                  <div className="flex gap-2 justify-end">
-                    {" "}
-                    {/* justify-end para sumagad sa kanan */}
-                    <button
-                      style={{ backgroundColor: "#f59e0b" }}
-                      className="px-3 py-1.5 text-white text-xs font-bold rounded-md"
-                    >
-                      Warn
-                    </button>
-                    <button
-                      style={{ backgroundColor: "#D97706" }}
-                      className="px-3 py-1.5 text-white text-xs font-bold rounded-md"
-                    >
-                      Restrict Profile
-                    </button>
-                    <button
-                      style={{ backgroundColor: "#E14B38" }}
-                      className="px-3 py-1.5 text-white text-xs font-bold rounded-md"
-                    >
-                      Ban
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination Footer */}
-      <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500 font-medium">
-          Showing {paginated.length} of {mockData.length} pending reports
-        </p>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">
-              chevron_left
-            </span>
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              onClick={() => setCurrentPage(page)}
-              style={{
-                backgroundColor: currentPage === page ? "#1B4332" : "",
-                color: currentPage === page ? "white" : "#475569",
-                borderRadius: "0.375rem",
-              }}
-              className="w-8 h-8 flex items-center justify-center text-xs font-medium transition-colors"
-              onMouseEnter={(e) => {
-                if (currentPage !== page) {
-                  e.currentTarget.style.backgroundColor = "#d1fae5";
-                  e.currentTarget.style.color = "#1B4332";
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (currentPage !== page) {
-                  e.currentTarget.style.backgroundColor = "";
-                  e.currentTarget.style.color = "#475569";
-                }
-              }}
-            >
-              {page}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">
-              chevron_right
-            </span>
-          </button>
-        </div>
-      </div>
-    </div>
+    <ReportTableShell
+      footer={
+        <ReportPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          visibleCount={paginated.length}
+          totalCount={mockData.length}
+          onPageChange={setCurrentPage}
+        />
+      }
+    >
+      <thead>
+        <tr className="bg-slate-50 border-b border-slate-200">
+          <th className={`${reportHeaderCellClass} w-[22%]`}>Reported By</th>
+          <th className={`${reportHeaderCellClass} w-[25%]`}>Reported User</th>
+          <th className={`${reportHeaderCellClass} w-[18%]`}>Reason</th>
+          <th className={`${reportHeaderCellClass} w-[15%]`}>Timestamp</th>
+          <th className={`${reportHeaderCellClass} w-[20%] text-right`}>Actions</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {paginated.map((report) => (
+          <tr key={report.id} className={reportRowClass}>
+            <td className={`${reportCellClass} whitespace-nowrap`}>
+              <p className="text-sm font-semibold text-slate-700">{report.reportedBy}</p>
+              <p className="text-xs text-slate-500">Context: {report.context}</p>
+            </td>
+            <td className={`${reportCellClass} whitespace-nowrap`}>
+              <div className="flex items-center gap-3">
+                <img
+                  src={report.reportedUser.avatar}
+                  className="w-8 h-8 rounded-full border border-slate-200 object-cover flex-shrink-0"
+                  alt={report.reportedUser.name}
+                />
+                <span className="text-sm font-semibold text-slate-700">
+                  {report.reportedUser.name}
+                </span>
+              </div>
+            </td>
+            <td className={reportCellClass}>
+              <ReportBadge style={reasonStyles[report.reason]}>{report.reason}</ReportBadge>
+            </td>
+            <td className={`${reportCellClass} text-sm text-slate-500 whitespace-nowrap`}>
+              {report.timestamp}
+            </td>
+            <td className={reportCellClass}>
+              <div className="flex gap-2 justify-end">
+                <ReportActionButton variant="warn">Warn</ReportActionButton>
+                <ReportActionButton variant="remove">Restrict Profile</ReportActionButton>
+                <ReportActionButton variant="danger">Ban</ReportActionButton>
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </ReportTableShell>
   );
 };
 

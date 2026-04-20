@@ -1,5 +1,14 @@
 import { useState } from "react";
 import CommentReportModal from "./CommentReportModal";
+import {
+  ReportActionButton,
+  ReportBadge,
+  ReportPagination,
+  ReportTableShell,
+  reportCellClass,
+  reportHeaderCellClass,
+  reportRowClass,
+} from "./ReportTableUI";
 
 export interface CommentReportType {
   id: number;
@@ -21,10 +30,10 @@ export interface CommentReportType {
 }
 
 const reasonStyles: Record<CommentReportType["reason"], React.CSSProperties> = {
-  Harassment:    { backgroundColor: "#fee2e2", color: "#b91c1c" },
-  Spam:          { backgroundColor: "#ffedd5", color: "#c2410c" },
+  Harassment: { backgroundColor: "#fee2e2", color: "#b91c1c" },
+  Spam: { backgroundColor: "#ffedd5", color: "#c2410c" },
   Inappropriate: { backgroundColor: "#f1f5f9", color: "#475569" },
-  Copyright:     { backgroundColor: "#eff6ff", color: "#1d4ed8" },
+  Copyright: { backgroundColor: "#eff6ff", color: "#1d4ed8" },
 };
 
 const sampleReports: CommentReportType[] = [
@@ -38,12 +47,14 @@ const sampleReports: CommentReportType[] = [
     avatar: "https://i.pravatar.cc/150?img=11",
     commentedIn: "Rabiya Mateo's Post",
     commentPreview: '"This recipe is absolute trash..."',
-    fullComment: "This recipe is absolute trash and only an idiot would use pre-cooked chicken. Get a life and learn to cook properly instead of posting this garbage.",
+    fullComment:
+      "This recipe is absolute trash and only an idiot would use pre-cooked chicken. Get a life and learn to cook properly instead of posting this garbage.",
     reason: "Harassment",
     reportedBy: "Sarah Jenkins",
     reportedAt: "4 hours ago",
     timestamp: "Oct 24, 2023\n10:30 AM",
-    reportDescription: "This user is using offensive slang in a public recipe thread. It makes the community feel unwelcoming for new cooks.",
+    reportDescription:
+      "This user is using offensive slang in a public recipe thread. It makes the community feel unwelcoming for new cooks.",
     status: "Reviewing",
   },
   {
@@ -56,12 +67,14 @@ const sampleReports: CommentReportType[] = [
     avatar: "https://i.pravatar.cc/150?img=5",
     commentedIn: "Adobo Masterclass",
     commentPreview: '"CHECK OUT THIS LINK FOR FREE..."',
-    fullComment: "CHECK OUT THIS LINK FOR FREE recipes and cooking tips! Visit www.fakesite.com now! Limited time only!",
+    fullComment:
+      "CHECK OUT THIS LINK FOR FREE recipes and cooking tips! Visit www.fakesite.com now! Limited time only!",
     reason: "Spam",
     reportedBy: "Carlo Reyes",
     reportedAt: "2 hours ago",
     timestamp: "Oct 24, 2023\n09:15 AM",
-    reportDescription: "This user keeps posting spam links in the comment section of multiple recipes.",
+    reportDescription:
+      "This user keeps posting spam links in the comment section of multiple recipes.",
     status: "Pending",
   },
   {
@@ -74,12 +87,14 @@ const sampleReports: CommentReportType[] = [
     avatar: "https://i.pravatar.cc/150?img=9",
     commentedIn: "Sinigang Secrets",
     commentPreview: '"I don\'t like the way you talk about loc..."',
-    fullComment: "I don't like the way you talk about local cuisine. It's disgusting and you should be ashamed.",
+    fullComment:
+      "I don't like the way you talk about local cuisine. It's disgusting and you should be ashamed.",
     reason: "Inappropriate",
     reportedBy: "Ana Lim",
     reportedAt: "Yesterday",
     timestamp: "Oct 23, 2023\n04:45 PM",
-    reportDescription: "The comment contains inappropriate language directed at the recipe author.",
+    reportDescription:
+      "The comment contains inappropriate language directed at the recipe author.",
     status: "Pending",
   },
   {
@@ -92,12 +107,14 @@ const sampleReports: CommentReportType[] = [
     avatar: "https://i.pravatar.cc/150?img=15",
     commentedIn: "BBQ Night Extravaganza",
     commentPreview: '"This is a stolen photo from my..."',
-    fullComment: "This is a stolen photo from my personal blog. I own the rights to this image and demand it be removed immediately.",
+    fullComment:
+      "This is a stolen photo from my personal blog. I own the rights to this image and demand it be removed immediately.",
     reason: "Copyright",
     reportedBy: "Carlos Garcia",
     reportedAt: "Yesterday",
     timestamp: "Oct 23, 2023\n02:10 PM",
-    reportDescription: "The user claims this post contains copyrighted material taken from their personal blog without permission.",
+    reportDescription:
+      "The user claims this post contains copyrighted material taken from their personal blog without permission.",
     status: "Pending",
   },
   {
@@ -133,7 +150,8 @@ const sampleReports: CommentReportType[] = [
     reportedBy: "Ana Lim",
     reportedAt: "Yesterday",
     timestamp: "Oct 23, 2023\n04:45 PM",
-    reportDescription: "The comment contains inappropriate language directed at the recipe author.",
+    reportDescription:
+      "The comment contains inappropriate language directed at the recipe author.",
     status: "Pending",
   },
   {
@@ -166,7 +184,7 @@ const CommentReports = () => {
   const totalPages = Math.ceil(reports.length / ITEMS_PER_PAGE);
   const paginated = reports.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
+    currentPage * ITEMS_PER_PAGE,
   );
 
   const handleIgnore = (id: number) => {
@@ -176,7 +194,7 @@ const CommentReports = () => {
 
   const handleKeepOnline = (id: number) => {
     setReports((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: "Pending" as const } : r))
+      prev.map((r) => (r.id === id ? { ...r, status: "Pending" as const } : r)),
     );
     setSelectedReport(null);
   };
@@ -192,174 +210,110 @@ const CommentReports = () => {
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mt-6">
+    <>
+      <ReportTableShell
+        footer={
+          <ReportPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            visibleCount={paginated.length}
+            totalCount={reports.length}
+            onPageChange={setCurrentPage}
+          />
+        }
+      >
+        <thead>
+          <tr className="bg-slate-50 border-b border-slate-200">
+            <th className={`${reportHeaderCellClass} w-[25%]`}>Author</th>
+            <th className={`${reportHeaderCellClass} w-[30%]`}>Reported Comment</th>
+            <th className={`${reportHeaderCellClass} w-[15%]`}>Reason</th>
+            <th className={`${reportHeaderCellClass} w-[15%]`}>Timestamp</th>
+            <th className={`${reportHeaderCellClass} w-[15%] text-right`}>Actions</th>
+          </tr>
+        </thead>
 
-      <div className="overflow-x-auto w-full">
-        <table
-          className="text-left border-collapse table-auto"
-          style={{ minWidth: "900px" }}
-        >
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-[180px]">
-                Author
-              </th>
-              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-[200px]">
-                Reported Comment
-              </th>
-              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">
-                Reason
-              </th>
-              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">
-                Timestamp
-              </th>
-              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">
-                Action Buttons
-              </th>
+        <tbody className="divide-y divide-slate-100">
+          {paginated.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="px-6 py-16 text-center text-gray-400 text-sm">
+                No pending reports.
+              </td>
             </tr>
-          </thead>
+          ) : (
+            paginated.map((report) => (
+              <tr
+                key={report.id}
+                onClick={() => setSelectedReport(report)}
+                className={`${reportRowClass} cursor-pointer`}
+              >
+                <td className={reportCellClass}>
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={report.avatar}
+                      alt={report.author}
+                      className="w-8 h-8 rounded-full object-cover border border-slate-200 flex-shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-700 truncate">
+                        {report.author}
+                      </p>
+                      <p className="text-xs text-slate-400 truncate">
+                        Commented in {report.commentedIn}
+                      </p>
+                    </div>
+                  </div>
+                </td>
 
-          <tbody className="divide-y divide-slate-100">
-            {paginated.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-6 py-16 text-center text-gray-400 text-sm">
-                  No pending reports.
+                <td className={reportCellClass}>
+                  <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">
+                    {report.commentPreview}
+                  </p>
+                </td>
+
+                <td className={reportCellClass}>
+                  <ReportBadge style={reasonStyles[report.reason]}>{report.reason}</ReportBadge>
+                </td>
+
+                <td className={reportCellClass}>
+                  {report.timestamp.split("\n").map((line, i) => (
+                    <p
+                      key={line}
+                      className={
+                        i === 0
+                          ? "text-sm text-slate-500 whitespace-nowrap"
+                          : "text-xs text-slate-400 mt-0.5 whitespace-nowrap"
+                      }
+                    >
+                      {line}
+                    </p>
+                  ))}
+                </td>
+
+                <td className={reportCellClass} onClick={(e) => e.stopPropagation()}>
+                  <div className="flex justify-end gap-2">
+                    <ReportActionButton
+                      onClick={() => handleKeepOnline(report.id)}
+                      variant="warn"
+                    >
+                      Warn
+                    </ReportActionButton>
+                    <ReportActionButton
+                      onClick={() => handleDeleteAndFlag(report.id)}
+                      variant="remove"
+                    >
+                      Remove Content
+                    </ReportActionButton>
+                    <ReportActionButton onClick={() => handlePermBan(report.id)} variant="danger">
+                      Ban
+                    </ReportActionButton>
+                  </div>
                 </td>
               </tr>
-            ) : (
-              paginated.map((report) => (
-                <tr
-                  key={report.id}
-                  onClick={() => setSelectedReport(report)}
-                  className="hover:bg-[#EEF8F5] transition-colors cursor-pointer"
-                >
-                  {/* ✅ Author — smaller avatar, less padding */}
-                  <td className="px-6 py-3">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={report.avatar}
-                        alt={report.author}
-                        className="w-8 h-8 rounded-full object-cover border border-slate-200 flex-shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-700 truncate">
-                          {report.author}
-                        </p>
-                        <p className="text-xs text-slate-400 truncate">
-                          Commented in {report.commentedIn}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
+            ))
+          )}
+        </tbody>
+      </ReportTableShell>
 
-                  {/* Reported Comment */}
-                  <td className="px-6 py-3">
-                    <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">
-                      {report.commentPreview}
-                    </p>
-                  </td>
-
-                  {/* Reason */}
-                  <td className="px-6 py-3">
-                    <span
-                      style={reasonStyles[report.reason]}
-                      className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase"
-                    >
-                      {report.reason}
-                    </span>
-                  </td>
-
-                  {/* Timestamp */}
-                  <td className="px-6 py-3">
-                    {report.timestamp.split("\n").map((line, i) => (
-                      <p
-                        key={i}
-                        className={
-                          i === 0
-                            ? "text-sm text-slate-500"
-                            : "text-xs text-slate-400 mt-0.5"
-                        }
-                      >
-                        {line}
-                      </p>
-                    ))}
-                  </td>
-
-                  {/* ✅ 3 Action buttons */}
-                  <td
-                    className="px-4 py-3"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex justify-end gap-2">
-                      <button
-                        onClick={() => handleKeepOnline(report.id)}
-                        style={{ backgroundColor: "#f59e0b" }}
-                        className="px-3 py-1.5 text-white text-xs font-bold rounded shadow-sm whitespace-nowrap hover:opacity-90 transition-opacity"
-                      >
-                        Warn
-                      </button>
-                      <button
-                        onClick={() => handleDeleteAndFlag(report.id)}
-                        style={{ backgroundColor: "#D97706" }}
-                        className="px-3 py-1.5 text-white text-xs font-bold rounded shadow-sm whitespace-nowrap hover:opacity-90 transition-opacity"
-                      >
-                        Remove Content
-                      </button>
-                      <button
-                        onClick={() => handlePermBan(report.id)}
-                        style={{ backgroundColor: "#E14B38" }}
-                        className="px-3 py-1.5 text-white text-xs font-bold rounded shadow-sm whitespace-nowrap hover:opacity-90 transition-opacity"
-                      >
-                        Ban
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* ✅ Pagination */}
-      <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500 font-medium">
-          Showing {paginated.length} of {reports.length} pending reports
-        </p>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">chevron_left</span>
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              onClick={() => setCurrentPage(page)}
-              className={`w-8 h-8 flex items-center justify-center rounded-md text-xs font-medium transition-colors ${
-                currentPage === page
-                  ? "bg-primary text-white font-bold"
-                  : "text-slate-600 hover:bg-[#EEF8F5] hover:text-primary"
-              }`}
-            >
-              {page}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">chevron_right</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Modal */}
       <CommentReportModal
         report={selectedReport}
         onClose={() => setSelectedReport(null)}
@@ -367,7 +321,7 @@ const CommentReports = () => {
         onKeepOnline={handleKeepOnline}
         onDeleteAndFlag={handleDeleteAndFlag}
       />
-    </div>
+    </>
   );
 };
 
