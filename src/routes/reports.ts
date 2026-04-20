@@ -79,6 +79,7 @@ const optionalTextColumn = (
 interface ResolvedTarget {
   targetId: string;
   ownerUserId: string | null;
+  targetSubtype?: TargetSubtype | null;
 }
 
 const resolveTarget = async (
@@ -105,7 +106,7 @@ const resolveTarget = async (
       : null;
   }
 
-  if (reportType === "comment" && targetSubtype === "post_comment") {
+  if (reportType === "comment" && targetSubtype !== "recipe_comment") {
     const result = await client.query(
       `
         SELECT id::text AS target_id, user_id::text AS owner_user_id
@@ -115,15 +116,18 @@ const resolveTarget = async (
       [targetId],
     );
 
-    return result.rows[0]
+    const resolved = result.rows[0]
       ? {
           targetId: result.rows[0].target_id,
           ownerUserId: result.rows[0].owner_user_id,
+          targetSubtype: "post_comment" as TargetSubtype,
         }
       : null;
+
+    if (resolved || targetSubtype === "post_comment") return resolved;
   }
 
-  if (reportType === "comment" && targetSubtype === "recipe_comment") {
+  if (reportType === "comment" && targetSubtype !== "post_comment") {
     const result = await client.query(
       `
         SELECT comment_id::text AS target_id, user_id::text AS owner_user_id
@@ -137,6 +141,7 @@ const resolveTarget = async (
       ? {
           targetId: result.rows[0].target_id,
           ownerUserId: result.rows[0].owner_user_id,
+          targetSubtype: "recipe_comment" as TargetSubtype,
         }
       : null;
   }
@@ -222,8 +227,8 @@ const validateCreateReportBody = (body: any) => {
     return { error: "reason_category is required" };
   }
 
-  if (reportType === "comment" && (!targetSubtype || !commentSubtypes.has(targetSubtype))) {
-    return { error: "target_subtype is required for comment reports" };
+  if (reportType === "comment" && targetSubtype && !commentSubtypes.has(targetSubtype)) {
+    return { error: "Invalid target_subtype for comment reports" };
   }
 
   if (reportType === "recipe" && (!targetSubtype || !recipeSubtypes.has(targetSubtype))) {
@@ -278,13 +283,18 @@ router.post("/", verifyToken, async (req: Request, res: Response) => {
       return res.status(400).json({ message: "You cannot report your own content" });
     }
 
+    const resolvedTargetSubtype = target.targetSubtype ?? validated.targetSubtype;
+
     const duplicate = await client.query(
       `
         SELECT report_id
         FROM reports
         WHERE reporter_user_id = $1
         AND report_type = $2
-        AND target_subtype IS NOT DISTINCT FROM $3
+        AND (
+          target_subtype IS NOT DISTINCT FROM $3
+          OR ($2 = 'comment' AND target_subtype IS NULL AND $3 IN ('post_comment', 'recipe_comment'))
+        )
         AND target_id = $4
         AND status IN ('pending', 'under_review')
         LIMIT 1
@@ -292,7 +302,7 @@ router.post("/", verifyToken, async (req: Request, res: Response) => {
       [
         reporterUserId,
         validated.reportType,
-        validated.targetSubtype,
+        resolvedTargetSubtype,
         validated.targetId,
       ],
     );
@@ -323,7 +333,7 @@ router.post("/", verifyToken, async (req: Request, res: Response) => {
       `,
       [
         validated.reportType,
-        validated.targetSubtype,
+        resolvedTargetSubtype,
         validated.targetId,
         target.ownerUserId,
         reporterUserId,
@@ -498,11 +508,14 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
           AND ai_target.suggestion_id = r.target_id
         LEFT JOIN post_comments post_comment_target
           ON r.report_type = 'comment'
-          AND r.target_subtype = 'post_comment'
+          AND (r.target_subtype = 'post_comment' OR r.target_subtype IS NULL)
           AND post_comment_target.id = r.target_id
         LEFT JOIN comments recipe_comment_target
           ON r.report_type = 'comment'
-          AND r.target_subtype = 'recipe_comment'
+          AND (
+            r.target_subtype = 'recipe_comment'
+            OR (r.target_subtype IS NULL AND post_comment_target.id IS NULL)
+          )
           AND recipe_comment_target.comment_id = r.target_id
         LEFT JOIN users user_target
           ON r.report_type = 'user'
@@ -603,7 +616,7 @@ const getTargetSummary = async (report: any) => {
     return result.rows[0]?.target || null;
   }
 
-  if (reportType === "comment" && targetSubtype === "post_comment") {
+  if (reportType === "comment" && targetSubtype !== "recipe_comment") {
     const result = await pool.query(
       `
         SELECT to_jsonb(c) || jsonb_build_object(
@@ -617,10 +630,11 @@ const getTargetSummary = async (report: any) => {
       [targetId],
     );
 
-    return result.rows[0]?.target || null;
+    const target = result.rows[0]?.target || null;
+    if (target || targetSubtype === "post_comment") return target;
   }
 
-  if (reportType === "comment" && targetSubtype === "recipe_comment") {
+  if (reportType === "comment" && targetSubtype !== "post_comment") {
     const result = await pool.query(
       `
         SELECT to_jsonb(c) || jsonb_build_object(
