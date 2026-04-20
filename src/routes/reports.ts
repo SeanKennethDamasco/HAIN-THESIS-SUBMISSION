@@ -397,8 +397,8 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
         SELECT
           r.*,
           CASE
-            WHEN post_target.id IS NULL THEN NULL
-            ELSE json_build_object(
+            WHEN post_target.id IS NULL THEN '{}'::jsonb
+            ELSE jsonb_build_object(
               'id', post_target.id,
               'title', post_target.title,
               'description', post_target.description,
@@ -406,6 +406,32 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
               'post_type', post_target.post_type,
               'status', post_target.status,
               'created_at', post_target.created_at
+            )
+          END
+          ||
+          CASE
+            WHEN recipe_target.recipe_id IS NULL THEN '{}'::jsonb
+            ELSE jsonb_build_object(
+              'id', recipe_target.recipe_id,
+              'title', recipe_target.title,
+              'description', NULL,
+              'image_url', recipe_target.food_image,
+              'target_kind', 'recipe_master',
+              'status', recipe_target.status,
+              'created_at', recipe_target.created_at
+            )
+          END
+          ||
+          CASE
+            WHEN ai_target.suggestion_id IS NULL THEN '{}'::jsonb
+            ELSE jsonb_build_object(
+              'id', ai_target.suggestion_id,
+              'title', ai_target.recipe_title,
+              'description', ai_target.recipe_description,
+              'image_url', NULL,
+              'target_kind', 'ai_suggestion',
+              'status', NULL,
+              'created_at', ai_target.created_at
             )
           END AS target,
           json_build_object(
@@ -424,6 +450,14 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
         LEFT JOIN users reporter ON reporter.user_id = r.reporter_user_id
         LEFT JOIN users owner ON owner.user_id = r.target_owner_user_id
         LEFT JOIN posts post_target ON r.report_type = 'post' AND post_target.id = r.target_id
+        LEFT JOIN recipes recipe_target
+          ON r.report_type = 'recipe'
+          AND r.target_subtype = 'recipe_master'
+          AND recipe_target.recipe_id = r.target_id
+        LEFT JOIN ai_suggestions ai_target
+          ON r.report_type = 'recipe'
+          AND r.target_subtype = 'ai_suggestion'
+          AND ai_target.suggestion_id = r.target_id
         ${whereClause}
         ORDER BY r.created_at DESC
         LIMIT 200
@@ -552,14 +586,33 @@ const getTargetSummary = async (report: any) => {
   }
 
   if (reportType === "recipe" && targetSubtype === "recipe_master") {
-    const columns = await getTableColumns("recipes");
     const result = await pool.query(
       `
-        SELECT json_build_object(
+        SELECT jsonb_build_object(
           'recipe_id', r.recipe_id,
-          ${optionalTextColumn(columns, "r", "title", "title")},
-          ${optionalTextColumn(columns, "r", "name", "name")},
-          ${optionalTextColumn(columns, "r", "status", "status")},
+          'target_kind', 'recipe_master',
+          'title', r.title,
+          'cuisine', r.cuisine,
+          'region', r.region,
+          'ingredients', r.ingredients,
+          'instructions', r.instructions,
+          'cooking_time', r.cooking_time,
+          'servings', r.servings,
+          'allergens', r.allergens,
+          'dietary_tags', r.dietary_tags,
+          'meal_type', r.meal_type,
+          'substitution', r.substitution,
+          'food_image', r.food_image,
+          'recipe_no', r.recipe_no,
+          'ner', r.ner,
+          'food_category', r.food_category,
+          'course_type', r.course_type,
+          'user_post_id', r.user_post_id,
+          'source', r.source,
+          'reviewed_at', r.reviewed_at,
+          'rejection_reason', r.rejection_reason,
+          'status', r.status,
+          'substitutions', r.substitutions,
           'created_at', r.created_at
         ) AS target
         FROM recipes r
@@ -572,14 +625,31 @@ const getTargetSummary = async (report: any) => {
   }
 
   if (reportType === "recipe" && targetSubtype === "ai_suggestion") {
-    const columns = await getTableColumns("ai_suggestions");
     const result = await pool.query(
       `
-        SELECT json_build_object(
+        SELECT jsonb_build_object(
           'suggestion_id', a.suggestion_id,
-          ${optionalTextColumn(columns, "a", "title", "title")},
-          ${optionalTextColumn(columns, "a", "name", "name")},
-          ${optionalTextColumn(columns, "a", "status", "status")},
+          'target_kind', 'ai_suggestion',
+          'request_id', a.request_id,
+          'user_id', a.user_id,
+          'recipe_title', a.recipe_title,
+          'recipe_description', a.recipe_description,
+          'ingredients_list', a.ingredients_list,
+          'missing_ingredients', a.missing_ingredients,
+          'available_ingredients', a.available_ingredients,
+          'cooking_instructions', a.cooking_instructions,
+          'prep_time_minutes', a.prep_time_minutes,
+          'cook_time_minutes', a.cook_time_minutes,
+          'servings', a.servings,
+          'nutritional_estimate', a.nutritional_estimate,
+          'cuisine_type', a.cuisine_type,
+          'difficulty_level', a.difficulty_level,
+          'estimated_cost_php', a.estimated_cost_php,
+          'confidence_score', a.confidence_score,
+          'user_accepted', a.user_accepted,
+          'user_cooked', a.user_cooked,
+          'user_rating', a.user_rating,
+          'display_order', a.display_order,
           'created_at', a.created_at
         ) AS target
         FROM ai_suggestions a
