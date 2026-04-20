@@ -157,6 +157,7 @@ const formatSubstitutions = (
           const substitute =
             record.substitute ||
             record.substitution ||
+            record.substitutions ||
             record.replacement ||
             record.swap ||
             record.alternative ||

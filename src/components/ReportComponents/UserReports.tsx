@@ -1,227 +1,323 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../../context/AuthContext";
+import UserReportDetailView, {
+  formatUserDateTime,
+  getUserDisplayName,
+  getUserInitials,
+  getUserReasonStyle,
+  userResolutionLabels,
+  type UserReport,
+  type UserReportDetailResponse,
+  type UserResolution,
+} from "./UserReportDetailView";
+import {
+  ReportActionButton,
+  ReportBadge,
+  ReportPagination,
+  ReportTableShell,
+  reportCellClass,
+  reportHeaderCellClass,
+  reportRowClass,
+} from "./ReportTableUI";
+import {
+  ReportRefreshNotice,
+  useReportRefreshNotice,
+} from "./ReportRefreshNotice";
 
-interface UserReport {
-  id: number;
-  reportedBy: string;
-  context: string;
-  reportedUser: {
-    name: string;
-    avatar: string;
-  };
-  reason: "Copyright" | "Spamming" | "Trolling" | "Inappropriate Content";
-  timestamp: string;
-}
-
-const reasonStyles: Record<UserReport["reason"], React.CSSProperties> = {
-  Copyright: { backgroundColor: "#f1f5f9", color: "#475569" },
-  Spamming: { backgroundColor: "#ffedd5", color: "#c2410c" },
-  Trolling: { backgroundColor: "#f3f4f6", color: "#4b5563" },
-  "Inappropriate Content": { backgroundColor: "#f3e8ff", color: "#7e22ce" },
-};
-
-const mockData: UserReport[] = [
-  {
-    id: 1,
-    reportedBy: "Alex Rivera",
-    context: "DM Harassment",
-    reportedUser: {
-      name: "Marcus Thorne",
-      avatar: "https://i.pravatar.cc/150?u=1",
-    },
-    reason: "Copyright",
-    timestamp: "Oct 24, 10:20",
-  },
-  {
-    id: 2,
-    reportedBy: "Jordan Smith",
-    context: "Post Comments",
-    reportedUser: {
-      name: "Elena Vance",
-      avatar: "https://i.pravatar.cc/150?u=2",
-    },
-    reason: "Spamming",
-    timestamp: "Oct 24, 09:45",
-  },
-  {
-    id: 3,
-    reportedBy: "Taylor Reed",
-    context: "Community Chat",
-    reportedUser: {
-      name: "Liam Karter",
-      avatar: "https://i.pravatar.cc/150?u=3",
-    },
-    reason: "Trolling",
-    timestamp: "Oct 23, 16:15",
-  },
-];
-
-const ITEMS_PER_PAGE = 3;
+const ITEMS_PER_PAGE = 7;
 
 const UserReports = () => {
+  const { token } = useAuth();
+  const [reports, setReports] = useState<UserReport[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = Math.ceil(mockData.length / ITEMS_PER_PAGE);
-  const paginated = mockData.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE,
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
+  const [selectedReport, setSelectedReport] = useState<UserReport | null>(null);
+  const [detail, setDetail] = useState<UserReportDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+
+  const fetchReports = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+      const params = new URLSearchParams({
+        report_type: "user",
+        status: "pending",
+      });
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports?${params}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch user reports");
+
+      const data: { reports?: UserReport[] } = await response.json();
+      setReports(Array.isArray(data.reports) ? data.reports : []);
+    } catch (err) {
+      console.error("User reports fetch failed:", err);
+      setError("Unable to load user reports.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [reports.length]);
+
+  const reportRefresh = useReportRefreshNotice<UserReport>({
+    token,
+    reportType: "user",
+    reports,
+    enabled: !loading && !error && !selectedReport,
+    onApplyReports: setReports,
+  });
+
+  const openDetail = async (report: UserReport) => {
+    if (!token) return;
+
+    setSelectedReport(report);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+    setDetailLoading(true);
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch user report details");
+
+      const data: UserReportDetailResponse = await response.json();
+      setDetail(data);
+    } catch (err) {
+      console.error("User report detail fetch failed:", err);
+      setDetailError("Unable to load this user report.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    if (submittingReportId) return;
+    setSelectedReport(null);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+  };
+
+  const handleResolve = async (report: UserReport, resolution: UserResolution) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            resolution,
+            resolution_notes: `${userResolutionLabels[resolution]} from admin user reports detail view.`,
+          }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to resolve user report");
+
+      setReports((prev) =>
+        prev.filter((item) => item.report_id !== report.report_id),
+      );
+      closeDetail();
+    } catch (err) {
+      console.error("User report action failed:", err);
+      setActionError("Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  if (selectedReport) {
+    return (
+      <UserReportDetailView
+        detail={detail}
+        error={detailError}
+        isLoading={detailLoading}
+        isSubmitting={Boolean(submittingReportId)}
+        actionError={actionError}
+        onBack={closeDetail}
+        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+      />
+    );
+  }
+
+  const totalPages = Math.max(1, Math.ceil(reports.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginated = reports.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE,
   );
 
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      <div
-        className="overflow-x-auto w-full"
-        style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
-      >
-        <style>{`.hide-scroll::-webkit-scrollbar { display: none; }`}</style>
-        <table
-          className="hide-scroll w-full text-left border-collapse" // Ginamit ang w-full dito
-          style={{ minWidth: "900px" }} // Maintain min-width para sa horizontal scroll sa mobile
+  if (loading) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 py-20 text-center text-sm font-medium text-slate-500">
+        Loading user reports...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 py-20 text-center">
+        <p className="text-sm font-semibold text-slate-700">{error}</p>
+        <button
+          type="button"
+          onClick={fetchReports}
+          className="mt-3 rounded-md bg-primary px-4 py-2 text-xs font-bold text-white"
         >
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
-              {/* Dito natin aayusin: 
-          - Walang fixed % width para mag-expand sila 
-          - Pwede tayong maglagay ng padding (px-6) para lumuwag
-      */}
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider">
-                Reported By
-              </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider">
-                Reported User
-              </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-center">
-                Reason
-              </th>
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider">
-                Timestamp
-              </th>
-              {/* Itong Actions, gawin nating right-aligned para dumikit sa dulo ng container */}
-              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-right">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {paginated.map((report) => (
-              <tr
-                key={report.id}
-                className="hover:bg-slate-50/50 transition-colors"
-              >
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <p className="text-sm font-semibold text-slate-700">
-                    {report.reportedBy}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Context: {report.context}
-                  </p>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={report.reportedUser.avatar}
-                      className="w-8 h-8 rounded-full"
-                      alt=""
-                    />
-                    <span className="text-sm font-semibold text-slate-700">
-                      {report.reportedUser.name}
-                    </span>
-                  </div>
-                </td>
-                <td className="px-6 py-4 text-center">
-                  <span
-                    style={reasonStyles[report.reason]}
-                    className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase"
-                  >
-                    {report.reason}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-sm text-slate-500 whitespace-nowrap">
-                  {report.timestamp}
-                </td>
-                <td className="px-6 py-4">
-                  <div className="flex gap-2 justify-end">
-                    {" "}
-                    {/* justify-end para sumagad sa kanan */}
-                    <button
-                      style={{ backgroundColor: "#f59e0b" }}
-                      className="px-3 py-1.5 text-white text-xs font-bold rounded-md"
-                    >
-                      Warn
-                    </button>
-                    <button
-                      style={{ backgroundColor: "#D97706" }}
-                      className="px-3 py-1.5 text-white text-xs font-bold rounded-md"
-                    >
-                      Restrict Profile
-                    </button>
-                    <button
-                      style={{ backgroundColor: "#E14B38" }}
-                      className="px-3 py-1.5 text-white text-xs font-bold rounded-md"
-                    >
-                      Ban
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          Retry
+        </button>
       </div>
+    );
+  }
 
-      {/* Pagination Footer */}
-      <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500 font-medium">
-          Showing {paginated.length} of {mockData.length} pending reports
-        </p>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">
-              chevron_left
-            </span>
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              onClick={() => setCurrentPage(page)}
-              style={{
-                backgroundColor: currentPage === page ? "#1B4332" : "",
-                color: currentPage === page ? "white" : "#475569",
-                borderRadius: "0.375rem",
-              }}
-              className="w-8 h-8 flex items-center justify-center text-xs font-medium transition-colors"
-              onMouseEnter={(e) => {
-                if (currentPage !== page) {
-                  e.currentTarget.style.backgroundColor = "#d1fae5";
-                  e.currentTarget.style.color = "#1B4332";
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (currentPage !== page) {
-                  e.currentTarget.style.backgroundColor = "";
-                  e.currentTarget.style.color = "#475569";
-                }
-              }}
-            >
-              {page}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">
-              chevron_right
-            </span>
-          </button>
+  return (
+    <>
+      {actionError && (
+        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          {actionError}
         </div>
-      </div>
-    </div>
+      )}
+
+      {reportRefresh.hasNewReports && (
+        <ReportRefreshNotice
+          count={reportRefresh.newReportCount}
+          isChecking={reportRefresh.isChecking}
+          onRefresh={reportRefresh.refreshNow}
+        />
+      )}
+
+      <ReportTableShell
+        footer={
+          <ReportPagination
+            currentPage={safePage}
+            totalPages={totalPages}
+            visibleCount={paginated.length}
+            totalCount={reports.length}
+            onPageChange={setCurrentPage}
+          />
+        }
+      >
+        <thead>
+          <tr className="bg-slate-50 border-b border-slate-200">
+            <th className={`${reportHeaderCellClass} w-[24%]`}>Reported By</th>
+            <th className={`${reportHeaderCellClass} w-[30%]`}>Reported User</th>
+            <th className={`${reportHeaderCellClass} w-[16%]`}>Reason</th>
+            <th className={`${reportHeaderCellClass} w-[20%]`}>Timestamp</th>
+            <th className={`${reportHeaderCellClass} w-[10%] text-right`}>Actions</th>
+          </tr>
+        </thead>
+
+        <tbody className="divide-y divide-slate-100">
+          {paginated.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="px-6 py-16 text-center text-gray-400 text-sm">
+                No pending user reports.
+              </td>
+            </tr>
+          ) : (
+            paginated.map((report) => {
+              const reporterName = getUserDisplayName(report.reporter);
+              const targetName = getUserDisplayName(report.target || report.target_owner);
+              const isSubmitting = submittingReportId === report.report_id;
+
+              return (
+                <tr key={report.report_id} className={reportRowClass}>
+                  <td className={reportCellClass}>
+                    <div className="flex items-center gap-3">
+                      {report.reporter?.profile_image_url ? (
+                        <img
+                          src={report.reporter.profile_image_url}
+                          alt={reporterName}
+                          className="w-8 h-8 rounded-full object-cover border border-slate-200 flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-500">
+                          {getUserInitials(reporterName)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-700 truncate">
+                          {reporterName}
+                        </p>
+                        <p className="text-xs text-slate-400 truncate">
+                          {report.reporter?.email || "No email listed"}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-700 truncate">
+                        {targetName}
+                      </p>
+                      <p className="text-xs text-slate-400 truncate">
+                        {report.target?.email || report.target_owner?.email || "No email listed"}
+                      </p>
+                    </div>
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <ReportBadge style={getUserReasonStyle(report.reason_category)}>
+                      {report.reason_category}
+                    </ReportBadge>
+                  </td>
+
+                  <td className={`${reportCellClass} text-sm text-slate-500 whitespace-nowrap`}>
+                    {formatUserDateTime(report.created_at)}
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <div className="flex justify-end">
+                      <ReportActionButton
+                        disabled={isSubmitting}
+                        onClick={() => openDetail(report)}
+                        variant="neutral"
+                      >
+                        View
+                      </ReportActionButton>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </ReportTableShell>
+    </>
   );
 };
 

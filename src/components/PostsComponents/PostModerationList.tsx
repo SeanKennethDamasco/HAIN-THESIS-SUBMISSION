@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import ContentModerationActionModal from "./ContentModerationActionModal";
@@ -12,6 +12,18 @@ interface PostModerationListProps {
 }
 
 const ITEMS_PER_PAGE = 10;
+const MODERATION_REFRESH_INTERVAL_MS = 5000;
+
+interface PendingPostsResponse {
+  posts?: Post[];
+  counts?: Partial<Record<PostType, number>>;
+}
+
+interface PendingPostsVersionResponse {
+  signature: string;
+  standard?: number;
+  recipe?: number;
+}
 
 export default function PostModerationList({
   activeType,
@@ -34,16 +46,16 @@ export default function PostModerationList({
     action: "approve",
     post: null,
   });
+  const queueSignatureRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    const fetchPosts = async () => {
-      if (!token) {
-        setLoading(false);
-        return;
-      }
+  const fetchPosts = useCallback(
+    async (options: { silent?: boolean } = {}) => {
+      if (!token) return;
 
       try {
-        setLoading(true);
+        if (!options.silent) {
+          setLoading(true);
+        }
         setError("");
         const params = new URLSearchParams({
           type: activeType,
@@ -58,23 +70,88 @@ export default function PostModerationList({
 
         if (!response.ok) throw new Error("Failed to fetch");
 
-        const data = await response.json();
+        const data: PendingPostsResponse | Post[] = await response.json();
         const fetchedPosts = Array.isArray(data) ? data : data.posts || [];
         setPosts(fetchedPosts);
-        onCountsChange({
-          standard: data.counts?.standard || 0,
-          recipe: data.counts?.recipe || 0,
-        });
+        if (!Array.isArray(data)) {
+          onCountsChange({
+            standard: data.counts?.standard || 0,
+            recipe: data.counts?.recipe || 0,
+          });
+        }
       } catch (error) {
         console.error("Fetch error:", error);
-        setError("Unable to load moderation queue.");
+        if (!options.silent) {
+          setError("Unable to load moderation queue.");
+        }
       } finally {
-        setLoading(false);
+        if (!options.silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [activeType, search, token, onCountsChange],
+  );
+
+  useEffect(() => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    queueSignatureRef.current = null;
+    fetchPosts();
+  }, [fetchPosts, token]);
+
+  useEffect(() => {
+    if (!token) return;
+
+    let isMounted = true;
+
+    const checkPendingQueueVersion = async () => {
+      try {
+        const response = await fetch(
+          `${import.meta.env.VITE_API_URL}/api/posts/pending/version`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        );
+
+        if (!response.ok) throw new Error("Failed to check queue version");
+
+        const data: PendingPostsVersionResponse = await response.json();
+        if (!isMounted) return;
+
+        onCountsChange((prev) => ({
+          standard: data.standard ?? prev.standard,
+          recipe: data.recipe ?? prev.recipe,
+        }));
+
+        if (queueSignatureRef.current === null) {
+          queueSignatureRef.current = data.signature;
+          return;
+        }
+
+        if (data.signature !== queueSignatureRef.current) {
+          queueSignatureRef.current = data.signature;
+          await fetchPosts({ silent: true });
+        }
+      } catch (error) {
+        console.error("Queue version check failed:", error);
       }
     };
 
-    fetchPosts();
-  }, [activeType, search, token, onCountsChange]);
+    checkPendingQueueVersion();
+    const intervalId = window.setInterval(
+      checkPendingQueueVersion,
+      MODERATION_REFRESH_INTERVAL_MS,
+    );
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [fetchPosts, token, onCountsChange]);
 
   useEffect(() => {
     setCurrentPage(1);
