@@ -451,6 +451,26 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
               'id', recipe_comment_target.comment_id,
               'created_at', recipe_comment_target.created_at
             )
+          END
+          ||
+          CASE
+            WHEN user_target.user_id IS NULL THEN '{}'::jsonb
+            ELSE jsonb_build_object(
+              'id', user_target.user_id,
+              'user_id', user_target.user_id,
+              'display_name', COALESCE(user_target.display_name, user_target.username, user_target.email),
+              'username', user_target.username,
+              'first_name', user_target.first_name,
+              'last_name', user_target.last_name,
+              'email', user_target.email,
+              'profile_image_url', user_target.profile_image_url,
+              'subscription_tier', COALESCE(user_target.subscription_tier, 'free'),
+              'status', user_target.status,
+              'is_active', user_target.is_active,
+              'created_at', user_target.created_at,
+              'last_login_at', user_target.last_login_at,
+              'deleted_at', user_target.deleted_at
+            )
           END AS target,
           json_build_object(
             'user_id', reporter.user_id,
@@ -484,6 +504,9 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
           ON r.report_type = 'comment'
           AND r.target_subtype = 'recipe_comment'
           AND recipe_comment_target.comment_id = r.target_id
+        LEFT JOIN users user_target
+          ON r.report_type = 'user'
+          AND user_target.user_id = r.target_id
         ${whereClause}
         ORDER BY r.created_at DESC
         LIMIT 200
@@ -556,11 +579,20 @@ const getTargetSummary = async (report: any) => {
     const result = await pool.query(
       `
         SELECT json_build_object(
+          'id', u.user_id,
           'user_id', u.user_id,
           'display_name', COALESCE(u.display_name, u.username, u.email),
+          'username', u.username,
+          'first_name', u.first_name,
+          'last_name', u.last_name,
           'email', u.email,
+          'subscription_tier', COALESCE(u.subscription_tier, 'free'),
           'status', u.status,
-          'profile_image_url', u.profile_image_url
+          'is_active', u.is_active,
+          'profile_image_url', u.profile_image_url,
+          'created_at', u.created_at,
+          'last_login_at', u.last_login_at,
+          'deleted_at', u.deleted_at
         ) AS target
         FROM users u
         WHERE u.user_id = $1
