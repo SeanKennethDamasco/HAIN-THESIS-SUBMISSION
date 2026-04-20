@@ -188,22 +188,27 @@ export default function HelpSupportScreen() {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center px-4 pt-1 pb-3">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">
-          <Ionicons name="chevron-back" size={26} color="#194132" />
+      <View
+        className="flex-row items-center px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-lg font-bold text-gray-800 ml-2">Help Center</Text>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+          Help Center
+        </Text>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: 40, paddingTop: 16 }}
       >
         {/* Greeting */}
         <View className="px-5 mb-6">
-          <Text className="text-3xl font-bold text-[#194132] leading-tight">
-            Hello, how can I{"\n"}help you?
+          <Text className="font-bold text-[#194132] leading-tight" style={{ fontSize: 21.5 }}>
+            Hello, how can I help you?
           </Text>
         </View>
 
@@ -211,7 +216,7 @@ export default function HelpSupportScreen() {
         <View className="mx-5 mb-5 flex-row items-center bg-white rounded-2xl border border-gray-200 px-4 h-12 shadow-sm">
           <Ionicons name="search-outline" size={18} color="#9ca3af" />
           <TextInput
-            className="flex-1 text-sm text-gray-700 ml-2"
+            className="flex-1 text-base text-gray-700 ml-2"
             placeholder="Search most asked questions..."
             placeholderTextColor="#9ca3af"
             value={search}
@@ -245,7 +250,7 @@ export default function HelpSupportScreen() {
                 }`}
               >
                 <Text
-                  className={`text-sm font-medium ${
+                  className={`text-base font-medium ${
                     active ? "text-white" : "text-gray-600"
                   }`}
                 >
@@ -261,7 +266,7 @@ export default function HelpSupportScreen() {
           {filtered.length === 0 ? (
             <View className="py-10 items-center">
               <Ionicons name="search-outline" size={36} color="#d1d5db" />
-              <Text className="text-gray-400 mt-3 text-sm">No results found</Text>
+              <Text className="text-gray-400 mt-3 text-base">No results found</Text>
             </View>
           ) : (
             filtered.map((faq, index) => {
@@ -277,7 +282,7 @@ export default function HelpSupportScreen() {
                     className="flex-row items-center justify-between px-4 py-4"
                     activeOpacity={0.7}
                   >
-                    <Text className="flex-1 text-sm font-medium text-gray-800 pr-3">
+                    <Text className="flex-1 text-base font-medium text-gray-800 pr-3">
                       {faq.question}
                     </Text>
                     <Ionicons
@@ -288,7 +293,7 @@ export default function HelpSupportScreen() {
                   </TouchableOpacity>
                   {isOpen && (
                     <View className="px-4 pb-4">
-                      <Text className="text-sm text-gray-500 leading-5">
+                      <Text className="text-base text-gray-500 leading-6">
                         {faq.answer}
                       </Text>
                     </View>
@@ -316,7 +321,7 @@ export default function HelpSupportScreen() {
                 >
                   <View className="flex-row items-center gap-3">
                     <Ionicons name={item.icon} size={22} color="#6b7280" />
-                    <Text className="text-sm font-medium text-gray-800">
+                    <Text className="text-base font-medium text-gray-800">
                       {item.title}
                     </Text>
                   </View>
@@ -332,7 +337,7 @@ export default function HelpSupportScreen() {
                     className="px-4 pb-4 flex-row items-center gap-2"
                   >
                     <View className="w-2 h-2 rounded-full bg-[#194132]" />
-                    <Text className="text-sm text-[#194132] underline">
+                    <Text className="text-base text-[#194132] underline">
                       {item.detail}
                     </Text>
                   </TouchableOpacity>

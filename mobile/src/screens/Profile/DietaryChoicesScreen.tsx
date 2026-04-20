@@ -100,18 +100,32 @@ export default function DietaryChoicesScreen() {
     setSelected(user?.dietary_restrictions ?? []);
   }, [user]);
 
+  const MUTUALLY_EXCLUSIVE: Record<string, string[]> = {
+    vegan: ["vegetarian", "pescatarian"],
+    vegetarian: ["vegan", "pescatarian"],
+    pescatarian: ["vegan", "vegetarian"],
+  };
+
   const toggle = (key: string) => {
     setSelected((prev) => {
       if (key === "no-restrictions") {
-        // Toggle off if already selected, otherwise select exclusively
         return prev.includes("no-restrictions") ? [] : ["no-restrictions"];
       }
-      // Selecting any other option removes "no-restrictions"
-      const without = prev.filter((k) => k !== "no-restrictions");
-      return without.includes(key)
-        ? without.filter((k) => k !== key)
-        : [...without, key];
+      // Remove no-restrictions and any mutually exclusive keys
+      const exclusions = MUTUALLY_EXCLUSIVE[key] ?? [];
+      const cleaned = prev.filter((k) => k !== "no-restrictions" && !exclusions.includes(k));
+      return cleaned.includes(key)
+        ? cleaned.filter((k) => k !== key)
+        : [...cleaned, key];
     });
+  };
+
+  const isDisabled = (key: string) => {
+    if (key === "no-restrictions") return false;
+    if (selected.includes("no-restrictions")) return true;
+    return Object.entries(MUTUALLY_EXCLUSIVE).some(
+      ([owner, blocked]) => blocked.includes(key) && selected.includes(owner),
+    );
   };
 
  const hasChanged =
@@ -146,26 +160,25 @@ export default function DietaryChoicesScreen() {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 pt-1 pb-3">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">
-          <View className="w-9 h-9 rounded-full bg-white border border-gray-200 items-center justify-center shadow-sm">
-            <Ionicons name="chevron-back" size={20} color="#374151" />
-          </View>
+      <View
+        className="flex-row items-center px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-
-        {/* Pro badge */}
-        <View className="w-9 h-9 rounded-full bg-[#E8763A] items-center justify-center shadow-sm">
-          <Ionicons name="diamond-outline" size={18} color="white" />
-        </View>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+          Dietary Choices
+        </Text>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 24, paddingTop: 16 }}
       >
         {/* Title */}
         <View className="px-5 mt-4 mb-8">
-          <Text className="text-2xl font-bold text-[#194132] leading-tight">
+          <Text className="font-bold text-[#194132] leading-tight" style={{ fontSize: 21.5 }}>
             What type of diet suits your{"\n"}preferences?
           </Text>
         </View>
@@ -174,26 +187,25 @@ export default function DietaryChoicesScreen() {
         <View className="px-5 gap-4">
           {DIET_OPTIONS.map((option) => {
             const isSelected = selected.includes(option.key);
-            const noRestrictionsActive =
-              selected.includes("no-restrictions") && option.key !== "no-restrictions";
+            const disabled = isDisabled(option.key);
             return (
               <TouchableOpacity
                 key={option.key}
                 onPress={() => toggle(option.key)}
                 activeOpacity={0.75}
-                disabled={noRestrictionsActive}
+                disabled={disabled}
                 className={`bg-white rounded-2xl p-4 border shadow-sm ${
                   isSelected
                     ? "border-[#E8763A]"
                     : "border-gray-100"
-                } ${noRestrictionsActive ? "opacity-40" : ""}`}
+                } ${disabled ? "opacity-40" : ""}`}
               >
                 <View className="flex-row items-start justify-between">
                   <View className="flex-1 pr-3">
                     <Text className="text-base font-semibold text-gray-800 mb-1">
                       {option.label}
                     </Text>
-                    <Text className="text-sm text-gray-500 leading-5">
+                    <Text className="text-base text-gray-500 leading-6">
                       {option.description}
                     </Text>
                   </View>
@@ -210,7 +222,7 @@ export default function DietaryChoicesScreen() {
       </ScrollView>
 
       {/* Save button — fixed at bottom */}
-      <View className="absolute bottom-6 left-0 right-0 px-5 pb-8 pt-5 bg-gray-50">
+      <View className="px-5 pb-8 pt-4 bg-gray-50 border-t border-gray-100">
         <TouchableOpacity
           onPress={handleSave}
           disabled={isSaving || !hasChanged}

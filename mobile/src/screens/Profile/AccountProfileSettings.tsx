@@ -149,7 +149,7 @@ const AccountProfileSettings = () => {
               <Text className="text-lg font-bold text-gray-800 mb-1">
                 Try HAIN Pro
               </Text>
-              <Text className="text-sm text-gray-500 mb-3">
+              <Text className="text-base text-gray-500 mb-3">
                 No ads, unlimited posting,{"\n"}and meal suggestion
               </Text>
               <TouchableOpacity

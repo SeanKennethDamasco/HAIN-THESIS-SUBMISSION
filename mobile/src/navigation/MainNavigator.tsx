@@ -142,7 +142,7 @@ const ProfileStackNavigator = () => {
         options={{ headerShown: false }}
       />
       <ProfileStack.Screen
-        n="HainPlan"
+        name="HainPlan"
         component={HainPlanScreen}
         options={{ headerShown: false }}
       />

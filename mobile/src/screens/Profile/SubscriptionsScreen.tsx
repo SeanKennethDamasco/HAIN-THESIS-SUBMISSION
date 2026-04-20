@@ -102,29 +102,32 @@ function FreemiumScreen({ onBack }: { onBack: () => void }) {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-3">
-        <TouchableOpacity onPress={onBack} className="p-2 -ml-2">
-          <Ionicons name="chevron-back" size={26} color="#194132" />
+      <View
+        className="flex-row items-center justify-between px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={onBack}>
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-base font-extrabold tracking-widest text-[#194132]">
-          FREEMIUM
+        <Text className="font-bold text-[#194132]" style={{ fontSize: 21 }}>
+          Freemium
         </Text>
-        <View className="w-10" />
+        <View style={{ width: 26 }} />
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 48 }}
+        contentContainerStyle={{ paddingBottom: 48, paddingTop: 16 }}
       >
         {/* Icon + heading */}
         <View className="items-center px-6 mt-6 mb-8">
           <View className="w-20 h-20 rounded-full bg-[#EAF4EF] items-center justify-center mb-6">
-            <Image source={FryingPan} className="w-12 h-12" resizeMode="contain" />
+            <Image source={FryingPan} className="w-16 h-16" resizeMode="contain" />
           </View>
           <Text className="text-3xl font-extrabold text-gray-900 text-center leading-tight mb-3">
             Smart Cooking{"\n"}Starts Here
           </Text>
-          <Text className="text-sm text-gray-400 text-center leading-6">
+          <Text className="text-base text-gray-400 text-center leading-6">
             Start discovering recipes, planning{"\n"}meals, and building your pantry
           </Text>
         </View>
@@ -136,7 +139,7 @@ function FreemiumScreen({ onBack }: { onBack: () => void }) {
               <View className="w-9 h-9 rounded-full bg-[#EAF4EF] items-center justify-center mr-4 shrink-0">
                 <Ionicons name={feature.icon} size={18} color="#194132" />
               </View>
-              <Text className="flex-1 text-sm text-gray-700 leading-5">
+              <Text className="flex-1 text-base text-gray-700 leading-6">
                 {feature.text}
               </Text>
             </View>
@@ -162,33 +165,36 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-3">
-        <TouchableOpacity onPress={onBack} className="p-2 -ml-2">
-          <Ionicons name="chevron-back" size={26} color="#194132" />
+      <View
+        className="flex-row items-center justify-between px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={onBack}>
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-base font-extrabold tracking-widest text-[#194132]">
-          BASIC
+        <Text className="font-bold text-[#194132]" style={{ fontSize: 21 }}>
+          Basic
         </Text>
-        <View className="w-10" />
+        <View style={{ width: 26 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48, paddingTop: 16 }}>
         {/* Icon + heading */}
         <View className="items-center px-6 mt-6 mb-8">
-          <View className="w-20 h-20 rounded-full bg-[#EAF4EF] items-center justify-center mb-6">
-            <Ionicons name="trending-up-outline" size={40} color="#2E7D32" />
+          <View className="w-20 h-20 rounded-full bg-[#FFF4EE] items-center justify-center mb-6">
+            <Ionicons name="trending-up-outline" size={40} color="#E8763A" />
           </View>
           <Text className="text-3xl font-extrabold text-gray-900 text-center leading-tight mb-3">
             Level Up Your{"\n"}Cooking
           </Text>
-          <Text className="text-sm text-gray-400 text-center leading-6">
+          <Text className="text-base text-gray-400 text-center leading-6">
             Elevate your Filipino cooking journey{"\n"}with exclusive Basic features.
           </Text>
         </View>
 
         {/* Features */}
         <View className="px-5">
-          <Text className="text-xs font-bold text-[#2D7A4F] tracking-widest mb-5">
+          <Text className="text-sm font-bold text-[#2D7A4F] tracking-widest mb-5">
             EVERYTHING IN FREEMIUM, PLUS:
           </Text>
           <View className="gap-5">
@@ -197,7 +203,7 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
                 <View className="w-9 h-9 rounded-full bg-[#EAF4EF] items-center justify-center mr-4 shrink-0">
                   <Ionicons name={f.icon} size={18} color="#194132" />
                 </View>
-                <Text className="flex-1 text-sm text-gray-700 leading-5">{f.text}</Text>
+                <Text className="flex-1 text-base text-gray-700 leading-6">{f.text}</Text>
               </View>
             ))}
           </View>
@@ -207,10 +213,10 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
         {isActive ? (
           <View className="mx-5 mt-8 bg-[#EAF4EF] rounded-2xl p-5 items-center">
             <Ionicons name="checkmark-circle" size={30} color="#194132" />
-            <Text className="text-sm font-semibold text-[#194132] mt-2">
+            <Text className="text-base font-semibold text-[#194132] mt-2">
               You are on the Basic Plan
             </Text>
-            <Text className="text-xs text-gray-500 mt-1 text-center">
+            <Text className="text-sm text-gray-500 mt-1 text-center">
               You already enjoy all these features.
             </Text>
           </View>
@@ -234,16 +240,16 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
               }}
             >
               <View>
-                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: "#1B5E20" }}>
                   Monthly
                 </Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginTop: 3 }}>
                   Essential HAIN access
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "baseline" }}>
                 <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱99</Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/mo</Text>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginLeft: 2 }}>/mo</Text>
               </View>
             </TouchableOpacity>
 
@@ -264,16 +270,16 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
               }}
             >
               <View style={{ flex: 1, paddingRight: 12 }}>
-                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: "#1B5E20" }}>
                   Annual
                 </Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginTop: 3 }}>
                   For the everyday home cook · Save ₱238
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "baseline" }}>
                 <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱950</Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/yr</Text>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginLeft: 2 }}>/yr</Text>
               </View>
             </TouchableOpacity>
 
@@ -296,17 +302,17 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
             <View style={{ alignItems: "center", marginTop: 4, gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Ionicons name="lock-closed-outline" size={13} color="#9CA3AF" />
-                <Text style={{ fontSize: 12, color: "#9CA3AF" }}>Secure SSL Checkout</Text>
+                <Text style={{ fontSize: 14, color: "#9CA3AF" }}>Secure SSL Checkout</Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 24 }}>
                 <TouchableOpacity>
-                  <Text style={{ fontSize: 12, color: "#9CA3AF" }}>Restore Purchase</Text>
+                  <Text style={{ fontSize: 14, color: "#9CA3AF" }}>Restore Purchase</Text>
                 </TouchableOpacity>
                 <TouchableOpacity>
-                  <Text style={{ fontSize: 12, color: "#9CA3AF" }}>Terms</Text>
+                  <Text style={{ fontSize: 14, color: "#9CA3AF" }}>Terms</Text>
                 </TouchableOpacity>
                 <TouchableOpacity>
-                  <Text style={{ fontSize: 12, color: "#9CA3AF" }}>Privacy</Text>
+                  <Text style={{ fontSize: 14, color: "#9CA3AF" }}>Privacy</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -332,33 +338,36 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-3">
-        <TouchableOpacity onPress={onBack} className="p-2 -ml-2">
-          <Ionicons name="chevron-back" size={26} color="#194132" />
+      <View
+        className="flex-row items-center justify-between px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={onBack}>
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-base font-extrabold tracking-widest text-[#194132]">
-          PRO
+        <Text className="font-bold text-[#194132]" style={{ fontSize: 21 }}>
+          Pro
         </Text>
-        <View className="w-10" />
+        <View style={{ width: 26 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48, paddingTop: 16 }}>
         {/* Icon + heading */}
         <View className="items-center px-6 mt-6 mb-8">
-          <View className="w-20 h-20 rounded-full bg-[#EAF4EF] items-center justify-center mb-6">
-            <Ionicons name="star-outline" size={38} color="#194132" />
+          <View className="w-20 h-20 rounded-full bg-[#FFF4EE] items-center justify-center mb-6">
+            <Ionicons name="star-outline" size={38} color="#E8763A" />
           </View>
           <Text className="text-3xl font-extrabold text-gray-900 text-center leading-tight mb-3">
             Unlock Full Flavors
           </Text>
-          <Text className="text-sm text-gray-400 text-center leading-6">
+          <Text className="text-base text-gray-400 text-center leading-6">
             Elevate your Filipino cooking journey{"\n"}with exclusive Pro features.
           </Text>
         </View>
 
         {/* Features */}
         <View className="px-5">
-          <Text className="text-xs font-bold text-[#2D7A4F] tracking-widest mb-5">
+          <Text className="text-sm font-bold text-[#2D7A4F] tracking-widest mb-5">
             EVERYTHING IN BASIC, PLUS:
           </Text>
           <View className="gap-5">
@@ -367,7 +376,7 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
                 <View className="w-9 h-9 rounded-full bg-[#EAF4EF] items-center justify-center mr-4 shrink-0">
                   <Ionicons name={f.icon} size={18} color="#194132" />
                 </View>
-                <Text className="flex-1 text-sm text-gray-700 leading-5">{f.text}</Text>
+                <Text className="flex-1 text-base text-gray-700 leading-6">{f.text}</Text>
               </View>
             ))}
           </View>
@@ -377,10 +386,10 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
         {isActive ? (
           <View className="mx-5 mt-8 bg-[#EAF4EF] rounded-2xl p-5 items-center">
             <Ionicons name="checkmark-circle" size={30} color="#194132" />
-            <Text className="text-sm font-semibold text-[#194132] mt-2">
+            <Text className="text-base font-semibold text-[#194132] mt-2">
               You are on the Pro Plan
             </Text>
-            <Text className="text-xs text-gray-500 mt-1 text-center">
+            <Text className="text-sm text-gray-500 mt-1 text-center">
               You already enjoy all these features.
             </Text>
           </View>
@@ -403,16 +412,16 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
               }}
             >
               <View>
-                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: "#1B5E20" }}>
                   Monthly
                 </Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginTop: 3 }}>
                   Essential HAIN access
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "baseline" }}>
                 <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱149</Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/mo</Text>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginLeft: 2 }}>/mo</Text>
               </View>
             </TouchableOpacity>
 
@@ -433,16 +442,16 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
               }}
             >
               <View style={{ flex: 1, paddingRight: 12 }}>
-                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: "#1B5E20" }}>
                   Annual
                 </Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginTop: 3 }}>
                   Unlimited cooking, all year long · Save ₱348
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "baseline" }}>
                 <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱1440</Text>
-                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/yr</Text>
+                <Text style={{ fontSize: 14, color: "#2D7A4F", marginLeft: 2 }}>/yr</Text>
               </View>
             </TouchableOpacity>
 
@@ -459,17 +468,17 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
             <View className="items-center mt-3 gap-3">
               <View className="flex-row items-center gap-1.5">
                 <Ionicons name="lock-closed-outline" size={13} color="#9CA3AF" />
-                <Text className="text-xs text-gray-400">Secure SSL Checkout</Text>
+                <Text className="text-sm text-gray-400">Secure SSL Checkout</Text>
               </View>
               <View className="flex-row items-center gap-5">
                 <TouchableOpacity>
-                  <Text className="text-xs text-gray-400">Restore Purchase</Text>
+                  <Text className="text-sm text-gray-400">Restore Purchase</Text>
                 </TouchableOpacity>
                 <TouchableOpacity>
-                  <Text className="text-xs text-gray-400">Terms</Text>
+                  <Text className="text-sm text-gray-400">Terms</Text>
                 </TouchableOpacity>
                 <TouchableOpacity>
-                  <Text className="text-xs text-gray-400">Privacy</Text>
+                  <Text className="text-sm text-gray-400">Privacy</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -515,11 +524,16 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center px-4 py-3">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">
-          <Ionicons name="chevron-back" size={26} color="#194132" />
+      <View
+        className="flex-row items-center px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-lg font-bold text-gray-800 ml-2">Subscriptions</Text>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+          Subscriptions
+        </Text>
       </View>
 
       <ScrollView
@@ -528,7 +542,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
       >
         <View className="px-4 mt-4">
           {/* Current Plan */}
-          <Text className="text-sm font-semibold text-gray-500 uppercase mb-3">
+          <Text className="text-base font-semibold text-gray-500 uppercase mb-3">
             Current Plan
           </Text>
           <View className="bg-white rounded-xl overflow-hidden mb-6">
@@ -543,13 +557,13 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">Free Plan</Text>
-                  <Text className="text-sm text-gray-400 mt-0.5">Basic features included</Text>
+                  <Text className="text-base text-gray-400 mt-0.5">Basic features included</Text>
                 </View>
               </View>
               <View className="flex-row items-center gap-2">
                 {(tier === "free" || tier === "freemium") && (
                   <View className="bg-[#EAF4EF] px-3 py-1 rounded-full">
-                    <Text className="text-xs font-semibold text-[#194132]">Active</Text>
+                    <Text className="text-sm font-semibold text-[#194132]">Active</Text>
                   </View>
                 )}
                 <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
@@ -558,7 +572,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
           </View>
 
           {/* Upgrade */}
-          <Text className="text-sm font-semibold text-gray-500 uppercase mb-3">
+          <Text className="text-base font-semibold text-gray-500 uppercase mb-3">
             Upgrade
           </Text>
           <View className="bg-white rounded-xl overflow-hidden">
@@ -574,13 +588,13 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">Basic Plan</Text>
-                  <Text className="text-sm text-gray-400 mt-0.5">Enhanced features · ₱99/mo</Text>
+                  <Text className="text-base text-gray-400 mt-0.5">Enhanced features · ₱99/mo</Text>
                 </View>
               </View>
               <View className="flex-row items-center gap-2">
                 {isBasicActive && (
                   <View className="bg-[#EAF4EF] px-3 py-1 rounded-full">
-                    <Text className="text-xs font-semibold text-[#194132]">Active</Text>
+                    <Text className="text-sm font-semibold text-[#194132]">Active</Text>
                   </View>
                 )}
                 <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
@@ -599,7 +613,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">HAIN Pro</Text>
-                  <Text className="text-sm text-gray-400 mt-0.5">
+                  <Text className="text-base text-gray-400 mt-0.5">
                     No ads, unlimited posting, and meal suggestion
                   </Text>
                 </View>
@@ -607,7 +621,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
               <View className="flex-row items-center gap-2">
                 {tier === "pro" && (
                   <View className="bg-[#FFF4EE] px-3 py-1 rounded-full">
-                    <Text className="text-xs font-semibold text-[#E8763A]">Active</Text>
+                    <Text className="text-sm font-semibold text-[#E8763A]">Active</Text>
                   </View>
                 )}
                 <Ionicons name="chevron-forward" size={20} color="#d1d5db" />
