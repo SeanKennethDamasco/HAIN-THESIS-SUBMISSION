@@ -176,7 +176,7 @@ const getRecipeValue = (target: ReportTarget, key: string) =>
   target.recipe?.[key] ?? target[key as keyof ReportTarget] ?? null;
 
 const DetailField = ({ label, value }: { label: string; value: unknown }) => (
-  <div className="rounded-md bg-slate-50 p-3">
+  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
       {label}
     </p>
@@ -187,7 +187,7 @@ const DetailField = ({ label, value }: { label: string; value: unknown }) => (
 );
 
 const ListSection = ({ title, items }: { title: string; items: string[] }) => (
-  <section>
+  <section className="rounded-md border border-slate-200 bg-slate-50 p-4">
     <h4 className="text-sm font-bold text-slate-800">{title}</h4>
     {items.length > 0 ? (
       <ul className="mt-2 space-y-2 text-sm text-slate-600">
@@ -342,7 +342,13 @@ const PostReportDetailView = ({
             {error}
           </div>
         ) : report && target ? (
-          <div className="space-y-8">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "1.5rem",
+            }}
+          >
             <div
               className="w-full rounded-lg border border-slate-200 bg-white p-5"
               style={{
@@ -373,7 +379,13 @@ const PostReportDetailView = ({
                   </span>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  }}
+                >
                   <DetailField label="Title" value={target.title} />
                   <DetailField label="Description" value={target.description} />
                   <DetailField label="Post Type" value={target.post_type} />
@@ -387,30 +399,57 @@ const PostReportDetailView = ({
             </div>
 
             {isRecipe && (
-              <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+              <div className="rounded-lg border border-slate-200 bg-white p-5">
                 <h4 className="text-base font-bold text-primary">Recipe Details</h4>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <DetailField label="Cuisine" value={getRecipeValue(target, "cuisine")} />
-                  <DetailField label="Cooking Time" value={getRecipeValue(target, "cooking_time")} />
-                  <DetailField label="Servings" value={getRecipeValue(target, "servings")} />
-                  <DetailField label="Source" value={getRecipeValue(target, "source")} />
-                </div>
-                <div className="grid gap-6 lg:grid-cols-2">
-                  <ListSection title="Ingredients" items={ingredients} />
-                  <ListSection title="Instructions" items={instructions} />
-                  <ListSection title="Substitutions" items={substitutions} />
-                  <ListSection title="Allergens" items={allergens} />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <DetailField label="Meal Type" value={mealTypes.join(", ")} />
-                  <DetailField label="Course Type" value={courseTypes.join(", ")} />
-                  <DetailField label="Food Category" value={foodCategories.join(", ")} />
-                  <DetailField label="Dietary Tags" value={dietaryTags.join(", ")} />
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "1rem",
+                    marginTop: "1rem",
+                  }}
+                >
+                  <div
+                    className="grid"
+                    style={{
+                      gap: "1rem",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                    }}
+                  >
+                    <DetailField label="Cuisine" value={getRecipeValue(target, "cuisine")} />
+                    <DetailField label="Cooking Time" value={getRecipeValue(target, "cooking_time")} />
+                    <DetailField label="Servings" value={getRecipeValue(target, "servings")} />
+                    <DetailField label="Source" value={getRecipeValue(target, "source")} />
+                  </div>
+                  <div
+                    className="grid"
+                    style={{
+                      gap: "1rem",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                    }}
+                  >
+                    <ListSection title="Ingredients" items={ingredients} />
+                    <ListSection title="Instructions" items={instructions} />
+                    <ListSection title="Substitutions" items={substitutions} />
+                    <ListSection title="Allergens" items={allergens} />
+                  </div>
+                  <div
+                    className="grid"
+                    style={{
+                      gap: "1rem",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                    }}
+                  >
+                    <DetailField label="Meal Type" value={mealTypes.join(", ")} />
+                    <DetailField label="Course Type" value={courseTypes.join(", ")} />
+                    <DetailField label="Food Category" value={foodCategories.join(", ")} />
+                    <DetailField label="Dietary Tags" value={dietaryTags.join(", ")} />
+                  </div>
                 </div>
               </div>
             )}
 
-            <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <h4 className="text-base font-bold text-primary">Report Details</h4>
@@ -423,27 +462,48 @@ const PostReportDetailView = ({
                 </p>
               </div>
 
-              {report.reason_text && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                  <p className="text-xs font-bold uppercase text-amber-700">
-                    Report Note
-                  </p>
-                  <p className="mt-1 break-words text-sm text-amber-800">
-                    {report.reason_text}
-                  </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1rem",
+                  marginTop: "1rem",
+                }}
+              >
+                {report.reason_text && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <p className="text-xs font-bold uppercase text-amber-700">
+                      Report Note
+                    </p>
+                    <p className="mt-1 break-words text-sm text-amber-800">
+                      {report.reason_text}
+                    </p>
+                  </div>
+                )}
+
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  }}
+                >
+                  <UserSummary label="Post Author" user={report.target_owner} />
+                  <UserSummary label="Reported By" user={report.reporter} />
                 </div>
-              )}
 
-              <div className="grid gap-4 lg:grid-cols-2">
-                <UserSummary label="Post Author" user={report.target_owner} />
-                <UserSummary label="Reported By" user={report.reporter} />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <DetailField label="Report Date" value={formatDateTime(report.created_at)} />
-                <DetailField label="Post Created" value={formatDateTime(target.created_at)} />
-                <DetailField label="Last Updated" value={formatDateTime(target.updated_at)} />
-                <DetailField label="Reviewed At" value={formatDateTime(target.reviewed_at)} />
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  }}
+                >
+                  <DetailField label="Report Date" value={formatDateTime(report.created_at)} />
+                  <DetailField label="Post Created" value={formatDateTime(target.created_at)} />
+                  <DetailField label="Last Updated" value={formatDateTime(target.updated_at)} />
+                  <DetailField label="Reviewed At" value={formatDateTime(target.reviewed_at)} />
+                </div>
               </div>
             </section>
           </div>

@@ -141,8 +141,75 @@ const formatList = (data: unknown): string[] => {
     .filter(Boolean);
 };
 
+const getObjectText = (record: Record<string, unknown>, keys: string[]) => {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number") return String(value);
+  }
+
+  return "";
+};
+
+const formatSubstitutionValue = (value: unknown): string => {
+  const items = formatList(value);
+  return items.join(", ");
+};
+
+const formatSubstitutions = (data: unknown): string[] => {
+  const parsed = parseData(data);
+  if (!parsed) return [];
+
+  if (Array.isArray(parsed)) {
+    return parsed
+      .flatMap((item) => {
+        const normalized = parseData(item);
+
+        if (!normalized || typeof normalized !== "object" || Array.isArray(normalized)) {
+          return formatList(normalized);
+        }
+
+        const record = normalized as Record<string, unknown>;
+        const original = getObjectText(record, [
+          "ingredient",
+          "original",
+          "original_ingredient",
+          "from",
+          "name",
+          "item",
+        ]);
+        const replacement = formatSubstitutionValue(
+          record.substitutes ??
+            record.substitute ??
+            record.substitutions ??
+            record.alternatives ??
+            record.replacements ??
+            record.to,
+        );
+
+        if (original && replacement) return [`${original} - ${replacement}`];
+        if (original) return [original];
+        if (replacement) return [replacement];
+
+        return formatList(record);
+      })
+      .filter(Boolean);
+  }
+
+  if (typeof parsed === "object") {
+    return Object.entries(parsed as Record<string, unknown>)
+      .map(([original, replacements]) => {
+        const replacement = formatSubstitutionValue(replacements);
+        return replacement ? `${original} - ${replacement}` : original;
+      })
+      .filter(Boolean);
+  }
+
+  return formatList(parsed);
+};
+
 const DetailField = ({ label, value }: { label: string; value: unknown }) => (
-  <div className="rounded-md bg-slate-50 p-3">
+  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
       {label}
     </p>
@@ -153,7 +220,7 @@ const DetailField = ({ label, value }: { label: string; value: unknown }) => (
 );
 
 const ListSection = ({ title, items }: { title: string; items: string[] }) => (
-  <section className="rounded-md bg-slate-50 p-4">
+  <section className="rounded-md border border-slate-200 bg-slate-50 p-4">
     <h4 className="text-sm font-bold text-slate-800">{title}</h4>
     {items.length > 0 ? (
       <ul className="mt-2 space-y-2 text-sm text-slate-600">
@@ -272,7 +339,7 @@ const RecipeReportDetailView = ({
   );
   const allergens = formatList(target?.allergens);
   const dietaryTags = formatList(target?.dietary_tags);
-  const substitutions = formatList(target?.substitutions ?? target?.substitution);
+  const substitutions = formatSubstitutions(target?.substitutions ?? target?.substitution);
   const missingIngredients = formatList(target?.missing_ingredients);
   const availableIngredients = formatList(target?.available_ingredients);
 
@@ -312,7 +379,13 @@ const RecipeReportDetailView = ({
             {error}
           </div>
         ) : report && target ? (
-          <div className="space-y-8">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "1.5rem",
+            }}
+          >
             <div
               className="w-full rounded-lg border border-slate-200 bg-white p-5"
               style={{
@@ -343,7 +416,13 @@ const RecipeReportDetailView = ({
                   </span>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  }}
+                >
                   <DetailField label="Title" value={title} />
                   <DetailField
                     label="Description"
@@ -381,46 +460,73 @@ const RecipeReportDetailView = ({
               </section>
             </div>
 
-            <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
               <h4 className="text-base font-bold text-primary">Recipe Content</h4>
-              <div className="grid gap-6 lg:grid-cols-2">
-                <ListSection title="Ingredients" items={ingredients} />
-                <ListSection title="Instructions" items={instructions} />
-                {!isAiSuggestion && <ListSection title="Substitutions" items={substitutions} />}
-                {!isAiSuggestion && <ListSection title="Allergens" items={allergens} />}
-                {isAiSuggestion && (
-                  <ListSection title="Available Ingredients" items={availableIngredients} />
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1rem",
+                  marginTop: "1rem",
+                }}
+              >
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  }}
+                >
+                  <ListSection title="Ingredients" items={ingredients} />
+                  <ListSection title="Instructions" items={instructions} />
+                  {!isAiSuggestion && <ListSection title="Substitutions" items={substitutions} />}
+                  {!isAiSuggestion && <ListSection title="Allergens" items={allergens} />}
+                  {isAiSuggestion && (
+                    <ListSection title="Available Ingredients" items={availableIngredients} />
+                  )}
+                  {isAiSuggestion && (
+                    <ListSection title="Missing Ingredients" items={missingIngredients} />
+                  )}
+                </div>
+
+                {!isAiSuggestion && (
+                  <div
+                    className="grid"
+                    style={{
+                      gap: "1rem",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                    }}
+                  >
+                    <DetailField label="Region" value={target.region} />
+                    <DetailField label="Meal Type" value={formatList(target.meal_type).join(", ")} />
+                    <DetailField label="Course Type" value={formatList(target.course_type).join(", ")} />
+                    <DetailField label="Food Category" value={formatList(target.food_category).join(", ")} />
+                    <DetailField label="Dietary Tags" value={dietaryTags.join(", ")} />
+                    <DetailField label="Reviewed At" value={formatRecipeDateTime(target.reviewed_at as string | null)} />
+                    <DetailField label="Rejection Reason" value={target.rejection_reason} />
+                  </div>
                 )}
+
                 {isAiSuggestion && (
-                  <ListSection title="Missing Ingredients" items={missingIngredients} />
+                  <div
+                    className="grid"
+                    style={{
+                      gap: "1rem",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                    }}
+                  >
+                    <DetailField label="Difficulty" value={target.difficulty_level} />
+                    <DetailField label="Cost" value={target.estimated_cost_php} />
+                    <DetailField label="Confidence" value={target.confidence_score} />
+                    <DetailField label="User Cooked" value={target.user_cooked} />
+                    <DetailField label="User Rating" value={target.user_rating} />
+                    <DetailField label="Nutrition" value={target.nutritional_estimate} />
+                  </div>
                 )}
               </div>
-
-              {!isAiSuggestion && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <DetailField label="Region" value={target.region} />
-                  <DetailField label="Meal Type" value={formatList(target.meal_type).join(", ")} />
-                  <DetailField label="Course Type" value={formatList(target.course_type).join(", ")} />
-                  <DetailField label="Food Category" value={formatList(target.food_category).join(", ")} />
-                  <DetailField label="Dietary Tags" value={dietaryTags.join(", ")} />
-                  <DetailField label="Reviewed At" value={formatRecipeDateTime(target.reviewed_at as string | null)} />
-                  <DetailField label="Rejection Reason" value={target.rejection_reason} />
-                </div>
-              )}
-
-              {isAiSuggestion && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <DetailField label="Difficulty" value={target.difficulty_level} />
-                  <DetailField label="Cost" value={target.estimated_cost_php} />
-                  <DetailField label="Confidence" value={target.confidence_score} />
-                  <DetailField label="User Cooked" value={target.user_cooked} />
-                  <DetailField label="User Rating" value={target.user_rating} />
-                  <DetailField label="Nutrition" value={target.nutritional_estimate} />
-                </div>
-              )}
             </section>
 
-            <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <h4 className="text-base font-bold text-primary">Report Details</h4>
@@ -433,25 +539,46 @@ const RecipeReportDetailView = ({
                 </p>
               </div>
 
-              {report.reason_text && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                  <p className="text-xs font-bold uppercase text-amber-700">
-                    Report Note
-                  </p>
-                  <p className="mt-1 break-words text-sm text-amber-800">
-                    {report.reason_text}
-                  </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1rem",
+                  marginTop: "1rem",
+                }}
+              >
+                {report.reason_text && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <p className="text-xs font-bold uppercase text-amber-700">
+                      Report Note
+                    </p>
+                    <p className="mt-1 break-words text-sm text-amber-800">
+                      {report.reason_text}
+                    </p>
+                  </div>
+                )}
+
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  }}
+                >
+                  <UserSummary label="Recipe Owner" user={report.target_owner} />
+                  <UserSummary label="Reported By" user={report.reporter} />
                 </div>
-              )}
 
-              <div className="grid gap-4 lg:grid-cols-2">
-                <UserSummary label="Recipe Owner" user={report.target_owner} />
-                <UserSummary label="Reported By" user={report.reporter} />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <DetailField label="Report Date" value={formatRecipeDateTime(report.created_at)} />
-                <DetailField label="Target Type" value={report.target_subtype} />
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  }}
+                >
+                  <DetailField label="Report Date" value={formatRecipeDateTime(report.created_at)} />
+                  <DetailField label="Target Type" value={report.target_subtype} />
+                </div>
               </div>
             </section>
           </div>

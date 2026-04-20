@@ -104,7 +104,7 @@ const formatScalar = (value: unknown): string => {
 };
 
 const DetailField = ({ label, value }: { label: string; value: unknown }) => (
-  <div className="rounded-md bg-slate-50 p-3">
+  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
       {label}
     </p>
@@ -125,7 +125,7 @@ const UserSummary = ({
   const [imageFailed, setImageFailed] = useState(false);
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
       <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
         {label}
       </p>
@@ -211,8 +211,14 @@ const CommentReportDetailView = ({
             {error}
           </div>
         ) : report && target ? (
-          <div className="space-y-8">
-            <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "1.5rem",
+            }}
+          >
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-md bg-primary px-2.5 py-1 text-xs font-bold uppercase text-white">
                   Comment Details
@@ -222,25 +228,40 @@ const CommentReportDetailView = ({
                 </span>
               </div>
 
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Comment Content
-                </p>
-                <p className="mt-3 break-words text-base font-semibold leading-7 text-slate-800">
-                  {commentText}
-                </p>
-              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1rem",
+                  marginTop: "1rem",
+                }}
+              >
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Comment Content
+                  </p>
+                  <p className="mt-3 break-words text-base font-semibold leading-7 text-slate-800">
+                    {commentText}
+                  </p>
+                </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <DetailField label="Status" value={target.status} />
-                <DetailField label="Post ID" value={target.post_id} />
-                <DetailField label="Recipe ID" value={target.recipe_id} />
-                <DetailField label="Commented At" value={formatCommentDateTime(target.created_at)} />
-                <DetailField label="Updated At" value={formatCommentDateTime(target.updated_at)} />
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  }}
+                >
+                  <DetailField label="Status" value={target.status} />
+                  <DetailField label="Post ID" value={target.post_id} />
+                  <DetailField label="Recipe ID" value={target.recipe_id} />
+                  <DetailField label="Commented At" value={formatCommentDateTime(target.created_at)} />
+                  <DetailField label="Updated At" value={formatCommentDateTime(target.updated_at)} />
+                </div>
               </div>
             </section>
 
-            <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <h4 className="text-base font-bold text-primary">Report Details</h4>
@@ -253,25 +274,46 @@ const CommentReportDetailView = ({
                 </p>
               </div>
 
-              {report.reason_text && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                  <p className="text-xs font-bold uppercase text-amber-700">
-                    Report Note
-                  </p>
-                  <p className="mt-1 break-words text-sm text-amber-800">
-                    {report.reason_text}
-                  </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1rem",
+                  marginTop: "1rem",
+                }}
+              >
+                {report.reason_text && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <p className="text-xs font-bold uppercase text-amber-700">
+                      Report Note
+                    </p>
+                    <p className="mt-1 break-words text-sm text-amber-800">
+                      {report.reason_text}
+                    </p>
+                  </div>
+                )}
+
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  }}
+                >
+                  <UserSummary label="Comment Author" user={report.target_owner} />
+                  <UserSummary label="Reported By" user={report.reporter} />
                 </div>
-              )}
 
-              <div className="grid gap-4 lg:grid-cols-2">
-                <UserSummary label="Comment Author" user={report.target_owner} />
-                <UserSummary label="Reported By" user={report.reporter} />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <DetailField label="Report Date" value={formatCommentDateTime(report.created_at)} />
-                <DetailField label="Target Type" value={report.target_subtype} />
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  }}
+                >
+                  <DetailField label="Report Date" value={formatCommentDateTime(report.created_at)} />
+                  <DetailField label="Target Type" value={report.target_subtype} />
+                </div>
               </div>
             </section>
           </div>

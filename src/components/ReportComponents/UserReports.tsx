@@ -1,4 +1,15 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../../context/AuthContext";
+import UserReportDetailView, {
+  formatUserDateTime,
+  getUserDisplayName,
+  getUserInitials,
+  getUserReasonStyle,
+  userResolutionLabels,
+  type UserReport,
+  type UserReportDetailResponse,
+  type UserResolution,
+} from "./UserReportDetailView";
 import {
   ReportActionButton,
   ReportBadge,
@@ -9,128 +20,284 @@ import {
   reportRowClass,
 } from "./ReportTableUI";
 
-interface UserReport {
-  id: number;
-  reportedBy: string;
-  context: string;
-  reportedUser: {
-    name: string;
-    avatar: string;
-  };
-  reason: "Copyright" | "Spamming" | "Trolling" | "Inappropriate Content";
-  timestamp: string;
-}
-
-const reasonStyles: Record<UserReport["reason"], React.CSSProperties> = {
-  Copyright: { backgroundColor: "#f1f5f9", color: "#475569" },
-  Spamming: { backgroundColor: "#ffedd5", color: "#c2410c" },
-  Trolling: { backgroundColor: "#f3f4f6", color: "#4b5563" },
-  "Inappropriate Content": { backgroundColor: "#f3e8ff", color: "#7e22ce" },
-};
-
-const mockData: UserReport[] = [
-  {
-    id: 1,
-    reportedBy: "Alex Rivera",
-    context: "DM Harassment",
-    reportedUser: {
-      name: "Marcus Thorne",
-      avatar: "https://i.pravatar.cc/150?u=1",
-    },
-    reason: "Copyright",
-    timestamp: "Oct 24, 10:20",
-  },
-  {
-    id: 2,
-    reportedBy: "Jordan Smith",
-    context: "Post Comments",
-    reportedUser: {
-      name: "Elena Vance",
-      avatar: "https://i.pravatar.cc/150?u=2",
-    },
-    reason: "Spamming",
-    timestamp: "Oct 24, 09:45",
-  },
-  {
-    id: 3,
-    reportedBy: "Taylor Reed",
-    context: "Community Chat",
-    reportedUser: {
-      name: "Liam Karter",
-      avatar: "https://i.pravatar.cc/150?u=3",
-    },
-    reason: "Trolling",
-    timestamp: "Oct 23, 16:15",
-  },
-];
-
-const ITEMS_PER_PAGE = 3;
+const ITEMS_PER_PAGE = 7;
 
 const UserReports = () => {
+  const { token } = useAuth();
+  const [reports, setReports] = useState<UserReport[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = Math.ceil(mockData.length / ITEMS_PER_PAGE);
-  const paginated = mockData.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE,
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
+  const [selectedReport, setSelectedReport] = useState<UserReport | null>(null);
+  const [detail, setDetail] = useState<UserReportDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+
+  const fetchReports = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+      const params = new URLSearchParams({
+        report_type: "user",
+        status: "pending",
+      });
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports?${params}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch user reports");
+
+      const data: { reports?: UserReport[] } = await response.json();
+      setReports(Array.isArray(data.reports) ? data.reports : []);
+    } catch (err) {
+      console.error("User reports fetch failed:", err);
+      setError("Unable to load user reports.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [reports.length]);
+
+  const openDetail = async (report: UserReport) => {
+    if (!token) return;
+
+    setSelectedReport(report);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+    setDetailLoading(true);
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch user report details");
+
+      const data: UserReportDetailResponse = await response.json();
+      setDetail(data);
+    } catch (err) {
+      console.error("User report detail fetch failed:", err);
+      setDetailError("Unable to load this user report.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    if (submittingReportId) return;
+    setSelectedReport(null);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+  };
+
+  const handleResolve = async (report: UserReport, resolution: UserResolution) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            resolution,
+            resolution_notes: `${userResolutionLabels[resolution]} from admin user reports detail view.`,
+          }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to resolve user report");
+
+      setReports((prev) =>
+        prev.filter((item) => item.report_id !== report.report_id),
+      );
+      closeDetail();
+    } catch (err) {
+      console.error("User report action failed:", err);
+      setActionError("Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  if (selectedReport) {
+    return (
+      <UserReportDetailView
+        detail={detail}
+        error={detailError}
+        isLoading={detailLoading}
+        isSubmitting={Boolean(submittingReportId)}
+        actionError={actionError}
+        onBack={closeDetail}
+        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+      />
+    );
+  }
+
+  const totalPages = Math.max(1, Math.ceil(reports.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginated = reports.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE,
   );
 
+  if (loading) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 py-20 text-center text-sm font-medium text-slate-500">
+        Loading user reports...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 py-20 text-center">
+        <p className="text-sm font-semibold text-slate-700">{error}</p>
+        <button
+          type="button"
+          onClick={fetchReports}
+          className="mt-3 rounded-md bg-primary px-4 py-2 text-xs font-bold text-white"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <ReportTableShell
-      footer={
-        <ReportPagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          visibleCount={paginated.length}
-          totalCount={mockData.length}
-          onPageChange={setCurrentPage}
-        />
-      }
-    >
-      <thead>
-        <tr className="bg-slate-50 border-b border-slate-200">
-          <th className={`${reportHeaderCellClass} w-[22%]`}>Reported By</th>
-          <th className={`${reportHeaderCellClass} w-[25%]`}>Reported User</th>
-          <th className={`${reportHeaderCellClass} w-[18%]`}>Reason</th>
-          <th className={`${reportHeaderCellClass} w-[15%]`}>Timestamp</th>
-          <th className={`${reportHeaderCellClass} w-[20%] text-right`}>Actions</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-slate-100">
-        {paginated.map((report) => (
-          <tr key={report.id} className={reportRowClass}>
-            <td className={`${reportCellClass} whitespace-nowrap`}>
-              <p className="text-sm font-semibold text-slate-700">{report.reportedBy}</p>
-              <p className="text-xs text-slate-500">Context: {report.context}</p>
-            </td>
-            <td className={`${reportCellClass} whitespace-nowrap`}>
-              <div className="flex items-center gap-3">
-                <img
-                  src={report.reportedUser.avatar}
-                  className="w-8 h-8 rounded-full border border-slate-200 object-cover flex-shrink-0"
-                  alt={report.reportedUser.name}
-                />
-                <span className="text-sm font-semibold text-slate-700">
-                  {report.reportedUser.name}
-                </span>
-              </div>
-            </td>
-            <td className={reportCellClass}>
-              <ReportBadge style={reasonStyles[report.reason]}>{report.reason}</ReportBadge>
-            </td>
-            <td className={`${reportCellClass} text-sm text-slate-500 whitespace-nowrap`}>
-              {report.timestamp}
-            </td>
-            <td className={reportCellClass}>
-              <div className="flex gap-2 justify-end">
-                <ReportActionButton variant="warn">Warn</ReportActionButton>
-                <ReportActionButton variant="remove">Restrict Profile</ReportActionButton>
-                <ReportActionButton variant="danger">Ban</ReportActionButton>
-              </div>
-            </td>
+    <>
+      {actionError && (
+        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          {actionError}
+        </div>
+      )}
+
+      <ReportTableShell
+        footer={
+          <ReportPagination
+            currentPage={safePage}
+            totalPages={totalPages}
+            visibleCount={paginated.length}
+            totalCount={reports.length}
+            onPageChange={setCurrentPage}
+          />
+        }
+      >
+        <thead>
+          <tr className="bg-slate-50 border-b border-slate-200">
+            <th className={`${reportHeaderCellClass} w-[24%]`}>Reported By</th>
+            <th className={`${reportHeaderCellClass} w-[30%]`}>Reported User</th>
+            <th className={`${reportHeaderCellClass} w-[16%]`}>Reason</th>
+            <th className={`${reportHeaderCellClass} w-[20%]`}>Timestamp</th>
+            <th className={`${reportHeaderCellClass} w-[10%] text-right`}>Actions</th>
           </tr>
-        ))}
-      </tbody>
-    </ReportTableShell>
+        </thead>
+
+        <tbody className="divide-y divide-slate-100">
+          {paginated.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="px-6 py-16 text-center text-gray-400 text-sm">
+                No pending user reports.
+              </td>
+            </tr>
+          ) : (
+            paginated.map((report) => {
+              const reporterName = getUserDisplayName(report.reporter);
+              const targetName = getUserDisplayName(report.target || report.target_owner);
+              const isSubmitting = submittingReportId === report.report_id;
+
+              return (
+                <tr key={report.report_id} className={reportRowClass}>
+                  <td className={reportCellClass}>
+                    <div className="flex items-center gap-3">
+                      {report.reporter?.profile_image_url ? (
+                        <img
+                          src={report.reporter.profile_image_url}
+                          alt={reporterName}
+                          className="w-8 h-8 rounded-full object-cover border border-slate-200 flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-500">
+                          {getUserInitials(reporterName)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-700 truncate">
+                          {reporterName}
+                        </p>
+                        <p className="text-xs text-slate-400 truncate">
+                          {report.reporter?.email || "No email listed"}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-700 truncate">
+                        {targetName}
+                      </p>
+                      <p className="text-xs text-slate-400 truncate">
+                        {report.target?.email || report.target_owner?.email || "No email listed"}
+                      </p>
+                    </div>
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <ReportBadge style={getUserReasonStyle(report.reason_category)}>
+                      {report.reason_category}
+                    </ReportBadge>
+                  </td>
+
+                  <td className={`${reportCellClass} text-sm text-slate-500 whitespace-nowrap`}>
+                    {formatUserDateTime(report.created_at)}
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <div className="flex justify-end">
+                      <ReportActionButton
+                        disabled={isSubmitting}
+                        onClick={() => openDetail(report)}
+                        variant="neutral"
+                      >
+                        View
+                      </ReportActionButton>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </ReportTableShell>
+    </>
   );
 };
 
