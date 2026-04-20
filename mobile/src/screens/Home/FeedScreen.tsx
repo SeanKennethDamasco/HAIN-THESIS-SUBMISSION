@@ -208,12 +208,14 @@ const FeedScreen = () => {
   const [submittingDetailComment, setSubmittingDetailComment] = useState(false);
   const detailCommentInputRef = useRef<TextInput>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string }[] = [
-    { key: "spam", label: "Spam" },
-    { key: "inappropriate", label: "Inappropriate Content" },
-    { key: "harassment", label: "Harassment or Bullying" },
-    { key: "false_info", label: "False Information" },
-    { key: "other", label: "Other" },
+  const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
+    { key: "harassment_bullying", label: "Harassment & Bullying" },
+    { key: "inappropriate_language", label: "Inappropriate Language" },
+    { key: "misleading_descriptions", label: "Misleading Descriptions", sublabel: "e.g., False spice levels" },
+    { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
+    { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
+    { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
+    { key: "other", label: "Others" },
   ];
 
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -439,11 +441,16 @@ const FeedScreen = () => {
     setSubmittingReport(true);
     try {
       if (reportType === "post") {
-        await feedApi.reportPost(target.id, selectedReason as ReportReason);
+        await feedApi.reportPost(
+          target.id,
+          selectedReason as ReportReason,
+          selectedReason === "other" ? otherReasonText.trim() : undefined,
+        );
       } else if (reportType === "user") {
         await feedApi.reportUser(
           target.user.id,
           selectedReason as ReportReason,
+          selectedReason === "other" ? otherReasonText.trim() : undefined,
         );
       }
       setShowReportModal(false);
@@ -451,8 +458,9 @@ const FeedScreen = () => {
         "Report Submitted",
         "Thank you for your report. We will review it shortly.",
       );
-    } catch {
-      Alert.alert("Error", "Failed to submit report. Please try again.");
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || "Failed to submit report. Please try again.";
+      Alert.alert("Error", msg);
     } finally {
       setSubmittingReport(false);
     }
@@ -1744,6 +1752,21 @@ const FeedScreen = () => {
 
                 <TouchableOpacity
                   className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  onPress={() => openReportModal("user")}
+                >
+                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fff7ed" }}>
+                    <Image source={require("../../../assets/images/user-forbidden-alt-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  </View>
+                  <View>
+                    <Text className="font-semibold text-gray-800">Report User</Text>
+                    <Text className="text-xs text-gray-400 mt-0.5">
+                      Report {activeDropdown?.user.name} to our team
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  className="flex-row items-center px-5 py-4"
                   onPress={handleUnfollow}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
@@ -1753,23 +1776,6 @@ const FeedScreen = () => {
                     <Text className="font-semibold text-gray-800">Unfollow</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
                       Stop seeing {activeDropdown?.user.name}'s posts
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  className="flex-row items-center px-5 py-4"
-                  onPress={() => {
-                    setShowBlockConfirm(true);
-                  }}
-                >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fff7ed" }}>
-                    <Image source={require("../../../assets/images/user-forbidden-alt-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-gray-800">Block User</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
-                      Block {activeDropdown?.user.name} from your feed
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -2110,89 +2116,103 @@ const FeedScreen = () => {
         onRequestClose={() => setShowReportModal(false)}
       >
         <View className="flex-1 bg-black/40 justify-end">
-          <View className="bg-white rounded-t-3xl pb-10">
+          <View className="bg-white rounded-t-3xl" style={{ height: "95%" }}>
             <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
-            <View className="flex-row items-center justify-between px-5 py-3 border-b border-gray-100">
+            {/* Header */}
+            <View className="flex-row items-center justify-between px-6 py-4 border-b border-gray-100">
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
-                <Ionicons name="arrow-back" size={22} color="#374151" />
+                <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
-              <Text className="text-base font-bold text-gray-900">
+              <Text className="text-lg font-bold text-gray-900">
                 {reportType === "post" ? "Report Post" : "Report User"}
               </Text>
-              <View style={{ width: 22 }} />
+              <View style={{ width: 24 }} />
             </View>
-            <Text className="text-sm text-gray-500 px-5 py-3">
+            <Text className="text-base text-gray-500 px-6 py-4">
               Why are you reporting this {reportType}?
             </Text>
-            {REPORT_REASONS.map((reason) => (
-              <TouchableOpacity
-                key={reason.key}
-                className="flex-row items-center justify-between px-5 py-3.5 border-b border-gray-50"
-                onPress={() => setSelectedReason(reason.key)}
-              >
-                <Text className="text-sm text-gray-800">{reason.label}</Text>
-                <View
-                  className={`w-5 h-5 rounded-full border-2 items-center justify-center ${
-                    selectedReason === reason.key
-                      ? "border-primary-500 bg-primary-500"
-                      : "border-gray-300"
-                  }`}
+            {/* Scrollable reasons */}
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+              {REPORT_REASONS.map((reason) => (
+                <TouchableOpacity
+                  key={reason.key}
+                  className="flex-row items-center justify-between px-6 border-b border-gray-50"
+                  style={{ paddingVertical: 18 }}
+                  onPress={() => setSelectedReason(reason.key)}
                 >
-                  {selectedReason === reason.key && (
-                    <Ionicons name="checkmark" size={12} color="white" />
-                  )}
+                  <View style={{ flex: 1, marginRight: 16 }}>
+                    <Text className="text-base text-gray-800">{reason.label}</Text>
+                    {reason.sublabel && (
+                      <Text className="text-sm text-gray-400 mt-1">{reason.sublabel}</Text>
+                    )}
+                  </View>
+                  <View
+                    className={`w-6 h-6 rounded-full border-2 items-center justify-center ${
+                      selectedReason === reason.key
+                        ? "border-primary-500 bg-primary-500"
+                        : "border-gray-300"
+                    }`}
+                  >
+                    {selectedReason === reason.key && (
+                      <Ionicons name="checkmark" size={14} color="white" />
+                    )}
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {selectedReason === "other" && (
+                <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 }}>
+                  <TextInput
+                    value={otherReasonText}
+                    onChangeText={setOtherReasonText}
+                    placeholder="Please describe the violation..."
+                    placeholderTextColor="#d1d5db"
+                    multiline
+                    textAlignVertical="top"
+                    maxLength={300}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: "#e5e7eb",
+                      borderRadius: 14,
+                      padding: 14,
+                      fontSize: 15,
+                      color: "#111827",
+                      minHeight: 100,
+                      lineHeight: 22,
+                    }}
+                  />
+                  <Text style={{ fontSize: 12, color: "#9ca3af", textAlign: "right", marginTop: 6 }}>
+                    {otherReasonText.length}/300
+                  </Text>
                 </View>
-              </TouchableOpacity>
-            ))}
-            {selectedReason === "other" && (
-              <View className="px-5 pt-3 pb-1">
-                <TextInput
-                  value={otherReasonText}
-                  onChangeText={setOtherReasonText}
-                  placeholder="Please describe the violation..."
-                  placeholderTextColor="#d1d5db"
-                  multiline
-                  textAlignVertical="top"
-                  maxLength={300}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: "#e5e7eb",
-                    borderRadius: 14,
-                    padding: 12,
-                    fontSize: 14,
-                    color: "#111827",
-                    minHeight: 80,
-                    lineHeight: 22,
-                  }}
-                />
-                <Text style={{ fontSize: 11, color: "#9ca3af", textAlign: "right", marginTop: 4 }}>
-                  {otherReasonText.length}/300
-                </Text>
-              </View>
-            )}
-            <TouchableOpacity
-              className={`mx-5 mt-4 py-3.5 rounded-2xl items-center ${
-                selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
-                  ? "bg-red-500"
-                  : "bg-gray-100"
-              }`}
-              onPress={submitReport}
-              disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
-            >
-              {submittingReport ? (
-                <ActivityIndicator size="small" color="white" />
-              ) : (
-                <Text
-                  className={`font-semibold ${
-                    selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
-                      ? "text-white"
-                      : "text-gray-400"
-                  }`}
-                >
-                  Submit Report
-                </Text>
               )}
-            </TouchableOpacity>
+              <View style={{ height: 16 }} />
+            </ScrollView>
+            {/* Submit button */}
+            <View style={{ paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+              <TouchableOpacity
+                className={`py-4 rounded-2xl items-center ${
+                  selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
+                    ? "bg-red-500"
+                    : "bg-gray-100"
+                }`}
+                onPress={submitReport}
+                disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
+              >
+                {submittingReport ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text
+                    className={`text-base font-semibold ${
+                      selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
+                        ? "text-white"
+                        : "text-gray-400"
+                    }`}
+                  >
+                    Submit Report
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

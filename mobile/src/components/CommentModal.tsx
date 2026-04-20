@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   Image,
   Modal,
@@ -17,12 +18,13 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 
-const REPORT_REASONS: { key: ReportReason; label: string }[] = [
-  { key: "spam", label: "Spam" },
-  { key: "inappropriate", label: "Inappropriate Content" },
-  { key: "harassment", label: "Harassment or Bullying" },
-  { key: "false_info", label: "False Information" },
-  { key: "other", label: "Other" },
+const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
+  { key: "harassment_bullying", label: "Harassment & Bullying" },
+  { key: "inappropriate_language", label: "Inappropriate Language" },
+  { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
+  { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
+  { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
+  { key: "other", label: "Others" },
 ];
 
 const formatTimeAgo = (dateStr: string): string => {
@@ -72,10 +74,10 @@ export default function CommentModal({
 
   const [commentOptions, setCommentOptions] = useState<PostComment | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [reportTargetType, setReportTargetType] = useState<"comment" | "user">("comment");
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
+  const [otherReasonText, setOtherReasonText] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
-  const [showBlockConfirm, setShowBlockConfirm] = useState(false);
-  const [blockingUser, setBlockingUser] = useState(false);
 
   const inputRef = useRef<TextInput>(null);
 
@@ -267,35 +269,36 @@ export default function CommentModal({
 
   const handleReportComment = async () => {
     if (!post || !commentOptions || !reportReason || submittingReport) return;
+    if (reportReason === "other" && !otherReasonText.trim()) return;
     setSubmittingReport(true);
     try {
-      await feedApi.reportComment(post.id, commentOptions.id, reportReason as ReportReason);
+      if (reportTargetType === "user") {
+        await feedApi.reportUser(
+          commentOptions.user.id,
+          reportReason as ReportReason,
+          reportReason === "other" ? otherReasonText.trim() : undefined,
+        );
+      } else {
+        await feedApi.reportComment(
+          post.id,
+          commentOptions.id,
+          reportReason as ReportReason,
+          reportReason === "other" ? otherReasonText.trim() : undefined,
+        );
+      }
       setShowReportModal(false);
       setReportReason("");
+      setOtherReasonText("");
       setCommentOptions(null);
       Alert.alert("Reported", "Thank you for your report.");
-    } catch {
-      Alert.alert("Error", "Could not submit report.");
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || "Could not submit report.";
+      Alert.alert("Error", msg);
     } finally {
       setSubmittingReport(false);
     }
   };
 
-  const handleBlockUser = async () => {
-    if (!commentOptions || blockingUser) return;
-    setBlockingUser(true);
-    try {
-      await feedApi.blockUser(commentOptions.user.id);
-      setShowBlockConfirm(false);
-      setCommentOptions(null);
-      // Remove all comments by this user from the list
-      setComments((prev) => prev.filter((c) => c.user.id !== commentOptions.user.id));
-    } catch {
-      Alert.alert("Error", "Could not block user.");
-    } finally {
-      setBlockingUser(false);
-    }
-  };
 
   const isOwnComment = (comment: PostComment) =>
     currentUser?.user_id === comment.user.id;
@@ -304,40 +307,71 @@ export default function CommentModal({
   const renderCommentRow = (item: PostComment, isReply: boolean) => {
     const isEditing = editingComment?.id === item.id;
     const isOwn = isOwnComment(item);
+    const hasExpandedReplies = !isReply && expandedReplies.has(item.id) && (replies[item.id]?.length ?? 0) > 0;
 
-    return (
+    const rowContent = (
       <View
-        key={item.id}
         style={[
           styles.commentRow,
           isReply && styles.replyRow,
         ]}
       >
-        {/* Avatar */}
-        <View style={styles.avatar}>
-          {item.user.avatar ? (
-            <Image source={{ uri: item.user.avatar }} style={styles.avatarImage} />
-          ) : (
-            <Ionicons name="person" size={22} color="#9ca3af" />
-          )}
+        {/* Avatar + thread line column */}
+        <View style={styles.avatarColumn}>
+          <View style={[styles.avatar, isReply && styles.replyAvatar]}>
+            {item.user.avatar ? (
+              <Image source={{ uri: item.user.avatar }} style={[styles.avatarImage, isReply && styles.replyAvatarImage]} />
+            ) : (
+              <Ionicons name="person" size={isReply ? 18 : 22} color="#9ca3af" />
+            )}
+          </View>
+          {hasExpandedReplies && <View style={styles.threadLine} />}
         </View>
 
         {/* Content area */}
         <View style={styles.commentContent}>
-          {/* Name + verified */}
+          {/* Name row: name + verified | heart + count + dots */}
           <View style={styles.nameRow}>
-            <Text style={styles.nameText}>{item.user.name}</Text>
-            {item.user.isVerified && (
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="checkmark" size={9} color="white" />
-              </View>
-            )}
-            {item.isEdited && (
-              <Text style={styles.editedLabel}> · edited</Text>
-            )}
+            <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+              <Text style={styles.nameText}>{item.user.name}</Text>
+              {item.user.isVerified && (
+                <View style={styles.verifiedBadge}>
+                  <Ionicons name="checkmark" size={9} color="white" />
+                </View>
+              )}
+              {item.isEdited && (
+                <Text style={styles.editedLabel}> · edited</Text>
+              )}
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <TouchableOpacity
+                style={styles.footerAction}
+                onPress={() => handleToggleLike(item, isReply)}
+                activeOpacity={0.6}
+              >
+                <Ionicons
+                  name={item.isLiked ? "heart" : "heart-outline"}
+                  size={16}
+                  color={item.isLiked ? "#ef4444" : "#9ca3af"}
+                />
+                {item.likesCount > 0 && (
+                  <Text style={[styles.footerActionText, item.isLiked && { color: "#ef4444" }]}>
+                    {item.likesCount}
+                  </Text>
+                )}
+              </TouchableOpacity>
+              {!isEditing && (
+                <TouchableOpacity
+                  onPress={() => setCommentOptions(item)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="ellipsis-horizontal" size={16} color="#9ca3af" />
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
-          {/* Comment text or edit input */}
+          {/* Comment bubble or edit input */}
           {isEditing ? (
             <View style={styles.editContainer}>
               <TextInput
@@ -368,53 +402,25 @@ export default function CommentModal({
               </View>
             </View>
           ) : (
-            <Text style={styles.commentText}>{item.content}</Text>
+            <View style={styles.commentBubble}>
+              <Text style={styles.commentText}>{item.content}</Text>
+            </View>
           )}
 
-          {/* Footer */}
+          {/* Footer: date + Reply */}
           {!isEditing && (
             <View style={styles.commentFooter}>
               <Text style={styles.timeText}>{formatTimeAgo(item.createdAt)}</Text>
-
-              {/* Like */}
               <TouchableOpacity
-                style={styles.footerAction}
-                onPress={() => handleToggleLike(item, isReply)}
-                activeOpacity={0.6}
-              >
-                <Ionicons
-                  name={item.isLiked ? "heart" : "heart-outline"}
-                  size={14}
-                  color={item.isLiked ? "#ef4444" : "#9ca3af"}
-                />
-                {item.likesCount > 0 && (
-                  <Text style={[styles.footerActionText, item.isLiked && { color: "#ef4444" }]}>
-                    {item.likesCount}
-                  </Text>
-                )}
-              </TouchableOpacity>
-
-              {/* Reply (only on top-level) */}
-              {!isReply && (
-                <TouchableOpacity
-                  style={styles.footerAction}
-                  onPress={() => {
+                onPress={() => {
+                  if (!isReply) {
                     setReplyTo(item);
                     setTimeout(() => inputRef.current?.focus(), 100);
-                  }}
-                  activeOpacity={0.6}
-                >
-                  <Text style={styles.replyBtnText}>Reply</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* 3-dot options */}
-              <TouchableOpacity
-                style={styles.footerAction}
-                onPress={() => setCommentOptions(item)}
+                  }
+                }}
                 activeOpacity={0.6}
               >
-                <Ionicons name="ellipsis-horizontal" size={14} color="#9ca3af" />
+                <Text style={styles.replyBtnText}>Reply</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -449,12 +455,26 @@ export default function CommentModal({
           {/* Expanded replies */}
           {!isReply && expandedReplies.has(item.id) && (
             <View>
-              {(replies[item.id] || []).map((reply) => renderCommentRow(reply, true))}
+              {(replies[item.id] || []).map((reply) => (
+                <View key={reply.id}>
+                  {renderCommentRow(reply, true)}
+                </View>
+              ))}
             </View>
           )}
         </View>
       </View>
     );
+
+    if (!isReply) {
+      return (
+        <View key={item.id} style={styles.commentCard}>
+          {rowContent}
+        </View>
+      );
+    }
+
+    return rowContent;
   };
 
   const renderComment = ({ item }: { item: PostComment }) => renderCommentRow(item, false);
@@ -648,7 +668,9 @@ export default function CommentModal({
                 <TouchableOpacity
                   style={styles.optionRow}
                   onPress={() => {
+                    setReportTargetType("comment");
                     setReportReason("");
+                    setOtherReasonText("");
                     setShowReportModal(true);
                   }}
                 >
@@ -663,16 +685,19 @@ export default function CommentModal({
                 <TouchableOpacity
                   style={styles.optionRow}
                   onPress={() => {
-                    setShowBlockConfirm(true);
+                    setReportTargetType("user");
+                    setReportReason("");
+                    setOtherReasonText("");
+                    setShowReportModal(true);
                   }}
                 >
                   <View style={[styles.optionIcon, { backgroundColor: "#fff7ed" }]}>
-                    <Ionicons name="ban-outline" size={20} color="#f97316" />
+                    <Ionicons name="person-remove-outline" size={20} color="#f97316" />
                   </View>
                   <View>
-                    <Text style={styles.optionLabel}>Block User</Text>
+                    <Text style={styles.optionLabel}>Report User</Text>
                     <Text style={styles.optionDesc}>
-                      Block {commentOptions?.user.name} from your feed
+                      Report {commentOptions?.user.name} to our team
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -698,99 +723,97 @@ export default function CommentModal({
         <View style={styles.reportModalOverlay}>
           <View style={styles.reportSheet}>
             <View style={styles.optionsHandle} />
+            {/* Header */}
             <View style={styles.reportHeader}>
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
-                <Ionicons name="arrow-back" size={22} color="#374151" />
+                <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
-              <Text style={styles.reportTitle}>Report Comment</Text>
-              <View style={{ width: 22 }} />
+              <Text style={styles.reportTitle}>{reportTargetType === "user" ? "Report User" : "Report Comment"}</Text>
+              <View style={{ width: 24 }} />
             </View>
-            <Text style={styles.reportSubtitle}>Why are you reporting this comment?</Text>
-            {REPORT_REASONS.map((reason) => (
-              <TouchableOpacity
-                key={reason.key}
-                style={styles.reasonRow}
-                onPress={() => setReportReason(reason.key)}
-              >
-                <Text style={styles.reasonLabel}>{reason.label}</Text>
-                <View
-                  style={[
-                    styles.radioCircle,
-                    reportReason === reason.key && styles.radioSelected,
-                  ]}
+            <Text style={styles.reportSubtitle}>Why are you reporting this {reportTargetType}?</Text>
+            {/* Scrollable reasons */}
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+              {REPORT_REASONS.map((reason) => (
+                <TouchableOpacity
+                  key={reason.key}
+                  style={styles.reasonRow}
+                  onPress={() => setReportReason(reason.key)}
                 >
-                  {reportReason === reason.key && (
-                    <Ionicons name="checkmark" size={12} color="white" />
-                  )}
+                  <View style={{ flex: 1, marginRight: 16 }}>
+                    <Text style={styles.reasonLabel}>{reason.label}</Text>
+                    {reason.sublabel && (
+                      <Text style={styles.reasonSublabel}>{reason.sublabel}</Text>
+                    )}
+                  </View>
+                  <View
+                    style={[
+                      styles.radioCircle,
+                      reportReason === reason.key && styles.radioSelected,
+                    ]}
+                  >
+                    {reportReason === reason.key && (
+                      <Ionicons name="checkmark" size={14} color="white" />
+                    )}
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {reportReason === "other" && (
+                <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 }}>
+                  <TextInput
+                    value={otherReasonText}
+                    onChangeText={setOtherReasonText}
+                    placeholder="Please describe the violation..."
+                    placeholderTextColor="#d1d5db"
+                    multiline
+                    textAlignVertical="top"
+                    maxLength={300}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: "#e5e7eb",
+                      borderRadius: 14,
+                      padding: 14,
+                      fontSize: 15,
+                      color: "#111827",
+                      minHeight: 100,
+                      lineHeight: 22,
+                    }}
+                  />
+                  <Text style={{ fontSize: 12, color: "#9ca3af", textAlign: "right", marginTop: 6 }}>
+                    {otherReasonText.length}/300
+                  </Text>
                 </View>
-              </TouchableOpacity>
-            ))}
-            <TouchableOpacity
-              style={[
-                styles.submitReportBtn,
-                !reportReason && styles.submitReportBtnDisabled,
-              ]}
-              onPress={handleReportComment}
-              disabled={!reportReason || submittingReport}
-            >
-              {submittingReport ? (
-                <ActivityIndicator size="small" color="white" />
-              ) : (
-                <Text
-                  style={[
-                    styles.submitReportText,
-                    !reportReason && { color: "#9ca3af" },
-                  ]}
-                >
-                  Submit Report
-                </Text>
               )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Block Confirm Modal */}
-      <Modal
-        visible={showBlockConfirm}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setShowBlockConfirm(false)}
-      >
-        <View style={styles.blockOverlay}>
-          <View style={styles.blockCard}>
-            <View style={styles.blockIcon}>
-              <Ionicons name="ban-outline" size={28} color="#f97316" />
-            </View>
-            <Text style={styles.blockTitle}>
-              Block {commentOptions?.user.name}?
-            </Text>
-            <Text style={styles.blockDesc}>
-              Their comments and posts will no longer be visible to you.
-            </Text>
-            <View style={styles.blockButtons}>
+              <View style={{ height: 16 }} />
+            </ScrollView>
+            {/* Submit button */}
+            <View style={styles.submitReportWrapper}>
               <TouchableOpacity
-                style={styles.blockCancelBtn}
-                onPress={() => setShowBlockConfirm(false)}
-                disabled={blockingUser}
+                style={[
+                  styles.submitReportBtn,
+                  (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && styles.submitReportBtnDisabled,
+                ]}
+                onPress={handleReportComment}
+                disabled={!reportReason || submittingReport || (reportReason === "other" && !otherReasonText.trim())}
               >
-                <Text style={styles.blockCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.blockConfirmBtn}
-                onPress={handleBlockUser}
-                disabled={blockingUser}
-              >
-                {blockingUser ? (
+                {submittingReport ? (
                   <ActivityIndicator size="small" color="white" />
                 ) : (
-                  <Text style={styles.blockConfirmText}>Block</Text>
+                  <Text
+                    style={[
+                      styles.submitReportText,
+                      (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && { color: "#9ca3af" },
+                    ]}
+                  >
+                    Submit Report
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
+
     </>
   );
 }
@@ -861,15 +884,49 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 4,
   },
+  commentCard: {
+    backgroundColor: "#ffffff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#f3f4f6",
+    paddingBottom: 4,
+  },
   commentRow: {
     flexDirection: "row",
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   replyRow: {
     paddingLeft: 0,
-    paddingVertical: 12,
-    marginTop: 4,
+    paddingVertical: 6,
+    marginTop: 0,
+  },
+  repliesContainer: {
+    marginTop: 8,
+    marginBottom: 4,
+    backgroundColor: "#f9fafb",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    overflow: "hidden",
+  },
+  replyCard: {
+    backgroundColor: "#f9fafb",
+  },
+  replyCardBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#e5e7eb",
+  },
+  avatarColumn: {
+    alignItems: "center",
+    flexShrink: 0,
+  },
+  threadLine: {
+    width: 2,
+    flex: 1,
+    backgroundColor: "#e5e7eb",
+    marginTop: 6,
+    borderRadius: 1,
+    minHeight: 16,
   },
   avatar: {
     width: 48,
@@ -885,6 +942,15 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
   },
+  replyAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
+  replyAvatarImage: {
+    width: 36,
+    height: 36,
+  },
   commentContent: {
     flex: 1,
     marginLeft: 12,
@@ -892,6 +958,7 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: 4,
   },
   nameText: {
@@ -913,20 +980,28 @@ const styles = StyleSheet.create({
     color: "#9ca3af",
     marginLeft: 4,
   },
+  commentBubble: {
+    backgroundColor: "#f3f4f6",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 4,
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+  },
   commentText: {
-    fontSize: 15,
+    fontSize: 14,
     color: "#374151",
-    lineHeight: 22,
+    lineHeight: 20,
   },
   commentFooter: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 8,
-    flexWrap: "wrap",
+    marginTop: 6,
     gap: 12,
   },
   timeText: {
-    fontSize: 13,
+    fontSize: 12,
     color: "#9ca3af",
   },
   footerAction: {
@@ -1117,45 +1192,50 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingBottom: 40,
+    height: "95%",
   },
   reportHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: "#f3f4f6",
   },
   reportTitle: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: "700",
     color: "#111827",
   },
   reportSubtitle: {
-    fontSize: 14,
+    fontSize: 15,
     color: "#6b7280",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
   },
   reasonRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingHorizontal: 24,
+    paddingVertical: 18,
     borderBottomWidth: 1,
     borderBottomColor: "#f9fafb",
   },
   reasonLabel: {
-    fontSize: 14,
+    fontSize: 15,
     color: "#111827",
   },
+  reasonSublabel: {
+    fontSize: 13,
+    color: "#9ca3af",
+    marginTop: 3,
+  },
   radioCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 2,
     borderColor: "#d1d5db",
     alignItems: "center",
@@ -1165,10 +1245,14 @@ const styles = StyleSheet.create({
     borderColor: "#194132",
     backgroundColor: "#194132",
   },
+  submitReportWrapper: {
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+    borderTopWidth: 1,
+    borderTopColor: "#f3f4f6",
+  },
   submitReportBtn: {
-    marginHorizontal: 20,
-    marginTop: 16,
-    paddingVertical: 14,
+    paddingVertical: 16,
     borderRadius: 16,
     backgroundColor: "#ef4444",
     alignItems: "center",
@@ -1179,7 +1263,7 @@ const styles = StyleSheet.create({
   submitReportText: {
     fontWeight: "600",
     color: "white",
-    fontSize: 15,
+    fontSize: 16,
   },
   // Block modal
   blockOverlay: {

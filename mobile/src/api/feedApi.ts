@@ -107,10 +107,12 @@ export interface AppNotification {
 }
 
 export type ReportReason =
-  | "spam"
-  | "inappropriate"
-  | "harassment"
-  | "false_info"
+  | "harassment_bullying"
+  | "inappropriate_language"
+  | "misleading_descriptions"
+  | "offensive_content"
+  | "false_information"
+  | "trolling"
   | "other";
 
 export interface SearchUser extends FeedUser {
@@ -258,8 +260,8 @@ export const feedApi = {
     return res.data;
   },
 
-  reportComment: async (postId: string, commentId: string, reason: ReportReason): Promise<void> => {
-    await ApiClient.post(`/feed/posts/${postId}/comments/${commentId}/report`, { reason });
+  reportComment: async (postId: string, commentId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
+    await ApiClient.post(`/feed/posts/${postId}/comments/${commentId}/report`, { reason, reason_text: reasonText || null });
   },
 
   likeComment: async (postId: string, commentId: string): Promise<void> => {
@@ -421,12 +423,12 @@ export const feedApi = {
     await ApiClient.post(`/feed/users/${userId}/block`);
   },
 
-  reportPost: async (postId: string, reason: ReportReason): Promise<void> => {
-    await ApiClient.post(`/feed/posts/${postId}/report`, { reason });
+  reportPost: async (postId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
+    await ApiClient.post(`/feed/posts/${postId}/report`, { reason, reason_text: reasonText || null });
   },
 
-  reportUser: async (userId: string, reason: ReportReason): Promise<void> => {
-    await ApiClient.post(`/feed/users/${userId}/report`, { reason });
+  reportUser: async (userId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/report`, { reason, reason_text: reasonText || null });
   },
 };
 

@@ -120,6 +120,25 @@ const router = express.Router();
     END $$
   `);
 
+  // --- instructions: convert TEXT[] → JSONB if needed ---
+  await run(`
+    DO $$
+    DECLARE
+      col_type text;
+    BEGIN
+      SELECT data_type INTO col_type
+      FROM information_schema.columns
+      WHERE table_name = 'posts' AND column_name = 'instructions';
+
+      IF col_type IS NULL THEN
+        EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
+      ELSIF col_type = 'ARRAY' THEN
+        EXECUTE 'ALTER TABLE posts ALTER COLUMN instructions TYPE JSONB USING to_jsonb(instructions)';
+        EXECUTE 'ALTER TABLE posts ALTER COLUMN instructions SET DEFAULT ''[]''::jsonb';
+      END IF;
+    END $$
+  `);
+
   // --- users columns ---
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
@@ -262,7 +281,7 @@ const router = express.Router();
       p.cooking_time::TEXT,
       p.servings,
       COALESCE(p.ingredients, '[]'::jsonb),
-      COALESCE(p.instructions, ARRAY[]::TEXT[]),
+      COALESCE(p.instructions, '[]'::jsonb),
       COALESCE(p.meal_type,     '[]'::jsonb),
       COALESCE(p.course_type,   '[]'::jsonb),
       COALESCE(p.food_category, '[]'::jsonb),
@@ -293,7 +312,7 @@ const router = express.Router();
       cooking_time  = p.cooking_time::TEXT,
       servings      = p.servings,
       ingredients   = COALESCE(p.ingredients,   '[]'::jsonb),
-      instructions  = COALESCE(p.instructions,  ARRAY[]::TEXT[]),
+      instructions  = COALESCE(p.instructions,  '[]'::jsonb),
       meal_type     = COALESCE(p.meal_type,     '[]'::jsonb),
       course_type   = COALESCE(p.course_type,   '[]'::jsonb),
       food_category = COALESCE(p.food_category, '[]'::jsonb),
@@ -378,7 +397,7 @@ router.get("/", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -641,7 +660,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -957,16 +976,26 @@ router.post("/users/:id/report", authMiddleware, async (req, res) => {
   try {
     const reporterId = req.user.user_id;
     const reportedId = req.params.id;
-    const { reason } = req.body;
+    const { reason, reason_text } = req.body;
 
     await query(
-      `INSERT INTO user_reports (reporter_id, reported_user, reason)
-       VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-      [reporterId, reportedId, reason || null]
+      `INSERT INTO reports (
+        report_type,
+        target_id,
+        target_owner_user_id,
+        reporter_user_id,
+        reason_category,
+        reason_text,
+        status
+      ) VALUES ('user', $1, $2, $3, $4, $5, 'pending')`,
+      [reportedId, reportedId, reporterId, reason || null, reason_text || null]
     );
 
     return res.json({ message: "User reported." });
   } catch (err) {
+    if (err.code === "23505") {
+      return res.status(409).json({ error: "You have already reported this user and it is still under review." });
+    }
     console.error("Report user error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
@@ -1085,26 +1114,46 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const postId = req.params.id;
-    const { reason } = req.body;
+    const { reason, reason_text } = req.body;
 
-    await query(
-      `CREATE TABLE IF NOT EXISTS post_reports (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        post_id UUID NOT NULL,
-        user_id UUID NOT NULL,
-        reason TEXT,
-        created_at TIMESTAMPTZ DEFAULT NOW(),
-        UNIQUE(post_id, user_id)
-      )`
+    // Fetch post to get owner and post_type
+    const postResult = await query(
+      `SELECT user_id, post_type FROM posts WHERE id = $1`,
+      [postId]
     );
 
+    if (postResult.rows.length === 0) {
+      return res.status(404).json({ error: "Post not found." });
+    }
+
+    const post = postResult.rows[0];
+
     await query(
-      `INSERT INTO post_reports (post_id, user_id, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-      [postId, userId, reason || null]
+      `INSERT INTO reports (
+        report_type,
+        target_subtype,
+        target_id,
+        target_owner_user_id,
+        reporter_user_id,
+        reason_category,
+        reason_text,
+        status
+      ) VALUES ('post', $1, $2, $3, $4, $5, $6, 'pending')`,
+      [
+        post.post_type || null,
+        postId,
+        post.user_id,
+        userId,
+        reason || null,
+        reason_text || null,
+      ]
     );
 
     return res.json({ message: "Post reported." });
   } catch (err) {
+    if (err.code === "23505") {
+      return res.status(409).json({ error: "You have already reported this post and it is still under review." });
+    }
     console.error("Report post error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
@@ -1525,14 +1574,45 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
   try {
     const userId = req.user.user_id;
     const { commentId } = req.params;
-    const { reason } = req.body;
+    const { reason, reason_text } = req.body;
     if (!reason) return res.status(400).json({ error: "Reason required." });
-    await query(
-      `INSERT INTO comment_reports (comment_id, reporter_id, reason) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-      [commentId, userId, reason]
+
+    // Fetch comment to get owner
+    const commentResult = await query(
+      `SELECT user_id FROM post_comments WHERE id = $1`,
+      [commentId]
     );
+
+    if (commentResult.rows.length === 0) {
+      return res.status(404).json({ error: "Comment not found." });
+    }
+
+    const comment = commentResult.rows[0];
+
+    await query(
+      `INSERT INTO reports (
+        report_type,
+        target_id,
+        target_owner_user_id,
+        reporter_user_id,
+        reason_category,
+        reason_text,
+        status
+      ) VALUES ('comment', $1, $2, $3, $4, $5, 'pending')`,
+      [
+        commentId,
+        comment.user_id,
+        userId,
+        reason,
+        reason_text || null,
+      ]
+    );
+
     return res.json({ message: "Comment reported." });
   } catch (err) {
+    if (err.code === "23505") {
+      return res.status(409).json({ error: "You have already reported this comment and it is still under review." });
+    }
     console.error("Report comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
@@ -1861,7 +1941,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -1918,7 +1998,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         -- Only recipe posts (have ingredients or instructions)
         AND (
           jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
-          OR cardinality(COALESCE(p.instructions, ARRAY[]::TEXT[])) > 0
+          OR jsonb_array_length(COALESCE(p.instructions, '[]'::jsonb)) > 0
         )
         -- Match on title, tags, ingredients, or description
         AND (
@@ -1949,7 +2029,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(servings, 0) AS servings,
         COALESCE(dietary_tags, ARRAY[]::TEXT[]) AS dietary_tags,
         COALESCE(ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(instructions, '[]'::jsonb) AS instructions,
         CASE
           WHEN LOWER(title) = $1 THEN 10
           WHEN LOWER(title) LIKE $3 THEN 6
@@ -2118,7 +2198,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2180,7 +2260,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2280,7 +2360,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2660,7 +2740,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[])    AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0)           AS likes_count,
         COALESCE(p.comments_count, 0)        AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,

@@ -95,7 +95,7 @@ router.get("/posts", apiKeyAuth, async (req, res) => {
         p.edit_attempts    AS "editAttempts",
         COALESCE(p.tags, ARRAY[]::TEXT[])     AS tags,
         COALESCE(p.ingredients, '[]'::jsonb)  AS ingredients,
-        COALESCE(p.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
         p.cuisine,
         p.cooking_time     AS "cookingTime",
         p.servings,
