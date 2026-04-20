@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
+import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 
 interface DeletionEntry {
   userId: string;
@@ -77,9 +78,10 @@ export default function DeletionQueue() {
   };
 
   const totalPages = Math.ceil(total / limit);
+  const skeletonRows = Array.from({ length: 5 }, (_, index) => index);
 
   return (
-    <section className="mt-8 flex flex-col h-[600px]">
+    <MotionPanel delayMs={420} className="mt-8 flex flex-col h-[600px]">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-slate-400">
@@ -118,14 +120,32 @@ export default function DeletionQueue() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr>
-                  <td
-                    colSpan={4}
-                    className="px-6 py-20 text-center text-slate-400 text-sm"
-                  >
-                    Loading queue...
-                  </td>
-                </tr>
+                skeletonRows.map((row) => (
+                  <tr key={`deletion-skeleton-${row}`}>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <SkeletonBlock className="h-10 w-10 rounded-full" />
+                        <div>
+                          <SkeletonBlock className="h-4 w-32" />
+                          <SkeletonBlock className="mt-2 h-3 w-44" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <SkeletonBlock className="h-4 w-28" />
+                      <SkeletonBlock className="mt-2 h-3 w-20" />
+                    </td>
+                    <td className="px-6 py-4">
+                      <SkeletonBlock className="h-4 w-32" />
+                      <SkeletonBlock className="mt-2 h-2 w-full rounded-full" />
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex justify-end">
+                        <SkeletonBlock className="h-8 w-28" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : queue.length > 0 ? (
                 queue.map((entry) => {
                   const daysLeft = Math.max(
@@ -149,6 +169,7 @@ export default function DeletionQueue() {
                     <tr
                       key={entry.userId}
                       className="hover:bg-slate-50/50 transition-colors"
+                      style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
                     >
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
@@ -287,6 +308,6 @@ export default function DeletionQueue() {
           * Accounts are permanently purged after the 30-day grace period.
         </p>
       </div>
-    </section>
+    </MotionPanel>
   );
 }

@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  fadeUpStyle,
+  MotionPanel,
+  SkeletonBlock,
+} from "../DashboardOverview/DashboardMotion";
 import { useAuth } from "../../context/AuthContext";
 import ContentModerationActionModal from "./ContentModerationActionModal";
 import PostCard, { type ModerationAction, type Post } from "./PostCards";
@@ -24,6 +29,60 @@ interface PendingPostsVersionResponse {
   standard?: number;
   recipe?: number;
 }
+
+const ModerationQueueSkeleton = () => (
+  <section
+    className="mt-4 flex h-[750px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+    style={fadeUpStyle(120)}
+  >
+    <div className="hide-scrollbar flex-1 overflow-y-auto bg-slate-50/60 p-6">
+      <div className="flex flex-col gap-6">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div
+            key={`moderation-skeleton-${index}`}
+            className="flex w-full gap-6 rounded-lg border border-slate-100 bg-white p-5 shadow-sm"
+            style={fadeUpStyle(120 + index * 45)}
+          >
+            <SkeletonBlock className="h-40 w-40 shrink-0" />
+            <div className="flex min-h-40 flex-1 flex-col">
+              <div className="flex items-start justify-between gap-5">
+                <div className="flex flex-1 items-start gap-3">
+                  <SkeletonBlock className="h-12 w-12 shrink-0 rounded-full" />
+                  <div className="w-full max-w-md space-y-2 pt-1">
+                    <SkeletonBlock className="h-4 w-40" />
+                    <SkeletonBlock className="h-3 w-56" />
+                  </div>
+                </div>
+                <SkeletonBlock className="h-7 w-24 rounded-full" />
+              </div>
+
+              <div className="mt-5 space-y-3">
+                <SkeletonBlock className="h-5 w-64" />
+                <SkeletonBlock className="h-4 w-full" />
+                <SkeletonBlock className="h-4 w-4/5" />
+              </div>
+
+              <div className="mt-auto flex justify-end gap-3">
+                <SkeletonBlock className="h-8 w-28" />
+                <SkeletonBlock className="h-8 w-28" />
+                <SkeletonBlock className="h-8 w-36" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <div className="mt-auto flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6 py-4">
+      <SkeletonBlock className="h-4 w-48" />
+      <div className="flex items-center gap-2">
+        <SkeletonBlock className="h-8 w-8" />
+        <SkeletonBlock className="h-8 w-8" />
+        <SkeletonBlock className="h-8 w-8" />
+      </div>
+    </div>
+  </section>
+);
 
 export default function PostModerationList({
   activeType,
@@ -231,19 +290,15 @@ export default function PostModerationList({
   };
 
   if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20">
-        <div className="w-10 h-10 border-4 border-[#1a3a32] border-t-transparent rounded-full animate-spin mb-4"></div>
-        <p className="text-sm text-gray-500 font-medium tracking-tight">
-          Scanning moderation queue...
-        </p>
-      </div>
-    );
+    return <ModerationQueueSkeleton />;
   }
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center py-32 opacity-70">
+      <div
+        className="flex flex-col items-center justify-center py-32 opacity-70"
+        style={fadeUpStyle(120)}
+      >
         <h3 className="text-base font-bold text-gray-800">{error}</h3>
         <p className="text-xs text-gray-500 mt-1">
           Please check the API connection and try again.
@@ -259,16 +314,24 @@ export default function PostModerationList({
   const paginatedPosts = filtered.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
   return (
-    <section className="mt-4 flex h-[750px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <section
+      className="mt-4 flex h-[750px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      style={fadeUpStyle(120)}
+    >
       <div className="hide-scrollbar flex-1 overflow-y-auto bg-slate-50/60 p-6">
         {filtered.length > 0 ? (
           <div className="flex flex-col gap-6">
-            {paginatedPosts.map((post) => (
-              <PostCard key={post.id} post={post} onAction={openActionModal} />
+            {paginatedPosts.map((post, index) => (
+              <MotionPanel key={post.id} delayMs={index * 45}>
+                <PostCard post={post} onAction={openActionModal} />
+              </MotionPanel>
             ))}
           </div>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center px-6 py-32 text-center">
+          <div
+            className="flex h-full flex-col items-center justify-center px-6 py-32 text-center"
+            style={fadeUpStyle(160)}
+          >
             <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mb-4 text-primary">
               <Check size={24} />
             </div>

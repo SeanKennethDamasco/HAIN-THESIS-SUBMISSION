@@ -9,6 +9,7 @@ import {
 } from "recharts";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
+import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
 
 type Range = "7 Days" | "28 Days" | "60 Days";
 
@@ -34,10 +35,12 @@ const ActiveUserTrend = () => {
     peakDaily: 0,
     total: 0,
   });
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchTrend = async () => {
       try {
+        setLoading(true);
         const res = await axios.get(
           `${import.meta.env.VITE_API_URL}/api/stats/active-users?range=${rangeMap[activeRange]}`,
           { headers: { Authorization: `Bearer ${token}` } },
@@ -45,13 +48,18 @@ const ActiveUserTrend = () => {
         setTrend(res.data);
       } catch (err) {
         console.error(err);
+      } finally {
+        setLoading(false);
       }
     };
-    fetchTrend();
+    if (token) fetchTrend();
   }, [token, activeRange]);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm p-6 col-span-1 lg:col-span-2">
+    <MotionPanel
+      delayMs={380}
+      className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm p-6 col-span-1 lg:col-span-2"
+    >
       <div className="flex items-start justify-between mb-6">
         <div>
           <h2 className="text-base font-bold text-slate-800">
@@ -87,7 +95,11 @@ const ActiveUserTrend = () => {
             <p className="text-xs text-slate-400 mb-1">Active Users</p>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-bold text-slate-800">
-                {trend.total.toLocaleString()}
+                {loading ? (
+                  <SkeletonBlock className="h-8 w-20" />
+                ) : (
+                  trend.total.toLocaleString()
+                )}
               </span>
             </div>
           </div>
@@ -96,20 +108,27 @@ const ActiveUserTrend = () => {
             <div>
               <p className="text-xs text-slate-400">Avg. Daily</p>
               <p className="text-sm font-bold text-slate-800">
-                {trend.avgDaily.toLocaleString()}
+                {loading ? "N/A" : trend.avgDaily.toLocaleString()}
               </p>
             </div>
             <div>
               <p className="text-xs text-slate-400">Peak Daily</p>
               <p className="text-sm font-bold" style={{ color: "#D97706" }}>
-                {trend.peakDaily.toLocaleString()}
+                {loading ? "N/A" : trend.peakDaily.toLocaleString()}
               </p>
             </div>
           </div>
         </div>
 
         <div className="w-full h-[300px]">
-          {trend.data.length === 0 ? (
+          {loading ? (
+            <div className="h-full flex flex-col justify-end gap-3 px-4">
+              <SkeletonBlock className="h-7 w-full" />
+              <SkeletonBlock className="h-12 w-[92%]" />
+              <SkeletonBlock className="h-16 w-[76%]" />
+              <SkeletonBlock className="h-24 w-[88%]" />
+            </div>
+          ) : trend.data.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-400 text-sm">
               No data available for this range.
             </div>
@@ -158,7 +177,7 @@ const ActiveUserTrend = () => {
           )}
         </div>
       </div>
-    </div>
+    </MotionPanel>
   );
 };
 

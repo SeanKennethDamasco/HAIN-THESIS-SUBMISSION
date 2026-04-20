@@ -1,5 +1,9 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ReportActionButton, ReportBadge } from "./ReportTableUI";
+import {
+  ReportActionButton,
+  ReportBadge,
+  ReportDetailSkeleton,
+} from "./ReportTableUI";
 
 export interface ReportUser {
   display_name: string | null;
@@ -556,9 +560,7 @@ const PostReportDetailView = ({
 
       <div className="p-6">
         {isLoading ? (
-          <div className="py-20 text-center text-sm font-medium text-slate-500">
-            Loading post details...
-          </div>
+          <ReportDetailSkeleton />
         ) : error ? (
           <div className="py-20 text-center text-sm font-semibold text-red-600">
             {error}
