@@ -143,7 +143,7 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const {
       preferredLanguage, gender, address, displayName,
-      interests, dietaryRestrictions, bio, profileImageUrl, dateOfBirth
+      interests, dietaryRestrictions, foodPreferences, bio, profileImageUrl, dateOfBirth
     } = req.body;
 
     await query(
@@ -154,15 +154,18 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
            display_name = COALESCE($5, display_name),
            interests = COALESCE($6::jsonb, interests),
            dietary_restrictions = COALESCE($7::jsonb, dietary_restrictions),
-           bio = COALESCE($8, bio),
-           profile_image_url = COALESCE($9, profile_image_url),
-           date_of_birth = COALESCE($10, date_of_birth),
+           food_preferences = COALESCE($8::jsonb, food_preferences),
+           bio = COALESCE($9, bio),
+           profile_image_url = COALESCE($10, profile_image_url),
+           date_of_birth = COALESCE($11, date_of_birth),
            profile_completed = true,
            updated_at = now()
        WHERE user_id = $1;`,
       [
         userId, preferredLanguage, gender, address, displayName,
-        JSON.stringify(interests || []), JSON.stringify(dietaryRestrictions || []),
+        interests != null ? JSON.stringify(interests) : null,
+        dietaryRestrictions != null ? JSON.stringify(dietaryRestrictions) : null,
+        foodPreferences != null ? JSON.stringify(foodPreferences) : null,
         bio, profileImageUrl, dateOfBirth || null
       ]
     );

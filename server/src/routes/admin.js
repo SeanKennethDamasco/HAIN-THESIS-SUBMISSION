@@ -1,20 +1,21 @@
 import express from "express";
 import { query } from "../../db.js";
-<<<<<<< HEAD
 import { adminMiddleware } from "../middleware/adminAuth.js";
+import { authMiddleware } from "../middleware/auth.js";
 import { approvePost, rejectPost } from "../services/postService.js";
+
+const router = express.Router();
 
 // API key middleware — used by the admin panel web app
 function apiKeyMiddleware(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (!key || key !== process.env.ADMIN_API_KEY) {
     return res.status(403).json({ error: "Invalid admin API key." });
-=======
-import { authMiddleware } from "../middleware/auth.js";
+  }
+  next();
+}
 
-const router = express.Router();
-
-// Verify the requesting user is an admin
+// Verify the requesting user is an admin (JWT-based)
 async function adminOnly(req, res, next) {
   const result = await query(
     "SELECT 1 FROM admins WHERE user_id = $1 LIMIT 1",
@@ -22,15 +23,18 @@ async function adminOnly(req, res, next) {
   );
   if (result.rowCount === 0) {
     return res.status(403).json({ error: "Admin access required." });
->>>>>>> origin/main
   }
   next();
 }
 
-<<<<<<< HEAD
-const router = express.Router();
+// Allow either JWT admin token OR the panel API key
+function adminAuth(req, res, next) {
+  const key = req.headers["x-admin-api-key"];
+  if (key) return apiKeyMiddleware(req, res, next);
+  return adminMiddleware(req, res, next);
+}
 
-// Ensure is_admin column exists on users table
+// Ensure required columns exist on users/posts/recipes tables
 (async () => {
   const run = async (sql) => {
     try { await query(sql); } catch (e) { console.error("Admin migration error:", e.message); }
@@ -40,13 +44,6 @@ const router = express.Router();
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
 })();
-
-// Allow either JWT admin token OR the panel API key
-function adminAuth(req, res, next) {
-  const key = req.headers["x-admin-api-key"];
-  if (key) return apiKeyMiddleware(req, res, next);
-  return adminMiddleware(req, res, next);
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /admin/stats
@@ -163,41 +160,10 @@ router.get("/posts", adminAuth, async (req, res) => {
     return res.json(posts);
   } catch (err) {
     console.error("Admin get posts error:", err);
-=======
-/**
- * GET /admin/dau
- * Returns daily active user counts.
- *
- * Query params:
- *   days  — how many past days to return (default: 30, max: 90)
- *
- * Example response:
- *   { data: [{ date: "2026-04-14", count: 42 }, ...] }
- */
-router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
-  try {
-    const days = Math.min(parseInt(req.query.days) || 30, 90);
-
-    const result = await query(
-      `SELECT
-         activity_date AS date,
-         COUNT(DISTINCT user_id)::int AS count
-       FROM daily_active_users
-       WHERE activity_date >= CURRENT_DATE - ($1 - 1) * INTERVAL '1 day'
-       GROUP BY activity_date
-       ORDER BY activity_date DESC`,
-      [days]
-    );
-
-    return res.json({ data: result.rows });
-  } catch (err) {
-    console.error("Admin DAU error:", err);
->>>>>>> origin/main
     return res.status(500).json({ error: "Internal server error." });
   }
 });
 
-<<<<<<< HEAD
 // ─────────────────────────────────────────────────────────────────────────────
 // PATCH /admin/posts/:id/approve
 // Approves the post — syncs both posts + recipes atomically
@@ -236,11 +202,45 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
   } catch (err) {
     console.error("Admin reject error:", err);
     return res.status(400).json({ error: err.message });
-=======
-/**
- * GET /admin/dau/today
- * Returns today's active user count only.
- */
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /admin/dau
+// Returns daily active user counts.
+//
+// Query params:
+//   days — how many past days to return (default: 30, max: 90)
+//
+// Example response:
+//   { data: [{ date: "2026-04-14", count: 42 }, ...] }
+// ─────────────────────────────────────────────────────────────────────────────
+router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
+  try {
+    const days = Math.min(parseInt(req.query.days) || 30, 90);
+
+    const result = await query(
+      `SELECT
+         activity_date AS date,
+         COUNT(DISTINCT user_id)::int AS count
+       FROM daily_active_users
+       WHERE activity_date >= CURRENT_DATE - ($1 - 1) * INTERVAL '1 day'
+       GROUP BY activity_date
+       ORDER BY activity_date DESC`,
+      [days]
+    );
+
+    return res.json({ data: result.rows });
+  } catch (err) {
+    console.error("Admin DAU error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /admin/dau/today
+// Returns today's active user count only.
+// ─────────────────────────────────────────────────────────────────────────────
 router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
   try {
     const result = await query(
@@ -253,7 +253,6 @@ router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
   } catch (err) {
     console.error("Admin DAU today error:", err);
     return res.status(500).json({ error: "Internal server error." });
->>>>>>> origin/main
   }
 });
 

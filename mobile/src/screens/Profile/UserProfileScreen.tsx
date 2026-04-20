@@ -412,7 +412,7 @@ const UserProfileScreen = () => {
           <View className="items-center justify-center py-16 px-8">
             <Ionicons name="document-text-outline" size={64} color="#d1d5db" />
             <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">No posts yet</Text>
-            <Text className="text-sm text-gray-300 mt-2 text-center">This user hasn't posted anything yet.</Text>
+            <Text className="text-sm text-gray-300 mt-2 text-center">This user hasn&apos;t posted anything yet.</Text>
           </View>
         }
       />

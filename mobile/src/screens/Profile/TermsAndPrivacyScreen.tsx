@@ -10,20 +10,25 @@ export default function TermsAndPrivacyScreen() {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center px-4 pt-1 pb-3">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2 -ml-2">
-          <Ionicons name="chevron-back" size={26} color="#194132" />
+      <View
+        className="flex-row items-center px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-lg font-bold text-gray-800 ml-2">Terms and Privacy</Text>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+          Terms and Privacy
+        </Text>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: 40, paddingTop: 16 }}
       >
-        <View className="px-4 mt-4">
+        <View className="px-4">
           {/* Documents */}
-          <Text className="text-sm font-semibold text-gray-500 uppercase mb-3">
+          <Text className="text-base font-semibold text-gray-500 uppercase mb-3">
             Legal
           </Text>
           <View className="bg-white rounded-xl overflow-hidden mb-6">
@@ -53,7 +58,7 @@ export default function TermsAndPrivacyScreen() {
           {/* Info */}
           <View className="bg-white rounded-xl overflow-hidden">
             <View className="p-4">
-              <Text className="text-sm text-gray-500 leading-6">
+              <Text className="text-base text-gray-500 leading-6">
                 By using HAIN, you agree to our Terms of Service and Privacy Policy. We use
                 industry-standard encryption to keep your data safe and never sell your personal
                 information to third parties.

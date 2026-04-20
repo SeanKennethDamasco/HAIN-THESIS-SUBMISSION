@@ -1,14 +1,24 @@
-import React from "react";
-import { View, Text, ScrollView, TouchableOpacity, Image } from "react-native";
+import React, { useLayoutEffect } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import FryingPan from "../../../assets/images/frying_pan.png";
 
+
 const AccountProfileSettings = () => {
   const navigation = useNavigation();
   const { user, logout } = useAuthStore();
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerShown: false });
+  }, [navigation]);
 
   const accountSettings = [
     {
@@ -91,13 +101,30 @@ const AccountProfileSettings = () => {
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
+    <SafeAreaView className="flex-1 bg-gray-50" edges={["top", "bottom"]}>
+      {/* Header */}
+      <View
+        className="flex-row items-center px-4 bg-gray-50"
+        style={{
+          paddingVertical: 14,
+          borderBottomWidth: 1,
+          borderBottomColor: "#e5e7eb",
+        }}
+      >
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+          <Ionicons name="arrow-back" size={26} color="#111827" />
+        </TouchableOpacity>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+          Account
+        </Text>
+      </View>
+
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 100 }}
       >
-        {/* Header */}
-        <View className="items-center pt-6 pb-4">
+        {/* Profile */}
+        <View className="items-center pt-10 pb-6">
           <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg">
             {user?.profile_image_url ? (
               <Image
@@ -122,10 +149,13 @@ const AccountProfileSettings = () => {
               <Text className="text-lg font-bold text-gray-800 mb-1">
                 Try HAIN Pro
               </Text>
-              <Text className="text-sm text-gray-500 mb-3">
+              <Text className="text-base text-gray-500 mb-3">
                 No ads, unlimited posting,{"\n"}and meal suggestion
               </Text>
-              <TouchableOpacity className="bg-secondary-500 rounded-lg py-2 px-4 self-start">
+              <TouchableOpacity
+                onPress={() => navigation.navigate("HainPlan" as never)}
+                className="bg-secondary-500 rounded-lg py-2 px-4 self-start"
+              >
                 <Text className="text-white font-semibold">Try Pro</Text>
               </TouchableOpacity>
             </View>
@@ -188,6 +218,7 @@ const AccountProfileSettings = () => {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
     </SafeAreaView>
   );
 };
