@@ -105,18 +105,19 @@ export default function DeleteAccountScreen() {
     return (
       <SafeAreaView className="flex-1 bg-gray-50">
         {/* Header */}
-        <View className="flex-row items-center justify-between px-4 pt-1 pb-3">
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            className="w-9 h-9 rounded-full bg-white border border-gray-200 items-center justify-center shadow-sm"
-          >
-            <Ionicons name="chevron-back" size={20} color="#374151" />
+        <View
+          className="flex-row items-center px-4 bg-gray-50"
+          style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+        >
+          <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+            <Ionicons name="arrow-back" size={26} color="#111827" />
           </TouchableOpacity>
-          <Text className="text-lg font-bold text-gray-800">Delete Account</Text>
-          <View className="w-9" />
+          <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+            Delete Account
+          </Text>
         </View>
 
-        <View className="flex-1 px-4 pt-6 gap-5">
+        <View className="flex-1 px-4 pt-10 gap-5">
           {/* Status Card */}
           <View className="bg-white rounded-2xl p-5 border border-orange-100 shadow-sm">
             <View className="flex-row items-center gap-3 mb-3">
@@ -127,7 +128,7 @@ export default function DeleteAccountScreen() {
                 Deletion Pending
               </Text>
             </View>
-            <Text className="text-sm text-gray-500 leading-6">
+            <Text className="text-base text-gray-500 leading-6">
               Your account is scheduled for permanent deletion on{" "}
               <Text className="font-semibold text-gray-700">{scheduledFor}</Text>.
               {"\n\n"}All your data including recipes, pantry items, and meal plans
@@ -140,8 +141,8 @@ export default function DeleteAccountScreen() {
             <View className="p-4 flex-row items-center gap-4 border-b border-gray-100">
               <Ionicons name="shield-checkmark-outline" size={22} color="#6b7280" />
               <View className="flex-1">
-                <Text className="text-sm font-semibold text-gray-700">30-day grace period</Text>
-                <Text className="text-xs text-gray-400 mt-0.5">
+                <Text className="text-base font-semibold text-gray-700">30-day grace period</Text>
+                <Text className="text-base text-gray-400 mt-0.5">
                   You can cancel at any time before {scheduledFor}
                 </Text>
               </View>
@@ -149,8 +150,8 @@ export default function DeleteAccountScreen() {
             <View className="p-4 flex-row items-center gap-4">
               <Ionicons name="mail-outline" size={22} color="#6b7280" />
               <View className="flex-1">
-                <Text className="text-sm font-semibold text-gray-700">Need help?</Text>
-                <Text className="text-xs text-gray-400 mt-0.5">
+                <Text className="text-base font-semibold text-gray-700">Need help?</Text>
+                <Text className="text-base text-gray-400 mt-0.5">
                   support@haintechnology.com
                 </Text>
               </View>
@@ -176,7 +177,7 @@ export default function DeleteAccountScreen() {
               </Text>
             )}
           </TouchableOpacity>
-          <Text className="text-xs text-gray-400 text-center leading-5">
+          <Text className="text-base text-gray-400 text-center leading-5">
             Cancelling will fully restore your account and all your data.
           </Text>
         </View>
@@ -188,15 +189,16 @@ export default function DeleteAccountScreen() {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 pt-1 pb-3">
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          className="w-9 h-9 rounded-full bg-white border border-gray-200 items-center justify-center shadow-sm"
-        >
-          <Ionicons name="chevron-back" size={20} color="#374151" />
+      <View
+        className="flex-row items-center px-4 bg-gray-50"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+      >
+        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
+          <Ionicons name="arrow-back" size={26} color="#111827" />
         </TouchableOpacity>
-        <Text className="text-lg font-bold text-gray-800">Delete Account</Text>
-        <View className="w-9" />
+        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+          Delete Account
+        </Text>
       </View>
 
       <KeyboardAvoidingView
@@ -208,7 +210,7 @@ export default function DeleteAccountScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 140 }}
         >
-          <View className="px-4 mt-2 gap-5">
+          <View className="px-4 mt-6 gap-5">
 
             {/* Warning Card */}
             <View className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
@@ -220,7 +222,7 @@ export default function DeleteAccountScreen() {
                   We&apos;re sorry to see you go
                 </Text>
               </View>
-              <Text className="text-sm text-gray-500 leading-6">
+              <Text className="text-base text-gray-500 leading-6">
                 Deleting your account is permanent. All your saved recipes,
                 pantry data, and meal plans will be lost forever.
               </Text>
@@ -229,7 +231,7 @@ export default function DeleteAccountScreen() {
             {/* Export My Data */}
             <TouchableOpacity className="flex-row items-center gap-2 self-start">
               <Ionicons name="download-outline" size={20} color="#194132" />
-              <Text className="text-sm font-semibold text-[#194132]">
+              <Text className="text-base font-semibold text-[#194132]">
                 Export My Data
               </Text>
             </TouchableOpacity>
@@ -240,7 +242,7 @@ export default function DeleteAccountScreen() {
                 <Text className="text-base font-bold text-gray-800">
                   Why are you leaving?
                 </Text>
-                <Text className="text-sm text-gray-400">(Optional)</Text>
+                <Text className="text-base text-gray-400">(Optional)</Text>
               </View>
               <View className="gap-3">
                 {REASONS.map((reason) => {
@@ -262,7 +264,7 @@ export default function DeleteAccountScreen() {
                         )}
                       </View>
                       <Text
-                        className={`text-sm flex-1 ${
+                        className={`text-base flex-1 ${
                           isSelected ? "font-semibold text-gray-800" : "text-gray-600"
                         }`}
                       >
@@ -287,7 +289,7 @@ export default function DeleteAccountScreen() {
                   placeholderTextColor="#9ca3af"
                   multiline
                   numberOfLines={4}
-                  className="text-sm text-gray-700"
+                  className="text-base text-gray-700"
                   style={{ minHeight: 100, textAlignVertical: "top" }}
                 />
               </View>
@@ -315,7 +317,7 @@ export default function DeleteAccountScreen() {
             </Text>
           )}
         </TouchableOpacity>
-        <Text className="text-xs text-gray-400 text-center leading-5">
+        <Text className="text-base text-gray-400 text-center leading-5">
           By clicking &quot;Delete My Account&quot;, you acknowledge that all data will be
           purged within 30 days and cannot be recovered.
         </Text>

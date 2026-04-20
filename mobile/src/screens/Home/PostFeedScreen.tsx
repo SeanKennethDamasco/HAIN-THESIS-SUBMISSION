@@ -458,10 +458,10 @@ const PostFeedScreen = () => {
         <Ionicons name="restaurant-outline" size={32} color="#194132" />
       </View>
       <Text className="text-base font-semibold text-gray-700 text-center">
-        You've reached the bottom of the pot
+        You&apos;ve reached the bottom of the pot
       </Text>
       <Text className="text-sm text-gray-400 mt-2 text-center">
-        That's all the flavor for now!
+        That&apos;s all the flavor for now!
       </Text>
     </View>
   );

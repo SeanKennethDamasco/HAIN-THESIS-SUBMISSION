@@ -1354,7 +1354,7 @@ const FeedScreen = () => {
           <View
             style={{ flex: 1, backgroundColor: "#f1f5f9", borderRadius: 24, paddingHorizontal: 20, paddingVertical: 16 }}
           >
-            <Text className="text-base text-gray-400">What's today's meal?</Text>
+            <Text className="text-base text-gray-400">What&apos;s today&apos;s meal?</Text>
           </View>
         </TouchableOpacity>
         <View className="h-px bg-gray-100" />
@@ -1432,7 +1432,7 @@ const FeedScreen = () => {
                         <Ionicons name="search-outline" size={40} color="#d1d5db" />
                       </View>
                       <Text className="text-lg font-semibold text-gray-800 text-center">
-                        No results found for "{searchQuery}"
+                        No results found for &quot;{searchQuery}&quot;
                       </Text>
                       <Text className="text-sm text-gray-400 mt-1 text-center">
                         Try a different term or check the spelling
@@ -1651,7 +1651,7 @@ const FeedScreen = () => {
                   >
                     <Ionicons name="search-outline" size={17} color="#9ca3af" />
                     <Text className="flex-1 ml-3 text-sm text-gray-700">
-                      Search for "<Text className="font-semibold">{searchQuery}</Text>"
+                      Search for &quot;<Text className="font-semibold">{searchQuery}</Text>&quot;
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1958,7 +1958,7 @@ const FeedScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Unfollow</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {activeDropdown?.user.name}'s posts
+                      Stop seeing {activeDropdown?.user.name}&apos;s posts
                     </Text>
                   </View>
                 </TouchableOpacity>

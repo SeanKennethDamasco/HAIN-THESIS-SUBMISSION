@@ -1,11 +1,12 @@
 import express from "express";
 import { query } from "../../db.js";
-import { authMiddleware } from "../middleware/auth.js";
 import { adminMiddleware } from "../middleware/adminAuth.js";
+import { authMiddleware } from "../middleware/auth.js";
 import { approvePost, rejectPost } from "../services/postService.js";
 
 const router = express.Router();
 
+// API key middleware used by the admin panel web app.
 function apiKeyMiddleware(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (!key || key !== process.env.ADMIN_API_KEY) {
@@ -14,6 +15,7 @@ function apiKeyMiddleware(req, res, next) {
   next();
 }
 
+// Verify the requesting JWT user is an admin.
 async function adminOnly(req, res, next) {
   try {
     const result = await query(
@@ -32,6 +34,14 @@ async function adminOnly(req, res, next) {
   }
 }
 
+// Allow either JWT admin token or the panel API key.
+function adminAuth(req, res, next) {
+  const key = req.headers["x-admin-api-key"];
+  if (key) return apiKeyMiddleware(req, res, next);
+  return adminMiddleware(req, res, next);
+}
+
+// Ensure required columns exist on users/posts/recipes tables.
 (async () => {
   const run = async (sql) => {
     try {
@@ -48,12 +58,6 @@ async function adminOnly(req, res, next) {
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
 })();
-
-function adminAuth(req, res, next) {
-  const key = req.headers["x-admin-api-key"];
-  if (key) return apiKeyMiddleware(req, res, next);
-  return adminMiddleware(req, res, next);
-}
 
 router.get("/stats", apiKeyMiddleware, async (req, res) => {
   try {
@@ -172,6 +176,37 @@ router.get("/posts", adminAuth, async (req, res) => {
   }
 });
 
+router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
+  try {
+    const result = await approvePost(req.params.id);
+    return res.json({ message: "Post approved.", ...result });
+  } catch (err) {
+    console.error("Admin approve error:", err);
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
+  try {
+    const { reason } = req.body;
+
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({ error: "A rejection reason is required." });
+    }
+
+    const result = await rejectPost(req.params.id, reason.trim());
+    const message =
+      result.final_status === "permanently_rejected"
+        ? "Post permanently rejected. User has no more edit chances."
+        : "Post rejected. User has been given one chance to edit and resubmit.";
+
+    return res.json({ message, ...result });
+  } catch (err) {
+    console.error("Admin reject error:", err);
+    return res.status(400).json({ error: err.message });
+  }
+});
+
 router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
   try {
     const days = Math.min(parseInt(req.query.days) || 30, 90);
@@ -209,37 +244,6 @@ router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
   } catch (err) {
     console.error("Admin DAU today error:", err);
     return res.status(500).json({ error: "Internal server error." });
-  }
-});
-
-router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
-  try {
-    const result = await approvePost(req.params.id);
-    return res.json({ message: "Post approved.", ...result });
-  } catch (err) {
-    console.error("Admin approve error:", err);
-    return res.status(400).json({ error: err.message });
-  }
-});
-
-router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
-  try {
-    const { reason } = req.body;
-
-    if (!reason || !reason.trim()) {
-      return res.status(400).json({ error: "A rejection reason is required." });
-    }
-
-    const result = await rejectPost(req.params.id, reason.trim());
-    const message =
-      result.final_status === "permanently_rejected"
-        ? "Post permanently rejected. User has no more edit chances."
-        : "Post rejected. User has been given one chance to edit and resubmit.";
-
-    return res.json({ message, ...result });
-  } catch (err) {
-    console.error("Admin reject error:", err);
-    return res.status(400).json({ error: err.message });
   }
 });
 
