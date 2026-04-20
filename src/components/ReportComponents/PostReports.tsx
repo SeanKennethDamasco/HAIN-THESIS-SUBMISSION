@@ -19,6 +19,10 @@ import {
   reportHeaderCellClass,
   reportRowClass,
 } from "./ReportTableUI";
+import {
+  ReportRefreshNotice,
+  useReportRefreshNotice,
+} from "./ReportRefreshNotice";
 
 const ITEMS_PER_PAGE = 7;
 
@@ -95,6 +99,14 @@ const PostReports = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [reports.length]);
+
+  const reportRefresh = useReportRefreshNotice<PostReport>({
+    token,
+    reportType: "post",
+    reports,
+    enabled: !loading && !error && !selectedReport,
+    onApplyReports: setReports,
+  });
 
   const openDetail = async (report: PostReport) => {
     if (!token) return;
@@ -223,6 +235,14 @@ const PostReports = () => {
         </div>
       )}
 
+      {reportRefresh.hasNewReports && (
+        <ReportRefreshNotice
+          count={reportRefresh.newReportCount}
+          isChecking={reportRefresh.isChecking}
+          onRefresh={reportRefresh.refreshNow}
+        />
+      )}
+
       <ReportTableShell
         footer={
           <ReportPagination
@@ -237,10 +257,10 @@ const PostReports = () => {
         <thead>
           <tr className="bg-slate-50 border-b border-slate-200">
             <th className={`${reportHeaderCellClass} w-[20%]`}>Author</th>
-            <th className={`${reportHeaderCellClass} w-[30%]`}>Reported Post</th>
+            <th className={`${reportHeaderCellClass} w-[35%]`}>Reported Post</th>
             <th className={`${reportHeaderCellClass} w-[15%]`}>Reason</th>
             <th className={`${reportHeaderCellClass} w-[15%]`}>Timestamp</th>
-            <th className={`${reportHeaderCellClass} w-[20%] text-right`}>Actions</th>
+            <th className={`${reportHeaderCellClass} w-[10%] text-right`}>Actions</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -280,9 +300,12 @@ const PostReports = () => {
                           {getInitials(authorName)}
                         </div>
                       )}
-                      <span className="text-sm font-semibold text-slate-700 truncate">
-                        {authorName}
-                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-700">
+                          {authorName}
+                        </p>
+                        <p className="truncate text-xs text-slate-400">post author</p>
+                      </div>
                     </div>
                   </td>
 
@@ -292,8 +315,8 @@ const PostReports = () => {
                         <Thumbnail src={report.target?.image_url} alt={title} />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-800 truncate">{title}</p>
-                        <p className="text-xs text-slate-500 truncate">{subtitle}</p>
+                        <p className="truncate text-sm font-semibold text-slate-800">{title}</p>
+                        <p className="truncate text-xs text-slate-500">{subtitle}</p>
                       </div>
                     </div>
                   </td>

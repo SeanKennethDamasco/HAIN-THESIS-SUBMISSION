@@ -19,6 +19,10 @@ import {
   reportHeaderCellClass,
   reportRowClass,
 } from "./ReportTableUI";
+import {
+  ReportRefreshNotice,
+  useReportRefreshNotice,
+} from "./ReportRefreshNotice";
 
 const ITEMS_PER_PAGE = 7;
 
@@ -95,6 +99,14 @@ const RecipeReports = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [reports.length]);
+
+  const reportRefresh = useReportRefreshNotice<RecipeReport>({
+    token,
+    reportType: "recipe",
+    reports,
+    enabled: !loading && !error && !selectedReport,
+    onApplyReports: setReports,
+  });
 
   const openDetail = async (report: RecipeReport) => {
     if (!token) return;
@@ -221,6 +233,14 @@ const RecipeReports = () => {
         <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
           {actionError}
         </div>
+      )}
+
+      {reportRefresh.hasNewReports && (
+        <ReportRefreshNotice
+          count={reportRefresh.newReportCount}
+          isChecking={reportRefresh.isChecking}
+          onRefresh={reportRefresh.refreshNow}
+        />
       )}
 
       <ReportTableShell

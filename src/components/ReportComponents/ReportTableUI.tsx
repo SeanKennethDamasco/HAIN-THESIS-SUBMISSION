@@ -20,7 +20,10 @@ export const ReportTableShell = ({
 }: ReportTableShellProps) => (
   <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
     <div className="overflow-x-auto w-full">
-      <table className="w-full text-left border-collapse table-auto" style={{ minWidth }}>
+      <table
+        className="w-full text-left border-collapse"
+        style={{ minWidth, tableLayout: "fixed" }}
+      >
         {children}
       </table>
     </div>

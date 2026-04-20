@@ -380,20 +380,27 @@ const PostReportDetailView = ({
                 </div>
 
                 <div
-                  className="grid"
                   style={{
+                    display: "flex",
+                    flexDirection: "column",
                     gap: "1rem",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
                   }}
                 >
                   <DetailField label="Title" value={target.title} />
                   <DetailField label="Description" value={target.description} />
-                  <DetailField label="Post Type" value={target.post_type} />
                   <DetailField label="Tags" value={tags.length ? tags.join(", ") : null} />
-                  <DetailField label="Likes" value={target.likes_count ?? 0} />
-                  <DetailField label="Comments" value={target.comments_count ?? 0} />
-                  <DetailField label="Visibility" value={target.visibility} />
-                  <DetailField label="Edit Attempts" value={target.edit_attempts ?? 0} />
+                  <div
+                    className="grid"
+                    style={{
+                      gap: "1rem",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                    }}
+                  >
+                    <DetailField label="Likes" value={target.likes_count ?? 0} />
+                    <DetailField label="Comments" value={target.comments_count ?? 0} />
+                    <DetailField label="Visibility" value={target.visibility} />
+                    <DetailField label="Edit Attempts" value={target.edit_attempts ?? 0} />
+                  </div>
                 </div>
               </section>
             </div>
