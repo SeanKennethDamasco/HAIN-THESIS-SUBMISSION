@@ -4,13 +4,18 @@ import UserTierChart from "../components/DashboardOverview/UserTierChart";
 import SystemStatus from "../components/DashboardOverview/SystemStatus";
 import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
+import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
 
 const DashboardOverview: React.FC = () => {
   return (
     <section>
+      <DashboardMotionStyles />
       <main className="flex-1 flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
         <div className="flex-1 overflow-y-auto p-6 md:p-8">
-          <div className="flex justify-between items-end mb-8">
+          <div
+            className="flex justify-between items-end mb-8"
+            style={{ animation: "dashboardFadeUp 320ms ease-out both" }}
+          >
             <div>
               <h1 className="text-2xl font-bold text-primary">
                 Dashboard Overview
@@ -27,7 +32,7 @@ const DashboardOverview: React.FC = () => {
 
           <StatsCards />
 
-          <div className="grid grid-cols-2 lg:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <UserTierChart />
             <SystemStatus />
           </div>

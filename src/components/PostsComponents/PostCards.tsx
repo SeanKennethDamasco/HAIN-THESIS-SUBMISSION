@@ -270,7 +270,7 @@ const ActionButtons = ({
         event.stopPropagation();
         onAction("approve", post.id, post.post_type);
       }}
-      className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-green-600 px-5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+      className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-green-600 px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:opacity-90"
     >
       Approve
     </button>
@@ -280,7 +280,7 @@ const ActionButtons = ({
         event.stopPropagation();
         onAction("reject", post.id, post.post_type);
       }}
-      className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-red-600 px-5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+      className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-red-600 px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:opacity-90"
     >
       Reject
     </button>
@@ -290,7 +290,7 @@ const ActionButtons = ({
         event.stopPropagation();
         onAction("revision", post.id, post.post_type);
       }}
-      className="inline-flex h-8 min-w-40 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-5 text-xs font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+      className="inline-flex h-8 min-w-40 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:opacity-90"
     >
       Needs Revision
     </button>
@@ -452,8 +452,8 @@ const ModerationCard = ({
   return (
     <article
       onClick={toggleRecipeDetails}
-      className={`flex w-full flex-row gap-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition-all ${
-        isRecipe ? "cursor-pointer hover:border-green-200 hover:shadow-md" : ""
+      className={`flex w-full flex-row gap-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 ${
+        isRecipe ? "cursor-pointer hover:-translate-y-0.5 hover:border-green-200 hover:shadow-md" : "hover:shadow-md"
       }`}
     >
       <div className="h-40 w-40 shrink-0 grow-0 basis-40 overflow-hidden rounded-lg bg-slate-100">
@@ -462,6 +462,7 @@ const ModerationCard = ({
             src={post.image_url}
             alt={post.title}
             className="block h-40 w-40 object-cover"
+            style={{ animation: "dashboardFadeUp 240ms ease-out both" }}
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-50 to-green-50 text-slate-400">
@@ -479,6 +480,7 @@ const ModerationCard = ({
                 src={post.author.profileImageUrl}
                 alt={authorName}
                 className="h-12 w-12 shrink-0 rounded-full object-cover"
+                style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
               />
             ) : (
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-sm font-bold text-green-800">

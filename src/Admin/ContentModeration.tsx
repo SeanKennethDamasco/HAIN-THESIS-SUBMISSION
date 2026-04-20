@@ -1,5 +1,10 @@
 import React, { useState } from "react";
 import Footer from "../components/Footer";
+import {
+  DashboardMotionStyles,
+  fadeUpStyle,
+  MotionPanel,
+} from "../components/DashboardOverview/DashboardMotion";
 import PostSearchBar from "../components/PostsComponents/PostSearchBard";
 import PostModerationList from "../components/PostsComponents/PostModerationList";
 import { type PostType } from "../components/PostsComponents/PostsNavbar";
@@ -19,9 +24,13 @@ const ContentModeration = () => {
 
   return (
     <section className="flex flex-col h-screen bg-[#EEF8F5] overflow-hidden">
+      <DashboardMotionStyles />
 
       {/* ── Header ── */}
-      <header className="px-6 md:px-8 pt-6 pb-4 flex items-start justify-between gap-4">
+      <header
+        className="px-6 md:px-8 pt-6 pb-4 flex items-start justify-between gap-4"
+        style={fadeUpStyle(0)}
+      >
         <div>
           <h1 className="text-2xl font-bold text-primary">Content Moderation</h1>
           <p className="text-sm text-secondary mt-0.5">
@@ -37,10 +46,10 @@ const ContentModeration = () => {
               <button
                 key={type}
                 onClick={() => setActiveType(type)}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
                   active
                     ? "bg-primary text-white shadow-sm"
-                    : "bg-white text-gray-500 border border-gray-200 hover:border-primary hover:text-primary"
+                    : "bg-white text-gray-500 border border-gray-200 hover:border-primary hover:text-primary hover:shadow-sm"
                 }`}
               >
                 <span className="material-icons text-[16px]">{icon}</span>
@@ -59,9 +68,9 @@ const ContentModeration = () => {
       </header>
 
       {/* ── Search Bar ── */}
-      <div className="px-6 md:px-8 pb-4">
+      <MotionPanel className="px-6 md:px-8 pb-4" delayMs={80}>
         <PostSearchBar search={search} onSearchChange={setSearch} />
-      </div>
+      </MotionPanel>
 
       {/* ── Card List ── */}
       <style>{`#cm-feed::-webkit-scrollbar { display: none; }`}</style>

@@ -19,10 +19,10 @@ const ReportsNavbar = ({ activeView, onViewChange }: ReportsNavbarProps) => {
         <button
           key={tab.view}
           onClick={() => onViewChange(tab.view)}
-          className={`px-6 py-3 text-[14px] whitespace-nowrap transition-colors ${
+          className={`px-6 py-3 text-[14px] whitespace-nowrap transition-all duration-200 ${
             activeView === tab.view
               ? "font-bold border-b-2 border-primary text-primary"
-              : "font-bold text-slate-500 hover:text-primary"
+              : "font-bold text-slate-500 hover:text-primary hover:bg-white/50"
           }`}
         >
           {tab.label}

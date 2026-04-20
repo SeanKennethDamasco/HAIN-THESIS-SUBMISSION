@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmationModal from "./Modals/ConfirmationModal";
+import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 
 type UserStatus =
   | "active"
@@ -103,6 +104,7 @@ export default function UsersTable({
   const [users, setUsers] = useState<User[]>([]);
   const [total, setTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
+  const [loading, setLoading] = useState(true);
   const limit = 10;
 
   const [modal, setModal] = useState<{
@@ -178,6 +180,7 @@ export default function UsersTable({
   useEffect(() => {
     const fetchUsers = async () => {
       try {
+        setLoading(true);
         const params = new URLSearchParams({
           page: currentPage.toString(),
           limit: limit.toString(),
@@ -212,15 +215,21 @@ export default function UsersTable({
         );
       } catch (err) {
         console.error("API Error:", err);
+      } finally {
+        setLoading(false);
       }
     };
     if (token) fetchUsers();
   }, [token, search, status, dateFrom, dateTo, currentPage]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
+  const skeletonRows = Array.from({ length: 8 }, (_, index) => index);
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[750px]">
+    <MotionPanel
+      delayMs={340}
+      className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[750px]"
+    >
       <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin relative bg-white">
         <table className="w-full text-left border-separate border-spacing-0">
           <thead>
@@ -245,11 +254,44 @@ export default function UsersTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {users.length > 0 ? (
+            {loading ? (
+              skeletonRows.map((row) => (
+                <tr key={`user-skeleton-${row}`}>
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <SkeletonBlock className="h-10 w-10 rounded-full" />
+                      <div>
+                        <SkeletonBlock className="h-4 w-32" />
+                        <SkeletonBlock className="mt-2 h-3 w-44" />
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-4 w-28" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-5 w-20 rounded-full" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-5 w-16 rounded-full" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-4 w-24" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex justify-end gap-2">
+                      <SkeletonBlock className="h-8 w-20" />
+                      <SkeletonBlock className="h-8 w-14" />
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : users.length > 0 ? (
               users.map((user) => (
                 <tr
                   key={user.user_id}
                   className="hover:bg-slate-50/50 transition-colors"
+                  style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
                 >
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
@@ -369,6 +411,6 @@ export default function UsersTable({
         onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))}
         onConfirm={handleConfirm}
       />
-    </section>
+    </MotionPanel>
   );
 }

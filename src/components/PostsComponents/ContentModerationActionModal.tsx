@@ -94,10 +94,14 @@ const ContentModerationActionModal: React.FC<
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        style={{ animation: "dashboardFadeUp 160ms ease-out both" }}
         onClick={isSubmitting ? undefined : onClose}
       />
 
-      <div className="relative z-10 flex h-fit min-h-[300px] w-[340px] max-h-[90vh] max-w-[calc(100vw-48px)] shrink-0 flex-col overflow-hidden rounded-xl bg-white shadow-2xl animate-in zoom-in-95 duration-200">
+      <div
+        className="relative z-10 flex h-fit min-h-[300px] w-[340px] max-h-[90vh] max-w-[calc(100vw-48px)] shrink-0 flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+        style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
+      >
         <div
           className="relative flex h-20 flex-shrink-0 items-center overflow-hidden px-8"
           style={{ backgroundColor: current.themeColor }}

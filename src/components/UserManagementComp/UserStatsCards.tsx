@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
+import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 
 type Stats = {
   total: number | null;
@@ -38,8 +39,9 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
       console.error(err);
     }
   };
+
   useEffect(() => {
-    fetchStats();
+    if (token) fetchStats();
   }, [token, refreshTrigger]);
 
   const cards = [
@@ -58,14 +60,15 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(4, 1fr)",
+        gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
         gap: "1.5rem",
         marginBottom: "2rem",
       }}
     >
-      {cards.map((card) => (
-        <div
+      {cards.map((card, index) => (
+        <MotionPanel
           key={card.label}
+          delayMs={80 + index * 60}
           className={`rounded-xl p-6 flex flex-col gap-2 transition-all duration-300 ${
             card.variant === "primary"
               ? "bg-primary text-white shadow-xl shadow-primary/20"
@@ -84,7 +87,17 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
               card.variant === "primary" ? "text-white" : "text-primary"
             }`}
           >
-            {card.value !== null ? card.value.toLocaleString() : "—"}
+            {card.value !== null ? (
+              <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
+                {card.value.toLocaleString()}
+              </span>
+            ) : (
+              <SkeletonBlock
+                className={`h-9 w-24 ${
+                  card.variant === "primary" ? "bg-white/30" : ""
+                }`}
+              />
+            )}
           </span>
           <span
             className={`text-sm ${
@@ -93,7 +106,7 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
           >
             {card.sub}
           </span>
-        </div>
+        </MotionPanel>
       ))}
     </div>
   );

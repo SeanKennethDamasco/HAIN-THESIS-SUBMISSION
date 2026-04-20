@@ -1,5 +1,9 @@
-import { useState, type CSSProperties } from "react";
-import { ReportActionButton, ReportBadge } from "./ReportTableUI";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import {
+  ReportActionButton,
+  ReportBadge,
+  ReportDetailSkeleton,
+} from "./ReportTableUI";
 
 export interface ReportUser {
   display_name: string | null;
@@ -156,9 +160,31 @@ const formatSubstitutionValue = (value: unknown): string => {
   return items.join(", ");
 };
 
+const formatSubstitutionEntry = (original: string, replacements: unknown) => {
+  const replacement = formatSubstitutionValue(replacements);
+  return replacement ? `${original} - ${replacement}` : original;
+};
+
 const formatSubstitutions = (data: unknown): string[] => {
   const parsed = parseData(data);
   if (!parsed) return [];
+
+  if (typeof parsed === "string") {
+    const value = parsed.trim();
+    if (!value) return [];
+
+    const colonPair = value.match(/^([^:]+):\s*(.+)$/);
+    if (colonPair) return [`${colonPair[1].trim()} - ${colonPair[2].trim()}`];
+
+    if (value.includes(" - ")) {
+      return value
+        .split(/\r?\n|;/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+    }
+
+    return formatList(value);
+  }
 
   if (Array.isArray(parsed)) {
     return parsed
@@ -191,22 +217,84 @@ const formatSubstitutions = (data: unknown): string[] => {
         if (original) return [original];
         if (replacement) return [replacement];
 
-        return formatList(record);
+        return Object.entries(record)
+          .map(([entryOriginal, entryReplacements]) =>
+            formatSubstitutionEntry(entryOriginal, entryReplacements),
+          )
+          .filter(Boolean);
       })
       .filter(Boolean);
   }
 
   if (typeof parsed === "object") {
     return Object.entries(parsed as Record<string, unknown>)
-      .map(([original, replacements]) => {
-        const replacement = formatSubstitutionValue(replacements);
-        return replacement ? `${original} - ${replacement}` : original;
-      })
+      .map(([original, replacements]) => formatSubstitutionEntry(original, replacements))
       .filter(Boolean);
   }
 
   return formatList(parsed);
 };
+
+interface IngredientRow {
+  name: string;
+  quantity: string;
+  unit: string;
+  preparation: string;
+}
+
+interface SubstitutionRow {
+  ingredient: string;
+  alternatives: string;
+}
+
+const formatIngredients = (data: unknown): IngredientRow[] => {
+  const parsed = parseData(data);
+  if (!parsed) return [];
+
+  if (Array.isArray(parsed)) {
+    return parsed
+      .flatMap((item) => {
+        const normalized = parseData(item);
+        if (!normalized || typeof normalized !== "object" || Array.isArray(normalized)) {
+          return formatList(normalized).map((name) => ({
+            name,
+            quantity: "",
+            unit: "",
+            preparation: "",
+          }));
+        }
+
+        const record = normalized as Record<string, unknown>;
+        return [
+          {
+            name: getObjectText(record, ["name", "ingredient", "item", "text"]),
+            quantity: getObjectText(record, ["quantity", "qty", "amount"]),
+            unit: getObjectText(record, ["unit", "measure", "measurement"]),
+            preparation: getObjectText(record, ["preparation", "prep", "note", "notes"]),
+          },
+        ];
+      })
+      .filter((row) => row.name || row.quantity || row.unit || row.preparation);
+  }
+
+  return formatList(parsed).map((name) => ({
+    name,
+    quantity: "",
+    unit: "",
+    preparation: "",
+  }));
+};
+
+const formatSubstitutionRows = (data: unknown): SubstitutionRow[] =>
+  formatSubstitutions(data)
+    .map((item) => {
+      const [ingredient, ...rest] = item.split(" - ");
+      return {
+        ingredient: ingredient?.trim() || "N/A",
+        alternatives: rest.join(" - ").trim(),
+      };
+    })
+    .filter((row) => row.ingredient || row.alternatives);
 
 const DetailField = ({ label, value }: { label: string; value: unknown }) => (
   <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
@@ -235,6 +323,75 @@ const ListSection = ({ title, items }: { title: string; items: string[] }) => (
       <p className="mt-2 text-sm text-slate-400">No data listed.</p>
     )}
   </section>
+);
+
+const TableSection = ({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) => (
+  <section className="overflow-hidden rounded-md bg-slate-50 ring-1 ring-slate-100">
+    <h4 className="px-4 py-3 text-sm font-bold text-slate-800">
+      {title}
+    </h4>
+    <div className="overflow-x-auto px-3 pb-3">{children}</div>
+  </section>
+);
+
+const IngredientTable = ({ rows }: { rows: IngredientRow[] }) => (
+  <TableSection title="Ingredients">
+    {rows.length > 0 ? (
+      <table className="w-full min-w-[560px] overflow-hidden rounded-md bg-white text-left text-sm">
+        <thead className="bg-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <tr>
+            <th className="px-4 py-3">Name</th>
+            <th className="px-4 py-3">Quantity</th>
+            <th className="px-4 py-3">Unit</th>
+            <th className="px-4 py-3">Preparation</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 text-slate-700">
+          {rows.map((row, index) => (
+            <tr key={`${row.name}-${index}`}>
+              <td className="px-4 py-3 font-semibold">{row.name || "N/A"}</td>
+              <td className="px-4 py-3">{row.quantity || "N/A"}</td>
+              <td className="px-4 py-3">{row.unit || "N/A"}</td>
+              <td className="px-4 py-3">{row.preparation || "N/A"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <p className="px-4 py-4 text-sm text-slate-400">No data listed.</p>
+    )}
+  </TableSection>
+);
+
+const SubstitutionTable = ({ rows }: { rows: SubstitutionRow[] }) => (
+  <TableSection title="Substitutions">
+    {rows.length > 0 ? (
+      <table className="w-full min-w-[460px] overflow-hidden rounded-md bg-white text-left text-sm">
+        <thead className="bg-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <tr>
+            <th className="px-4 py-3">Ingredient</th>
+            <th className="px-4 py-3">Alternatives</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 text-slate-700">
+          {rows.map((row, index) => (
+            <tr key={`${row.ingredient}-${index}`}>
+              <td className="px-4 py-3 font-semibold">{row.ingredient || "N/A"}</td>
+              <td className="px-4 py-3">{row.alternatives || "N/A"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <p className="px-4 py-4 text-sm text-slate-400">No data listed.</p>
+    )}
+  </TableSection>
 );
 
 const DetailImage = ({ src, alt }: { src?: string | null; alt: string }) => {
@@ -331,7 +488,7 @@ const RecipeReportDetailView = ({
     ? target?.recipe_title || "Untitled AI suggestion"
     : target?.title || "Untitled recipe";
   const imageUrl = isAiSuggestion ? null : target?.food_image || null;
-  const ingredients = formatList(
+  const ingredients = formatIngredients(
     isAiSuggestion ? target?.ingredients_list : target?.ingredients,
   );
   const instructions = formatList(
@@ -339,7 +496,7 @@ const RecipeReportDetailView = ({
   );
   const allergens = formatList(target?.allergens);
   const dietaryTags = formatList(target?.dietary_tags);
-  const substitutions = formatSubstitutions(target?.substitutions ?? target?.substitution);
+  const substitutions = formatSubstitutionRows(target?.substitutions ?? target?.substitution);
   const missingIngredients = formatList(target?.missing_ingredients);
   const availableIngredients = formatList(target?.available_ingredients);
 
@@ -371,9 +528,7 @@ const RecipeReportDetailView = ({
 
       <div className="p-6">
         {isLoading ? (
-          <div className="py-20 text-center text-sm font-medium text-slate-500">
-            Loading recipe details...
-          </div>
+          <ReportDetailSkeleton />
         ) : error ? (
           <div className="py-20 text-center text-sm font-semibold text-red-600">
             {error}
@@ -477,9 +632,18 @@ const RecipeReportDetailView = ({
                     gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
                   }}
                 >
-                  <ListSection title="Ingredients" items={ingredients} />
+                  <IngredientTable rows={ingredients} />
+                  {!isAiSuggestion && <SubstitutionTable rows={substitutions} />}
+                </div>
+
+                <div
+                  className="grid"
+                  style={{
+                    gap: "1rem",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                  }}
+                >
                   <ListSection title="Instructions" items={instructions} />
-                  {!isAiSuggestion && <ListSection title="Substitutions" items={substitutions} />}
                   {!isAiSuggestion && <ListSection title="Allergens" items={allergens} />}
                   {isAiSuggestion && (
                     <ListSection title="Available Ingredients" items={availableIngredients} />

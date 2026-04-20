@@ -14,6 +14,7 @@ import {
   ReportActionButton,
   ReportBadge,
   ReportPagination,
+  ReportTableSkeleton,
   ReportTableShell,
   reportCellClass,
   reportHeaderCellClass,
@@ -181,11 +182,7 @@ const UserReports = () => {
   );
 
   if (loading) {
-    return (
-      <div className="bg-white rounded-xl border border-slate-200 py-20 text-center text-sm font-medium text-slate-500">
-        Loading user reports...
-      </div>
-    );
+    return <ReportTableSkeleton withThumbnail={false} firstColumnAvatar />;
   }
 
   if (error) {

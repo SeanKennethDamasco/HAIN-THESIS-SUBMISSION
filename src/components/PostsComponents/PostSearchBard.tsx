@@ -10,7 +10,7 @@ const PostSearchBar: React.FC<PostSearchBarProps> = ({
   onSearchChange,
 }) => {
   return (
-    <div className="flex items-center gap-3 bg-white px-4 py-2.5 rounded-xl shadow-sm border border-gray-100">
+    <div className="flex items-center gap-3 bg-white px-4 py-2.5 rounded-xl shadow-sm border border-gray-100 transition-all duration-200 focus-within:border-primary/40 focus-within:shadow-md">
       <span className="material-icons text-gray-400 text-[20px] flex-shrink-0">search</span>
       <input
         type="text"

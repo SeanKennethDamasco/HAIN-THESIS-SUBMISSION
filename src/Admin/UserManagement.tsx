@@ -4,6 +4,7 @@ import UsersTable from "../components/UserManagementComp/Userstable";
 import Footer from "../components/Footer";
 import UserStatsCards from "../components/UserManagementComp/UserStatsCards";
 import UserSearchBar from "../components/UserManagementComp/UserSearchBar";
+import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
 
 export default function UserManagement() {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -32,9 +33,13 @@ export default function UserManagement() {
 
   return (
     <section>
+      <DashboardMotionStyles />
       <main className="flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
         <div className="flex-1 overflow-y-auto p-6 md:p-8">
-          <div className="flex justify-between items-end mb-8">
+          <div
+            className="flex justify-between items-end mb-8"
+            style={{ animation: "dashboardFadeUp 320ms ease-out both" }}
+          >
             <div>
               <h1 className="text-2xl font-bold text-primary">
                 User Management

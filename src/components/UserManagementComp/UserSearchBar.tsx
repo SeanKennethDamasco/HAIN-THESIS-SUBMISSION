@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import React from "react";
+import { MotionPanel } from "../DashboardOverview/DashboardMotion";
 
 interface UserSearchBarProps {
   onFilterChange: (filters: {
@@ -34,7 +35,10 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
   };
 
   return (
-    <div className="w-full bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6">
+    <MotionPanel
+      delayMs={280}
+      className="w-full bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6"
+    >
       <div className="flex flex-row items-end gap-5">
         <div className="flex-1 min-w-[300px]">
           <Label>Search</Label>
@@ -106,7 +110,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
           </button>
         </div>
       </div>
-    </div>
+    </MotionPanel>
   );
 };
 
