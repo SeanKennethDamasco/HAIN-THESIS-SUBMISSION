@@ -21,8 +21,11 @@ const Reports = ({ onSubViewChange }: ReportsProps) => {
   }
 
   return (
-    <section className="min-h-[calc(100vh-4rem)] flex flex-col bg-[#EEF8F5]">
-      <main className="flex-1 flex flex-col relative">
+    <section
+      className="flex flex-col bg-[#EEF8F5]"
+      style={{ minHeight: "calc(100vh - 4rem)" }}
+    >
+      <main className="relative flex flex-1 flex-col">
         <div className="flex-1 p-6 md:p-8">
           <div className="flex flex-row justify-between items-end mb-8">
             <div>

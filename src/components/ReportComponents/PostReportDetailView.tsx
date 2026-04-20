@@ -1,0 +1,491 @@
+import { useState, type CSSProperties } from "react";
+import { ReportActionButton, ReportBadge } from "./ReportTableUI";
+
+export interface ReportUser {
+  display_name: string | null;
+  email: string | null;
+  profile_image_url: string | null;
+}
+
+export interface ReportTarget {
+  id: string;
+  title: string | null;
+  description: string | null;
+  image_url: string | null;
+  video_url?: string | null;
+  tags?: unknown;
+  likes_count?: number | null;
+  comments_count?: number | null;
+  is_active?: boolean | null;
+  visibility?: string | null;
+  status: string | null;
+  post_type: string | null;
+  admin_remarks?: string | null;
+  rejection_reason?: string | null;
+  edit_attempts?: number | null;
+  created_at: string | null;
+  updated_at?: string | null;
+  reviewed_at?: string | null;
+  ingredients?: unknown;
+  instructions?: unknown;
+  cuisine?: string | null;
+  cooking_time?: string | number | null;
+  servings?: string | number | null;
+  meal_type?: unknown;
+  course_type?: unknown;
+  food_category?: unknown;
+  allergens?: unknown;
+  dietary_tags?: unknown;
+  substitutions?: unknown;
+  recipe?: Record<string, unknown> | null;
+}
+
+export interface PostReport {
+  report_id: string;
+  reason_category: string;
+  reason_text: string | null;
+  created_at: string;
+  reporter: ReportUser | null;
+  target_owner: ReportUser | null;
+  target: ReportTarget | null;
+}
+
+export interface PostReportDetailResponse {
+  report: PostReport;
+  target: ReportTarget | null;
+}
+
+export type PostResolution =
+  | "warning_issued"
+  | "content_removed"
+  | "temporary_suspend_posting"
+  | "permanent_ban_posting";
+
+const reasonStyles: Record<string, CSSProperties> = {
+  harassment: { backgroundColor: "#fee2e2", color: "#b91c1c" },
+  spam: { backgroundColor: "#ffedd5", color: "#c2410c" },
+  copyright: { backgroundColor: "#f1f5f9", color: "#475569" },
+  misinformation: { backgroundColor: "#fef9c3", color: "#854d0e" },
+  offensive: { backgroundColor: "#f3e8ff", color: "#7e22ce" },
+  default: { backgroundColor: "#e2e8f0", color: "#475569" },
+};
+
+export const resolutionLabels: Record<PostResolution, string> = {
+  warning_issued: "Warn",
+  content_removed: "Remove Content",
+  temporary_suspend_posting: "Temp. Suspend",
+  permanent_ban_posting: "Perm. Ban",
+};
+
+export const getDisplayName = (user: ReportUser | null | undefined) =>
+  user?.display_name || user?.email || "Unknown user";
+
+export const getInitials = (name: string) =>
+  name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "U";
+
+export const formatDateTime = (value?: string | null) => {
+  if (!value) return "N/A";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "N/A";
+
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+};
+
+export const getReasonStyle = (reason: string) =>
+  reasonStyles[reason.trim().toLowerCase()] || reasonStyles.default;
+
+const parseData = (data: unknown): unknown => {
+  if (!data) return null;
+  if (typeof data !== "string") return data;
+
+  const trimmed = data.trim();
+  if (!trimmed) return null;
+
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return trimmed;
+  }
+};
+
+const parsePostgresArray = (value: string) => {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
+  const content = trimmed.slice(1, -1);
+  if (!content) return [];
+
+  return Array.from(content.matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g))
+    .map((match) => match[1] ?? match[2] ?? "")
+    .map((item) => item.replace(/\\"/g, '"').trim())
+    .filter(Boolean);
+};
+
+const formatScalar = (value: unknown): string => {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return String(
+      record.name ||
+        record.item ||
+        record.text ||
+        record.step ||
+        record.instruction ||
+        JSON.stringify(record),
+    );
+  }
+  return "";
+};
+
+const formatList = (data: unknown): string[] => {
+  const parsed = parseData(data);
+  if (!parsed) return [];
+
+  if (Array.isArray(parsed)) {
+    return parsed.flatMap((item) => formatList(item)).filter(Boolean);
+  }
+
+  if (typeof parsed === "object") {
+    return Object.values(parsed as Record<string, unknown>)
+      .flatMap((item) => formatList(item))
+      .filter(Boolean);
+  }
+
+  const value = String(parsed).trim();
+  const postgresArray = parsePostgresArray(value);
+  if (postgresArray) return postgresArray;
+
+  return value
+    .split(/\r?\n|,/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+};
+
+const getRecipeValue = (target: ReportTarget, key: string) =>
+  target.recipe?.[key] ?? target[key as keyof ReportTarget] ?? null;
+
+const DetailField = ({ label, value }: { label: string; value: unknown }) => (
+  <div className="rounded-md bg-slate-50 p-3">
+    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+      {label}
+    </p>
+    <p className="mt-1 break-words text-sm font-semibold text-slate-700">
+      {value === null || value === undefined || value === "" ? "N/A" : formatScalar(value)}
+    </p>
+  </div>
+);
+
+const ListSection = ({ title, items }: { title: string; items: string[] }) => (
+  <section>
+    <h4 className="text-sm font-bold text-slate-800">{title}</h4>
+    {items.length > 0 ? (
+      <ul className="mt-2 space-y-2 text-sm text-slate-600">
+        {items.map((item, index) => (
+          <li key={`${title}-${index}`} className="flex gap-2">
+            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+            <span className="break-words">{item}</span>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="mt-2 text-sm text-slate-400">No data listed.</p>
+    )}
+  </section>
+);
+
+const DetailImage = ({ src, alt }: { src?: string | null; alt: string }) => {
+  const [hasError, setHasError] = useState(false);
+
+  if (!src || hasError) {
+    return (
+      <div
+        className="flex w-full flex-col items-center justify-center gap-3 rounded-lg border border-slate-200 bg-slate-100 text-slate-400"
+        style={{ aspectRatio: "1 / 1" }}
+      >
+        <span className="material-symbols-outlined text-4xl">hide_image</span>
+        <span className="text-xs font-bold uppercase">No image available</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100 shadow-sm"
+      style={{ aspectRatio: "1 / 1" }}
+    >
+      <img
+        src={src}
+        alt={alt}
+        onError={() => setHasError(true)}
+        className="h-full w-full object-cover"
+      />
+    </div>
+  );
+};
+
+const UserSummary = ({
+  label,
+  user,
+}: {
+  label: string;
+  user: ReportUser | null | undefined;
+}) => {
+  const name = getDisplayName(user);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-4">
+      <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+        {label}
+      </p>
+      <div className="mt-3 flex items-center gap-3">
+        {user?.profile_image_url && !imageFailed ? (
+          <img
+            src={user.profile_image_url}
+            alt={name}
+            onError={() => setImageFailed(true)}
+            className="h-10 w-10 rounded-full object-cover"
+          />
+        ) : (
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500">
+            {getInitials(name)}
+          </div>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-slate-800">{name}</p>
+          <p className="truncate text-xs text-slate-500">{user?.email}</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface PostReportDetailViewProps {
+  detail: PostReportDetailResponse | null;
+  error: string;
+  isLoading: boolean;
+  isSubmitting: boolean;
+  actionError: string;
+  onBack: () => void;
+  onResolve: (resolution: PostResolution) => void;
+}
+
+const PostReportDetailView = ({
+  detail,
+  error,
+  isLoading,
+  isSubmitting,
+  actionError,
+  onBack,
+  onResolve,
+}: PostReportDetailViewProps) => {
+  const report = detail?.report;
+  const target = detail?.target;
+  const title = target?.title || target?.description || "Untitled post";
+  const isRecipe = target?.post_type === "recipe" || Boolean(target?.recipe);
+  const ingredients = target ? formatList(getRecipeValue(target, "ingredients")) : [];
+  const instructions = target ? formatList(getRecipeValue(target, "instructions")) : [];
+  const tags = target ? formatList(target.tags) : [];
+  const mealTypes = target ? formatList(getRecipeValue(target, "meal_type")) : [];
+  const courseTypes = target ? formatList(getRecipeValue(target, "course_type")) : [];
+  const foodCategories = target ? formatList(getRecipeValue(target, "food_category")) : [];
+  const allergens = target ? formatList(getRecipeValue(target, "allergens")) : [];
+  const dietaryTags = target ? formatList(getRecipeValue(target, "dietary_tags")) : [];
+  const substitutions = target
+    ? formatList(getRecipeValue(target, "substitutions") ?? getRecipeValue(target, "substitution"))
+    : [];
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-col gap-3 border-b border-slate-200 px-6 py-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <button
+            type="button"
+            onClick={onBack}
+            disabled={isSubmitting}
+            className="mb-3 inline-flex items-center gap-2 rounded-md px-0 text-sm font-semibold text-slate-500 hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-lg">arrow_back</span>
+            Back to post reports
+          </button>
+          <h3 className="text-xl font-bold text-primary">Post Report Details</h3>
+          <p className="text-sm text-slate-500">
+            Review the reported post before choosing an admin action.
+          </p>
+        </div>
+      </div>
+
+      {actionError && (
+        <div className="mx-6 mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          {actionError}
+        </div>
+      )}
+
+      <div className="p-6">
+        {isLoading ? (
+          <div className="py-20 text-center text-sm font-medium text-slate-500">
+            Loading post details...
+          </div>
+        ) : error ? (
+          <div className="py-20 text-center text-sm font-semibold text-red-600">
+            {error}
+          </div>
+        ) : report && target ? (
+          <div className="space-y-8">
+            <div
+              className="w-full rounded-lg border border-slate-200 bg-white p-5"
+              style={{
+                alignItems: "flex-start",
+                display: "flex",
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: "2rem",
+              }}
+            >
+              <div
+                className="w-full shrink-0"
+                style={{
+                  flex: "0 0 min(380px, 100%)",
+                  maxWidth: "380px",
+                }}
+              >
+                <DetailImage src={target.image_url} alt={title} />
+              </div>
+
+              <section className="min-w-0 flex-1">
+                <div className="mb-5 flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-primary px-2.5 py-1 text-xs font-bold uppercase text-white">
+                    Post Details
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-bold uppercase text-slate-600">
+                    {target.post_type || "post"}
+                  </span>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <DetailField label="Title" value={target.title} />
+                  <DetailField label="Description" value={target.description} />
+                  <DetailField label="Post Type" value={target.post_type} />
+                  <DetailField label="Tags" value={tags.length ? tags.join(", ") : null} />
+                  <DetailField label="Likes" value={target.likes_count ?? 0} />
+                  <DetailField label="Comments" value={target.comments_count ?? 0} />
+                  <DetailField label="Visibility" value={target.visibility} />
+                  <DetailField label="Edit Attempts" value={target.edit_attempts ?? 0} />
+                </div>
+              </section>
+            </div>
+
+            {isRecipe && (
+              <div className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+                <h4 className="text-base font-bold text-primary">Recipe Details</h4>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <DetailField label="Cuisine" value={getRecipeValue(target, "cuisine")} />
+                  <DetailField label="Cooking Time" value={getRecipeValue(target, "cooking_time")} />
+                  <DetailField label="Servings" value={getRecipeValue(target, "servings")} />
+                  <DetailField label="Source" value={getRecipeValue(target, "source")} />
+                </div>
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <ListSection title="Ingredients" items={ingredients} />
+                  <ListSection title="Instructions" items={instructions} />
+                  <ListSection title="Substitutions" items={substitutions} />
+                  <ListSection title="Allergens" items={allergens} />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <DetailField label="Meal Type" value={mealTypes.join(", ")} />
+                  <DetailField label="Course Type" value={courseTypes.join(", ")} />
+                  <DetailField label="Food Category" value={foodCategories.join(", ")} />
+                  <DetailField label="Dietary Tags" value={dietaryTags.join(", ")} />
+                </div>
+              </div>
+            )}
+
+            <section className="space-y-5 rounded-lg border border-slate-200 bg-white p-5">
+              <div>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <h4 className="text-base font-bold text-primary">Report Details</h4>
+                  <ReportBadge style={getReasonStyle(report.reason_category)}>
+                    {report.reason_category}
+                  </ReportBadge>
+                </div>
+                <p className="text-sm text-slate-500">
+                  Reporter, owner, and timeline for this reported post.
+                </p>
+              </div>
+
+              {report.reason_text && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-xs font-bold uppercase text-amber-700">
+                    Report Note
+                  </p>
+                  <p className="mt-1 break-words text-sm text-amber-800">
+                    {report.reason_text}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <UserSummary label="Post Author" user={report.target_owner} />
+                <UserSummary label="Reported By" user={report.reporter} />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <DetailField label="Report Date" value={formatDateTime(report.created_at)} />
+                <DetailField label="Post Created" value={formatDateTime(target.created_at)} />
+                <DetailField label="Last Updated" value={formatDateTime(target.updated_at)} />
+                <DetailField label="Reviewed At" value={formatDateTime(target.reviewed_at)} />
+              </div>
+            </section>
+          </div>
+        ) : (
+          <div className="py-20 text-center text-sm text-slate-500">
+            No post details found.
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
+        <ReportActionButton
+          disabled={!detail || isSubmitting}
+          onClick={() => onResolve("warning_issued")}
+          variant="warn"
+        >
+          Warn
+        </ReportActionButton>
+        <ReportActionButton
+          disabled={!detail || isSubmitting}
+          onClick={() => onResolve("content_removed")}
+          variant="remove"
+        >
+          Remove Content
+        </ReportActionButton>
+        <ReportActionButton
+          disabled={!detail || isSubmitting}
+          onClick={() => onResolve("temporary_suspend_posting")}
+          variant="danger"
+        >
+          Temp. Suspend
+        </ReportActionButton>
+        <ReportActionButton
+          disabled={!detail || isSubmitting}
+          onClick={() => onResolve("permanent_ban_posting")}
+          variant="danger"
+        >
+          Perm. Ban
+        </ReportActionButton>
+      </div>
+    </section>
+  );
+};
+
+export default PostReportDetailView;

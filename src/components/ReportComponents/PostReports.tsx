@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
+import PostReportDetailView, {
+  formatDateTime,
+  getDisplayName,
+  getInitials,
+  getReasonStyle,
+  resolutionLabels,
+  type PostReport,
+  type PostReportDetailResponse,
+  type PostResolution,
+} from "./PostReportDetailView";
 import {
   ReportActionButton,
   ReportBadge,
@@ -10,77 +20,28 @@ import {
   reportRowClass,
 } from "./ReportTableUI";
 
-interface ReportUser {
-  display_name: string | null;
-  email: string | null;
-  profile_image_url: string | null;
-}
-
-interface ReportTarget {
-  id: string;
-  title: string | null;
-  description: string | null;
-  image_url: string | null;
-  post_type: string | null;
-  status: string | null;
-  created_at: string | null;
-}
-
-interface PostReport {
-  report_id: string;
-  reason_category: string;
-  reason_text: string | null;
-  created_at: string;
-  reporter: ReportUser | null;
-  target_owner: ReportUser | null;
-  target: ReportTarget | null;
-}
-
-type PostResolution =
-  | "warning_issued"
-  | "content_removed"
-  | "temporary_suspend_posting"
-  | "permanent_ban_posting";
-
-const reasonStyles: Record<string, CSSProperties> = {
-  harassment: { backgroundColor: "#fee2e2", color: "#b91c1c" },
-  spam: { backgroundColor: "#ffedd5", color: "#c2410c" },
-  copyright: { backgroundColor: "#f1f5f9", color: "#475569" },
-  misinformation: { backgroundColor: "#fef9c3", color: "#854d0e" },
-  offensive: { backgroundColor: "#f3e8ff", color: "#7e22ce" },
-  default: { backgroundColor: "#e2e8f0", color: "#475569" },
-};
-
-const resolutionLabels: Record<PostResolution, string> = {
-  warning_issued: "Warn",
-  content_removed: "Remove Content",
-  temporary_suspend_posting: "Temp. Suspend",
-  permanent_ban_posting: "Perm. Ban",
-};
-
 const ITEMS_PER_PAGE = 7;
 
-const getDisplayName = (user: ReportUser | null | undefined) =>
-  user?.display_name || user?.email || "Unknown user";
+const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
+  const [hasError, setHasError] = useState(false);
 
-const getInitials = (name: string) =>
-  name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "U";
+  if (!src || hasError) {
+    return (
+      <div className="flex h-full w-full items-center justify-center text-slate-400">
+        <span className="material-symbols-outlined text-xl">article</span>
+      </div>
+    );
+  }
 
-const formatDateTime = (value: string) =>
-  new Date(value).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
-const getReasonStyle = (reason: string) =>
-  reasonStyles[reason.trim().toLowerCase()] || reasonStyles.default;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setHasError(true)}
+      className="h-full w-full object-cover"
+    />
+  );
+};
 
 const PostReports = () => {
   const { token } = useAuth();
@@ -90,6 +51,10 @@ const PostReports = () => {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
+  const [selectedReport, setSelectedReport] = useState<PostReport | null>(null);
+  const [detail, setDetail] = useState<PostReportDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
 
   const fetchReports = useCallback(async () => {
     if (!token) {
@@ -131,7 +96,47 @@ const PostReports = () => {
     setCurrentPage(1);
   }, [reports.length]);
 
-  const handleResolve = async (report: PostReport, resolution: PostResolution) => {
+  const openDetail = async (report: PostReport) => {
+    if (!token) return;
+
+    setSelectedReport(report);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+    setDetailLoading(true);
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch post report details");
+
+      const data: PostReportDetailResponse = await response.json();
+      setDetail(data);
+    } catch (err) {
+      console.error("Post report detail fetch failed:", err);
+      setDetailError("Unable to load this post report.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    if (submittingReportId) return;
+    setSelectedReport(null);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+  };
+
+  const handleResolve = async (
+    report: PostReport,
+    resolution: PostResolution,
+  ) => {
     if (!token || submittingReportId) return;
 
     try {
@@ -147,7 +152,7 @@ const PostReports = () => {
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${resolutionLabels[resolution]} from admin post reports queue.`,
+            resolution_notes: `${resolutionLabels[resolution]} from admin post reports detail view.`,
           }),
         },
       );
@@ -157,6 +162,7 @@ const PostReports = () => {
       setReports((prev) =>
         prev.filter((item) => item.report_id !== report.report_id),
       );
+      closeDetail();
     } catch (err) {
       console.error("Post report action failed:", err);
       setActionError("Unable to save this admin action. Please try again.");
@@ -164,6 +170,20 @@ const PostReports = () => {
       setSubmittingReportId(null);
     }
   };
+
+  if (selectedReport) {
+    return (
+      <PostReportDetailView
+        detail={detail}
+        error={detailError}
+        isLoading={detailLoading}
+        isSubmitting={Boolean(submittingReportId)}
+        actionError={actionError}
+        onBack={closeDetail}
+        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+      />
+    );
+  }
 
   const totalPages = Math.max(1, Math.ceil(reports.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -234,12 +254,16 @@ const PostReports = () => {
             paginated.map((report) => {
               const authorName = getDisplayName(report.target_owner);
               const isSubmitting = submittingReportId === report.report_id;
-              const title = report.target?.title || "Deleted or unavailable post";
-              const subtitle =
+              const title =
+                report.target?.title ||
                 report.target?.description ||
-                (report.target?.post_type
-                  ? `${report.target.post_type} post`
-                  : `Reported by ${getDisplayName(report.reporter)}`);
+                "Deleted or unavailable post";
+              const subtitle =
+                report.target?.title && report.target?.description
+                  ? report.target.description
+                  : report.target?.post_type
+                    ? `${report.target.post_type} post`
+                    : `Reported by ${getDisplayName(report.reporter)}`;
 
               return (
                 <tr key={report.report_id} className={reportRowClass}>
@@ -265,17 +289,7 @@ const PostReports = () => {
                   <td className={reportCellClass}>
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-md bg-slate-100 flex-shrink-0 overflow-hidden border border-slate-200">
-                        {report.target?.image_url ? (
-                          <img
-                            src={report.target.image_url}
-                            alt={title}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-slate-400">
-                            <span className="material-symbols-outlined text-xl">article</span>
-                          </div>
-                        )}
+                        <Thumbnail src={report.target?.image_url} alt={title} />
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-slate-800 truncate">{title}</p>
@@ -298,31 +312,10 @@ const PostReports = () => {
                     <div className="flex justify-end gap-2 flex-nowrap">
                       <ReportActionButton
                         disabled={isSubmitting}
-                        onClick={() => handleResolve(report, "warning_issued")}
-                        variant="warn"
+                        onClick={() => openDetail(report)}
+                        variant="neutral"
                       >
-                        Warn
-                      </ReportActionButton>
-                      <ReportActionButton
-                        disabled={isSubmitting}
-                        onClick={() => handleResolve(report, "content_removed")}
-                        variant="remove"
-                      >
-                        Remove Content
-                      </ReportActionButton>
-                      <ReportActionButton
-                        disabled={isSubmitting}
-                        onClick={() => handleResolve(report, "temporary_suspend_posting")}
-                        variant="danger"
-                      >
-                        Temp. Suspend
-                      </ReportActionButton>
-                      <ReportActionButton
-                        disabled={isSubmitting}
-                        onClick={() => handleResolve(report, "permanent_ban_posting")}
-                        variant="danger"
-                      >
-                        Perm. Ban
+                        View
                       </ReportActionButton>
                     </div>
                   </td>
