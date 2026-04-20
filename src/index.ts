@@ -5,6 +5,7 @@ import authRoutes from "./routes/auth";
 import statsRoutes from "./routes/stats";
 import usersRoutes from "./routes/users";
 import postsRoutes from "./routes/posts";
+import reportsRoutes from "./routes/reports";
 
 dotenv.config();
 
@@ -26,6 +27,7 @@ app.use("/api", authRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/posts", postsRoutes);
+app.use("/api/reports", reportsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });

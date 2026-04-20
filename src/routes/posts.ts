@@ -13,6 +13,18 @@ const columnOrNull = (
   alias = column,
 ) => (hasColumn(columns, column) ? `${tableAlias}.${column}` : `NULL`) + ` AS ${alias}`;
 
+const columnWithFallbackOrNull = (
+  columns: Set<string>,
+  tableAlias: string,
+  primaryColumn: string,
+  fallbackColumn: string,
+  alias = primaryColumn,
+) => {
+  if (hasColumn(columns, primaryColumn)) return `${tableAlias}.${primaryColumn} AS ${alias}`;
+  if (hasColumn(columns, fallbackColumn)) return `${tableAlias}.${fallbackColumn} AS ${alias}`;
+  return `NULL AS ${alias}`;
+};
+
 const getTableColumns = async (tableName: string) => {
   const result = await pool.query(
     `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
@@ -20,6 +32,50 @@ const getTableColumns = async (tableName: string) => {
   );
   return new Set(result.rows.map((row) => row.column_name as string));
 };
+
+// GET: Lightweight pending queue version for auto-refresh checks
+router.get("/pending/version", verifyToken, async (_req: Request, res: Response) => {
+  try {
+    const result = await pool.query(`
+      WITH pending AS (
+        SELECT *
+        FROM posts
+        WHERE UPPER(status::text) = 'PENDING'
+      )
+      SELECT
+        COUNT(*)::int AS total,
+        (COUNT(*) FILTER (WHERE post_type = 'standard'))::int AS standard,
+        (COUNT(*) FILTER (WHERE post_type = 'recipe'))::int AS recipe,
+        COALESCE(MAX(created_at)::text, '') AS latest_created_at,
+        COALESCE(
+          MD5(
+            COALESCE(
+              STRING_AGG(
+                ROW_TO_JSON(pending)::text,
+                ',' ORDER BY created_at DESC, id::text
+              ),
+              ''
+            )
+          ),
+          ''
+        ) AS signature
+      FROM pending
+    `);
+
+    res.status(200).json(
+      result.rows[0] || {
+        total: 0,
+        standard: 0,
+        recipe: 0,
+        latest_created_at: "",
+        signature: "",
+      },
+    );
+  } catch (error) {
+    console.error("[DATABASE ERROR]:", error);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+});
 
 // GET: Pending posts — all pending content lives in posts table only
 router.get("/pending", verifyToken, async (req: Request, res: Response) => {
@@ -76,7 +132,7 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
         ${columnOrNull(postColumns, "p", "visibility")},
         p.ingredients::text AS ingredients,
         p.instructions::text AS instructions,
-        ${columnOrNull(postColumns, "p", "substitutions")},
+        ${columnWithFallbackOrNull(postColumns, "p", "substitutions", "substitution")},
         ${columnOrNull(postColumns, "p", "meal_type")},
         ${columnOrNull(postColumns, "p", "course_type")},
         ${columnOrNull(postColumns, "p", "food_category")},
