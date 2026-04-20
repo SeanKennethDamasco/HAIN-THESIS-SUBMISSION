@@ -31,6 +31,7 @@ import DietaryChoicesScreen from "../screens/Profile/DietaryChoicesScreen";
 import HelpSupportScreen from "../screens/Profile/HelpSupportScreen";
 import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
+import HainPlanScreen from "../screens/Profile/HainPlanScreen";
 import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -128,6 +129,11 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="Subscriptions"
         component={SubscriptionsScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        n="HainPlan"
+        component={HainPlanScreen}
         options={{ headerShown: false }}
       />
       <ProfileStack.Screen

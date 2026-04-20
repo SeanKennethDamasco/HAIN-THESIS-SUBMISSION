@@ -176,7 +176,7 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
         {/* Icon + heading */}
         <View className="items-center px-6 mt-6 mb-8">
           <View className="w-20 h-20 rounded-full bg-[#EAF4EF] items-center justify-center mb-6">
-            <Ionicons name="medal-outline" size={38} color="#194132" />
+            <Ionicons name="trending-up-outline" size={40} color="#2E7D32" />
           </View>
           <Text className="text-3xl font-extrabold text-gray-900 text-center leading-tight mb-3">
             Level Up Your{"\n"}Cooking
@@ -215,95 +215,90 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
             </Text>
           </View>
         ) : (
-          <View style={{ paddingHorizontal: 20, marginTop: 32 }}>
-            {/* Monthly */}
+          <View style={{ paddingHorizontal: 20, marginTop: 32, gap: 10 }}>
+
+            {/* Monthly card */}
             <TouchableOpacity
               onPress={() => setBilling("monthly")}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={{
-                backgroundColor: "#fff",
+                backgroundColor: billing === "monthly" ? "#F7FCF8" : "#FAFAFA",
                 borderRadius: 12,
-                borderWidth: billing === "monthly" ? 2 : 1,
-                borderColor: billing === "monthly" ? "#194132" : "#E5E7EB",
+                borderWidth: 1,
+                borderColor: billing === "monthly" ? "#A8D5B5" : "#ECECEC",
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
                 paddingHorizontal: 16,
                 paddingVertical: 14,
-                marginBottom: 12,
               }}
             >
               <View>
-                <Text style={{ fontSize: 14, fontWeight: "600", color: billing === "monthly" ? "#194132" : "#111827" }}>
+                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
                   Monthly
                 </Text>
-                <Text style={{ fontSize: 12, marginTop: 3, color: billing === "monthly" ? "#194132" : "#9CA3AF" }}>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
                   Essential HAIN access
                 </Text>
               </View>
-              <Text style={{ fontSize: 16, fontWeight: "700", color: billing === "monthly" ? "#194132" : "#111827" }}>
-                ₱99{" "}
-                <Text style={{ fontSize: 13, fontWeight: "400", color: billing === "monthly" ? "#194132" : "#9CA3AF" }}>
-                  /mo
-                </Text>
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "baseline" }}>
+                <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱99</Text>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/mo</Text>
+              </View>
             </TouchableOpacity>
 
-            {/* Annual */}
+            {/* Annual card */}
             <TouchableOpacity
               onPress={() => setBilling("annual")}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={{
-                backgroundColor: "#fff",
+                backgroundColor: billing === "annual" ? "#F7FCF8" : "#FAFAFA",
                 borderRadius: 12,
-                borderWidth: billing === "annual" ? 2 : 1,
-                borderColor: billing === "annual" ? "#194132" : "#E5E7EB",
+                borderWidth: 1,
+                borderColor: billing === "annual" ? "#A8D5B5" : "#ECECEC",
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
                 paddingHorizontal: 16,
                 paddingVertical: 14,
-                marginBottom: 16,
               }}
             >
-              <View>
-                <Text style={{ fontSize: 14, fontWeight: "600", color: billing === "annual" ? "#194132" : "#111827" }}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
                   Annual
                 </Text>
-                <Text style={{ fontSize: 12, marginTop: 3, color: billing === "annual" ? "#194132" : "#9CA3AF" }}>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
                   For the everyday home cook · Save ₱238
                 </Text>
               </View>
-              <Text style={{ fontSize: 16, fontWeight: "700", color: billing === "annual" ? "#194132" : "#111827" }}>
-                ₱950{" "}
-                <Text style={{ fontSize: 13, fontWeight: "400", color: billing === "annual" ? "#194132" : "#9CA3AF" }}>
-                  /yr
-                </Text>
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "baseline" }}>
+                <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱950</Text>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/yr</Text>
+              </View>
             </TouchableOpacity>
 
-            {/* CTA */}
+            {/* Go Premium button */}
             <TouchableOpacity
               onPress={handleSubscribe}
               activeOpacity={0.85}
               style={{
-                backgroundColor: "#E8763A",
-                borderRadius: 16,
+                backgroundColor: "#C8622A",
+                borderRadius: 12,
                 paddingVertical: 16,
                 alignItems: "center",
-                marginBottom: 16,
+                marginTop: 6,
               }}
             >
               <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>Go Premium</Text>
             </TouchableOpacity>
 
             {/* Footer */}
-            <View style={{ alignItems: "center", gap: 10 }}>
+            <View style={{ alignItems: "center", marginTop: 4, gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Ionicons name="lock-closed-outline" size={13} color="#9CA3AF" />
                 <Text style={{ fontSize: 12, color: "#9CA3AF" }}>Secure SSL Checkout</Text>
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 20 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 24 }}>
                 <TouchableOpacity>
                   <Text style={{ fontSize: 12, color: "#9CA3AF" }}>Restore Purchase</Text>
                 </TouchableOpacity>
@@ -390,16 +385,16 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
             </Text>
           </View>
         ) : (
-          <View className="px-5 mt-8 gap-3">
+          <View style={{ paddingHorizontal: 20, marginTop: 32, gap: 10 }}>
             {/* Monthly */}
             <TouchableOpacity
               onPress={() => setBilling("monthly")}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={{
-                backgroundColor: "#fff",
-                borderRadius: 16,
-                borderWidth: billing === "monthly" ? 2 : 1,
-                borderColor: billing === "monthly" ? "#194132" : "#E5E7EB",
+                backgroundColor: billing === "monthly" ? "#F7FCF8" : "#FAFAFA",
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: billing === "monthly" ? "#A8D5B5" : "#ECECEC",
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -408,29 +403,28 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
               }}
             >
               <View>
-                <Text style={{ fontSize: 14, fontWeight: "600", color: billing === "monthly" ? "#194132" : "#1F2937" }}>
+                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
                   Monthly
                 </Text>
-                <Text style={{ fontSize: 12, marginTop: 2, color: billing === "monthly" ? "#194132" : "#9CA3AF" }}>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
                   Essential HAIN access
                 </Text>
               </View>
-              <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
-                <Text style={{ fontSize: 12, fontWeight: "700", color: billing === "monthly" ? "#194132" : "#111827", marginBottom: 1 }}>₱</Text>
-                <Text style={{ fontSize: 22, fontWeight: "800", color: billing === "monthly" ? "#194132" : "#111827" }}>149</Text>
-                <Text style={{ fontSize: 12, color: billing === "monthly" ? "#194132" : "#9CA3AF", marginBottom: 2 }}> /mo</Text>
+              <View style={{ flexDirection: "row", alignItems: "baseline" }}>
+                <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱149</Text>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/mo</Text>
               </View>
             </TouchableOpacity>
 
             {/* Annual */}
             <TouchableOpacity
               onPress={() => setBilling("annual")}
-              activeOpacity={0.8}
+              activeOpacity={0.85}
               style={{
-                backgroundColor: "#fff",
-                borderRadius: 16,
-                borderWidth: billing === "annual" ? 2 : 1,
-                borderColor: billing === "annual" ? "#194132" : "#E5E7EB",
+                backgroundColor: billing === "annual" ? "#F7FCF8" : "#FAFAFA",
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: billing === "annual" ? "#A8D5B5" : "#ECECEC",
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -438,18 +432,17 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
                 paddingVertical: 14,
               }}
             >
-              <View>
-                <Text style={{ fontSize: 14, fontWeight: "600", color: billing === "annual" ? "#194132" : "#1F2937" }}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B5E20" }}>
                   Annual
                 </Text>
-                <Text style={{ fontSize: 12, marginTop: 2, color: billing === "annual" ? "#194132" : "#9CA3AF" }}>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginTop: 3 }}>
                   Unlimited cooking, all year long · Save ₱348
                 </Text>
               </View>
-              <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
-                <Text style={{ fontSize: 12, fontWeight: "700", color: billing === "annual" ? "#194132" : "#111827", marginBottom: 1 }}>₱</Text>
-                <Text style={{ fontSize: 22, fontWeight: "800", color: billing === "annual" ? "#194132" : "#111827" }}>1440</Text>
-                <Text style={{ fontSize: 12, color: billing === "annual" ? "#194132" : "#9CA3AF", marginBottom: 2 }}> /yr</Text>
+              <View style={{ flexDirection: "row", alignItems: "baseline" }}>
+                <Text style={{ fontSize: 18, fontWeight: "700", color: "#1B5E20" }}>₱1440</Text>
+                <Text style={{ fontSize: 12, color: "#2D7A4F", marginLeft: 2 }}>/yr</Text>
               </View>
             </TouchableOpacity>
 
@@ -489,22 +482,34 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
-export default function SubscriptionsScreen() {
+export default function SubscriptionsScreen({ route }: { route?: any }) {
   const navigation = useNavigation();
   const { user } = useAuthStore();
-  const [activeScreen, setActiveScreen] = useState<ActiveScreen>("main");
+  const initialPlan = route?.params?.initialPlan;
+  const [activeScreen, setActiveScreen] = useState<ActiveScreen>(
+    initialPlan === "basic" ? "basic" : initialPlan === "pro" ? "pro" : "main",
+  );
 
   const tier = user?.subscription_tier ?? "free";
   const isBasicActive = tier === "basic";
+  const fromHainPlan = !!initialPlan;
+
+  const handleBack = () => {
+    if (fromHainPlan) {
+      navigation.goBack();
+    } else {
+      setActiveScreen("main");
+    }
+  };
 
   if (activeScreen === "freemium") {
     return <FreemiumScreen onBack={() => setActiveScreen("main")} />;
   }
   if (activeScreen === "basic") {
-    return <BasicScreen onBack={() => setActiveScreen("main")} isActive={isBasicActive} />;
+    return <BasicScreen onBack={handleBack} isActive={isBasicActive} />;
   }
   if (activeScreen === "pro") {
-    return <ProScreen onBack={() => setActiveScreen("main")} isActive={tier === "pro"} />;
+    return <ProScreen onBack={handleBack} isActive={tier === "pro"} />;
   }
 
   return (
@@ -564,8 +569,8 @@ export default function SubscriptionsScreen() {
               className="p-4 flex-row items-center justify-between border-b border-gray-100"
             >
               <View className="flex-row items-center flex-1">
-                <View className="w-10 h-10 rounded-full bg-[#EAF4EF] items-center justify-center">
-                  <Ionicons name="medal-outline" size={22} color="#194132" />
+                <View className="w-10 h-10 rounded-full bg-[#FFF4EE] items-center justify-center">
+                  <Ionicons name="trending-up-outline" size={22} color="#E8763A" />
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">Basic Plan</Text>

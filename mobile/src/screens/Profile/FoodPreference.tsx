@@ -26,6 +26,48 @@ const COMMON_FOODS = [
   "Raisins", "Liver", "Tofu",
 ];
 
+// ─── Extended search list (shown in dropdown only) ───────────────────────────
+
+const EXTENDED_FOODS = [
+  // Vegetables
+  "Broccoli", "Cauliflower", "Spinach", "Kale", "Lettuce", "Cabbage",
+  "Carrot", "Potato", "Sweet Potato", "Tomato", "Cucumber", "Zucchini",
+  "Eggplant", "Bell Pepper", "Chili Pepper", "Onion", "Garlic", "Ginger",
+  "Corn", "Peas", "Green Beans", "Asparagus", "Mushroom", "Leek",
+  "Radish", "Beet", "Pumpkin", "Squash", "Artichoke", "Brussels Sprouts",
+  "Bok Choy", "Bitter Gourd", "Moringa", "Taro",
+  // Fruits
+  "Apple", "Banana", "Mango", "Pineapple", "Papaya", "Watermelon",
+  "Strawberry", "Blueberry", "Grape", "Orange", "Lemon", "Lime",
+  "Coconut", "Lychee", "Durian", "Jackfruit", "Guava", "Passion Fruit",
+  "Kiwi", "Peach", "Pear", "Cherry", "Plum", "Fig", "Pomelo",
+  // Grains & Starches
+  "Rice", "White Rice", "Brown Rice", "Wheat", "Oats", "Barley",
+  "Bread", "Pasta", "Noodles", "Quinoa", "Corn Flour", "Cassava",
+  // Proteins
+  "Pork", "Lamb", "Duck", "Turkey", "Crab", "Lobster", "Squid",
+  "Clams", "Oyster", "Sardine", "Anchovies", "Tilapia", "Bangus",
+  "Tempeh", "Seitan",
+  // Dairy & Alternatives
+  "Butter", "Cheese", "Cream", "Yogurt", "Ice Cream", "Whey",
+  "Almond Milk", "Oat Milk", "Coconut Milk",
+  // Condiments & Others
+  "Soy Sauce", "Fish Sauce", "Vinegar", "Mustard", "Ketchup",
+  "Chili Sauce", "Oyster Sauce", "Hoisin Sauce", "Miso", "MSG",
+  "Sugar", "Salt", "Black Pepper", "Coriander", "Cilantro",
+  "Turmeric", "Cumin", "Paprika", "Cinnamon", "Anise",
+  // Nuts & Seeds
+  "Cashew", "Almond", "Walnut", "Pistachio", "Macadamia",
+  "Sunflower Seeds", "Chia Seeds", "Flaxseeds", "Hemp Seeds",
+];
+
+// Combined list for search (no duplicates)
+const ALL_SEARCHABLE_FOODS = [
+  ...EXTENDED_FOODS.filter(
+    (f) => !COMMON_FOODS.map((c) => c.toLowerCase()).includes(f.toLowerCase()),
+  ),
+];
+
 // Terms that are dietary labels, not food/ingredients
 const DIETARY_LABELS = new Set([
   "vegan", "vegetarian", "pescatarian", "halal", "kosher",
@@ -44,7 +86,7 @@ export default function FoodPreference() {
 
   const [selected, setSelected] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [customInput, setCustomInput] = useState("");
+  const [showDropdown, setShowDropdown] = useState(false);
   const [isFetching, setIsFetching] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -78,22 +120,18 @@ export default function FoodPreference() {
     setSelected((prev) => prev.filter((f) => f !== item));
   };
 
-  const addCustomItem = () => {
-    const trimmed = customInput.trim();
+  const addFromDropdown = (item: string) => {
+    const trimmed = item.trim();
     if (!trimmed) return;
     if (DIETARY_LABELS.has(trimmed.toLowerCase())) {
-      Alert.alert(
-        "Invalid Entry",
-        "Please enter a specific food or ingredient only.",
-      );
+      Alert.alert("Invalid Entry", "Please enter a specific food or ingredient only.");
       return;
     }
-    if (selected.map((s) => s.toLowerCase()).includes(trimmed.toLowerCase())) {
-      setCustomInput("");
-      return;
+    if (!selected.map((s) => s.toLowerCase()).includes(trimmed.toLowerCase())) {
+      setSelected((prev) => [...prev, trimmed]);
     }
-    setSelected((prev) => [...prev, trimmed]);
-    setCustomInput("");
+    setSearchQuery("");
+    setShowDropdown(false);
   };
 
   const hasChanged =
@@ -118,6 +156,15 @@ export default function FoodPreference() {
   const filteredFoods = COMMON_FOODS.filter((item) =>
     item.toLowerCase().includes(searchQuery.toLowerCase()),
   );
+
+  const dropdownItems = searchQuery.trim()
+    ? [...COMMON_FOODS, ...ALL_SEARCHABLE_FOODS].filter(
+        (item) =>
+          item.toLowerCase().includes(searchQuery.toLowerCase()) &&
+          !selected.map((s) => s.toLowerCase()).includes(item.toLowerCase()),
+      )
+    : [];
+
 
   if (isFetching) {
     return (
@@ -155,24 +202,46 @@ export default function FoodPreference() {
           </Text>
         </View>
 
-        {/* Search bar */}
+        {/* Search bar + dropdown */}
         <View className="px-5 mb-5">
           <View className="flex-row items-center bg-white border border-gray-200 rounded-2xl px-4 py-1.5 shadow-sm">
             <Ionicons name="search-outline" size={18} color="#9CA3AF" />
             <TextInput
               className="flex-1 ml-2 text-sm text-gray-700"
-              placeholder="Search Food"
+              placeholder="Search food to add..."
               placeholderTextColor="#9CA3AF"
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={(text) => {
+                setSearchQuery(text);
+                setShowDropdown(text.trim().length > 0);
+              }}
+              onFocus={() => setShowDropdown(searchQuery.trim().length > 0)}
               returnKeyType="search"
             />
             {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery("")}>
+              <TouchableOpacity onPress={() => { setSearchQuery(""); setShowDropdown(false); }}>
                 <Ionicons name="close-circle" size={18} color="#9CA3AF" />
               </TouchableOpacity>
             )}
           </View>
+
+          {/* Dropdown list */}
+          {showDropdown && dropdownItems.length > 0 && (
+            <View className="bg-white border border-gray-200 rounded-2xl mt-1 shadow-md overflow-hidden">
+              {dropdownItems.map((item, index) => (
+                <TouchableOpacity
+                  key={item}
+                  onPress={() => addFromDropdown(item)}
+                  className={`flex-row items-center justify-between px-4 py-3 ${
+                    index < dropdownItems.length - 1 ? "border-b border-gray-100" : ""
+                  }`}
+                >
+                  <Text className="text-sm text-gray-700">{item}</Text>
+                  <Ionicons name="add-circle-outline" size={18} color="#E8763A" />
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
         </View>
 
         {/* "Not to my liking" — selected chips */}
@@ -235,32 +304,6 @@ export default function FoodPreference() {
           </View>
         </View>
 
-        {/* Add custom item */}
-        <View className="px-5 mt-2">
-          <Text className="text-sm font-medium text-gray-500 mb-3">
-            Add item
-          </Text>
-          <View className="flex-row items-center bg-white border border-gray-200 rounded-2xl px-4 py-1.5 shadow-sm">
-            <TextInput
-              className="flex-1 text-sm text-gray-700"
-              placeholder="e.g. Coriander, Durian..."
-              placeholderTextColor="#9CA3AF"
-              value={customInput}
-              onChangeText={setCustomInput}
-              onSubmitEditing={addCustomItem}
-              returnKeyType="done"
-            />
-            <TouchableOpacity
-              onPress={addCustomItem}
-              disabled={!customInput.trim()}
-              className={`ml-2 ${!customInput.trim() ? "opacity-40" : ""}`}
-            >
-              <View className="w-7 h-7 rounded-full bg-[#194132] items-center justify-center">
-                <Ionicons name="add" size={18} color="white" />
-              </View>
-            </TouchableOpacity>
-          </View>
-        </View>
       </ScrollView>
 
       {/* Save button — fixed at bottom */}

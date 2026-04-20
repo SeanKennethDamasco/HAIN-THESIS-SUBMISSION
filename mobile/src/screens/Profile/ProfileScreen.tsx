@@ -433,7 +433,7 @@ const ProfileScreen = () => {
 
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-[#EEF8F5] justify-center items-center">
+      <SafeAreaView className="flex-1 bg-gray-50 justify-center items-center">
         <ActivityIndicator size="large" color="#194132" />
       </SafeAreaView>
     );
