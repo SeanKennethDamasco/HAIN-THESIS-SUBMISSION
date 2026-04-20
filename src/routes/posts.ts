@@ -13,6 +13,18 @@ const columnOrNull = (
   alias = column,
 ) => (hasColumn(columns, column) ? `${tableAlias}.${column}` : `NULL`) + ` AS ${alias}`;
 
+const columnWithFallbackOrNull = (
+  columns: Set<string>,
+  tableAlias: string,
+  primaryColumn: string,
+  fallbackColumn: string,
+  alias = primaryColumn,
+) => {
+  if (hasColumn(columns, primaryColumn)) return `${tableAlias}.${primaryColumn} AS ${alias}`;
+  if (hasColumn(columns, fallbackColumn)) return `${tableAlias}.${fallbackColumn} AS ${alias}`;
+  return `NULL AS ${alias}`;
+};
+
 const getTableColumns = async (tableName: string) => {
   const result = await pool.query(
     `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
@@ -120,7 +132,7 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
         ${columnOrNull(postColumns, "p", "visibility")},
         p.ingredients::text AS ingredients,
         p.instructions::text AS instructions,
-        ${columnOrNull(postColumns, "p", "substitutions")},
+        ${columnWithFallbackOrNull(postColumns, "p", "substitutions", "substitution")},
         ${columnOrNull(postColumns, "p", "meal_type")},
         ${columnOrNull(postColumns, "p", "course_type")},
         ${columnOrNull(postColumns, "p", "food_category")},
