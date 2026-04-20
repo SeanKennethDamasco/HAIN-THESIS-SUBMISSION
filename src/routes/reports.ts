@@ -444,18 +444,46 @@ const getTargetSummary = async (report: any) => {
   const targetId = report.target_id;
 
   if (reportType === "post") {
-    const columns = await getTableColumns("posts");
     const result = await pool.query(
       `
-        SELECT json_build_object(
+        SELECT jsonb_build_object(
           'id', p.id,
-          ${optionalTextColumn(columns, "p", "title", "title")},
-          ${optionalTextColumn(columns, "p", "description", "description")},
-          ${optionalTextColumn(columns, "p", "status", "status")},
-          ${optionalTextColumn(columns, "p", "post_type", "post_type")},
-          'created_at', p.created_at
+          'user_id', p.user_id,
+          'title', p.title,
+          'description', p.description,
+          'image_url', p.image_url,
+          'video_url', p.video_url,
+          'tags', p.tags,
+          'likes_count', p.likes_count,
+          'comments_count', p.comments_count,
+          'is_active', p.is_active,
+          'visibility', p.visibility,
+          'status', p.status,
+          'post_type', p.post_type,
+          'admin_remarks', p.admin_remarks,
+          'rejection_reason', p.rejection_reason,
+          'edit_attempts', p.edit_attempts,
+          'reviewed_at', p.reviewed_at,
+          'created_at', p.created_at,
+          'updated_at', p.updated_at,
+          'instructions', p.instructions,
+          'ingredients', p.ingredients,
+          'cuisine', p.cuisine,
+          'cooking_time', p.cooking_time,
+          'servings', p.servings,
+          'meal_type', p.meal_type,
+          'course_type', p.course_type,
+          'food_category', p.food_category,
+          'allergens', p.allergens,
+          'dietary_tags', p.dietary_tags,
+          'substitutions', p.substitutions,
+          'recipe', CASE
+            WHEN r.recipe_id IS NULL THEN NULL
+            ELSE to_jsonb(r)
+          END
         ) AS target
         FROM posts p
+        LEFT JOIN recipes r ON r.user_post_id = p.id
         WHERE p.id = $1
       `,
       [targetId],
