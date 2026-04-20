@@ -48,7 +48,8 @@
           }
         }
       ],
-      "expo-router"
+      "expo-router",
+      "expo-video"
     ],
     "extra": {
       "eas": {

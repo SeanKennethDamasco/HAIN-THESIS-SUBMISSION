@@ -105,12 +105,12 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     titles,
   );
 
-  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
+  console.log(
+    `DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`,
+  );
 
   // Map by lowercase title for case-insensitive lookup
-  const recipeMap = new Map(
-    result.rows.map((r) => [r.title.toLowerCase(), r]),
-  );
+  const recipeMap = new Map(result.rows.map((r) => [r.title.toLowerCase(), r]));
 
   // Return in Pinecone score order
   return queryResponse.matches
@@ -200,10 +200,14 @@ router.post("/suggest", async (req, res) => {
 
     // Tagalog → English translations for common ingredients
     const tagalogToEnglish = {
-      manok: "chicken", "manok (chicken)": "chicken",
-      baboy: "pork", karne: "meat",
-      patatas: "potato", kamote: "sweet potato",
-      hotdog: "hotdog", "chorizo sausage": "hotdog",
+      manok: "chicken",
+      "manok (chicken)": "chicken",
+      baboy: "pork",
+      karne: "meat",
+      patatas: "potato",
+      kamote: "sweet potato",
+      hotdog: "hotdog",
+      "chorizo sausage": "hotdog",
       itlog: "egg",
       kamatis: "tomato",
       sibuyas: "onion",
@@ -214,7 +218,9 @@ router.post("/suggest", async (req, res) => {
       suka: "vinegar",
       asin: "salt",
       asukal: "sugar",
-      paminta: "pepper", "pamintang buo": "pepper", "pamintang durog": "pepper",
+      paminta: "pepper",
+      "pamintang buo": "pepper",
+      "pamintang durog": "pepper",
       patis: "fish sauce",
       tubig: "water",
       bigas: "rice",
@@ -261,18 +267,22 @@ router.post("/suggest", async (req, res) => {
       // Match pantry items against recipe ingredients (including Tagalog ↔ English)
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
-        return allRecipeTerms.some(
-          (ri) => ri.includes(p) || p.includes(ri),
-        ) || [...pantryExpanded].some(
-          (pe) => recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
+        return (
+          allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri)) ||
+          [...pantryExpanded].some((pe) =>
+            recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
+          )
         );
       });
 
       const missing = recipeIngs.filter((ri) => {
         const riNorm = tagalogToEnglish[ri.toLowerCase()] || ri.toLowerCase();
         return !pantryLower.some(
-          (p) => riNorm.includes(p) || p.includes(riNorm) ||
-                 ri.toLowerCase().includes(p) || p.includes(ri.toLowerCase()),
+          (p) =>
+            riNorm.includes(p) ||
+            p.includes(riNorm) ||
+            ri.toLowerCase().includes(p) ||
+            p.includes(ri.toLowerCase()),
         );
       });
 
@@ -358,6 +368,168 @@ router.post("/suggest", async (req, res) => {
   } catch (err) {
     console.error("POST /meals/suggest error:", err);
     res.status(500).json({ error: "Failed to generate meal suggestions." });
+  }
+});
+
+// ─── Meal Plan Routes ────────────────────────────────────────────────────────
+
+// Helper: safely format a pg DATE value (Date object or "YYYY-MM-DD" string) as "YYYY-MM-DD"
+function toDateString(val) {
+  if (!val) return null;
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, "0");
+    const d = String(val.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return String(val).split("T")[0];
+}
+
+// Helper: build MealPlan response shape from a group row + items rows
+function buildMealPlanResponse(group, items) {
+  // Group items by date
+  const dayMap = {};
+  for (const item of items) {
+    const dateKey = toDateString(item.scheduled_date);
+
+    if (!dayMap[dateKey]) {
+      dayMap[dateKey] = {
+        date: dateKey,
+        breakfast: [],
+        lunch: [],
+        dinner: [],
+        customMeals: [],
+      };
+    }
+
+    const recipe = item.recipe_id
+      ? {
+          id: item.recipe_id,
+          title: item.title,
+          food_image: item.food_image || null,
+          cooking_time: item.cooking_time || null,
+          servings: item.servings,
+          cuisine: item.cuisine || null,
+          region: item.region || null,
+          ingredients: item.ingredients || [],
+          instructions: item.instructions || [],
+          meal_type: item.recipe_meal_type || [],
+          dietary_tags: item.dietary_tags || [],
+          food_category: item.food_category || [],
+          course_type: item.course_type || [],
+        }
+      : null;
+
+    if (!recipe) continue;
+
+    const label = (item.meal_type || "").toLowerCase();
+    if (label === "breakfast") {
+      dayMap[dateKey].breakfast.push(recipe);
+    } else if (label === "lunch") {
+      dayMap[dateKey].lunch.push(recipe);
+    } else if (label === "dinner") {
+      dayMap[dateKey].dinner.push(recipe);
+    } else {
+      dayMap[dateKey].customMeals.push({ label: item.meal_type, recipe });
+    }
+  }
+
+  return {
+    id: group.group_id,
+    userId: group.user_id,
+    title: group.title,
+    startDate: toDateString(group.start_date),
+    endDate: toDateString(group.end_date),
+    isActive: group.is_active,
+    days: Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date)),
+    createdAt: group.created_at,
+    updatedAt: group.created_at,
+  };
+}
+
+// GET /meals/plan — get the most recent active meal plan for the user
+router.get("/plan", async (req, res) => {
+  try {
+    const groupResult = await query(
+      `SELECT * FROM meal_plan_groups
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [req.user.user_id],
+    );
+
+    if (groupResult.rows.length === 0) {
+      return res.json(null);
+    }
+
+    const group = groupResult.rows[0];
+
+    const itemsResult = await query(
+      `SELECT mpi.*,
+              r.title, r.food_image, r.cooking_time,
+              r.cuisine, r.region, r.ingredients, r.instructions,
+              r.meal_type AS recipe_meal_type,
+              r.dietary_tags, r.food_category, r.course_type
+       FROM meal_plan_items mpi
+       LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
+       WHERE mpi.group_id = $1
+       ORDER BY mpi.scheduled_date, mpi.meal_type`,
+      [group.group_id],
+    );
+
+    res.json(buildMealPlanResponse(group, itemsResult.rows));
+  } catch (err) {
+    console.error("GET /meals/plan error:", err);
+    res.status(500).json({ error: "Failed to fetch meal plan." });
+  }
+});
+
+// POST /meals/plan — create a new meal plan group + items
+router.post("/plan", async (req, res) => {
+  try {
+    const { title, startDate, endDate, usePantry, entries } = req.body;
+
+    if (!entries || entries.length === 0) {
+      return res.status(400).json({ error: "No entries provided." });
+    }
+
+    // Derive dates from entries if not provided
+    const dates = entries.map((e) => e.scheduled_date).sort();
+    const resolvedStart = startDate || dates[0];
+    const resolvedEnd = endDate || dates[dates.length - 1];
+    const resolvedTitle =
+      title ||
+      (() => {
+        const s = new Date(resolvedStart);
+        const e = new Date(resolvedEnd);
+        const fmt = (d) =>
+          d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        return `${fmt(s)} – ${fmt(e)}`;
+      })();
+
+    // Create the group
+    const groupResult = await query(
+      `INSERT INTO meal_plan_groups (user_id, title, start_date, end_date, use_pantry)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [req.user.user_id, resolvedTitle, resolvedStart, resolvedEnd, usePantry || false],
+    );
+
+    const group = groupResult.rows[0];
+
+    // Insert items
+    for (const entry of entries) {
+      await query(
+        `INSERT INTO meal_plan_items (group_id, recipe_id, scheduled_date, meal_type, servings)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [group.group_id, entry.recipe_id, entry.scheduled_date, entry.meal_type, entry.servings || 1],
+      );
+    }
+
+    res.json({ saved: entries.length, groupId: group.group_id });
+  } catch (err) {
+    console.error("POST /meals/plan error:", err);
+    res.status(500).json({ error: "Failed to save meal plan." });
   }
 });
 
@@ -484,7 +656,8 @@ router.get("/youtube-video", async (req, res) => {
     if (!name) return res.status(400).json({ error: "name is required" });
 
     const apiKey = process.env.YOUTUBE_API_KEY;
-    if (!apiKey) return res.status(500).json({ error: "YouTube API not configured" });
+    if (!apiKey)
+      return res.status(500).json({ error: "YouTube API not configured" });
 
     const query = encodeURIComponent(`${name} cooking tutorial Filipino`);
     const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&q=${query}&type=video&videoEmbeddable=true&key=${apiKey}`;
@@ -505,6 +678,48 @@ router.get("/youtube-video", async (req, res) => {
   } catch (err) {
     console.error("GET /meals/youtube-video error:", err);
     res.status(500).json({ error: "Failed to fetch YouTube video." });
+  }
+});
+
+/**
+ * GET /meals/:id
+ * Fetch a single official recipe by recipe_id (used by OfficialRecipeDetailScreen).
+ */
+router.get("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT recipe_id, title, cuisine, region, food_image, cooking_time, servings,
+              COALESCE(dietary_tags, ARRAY[]::TEXT[]) AS dietary_tags,
+              COALESCE(ingredients, '[]'::jsonb) AS ingredients,
+              COALESCE(instructions, ARRAY[]::TEXT[]) AS instructions,
+              COALESCE(source, 'official') AS source
+       FROM recipes
+       WHERE recipe_id = $1`,
+      [id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Recipe not found." });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      id:          row.recipe_id,
+      title:       row.title,
+      cuisine:     row.cuisine || "",
+      region:      row.region  || "",
+      image:       row.food_image,
+      cookingTime: row.cooking_time || "",
+      servings:    row.servings || 0,
+      tags:        row.dietary_tags || [],
+      ingredients: row.ingredients  || [],
+      instructions: row.instructions || [],
+      source:      row.source,
+    });
+  } catch (err) {
+    console.error("GET /meals/:id error:", err);
+    return res.status(500).json({ error: "Internal server error." });
   }
 });
 

@@ -8,9 +8,9 @@ export interface CustomMeal {
 
 export interface MealPlanDay {
   date: string;
-  breakfast?: Recipe;
-  lunch?: Recipe;
-  dinner?: Recipe;
+  breakfast?: Recipe[];
+  lunch?: Recipe[];
+  dinner?: Recipe[];
   snacks?: Recipe[];
   customMeals?: CustomMeal[];
 }
@@ -18,8 +18,10 @@ export interface MealPlanDay {
 export interface MealPlan {
   id: string;
   userId: string;
+  title: string;
   startDate: string;
   endDate: string;
+  isActive: boolean;
   days: MealPlanDay[];
   createdAt: string;
   updatedAt: string;
@@ -65,10 +67,24 @@ export const mealPlanApi = {
   },
 
   /**
-   * Get current meal plan
+   * Get current (upcoming) meal plan
    */
   getCurrentMealPlan: async (): Promise<MealPlan | null> => {
-    const response = await ApiClient.get<MealPlan | null>("/meal-plan/current");
+    const response = await ApiClient.get<MealPlan | null>("/meals/plan");
+    return response.data;
+  },
+
+  /**
+   * Save a manually created meal plan
+   */
+  saveMealPlan: async (
+    entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
+    meta?: { title?: string; startDate?: string; endDate?: string; usePantry?: boolean },
+  ): Promise<{ saved: number; groupId: string }> => {
+    const response = await ApiClient.post<{ saved: number; groupId: string }>("/meals/plan", {
+      entries,
+      ...meta,
+    });
     return response.data;
   },
 

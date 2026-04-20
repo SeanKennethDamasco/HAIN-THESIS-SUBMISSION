@@ -10,8 +10,10 @@ import boxen from "boxen";
 import authRouter from "./src/routes/auth.js";
 import pantryRouter from "./src/routes/pantry.js";
 import mealsRouter from "./src/routes/meals.js";
+import mealPlanRouter from "./src/routes/mealPlan.js";
 import feedRouter from "./src/routes/feed.js";
 import uploadRouter from "./src/routes/upload.js";
+import adminRouter from "./src/routes/admin.js";
 import { logger } from "./src/middleware/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -30,8 +32,10 @@ app.use(logger);
 app.use("/auth", authRouter);
 app.use("/pantry", pantryRouter);
 app.use("/meals", mealsRouter);
+app.use("/meal-plan", mealPlanRouter);
 app.use("/feed", feedRouter);
 app.use("/upload", uploadRouter);
+app.use("/admin", adminRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });

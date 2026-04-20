@@ -32,6 +32,20 @@ pool.connect().then(client => {
   console.error('Database connection error:', err.message);
 });
 
+// Track daily active users — fire-and-forget, never throws
+export async function trackDailyActiveUser(userId) {
+  try {
+    await pool.query(
+      `INSERT INTO daily_active_users (user_id, activity_date)
+       VALUES ($1, CURRENT_DATE)
+       ON CONFLICT (user_id, activity_date) DO NOTHING`,
+      [userId]
+    );
+  } catch (_) {
+    // Non-fatal — DAU tracking should never break a request
+  }
+}
+
 // Simple helper for queries with retry logic
 export async function query(text, params, retries = 2) {
   for (let attempt = 1; attempt <= retries; attempt++) {
