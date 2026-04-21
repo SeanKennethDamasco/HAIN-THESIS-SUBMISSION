@@ -39,7 +39,6 @@ const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => 
                 {index < allSegments.length - 1 ? (
                   <>
                     <span className="hover:text-slate-800 cursor-pointer">{segment}</span>
-                    <span className="hover:text-slate-800 cursor-pointer">{segment}</span>
                     <span className="mx-2 text-slate-400">/</span>
                   </>
                 ) : (
