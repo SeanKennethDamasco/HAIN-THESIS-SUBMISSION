@@ -95,7 +95,6 @@ const router = express.Router();
 
   // --- posts columns ---
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS instructions TEXT[]`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_url TEXT`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}'`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`);
@@ -133,8 +132,8 @@ const router = express.Router();
       IF col_type IS NULL THEN
         EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
       ELSIF col_type = 'ARRAY' THEN
-        EXECUTE 'ALTER TABLE posts ALTER COLUMN instructions TYPE JSONB USING to_jsonb(instructions)';
-        EXECUTE 'ALTER TABLE posts ALTER COLUMN instructions SET DEFAULT ''[]''::jsonb';
+        EXECUTE 'ALTER TABLE posts DROP COLUMN instructions';
+        EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
       END IF;
     END $$
   `);
@@ -397,7 +396,7 @@ router.get("/", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -970,13 +969,23 @@ router.post("/users/:id/block", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/users/:id/report
- * Report a user. Saves to user_reports for admin review.
+ * Report a user. Inserts into reports table.
  */
 router.post("/users/:id/report", authMiddleware, async (req, res) => {
   try {
     const reporterId = req.user.user_id;
     const reportedId = req.params.id;
     const { reason, reason_text } = req.body;
+
+    // Validate the reported user exists
+    const userResult = await query(
+      `SELECT user_id FROM users WHERE user_id = $1 AND is_active = true`,
+      [reportedId]
+    );
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
 
     await query(
       `INSERT INTO reports (
