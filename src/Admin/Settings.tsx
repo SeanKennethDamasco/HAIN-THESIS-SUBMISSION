@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import Footer from "../components/Footer";
 import {
   DashboardMotionStyles,
@@ -246,49 +248,36 @@ const ExportCard = () => {
       const res = await fetch(buildUrl(), { headers: authHeaders() });
       if (!res.ok) return;
       const data = await res.json();
-      const rows: unknown[] = Array.isArray(data) ? data : data.data ?? [];
+      const rows: any[] = Array.isArray(data) ? data : data.data ?? [];
 
-      const tableRows = rows.map((row: any) => `
-        <tr>
-          <td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;color:#111827">${row.error_message ?? ''}</td>
-          <td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;color:#4b5563">${row.diagnostics ?? ''}</td>
-          <td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;font-weight:700;color:${row.status === 'critical' ? '#EF4444' : row.status === 'warning' ? '#F59E0B' : '#3B82F6'}">${(row.status ?? '').toUpperCase()}</td>
-          <td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;color:#6b7280">${row.logged_at ? new Date(row.logged_at).toLocaleString() : '—'}</td>
-        </tr>
-      `).join('');
+      const doc = new jsPDF();
 
-      const html = `
-        <!DOCTYPE html>
-        <html>
-        <head><meta charset="utf-8"><title>${reportType} Report</title></head>
-        <body style="font-family:sans-serif;padding:40px;color:#111827">
-          <div style="margin-bottom:24px">
-            <h1 style="font-size:22px;font-weight:700;color:#1D3C2F;margin:0">HAIN Admin — ${reportType}</h1>
-            <p style="color:#6b7280;margin:6px 0 0">Period: ${startDate} to ${endDate} &nbsp;|&nbsp; Exported: ${new Date().toLocaleString()}</p>
-          </div>
-          <table style="width:100%;border-collapse:collapse;font-size:13px">
-            <thead>
-              <tr style="background:#f9fafb">
-                <th style="padding:10px 14px;text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #e5e7eb">Error Message</th>
-                <th style="padding:10px 14px;text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #e5e7eb">Diagnostics</th>
-                <th style="padding:10px 14px;text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #e5e7eb">Status</th>
-                <th style="padding:10px 14px;text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #e5e7eb">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody>${tableRows}</tbody>
-          </table>
-          ${rows.length === 0 ? '<p style="text-align:center;color:#9ca3af;padding:40px">No data found for the selected period.</p>' : ''}
-        </body>
-        </html>
-      `;
+      doc.setFontSize(16);
+      doc.setTextColor(29, 60, 47);
+      doc.text(`HAIN Admin — ${reportType}`, 14, 20);
 
-      const blob = new Blob([html], { type: 'text/html' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${reportType.replace(/\s+/g, '_')}_${startDate}_${endDate}.html`;
-      a.click();
-      URL.revokeObjectURL(url);
+      doc.setFontSize(9);
+      doc.setTextColor(107, 114, 128);
+      doc.text(`Period: ${startDate} to ${endDate}   |   Exported: ${new Date().toLocaleString()}`, 14, 28);
+
+      autoTable(doc, {
+        startY: 35,
+        head: [['Error Message', 'Diagnostics', 'Status', 'Timestamp']],
+        body: rows.map((row) => [
+          row.error_message ?? '',
+          row.diagnostics ?? '',
+          (row.status ?? '').toUpperCase(),
+          row.logged_at ? new Date(row.logged_at).toLocaleString() : '—',
+        ]),
+        headStyles: { fillColor: [29, 60, 47], textColor: 255, fontSize: 9 },
+        bodyStyles: { fontSize: 9 },
+        columnStyles: {
+          2: { textColor: [100, 100, 100] }
+        },
+        alternateRowStyles: { fillColor: [249, 250, 251] },
+      });
+
+      doc.save(`${reportType.replace(/\s+/g, '_')}_${startDate}_${endDate}.pdf`);
     } finally {
       setExporting(null);
     }
