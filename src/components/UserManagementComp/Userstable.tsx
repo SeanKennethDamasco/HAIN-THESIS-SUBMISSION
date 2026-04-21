@@ -1,192 +1,416 @@
-type UserStatus = "Active" | "Banned" | "Suspended";
-type UserRole = "Admin" | "User";
+import { useEffect, useState } from "react";
+import axios from "axios";
+import { useAuth } from "../../context/AuthContext";
+import ConfirmationModal from "./Modals/ConfirmationModal";
+import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
+
+type UserStatus =
+  | "active"
+  | "suspended"
+  | "banned"
+  | "inactive"
+  | "pending_deletion"
+  | "archived";
 
 interface User {
-  id: string;
-  name: string;
+  user_id: string;
+  first_name: string;
+  last_name: string | null;
+  display_name: string;
   email: string;
-  avatar: string;
-  role: UserRole;
+  profile_image_url: string | null;
+  subscription_tier: string;
+  created_at: string;
   status: UserStatus;
-  joinedDate: string;
+  suspended_until: string | null;
+  ban_type: string | null;
 }
 
-const USERS: User[] = [
-  {
-    id: "1",
-    name: "Maria Santos",
-    email: "maria.s@example.com",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuC_92vffIqcCITPqbrCavR6vmuUdTOQNljbjYN_HDDENxOE2yzzfcrEEH3aCrXUcIEGPKeiSHPSa-PwHngYOUS-VRcbGMaU8bwd7rznRc7CGLQJyEpg8ISfEADkK86MQXrTERJ4N4ck1lFNtJHFwfwptLVbtry5WddsVdhoxXyu3dwYiyrcgIF0Of_-Tcai4xzLd9yubpNy_ji8Dv6Y8fopShlDc_Sj_m-TPwaS60UfRLDNRs9mVA8HaF6b1IYBDt1VOoucjz4NnQ",
-    role: "Admin",
-    status: "Active",
-    joinedDate: "Jan 12, 2024",
-  },
-  {
-    id: "2",
-    name: "Rafael Cruz",
-    email: "rafa.cruz@gmail.com",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCJm3lYQyVOGxZrPhw0N-SSDaSynXVn3nBSOacUqiUJooUwg3iZ8BfSwXauMc19Oz5vD7CZrau7u4Vb9SIlu_ThglepIx7yFQHiMyqw3uMmF5wdNNIB3wgEr24P8c1oJpZCmSZPuoVB3jC_RKqWuI2sFlYoWIsfigDDP-GCE0irVMo7aIE8XKQtGL6cSjKrhWr_JFJrtC2baCCurYjm6DrzN-xZw4sFFhCeANN-TOLStjAfAnhzQvPTRrgZ99IQrrytYCk3rFqaEw",
-    role: "User",
-    status: "Active",
-    joinedDate: "Feb 05, 2024",
-  },
-  {
-    id: "3",
-    name: "Elena Gomez",
-    email: "elena_g@provider.net",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCwjJ5o6zOFjedJssx_UgZ9c9iOfeMkmGhCpApuz35JPyptSNnMvHFo9sE07awp7f0fuN0iMFtB6otl9mFuuhZ5Qnb9w7WkHB-olRx7b2eZ_O43OXUn5VyD2WH4o3UafISlAAjSEeFm-_S4_QTKWsjBSBX5jGxYqklAeUegLLrr5ndvGREIm_m0Vsjc0FGmIZCoG4r8KTMO6eKQqR_D7SQ67390iQTBw-oy8LbtWQ2nzZtU0KJkOltzrwKZVWLR45QdXqBN8XsarQ",
-    role: "User",
-    status: "Banned",
-    joinedDate: "Nov 22, 2023",
-  },
-];
+interface UsersTableProps {
+  filters: {
+    search: string;
+    status: string;
+    dateFrom: string;
+    dateTo: string;
+  };
+  onActionSuccess?: () => void;
+}
 
-function RoleBadge({ role }: { role: UserRole }) {
-  if (role === "Admin") {
-    return (
-      <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold uppercase tracking-wider">
-        Admin
-      </span>
-    );
-  }
+function StatusBadge({ status }: { status: UserStatus }) {
+  const styles = {
+    active: "text-green-600 font-semibold",
+    suspended: "text-slate-900 font-bold",
+    banned: "text-red-600 font-semibold",
+    inactive: "text-slate-400",
+    pending_deletion: "text-slate-900 font-bold",
+    archived: "text-slate-500",
+  };
+
+  const currentStyle = styles[status] || styles.inactive;
+
   return (
-    <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold uppercase tracking-wider">
-      User
+    <span className={`text-xs uppercase tracking-tight ${currentStyle}`}>
+      {status.replace("_", " ")}
     </span>
   );
 }
 
-function StatusBadge({ status }: { status: UserStatus }) {
-  if (status === "Active") {
-    return (
-      <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
-        <span className="w-2 h-2 bg-green-500 rounded-full"></span>
-        Active
-      </div>
-    );
-  }
-  if (status === "Banned") {
-    return (
-      <div className="flex items-center gap-1.5 text-red-600 font-medium text-xs">
-        <span className="w-2 h-2 bg-red-500 rounded-full"></span>
-        Banned
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-center gap-1.5 text-yellow-600 font-medium text-xs">
-      <span className="w-2 h-2 bg-yellow-500 rounded-full"></span>
-      Suspended
-    </div>
-  );
-}
+function ActionButtons({
+  status,
+  user,
+  onAction,
+}: {
+  status: UserStatus;
+  user: User;
+  onAction: (type: "suspend" | "ban" | "unban", user: User) => void;
+}) {
+  const isBanned = status === "banned";
+  const isSuspended = status === "suspended";
 
-function ActionButtons({ status }: { status: UserStatus }) {
-  if (status === "Banned") {
-    return (
-      <div className="flex justify-end gap-2">
-        <button className="px-3 py-1.5 text-xs font-bold text-green-600 hover:bg-green-50 border border-green-200 rounded transition-colors">
-          Unban
-        </button>
-        <button
-          disabled
-          className="px-3 py-1.5 text-xs font-bold text-slate-400 cursor-not-allowed border border-slate-200 rounded"
-        >
-          Actions
-        </button>
-      </div>
-    );
-  }
   return (
     <div className="flex justify-end gap-2">
-      <button className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors">
-        Suspend
-      </button>
-      <button className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors">
-        Ban
-      </button>
+      {isBanned ? (
+        <button
+          onClick={() => onAction("unban", user)}
+          className="px-3 py-1.5 text-xs font-bold text-green-600 hover:bg-green-50 border border-green-200 rounded transition-colors"
+        >
+          Unban
+        </button>
+      ) : (
+        <>
+          <button
+            onClick={() => onAction(isSuspended ? "unban" : "suspend", user)}
+            className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors"
+          >
+            {isSuspended ? "Unsuspend" : "Suspend"}
+          </button>
+          <button
+            onClick={() => onAction("ban", user)}
+            className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors"
+          >
+            Ban
+          </button>
+        </>
+      )}
     </div>
   );
 }
 
-export default function UsersTable() {
+export default function UsersTable({
+  filters,
+  onActionSuccess,
+}: UsersTableProps) {
+  const { token } = useAuth();
+  const [users, setUsers] = useState<User[]>([]);
+  const [total, setTotal] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const limit = 10;
+
+  const [modal, setModal] = useState<{
+    isOpen: boolean;
+    type: "suspend" | "ban" | "unban";
+    user: { name: string; id: string; image?: string };
+  }>({
+    isOpen: false,
+    type: "suspend",
+    user: { name: "", id: "" },
+  });
+
+  const openModal = (type: "suspend" | "ban" | "unban", user: User) => {
+    setModal({
+      isOpen: true,
+      type,
+      user: {
+        name: `${user.first_name} ${user.last_name ?? ""}`,
+        id: user.user_id,
+        image: user.profile_image_url ?? undefined,
+      },
+    });
+  };
+
+  const handleAction = async (userId: string, action: string) => {
+    try {
+      const res = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/users/${userId}/moderate`,
+        { action },
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+
+      const statusMap: Record<string, UserStatus> = {
+        ban: "banned",
+        suspend: "suspended",
+        unban: "active",
+      };
+      const nextStatus = res.data.user?.status || statusMap[action] || action;
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.user_id === userId
+            ? { ...u, status: nextStatus as UserStatus }
+            : u,
+        ),
+      );
+
+      if (onActionSuccess) {
+        onActionSuccess();
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleConfirm = async (userId: string) => {
+    const actionMap = {
+      suspend: "suspend", // Backend expects "suspend", then the backend updates DB to "suspended"
+      ban: "ban", // Backend expects "ban", then updates DB to "banned"
+      unban: "unban", // Backend expects "unban", then updates DB to "active"
+    };
+
+    await handleAction(userId, actionMap[modal.type]);
+    setModal((prev) => ({ ...prev, isOpen: false }));
+  };
+
+  const { search, status, dateFrom, dateTo } = filters;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, status, dateFrom, dateTo]);
+
+  useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        setLoading(true);
+        const params = new URLSearchParams({
+          page: currentPage.toString(),
+          limit: limit.toString(),
+          ...(search && { search }),
+          ...(status && { status }),
+          ...(dateFrom && { dateFrom }),
+          ...(dateTo && { dateTo }),
+        });
+
+        const res = await axios.get(
+          `${import.meta.env.VITE_API_URL}/api/stats/users-list?${params}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        const fetchedUsers = Array.isArray(res.data.users)
+          ? res.data.users
+          : [];
+        const fetchedTotal = Number(res.data.total);
+        const unfilteredTotal = Number(res.data.counts?.total);
+        const hasActiveFilters = Boolean(search || status || dateFrom || dateTo);
+        const resolvedTotal =
+          Number.isFinite(fetchedTotal) && fetchedTotal >= 0
+            ? fetchedTotal
+            : fetchedUsers.length;
+
+        setUsers(fetchedUsers);
+        setTotal(
+          !hasActiveFilters &&
+            Number.isFinite(unfilteredTotal) &&
+            unfilteredTotal > resolvedTotal
+            ? unfilteredTotal
+            : resolvedTotal,
+        );
+      } catch (err) {
+        console.error("API Error:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    if (token) fetchUsers();
+  }, [token, search, status, dateFrom, dateTo, currentPage]);
+
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const skeletonRows = Array.from({ length: 8 }, (_, index) => index);
+
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
+    <MotionPanel
+      delayMs={340}
+      className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[750px]"
+    >
+      <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin relative bg-white">
+        <table className="w-full text-left border-separate border-spacing-0">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                User
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Role
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Status
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Joined Date
-              </th>
-              <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider text-right">
-                Action Controls
-              </th>
+            <tr className="bg-slate-50">
+              {[
+                "User",
+                "Username",
+                "Status",
+                "Tier",
+                "Joined Date",
+                "Action Controls",
+              ].map((header, idx) => (
+                <th
+                  key={header}
+                  className={`sticky top-0 z-20 bg-slate-50 px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200 ${
+                    idx === 5 ? "text-right" : ""
+                  }`}
+                >
+                  {header}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {USERS.map((user) => (
-              <tr
-                key={user.id}
-                className="hover:bg-slate-50/50 transition-colors"
-              >
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={user.avatar}
-                      alt={user.name}
-                      className="w-10 h-10 rounded-full object-cover"
-                    />
-                    <div>
-                      <p className="text-sm font-bold text-slate-800">
-                        {user.name}
-                      </p>
-                      <p className="text-xs text-slate-500">{user.email}</p>
+            {loading ? (
+              skeletonRows.map((row) => (
+                <tr key={`user-skeleton-${row}`}>
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <SkeletonBlock className="h-10 w-10 rounded-full" />
+                      <div>
+                        <SkeletonBlock className="h-4 w-32" />
+                        <SkeletonBlock className="mt-2 h-3 w-44" />
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td className="px-6 py-4">
-                  <RoleBadge role={user.role} />
-                </td>
-                <td className="px-6 py-4">
-                  <StatusBadge status={user.status} />
-                </td>
-                <td className="px-6 py-4 text-xs text-slate-500 font-medium">
-                  {user.joinedDate}
-                </td>
-                <td className="px-6 py-4 text-right">
-                  <ActionButtons status={user.status} />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-4 w-28" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-5 w-20 rounded-full" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-5 w-16 rounded-full" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <SkeletonBlock className="h-4 w-24" />
+                  </td>
+                  <td className="px-6 py-4">
+                    <div className="flex justify-end gap-2">
+                      <SkeletonBlock className="h-8 w-20" />
+                      <SkeletonBlock className="h-8 w-14" />
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : users.length > 0 ? (
+              users.map((user) => (
+                <tr
+                  key={user.user_id}
+                  className="hover:bg-slate-50/50 transition-colors"
+                  style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
+                >
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      {user.profile_image_url ? (
+                        <img
+                          src={user.profile_image_url}
+                          alt=""
+                          className="w-10 h-10 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
+                          {user.first_name?.[0]}
+                          {user.last_name?.[0] ?? ""}
+                        </div>
+                      )}
+                      <div>
+                        <p className="text-sm font-bold text-slate-800">
+                          {user.first_name} {user.last_name ?? ""}
+                        </p>
+                        <p className="text-xs text-slate-500">{user.email}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 text-xs text-slate-500">
+                    @{user.display_name}
+                  </td>
+                  <td className="px-6 py-4">
+                    <StatusBadge status={user.status} />
+                  </td>
+                  <td className="px-6 py-4">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
+                        user.subscription_tier === "premium"
+                          ? "bg-amber-100 text-amber-600 border border-amber-200"
+                          : "bg-slate-100 text-slate-500 border border-slate-200"
+                      }`}
+                    >
+                      {user.subscription_tier}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 text-xs text-slate-500 font-medium">
+                    {new Date(user.created_at).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                  </td>
+                  <td className="px-6 py-4 text-right">
+                    <ActionButtons
+                      status={user.status}
+                      user={user}
+                      onAction={openModal}
+                    />
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-6 py-32 text-center text-slate-400 text-sm"
+                >
+                  No users found.
                 </td>
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </div>
 
-      {/* Pagination */}
-      <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500">Showing 1 to 3 of 12,450 users</p>
-        <div className="flex gap-2">
-          <button className="p-1 border border-slate-200 rounded bg-white text-slate-400 hover:text-[#1B4332] transition-colors">
-            <span className="material-icons text-sm">chevron_left</span>
+      <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between shrink-0 mt-auto">
+        <p className="text-sm text-slate-500 font-medium">
+          Showing {users.length > 0 ? (currentPage - 1) * limit + 1 : 0}-
+          {Math.min(currentPage * limit, total)} of {total} users
+        </p>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+            disabled={currentPage === 1}
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">
+              chevron_left
+            </span>
           </button>
-          <button className="p-1 border border-slate-200 rounded bg-white text-slate-400 hover:text-[#1B4332] transition-colors">
-            <span className="material-icons text-sm">chevron_right</span>
+
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+            <button
+              key={page}
+              onClick={() => setCurrentPage(page)}
+              className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
+                currentPage === page
+                  ? "bg-primary text-white"
+                  : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
+              }`}
+            >
+              {page}
+            </button>
+          ))}
+
+          <button
+            onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+            disabled={currentPage === totalPages || total === 0}
+            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">
+              chevron_right
+            </span>
           </button>
         </div>
       </div>
-    </section>
+      <ConfirmationModal
+        isOpen={modal.isOpen}
+        type={modal.type}
+        user={modal.user}
+        onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))}
+        onConfirm={handleConfirm}
+      />
+    </MotionPanel>
   );
 }

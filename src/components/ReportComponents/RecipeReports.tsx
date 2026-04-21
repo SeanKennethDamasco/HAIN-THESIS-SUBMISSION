@@ -1,212 +1,345 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../../context/AuthContext";
+import RecipeReportDetailView, {
+  formatRecipeDateTime,
+  getRecipeDisplayName,
+  getRecipeInitials,
+  getRecipeReasonStyle,
+  recipeResolutionLabels,
+  type RecipeReport,
+  type RecipeReportDetailResponse,
+  type RecipeResolution,
+} from "./RecipeReportDetailView";
+import {
+  ReportActionButton,
+  ReportBadge,
+  ReportPagination,
+  ReportTableSkeleton,
+  ReportTableShell,
+  reportCellClass,
+  reportHeaderCellClass,
+  reportRowClass,
+} from "./ReportTableUI";
+import {
+  ReportRefreshNotice,
+  useReportRefreshNotice,
+} from "./ReportRefreshNotice";
 
-type ReasonType = "SPAM CONTENT" | "INAPPROPRIATE" | "DUPLICATE";
+const ITEMS_PER_PAGE = 7;
 
-interface RecipeReport {
-  id: number;
-  image: string;
-  name: string;
-  reportedBy: string;
-  reason: ReasonType;
-  date: string;
-  time: string;
-}
+const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
+  const [hasError, setHasError] = useState(false);
 
-const reasonStyles: Record<ReasonType, React.CSSProperties> = {
-  "SPAM CONTENT": { backgroundColor: "#FEF3C7", color: "#D97706" },
-  "INAPPROPRIATE": { backgroundColor: "#FFE4E6", color: "#F43F5E" },
-  "DUPLICATE": { backgroundColor: "#DBEAFE", color: "#3B82F6" },
-};
-
-const mockData: RecipeReport[] = [
-  {
-    id: 1,
-    image: "https://images.unsplash.com/photo-1555949258-eb67b1ef0ceb?w=80&h=80&fit=crop",
-    name: "Classic Pesto Genovese",
-    reportedBy: "User123",
-    reason: "SPAM CONTENT",
-    date: "Oct 24, 2023",
-    time: "14:22 PM",
-  },
-  {
-    id: 2,
-    image: "https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=80&h=80&fit=crop",
-    name: "Velvet Dream Cake",
-    reportedBy: "ModTeam",
-    reason: "INAPPROPRIATE",
-    date: "Oct 23, 2023",
-    time: "09:15 AM",
-  },
-  {
-    id: 3,
-    image: "https://images.unsplash.com/photo-1610970881699-44a5587cabec?w=80&h=80&fit=crop",
-    name: "Ultimate Green Smoothie",
-    reportedBy: "Admin",
-    reason: "DUPLICATE",
-    date: "Oct 22, 2023",
-    time: "18:40 PM",
-  },
-  {
-    id: 4,
-    image: "https://images.unsplash.com/photo-1555949258-eb67b1ef0ceb?w=80&h=80&fit=crop",
-    name: "Classic Pesto Genovese",
-    reportedBy: "User123",
-    reason: "SPAM CONTENT",
-    date: "Oct 24, 2023",
-    time: "14:22 PM",
-  },
-  {
-    id: 5,
-    image: "https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=80&h=80&fit=crop",
-    name: "Velvet Dream Cake",
-    reportedBy: "ModTeam",
-    reason: "INAPPROPRIATE",
-    date: "Oct 23, 2023",
-    time: "09:15 AM",
-  },
-  {
-    id: 6,
-    image: "https://images.unsplash.com/photo-1610970881699-44a5587cabec?w=80&h=80&fit=crop",
-    name: "Ultimate Green Smoothie",
-    reportedBy: "Admin",
-    reason: "DUPLICATE",
-    date: "Oct 22, 2023",
-    time: "18:40 PM",
-  },
-];
-
-const ITEMS_PER_PAGE = 6;
-
-const RecipeReports = () => {
-  const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = Math.ceil(mockData.length / ITEMS_PER_PAGE);
-  const paginated = mockData.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE,
-  );
+  if (!src || hasError) {
+    return (
+      <div className="flex h-full w-full items-center justify-center text-slate-400">
+        <span className="material-symbols-outlined text-xl">restaurant_menu</span>
+      </div>
+    );
+  }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-      <div className="overflow-x-auto w-full">
-        <table
-          className="text-left border-collapse w-full"
-          style={{ minWidth: "900px" }}
+    <img
+      src={src}
+      alt={alt}
+      onError={() => setHasError(true)}
+      className="h-full w-full object-cover"
+    />
+  );
+};
+
+const RecipeReports = () => {
+  const { token } = useAuth();
+  const [reports, setReports] = useState<RecipeReport[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
+  const [selectedReport, setSelectedReport] = useState<RecipeReport | null>(null);
+  const [detail, setDetail] = useState<RecipeReportDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+
+  const fetchReports = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+      const params = new URLSearchParams({
+        report_type: "recipe",
+        status: "pending",
+      });
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports?${params}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch recipe reports");
+
+      const data: { reports?: RecipeReport[] } = await response.json();
+      setReports(Array.isArray(data.reports) ? data.reports : []);
+    } catch (err) {
+      console.error("Recipe reports fetch failed:", err);
+      setError("Unable to load recipe reports.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [reports.length]);
+
+  const reportRefresh = useReportRefreshNotice<RecipeReport>({
+    token,
+    reportType: "recipe",
+    reports,
+    enabled: !loading && !error && !selectedReport,
+    onApplyReports: setReports,
+  });
+
+  const openDetail = async (report: RecipeReport) => {
+    if (!token) return;
+
+    setSelectedReport(report);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+    setDetailLoading(true);
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to fetch recipe report details");
+
+      const data: RecipeReportDetailResponse = await response.json();
+      setDetail(data);
+    } catch (err) {
+      console.error("Recipe report detail fetch failed:", err);
+      setDetailError("Unable to load this recipe report.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    if (submittingReportId) return;
+    setSelectedReport(null);
+    setDetail(null);
+    setDetailError("");
+    setActionError("");
+  };
+
+  const handleResolve = async (
+    report: RecipeReport,
+    resolution: RecipeResolution,
+  ) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            resolution,
+            resolution_notes: `${recipeResolutionLabels[resolution]} from admin recipe reports detail view.`,
+          }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to resolve recipe report");
+
+      setReports((prev) =>
+        prev.filter((item) => item.report_id !== report.report_id),
+      );
+      closeDetail();
+    } catch (err) {
+      console.error("Recipe report action failed:", err);
+      setActionError("Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  if (selectedReport) {
+    return (
+      <RecipeReportDetailView
+        detail={detail}
+        error={detailError}
+        isLoading={detailLoading}
+        isSubmitting={Boolean(submittingReportId)}
+        actionError={actionError}
+        onBack={closeDetail}
+        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+      />
+    );
+  }
+
+  const totalPages = Math.max(1, Math.ceil(reports.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginated = reports.slice(
+    (safePage - 1) * ITEMS_PER_PAGE,
+    safePage * ITEMS_PER_PAGE,
+  );
+
+  if (loading) {
+    return <ReportTableSkeleton withThumbnail firstColumnAvatar={false} />;
+  }
+
+  if (error) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 py-20 text-center">
+        <p className="text-sm font-semibold text-slate-700">{error}</p>
+        <button
+          type="button"
+          onClick={fetchReports}
+          className="mt-3 rounded-md bg-primary px-4 py-2 text-xs font-bold text-white"
         >
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-4 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider w-[40%]">
-                Reported Generated Recipe
-              </th>
-              <th className="px-4 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider w-[20%]">
-                Reason
-              </th>
-              <th className="px-4 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider w-[20%]">
-                Timestamp
-              </th>
-              <th className="px-4 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider w-[20%]">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {paginated.map((report) => (
-              <tr key={report.id} className="hover:bg-slate-50/50 transition-colors">
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded bg-slate-100 flex-shrink-0 overflow-hidden border border-slate-200">
-                      <img src={report.image} alt={report.name} className="w-full h-full object-cover" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-800 truncate">{report.name}</p>
-                      <p className="text-xs text-slate-500 truncate">Reported by: {report.reportedBy}</p>
-                    </div>
-                  </div>
-                </td>
-
-                <td className="px-6 py-4">
-                  <span style={reasonStyles[report.reason]} className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase">
-                    {report.reason}
-                  </span>
-                </td>
-
-                <td className="px-6 py-4">
-                  <p className="text-sm text-slate-700">{report.date}</p>
-                  <p className="text-xs text-slate-400">{report.time}</p>
-                </td>
-
-                <td className="px-4 py-4">
-                  <div className="flex gap-2">
-                    <button
-                      style={{ backgroundColor: "#D97706", borderRadius: '0.375rem' }}
-                      className="px-4 py-1.5 text-white text-xs font-bold shadow-sm whitespace-nowrap hover:opacity-90 transition-opacity"
-                    >
-                      Keep Recipe
-                    </button>
-                    <button
-                      style={{ backgroundColor: "#F43F5E", borderRadius: '0.375rem' }}
-                      className="px-4 py-1.5 text-white text-xs font-bold shadow-sm whitespace-nowrap hover:opacity-90 transition-opacity"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          Retry
+        </button>
       </div>
+    );
+  }
 
-      {/* Pagination */}
-      <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-        <p className="text-xs text-slate-500 font-medium">
-          Showing {paginated.length} of {mockData.length} pending reports
-        </p>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            disabled={currentPage === 1}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">chevron_left</span>
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              onClick={() => setCurrentPage(page)}
-              style={{
-                backgroundColor: currentPage === page ? '#1B4332' : '',
-                color: currentPage === page ? 'white' : '#475569',
-                borderRadius: '0.375rem',
-              }}
-              className="w-8 h-8 flex items-center justify-center text-xs font-medium transition-colors"
-              onMouseEnter={(e) => {
-                if (currentPage !== page) {
-                  e.currentTarget.style.backgroundColor = '#d1fae5'
-                  e.currentTarget.style.color = '#1B4332'
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (currentPage !== page) {
-                  e.currentTarget.style.backgroundColor = ''
-                  e.currentTarget.style.color = '#475569'
-                }
-              }}
-            >
-              {page}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            disabled={currentPage === totalPages}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40"
-          >
-            <span className="material-symbols-outlined text-lg">chevron_right</span>
-          </button>
+  return (
+    <>
+      {actionError && (
+        <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          {actionError}
         </div>
-      </div>
-    </div>
+      )}
+
+      {reportRefresh.hasNewReports && (
+        <ReportRefreshNotice
+          count={reportRefresh.newReportCount}
+          isChecking={reportRefresh.isChecking}
+          onRefresh={reportRefresh.refreshNow}
+        />
+      )}
+
+      <ReportTableShell
+        footer={
+          <ReportPagination
+            currentPage={safePage}
+            totalPages={totalPages}
+            visibleCount={paginated.length}
+            totalCount={reports.length}
+            onPageChange={setCurrentPage}
+          />
+        }
+      >
+        <thead>
+          <tr className="bg-slate-50 border-b border-slate-200">
+            <th className={`${reportHeaderCellClass} w-[42%]`}>
+              Reported Recipe
+            </th>
+            <th className={`${reportHeaderCellClass} w-[18%]`}>Reported By</th>
+            <th className={`${reportHeaderCellClass} w-[15%]`}>Reason</th>
+            <th className={`${reportHeaderCellClass} w-[15%]`}>Timestamp</th>
+            <th className={`${reportHeaderCellClass} w-[10%] text-right`}>Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {paginated.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="px-6 py-16 text-center text-sm text-slate-400">
+                No pending recipe reports.
+              </td>
+            </tr>
+          ) : (
+            paginated.map((report) => {
+              const reporterName = getRecipeDisplayName(report.reporter);
+              const isSubmitting = submittingReportId === report.report_id;
+              const title = report.target?.title || "Deleted or unavailable recipe";
+              const subtitle =
+                report.target?.target_kind === "ai_suggestion"
+                  ? "AI suggestion"
+                  : "Recipe master";
+
+              return (
+                <tr key={report.report_id} className={reportRowClass}>
+                  <td className={reportCellClass}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-md bg-slate-100 flex-shrink-0 overflow-hidden border border-slate-200">
+                        <Thumbnail src={report.target?.image_url} alt={title} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-800 truncate">{title}</p>
+                        <p className="text-xs text-slate-500 truncate">{subtitle}</p>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <div className="flex items-center gap-3">
+                      {report.reporter?.profile_image_url ? (
+                        <img
+                          src={report.reporter.profile_image_url}
+                          alt={reporterName}
+                          className="w-8 h-8 rounded-full border border-slate-200 object-cover flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full border border-slate-200 bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-500">
+                          {getRecipeInitials(reporterName)}
+                        </div>
+                      )}
+                      <span className="text-sm font-semibold text-slate-700 truncate">
+                        {reporterName}
+                      </span>
+                    </div>
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <ReportBadge style={getRecipeReasonStyle(report.reason_category)}>
+                      {report.reason_category}
+                    </ReportBadge>
+                  </td>
+
+                  <td className={`${reportCellClass} text-sm text-slate-500 whitespace-nowrap`}>
+                    {formatRecipeDateTime(report.created_at)}
+                  </td>
+
+                  <td className={reportCellClass}>
+                    <div className="flex justify-end">
+                      <ReportActionButton
+                        disabled={isSubmitting}
+                        onClick={() => openDetail(report)}
+                        variant="neutral"
+                      >
+                        View
+                      </ReportActionButton>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </ReportTableShell>
+    </>
   );
 };
 

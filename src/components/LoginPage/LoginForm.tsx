@@ -10,9 +10,11 @@ const LoginForm = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
+  const hasError = Boolean(error);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -25,8 +27,9 @@ const LoginForm = () => {
           email,
           password,
         },
+        { timeout: 8000 },
       );
-      login(res.data.token);
+      login(res.data.token, rememberMe);
       navigate("/");
     } catch {
       setError("Invalid email or password.");
@@ -36,8 +39,38 @@ const LoginForm = () => {
   };
 
   return (
-    <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24">
-      {/* Header */}
+    <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24 relative">
+      {loading && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-6 backdrop-blur-sm">
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-xs rounded-lg border border-white/20 bg-white p-6 text-center shadow-2xl shadow-slate-950/20"
+          >
+            <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#EEF8F5]">
+              <div className="absolute h-12 w-12 rounded-full border-2 border-[#194132]/15 border-t-[#194132] animate-spin"></div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm">
+                <span className="material-icons text-xl text-[#194132]">
+                  admin_panel_settings
+                </span>
+              </div>
+            </div>
+
+            <p className="mt-5 text-sm font-bold text-slate-900">
+              Signing you in
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Verifying admin credentials...
+            </p>
+
+            <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-[#194132]"></div>
+            </div>
+            <span className="sr-only">Logging in...</span>
+          </div>
+        </div>
+      )}
+
       <div className="mb-10 text-center">
         <div className="mb-5 flex flex-col items-center">
           <img src={logo} alt="HAIN Logo" className="size-30 object-contain" />
@@ -50,9 +83,7 @@ const LoginForm = () => {
         </div>
       </div>
 
-      {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Email */}
         <div className="space-y-1">
           <label
             className="block text-sm font-medium text-slate-700"
@@ -75,13 +106,20 @@ const LoginForm = () => {
               autoComplete="email"
               placeholder="admin@hain.ph"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="block w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#194132]/50 focus:border-[#194132] text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError("");
+              }}
+              aria-invalid={hasError}
+              className={`block w-full pl-10 pr-3 py-2.5 border rounded-lg focus:ring-2 text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm ${
+                hasError
+                  ? "border-red-300 bg-red-50/40 focus:border-red-500 focus:ring-red-500/20"
+                  : "border-slate-300 focus:ring-[#194132]/50 focus:border-[#194132]"
+              }`}
             />
           </div>
         </div>
 
-        {/* Password */}
         <div className="space-y-1">
           <label
             className="block text-sm font-medium text-slate-700"
@@ -104,8 +142,16 @@ const LoginForm = () => {
               autoComplete="current-password"
               placeholder="••••••••"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="block w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#194132]/50 focus:border-[#194132] text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm"
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (error) setError("");
+              }}
+              aria-invalid={hasError}
+              className={`block w-full pl-10 pr-10 py-2.5 border rounded-lg focus:ring-2 text-slate-900 placeholder-slate-400 text-sm transition-shadow shadow-sm ${
+                hasError
+                  ? "border-red-300 bg-red-50/40 focus:border-red-500 focus:ring-red-500/20"
+                  : "border-slate-300 focus:ring-[#194132]/50 focus:border-[#194132]"
+              }`}
             />
             <button
               type="button"
@@ -122,13 +168,14 @@ const LoginForm = () => {
           </div>
         </div>
 
-        {/* Remember me + Forgot password */}
         <div className="flex items-center justify-between">
           <div className="flex items-center">
             <input
               id="remember-me"
               name="remember-me"
               type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
               className="h-4 w-4 text-[#194132] focus:ring-[#194132] border-slate-300 rounded cursor-pointer"
             />
             <label
@@ -138,20 +185,24 @@ const LoginForm = () => {
               Remember me
             </label>
           </div>
-          <div className="text-sm">
-            <a
-              href="#"
-              className="font-medium text-[#194132] hover:text-[#d84004] transition-colors"
-            >
-              Forgot password?
-            </a>
-          </div>
+          <div className="text-sm"></div>
         </div>
 
-        {/* Error message */}
-        {error && <p className="text-red-500 text-sm text-center">{error}</p>}
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-left"
+          >
+            <span className="material-icons mt-0.5 text-base text-red-600">
+              error
+            </span>
+            <div>
+              <p className="text-sm font-bold text-red-700">Login failed</p>
+              <p className="mt-0.5 text-xs leading-5 text-red-600">{error}</p>
+            </div>
+          </div>
+        )}
 
-        {/* Submit */}
         <div>
           <button
             type="submit"
@@ -163,7 +214,6 @@ const LoginForm = () => {
         </div>
       </form>
 
-      {/* Mobile badge */}
       <div className="mt-8 lg:hidden flex justify-center">
         <div className="text-xs text-slate-400 bg-slate-50 px-3 py-1 rounded-full border border-slate-100">
           Secure Admin Portal

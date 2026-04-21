@@ -1,5 +1,10 @@
 import { useState } from "react";
 import Footer from "../components/Footer";
+import {
+  DashboardMotionStyles,
+  fadeUpStyle,
+  MotionPanel,
+} from "../components/DashboardOverview/DashboardMotion";
 import PostReports from "../components/ReportComponents/PostReports";
 import RecipeReports from "../components/ReportComponents/RecipeReports";
 import CommentReports from "../components/ReportComponents/CommentReports";
@@ -21,10 +26,24 @@ const Reports = ({ onSubViewChange }: ReportsProps) => {
   }
 
   return (
-    <section>
-      <main className="flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
-        <div className="flex-1 overflow-y-auto p-6 md:p-8">
-          <div className="flex flex-row justify-between items-end mb-8">
+    <section
+      className="flex flex-col bg-[#EEF8F5]"
+      style={{ minHeight: "calc(100vh - 4rem)" }}
+    >
+      <DashboardMotionStyles />
+      <style>
+        {`
+          .report-row {
+            animation: dashboardFadeUp 240ms ease-out both;
+          }
+        `}
+      </style>
+      <main className="relative flex flex-1 flex-col">
+        <div className="flex-1 p-6 md:p-8">
+          <div
+            className="flex flex-row justify-between items-end mb-8"
+            style={fadeUpStyle(0)}
+          >
             <div>
               <h1 className="text-2xl font-bold text-primary">
                 System Reports
@@ -35,12 +54,16 @@ const Reports = ({ onSubViewChange }: ReportsProps) => {
             </div>
           </div>
 
-          <ReportsNavbar activeView={activeView} onViewChange={handleViewChange} />
+          <MotionPanel delayMs={70}>
+            <ReportsNavbar activeView={activeView} onViewChange={handleViewChange} />
+          </MotionPanel>
 
-          {activeView === "posts" && <PostReports />}
-          {activeView === "recipes" && <RecipeReports />}
-          {activeView === "comments" && <CommentReports />}
-          {activeView === "users" && <UserReports />}
+          <MotionPanel key={activeView} delayMs={110}>
+            {activeView === "posts" && <PostReports />}
+            {activeView === "recipes" && <RecipeReports />}
+            {activeView === "comments" && <CommentReports />}
+            {activeView === "users" && <UserReports />}
+          </MotionPanel>
         </div>
       </main>
 

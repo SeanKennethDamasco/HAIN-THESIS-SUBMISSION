@@ -22,29 +22,48 @@ interface AdminData {
 interface AuthContextType {
   token: string | null;
   admin: AdminData | null;
-  login: (token: string) => void;
+  login: (token: string, remember?: boolean) => void;
   logout: () => void;
   isAuthenticated: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
+const TOKEN_KEY = "token";
+const EXPIRY_KEY = "token_expiry";
+
+const getStoredAuth = () => {
+  const stores = [localStorage, sessionStorage];
+
+  for (const store of stores) {
+    const storedToken = store.getItem(TOKEN_KEY);
+    const expiry = store.getItem(EXPIRY_KEY);
+
+    if (storedToken && expiry && Date.now() < parseInt(expiry)) {
+      return { token: storedToken, store };
+    }
+
+    store.removeItem(TOKEN_KEY);
+    store.removeItem(EXPIRY_KEY);
+  }
+
+  return { token: null, store: null };
+};
+
+const clearStoredAuth = () => {
+  [localStorage, sessionStorage].forEach((store) => {
+    store.removeItem(TOKEN_KEY);
+    store.removeItem(EXPIRY_KEY);
+  });
+};
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [token, setToken] = useState<string | null>(() => {
-    const storedToken = localStorage.getItem("token");
-    const expiry = localStorage.getItem("token_expiry");
-    if (storedToken && expiry && Date.now() < parseInt(expiry)) {
-      return storedToken;
-    }
-    localStorage.removeItem("token");
-    localStorage.removeItem("token_expiry");
-    return null;
+    return getStoredAuth().token;
   });
 
   const [admin, setAdmin] = useState<AdminData | null>(() => {
-    const storedToken = localStorage.getItem("token");
-    const expiry = localStorage.getItem("token_expiry");
-    if (storedToken && expiry && Date.now() < parseInt(expiry)) {
+    const storedToken = getStoredAuth().token;
+    if (storedToken) {
       return jwtDecode<AdminData>(storedToken);
     }
     return null;
@@ -52,17 +71,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const navigate = useNavigate();
 
-  const login = (newToken: string) => {
+  const login = (newToken: string, remember = false) => {
     const expiry = Date.now() + 8 * 60 * 60 * 1000;
-    localStorage.setItem("token", newToken);
-    localStorage.setItem("token_expiry", expiry.toString());
+    const store = remember ? localStorage : sessionStorage;
+
+    clearStoredAuth();
+    store.setItem(TOKEN_KEY, newToken);
+    store.setItem(EXPIRY_KEY, expiry.toString());
     setToken(newToken);
     setAdmin(jwtDecode<AdminData>(newToken));
   };
 
   const logout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("token_expiry");
+    clearStoredAuth();
     setToken(null);
     setAdmin(null);
     navigate("/login");
@@ -70,7 +91,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     const checkExpiry = () => {
-      const expiry = localStorage.getItem("token_expiry");
+      const expiry =
+        localStorage.getItem(EXPIRY_KEY) || sessionStorage.getItem(EXPIRY_KEY);
       if (expiry && Date.now() > parseInt(expiry)) {
         logout();
       }

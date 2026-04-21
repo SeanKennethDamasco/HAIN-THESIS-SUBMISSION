@@ -1,6 +1,9 @@
 const LeftPanel = () => {
   return (
-    <div className="hidden lg:flex lg:w-[60%] bg-gradient-to-br from-[#1B4332] to-[#1B4332] relative items-center justify-center overflow-hidden">
+    <div
+      className="hidden lg:flex lg:w-[60%] bg-gradient-to-br from-[#1B4332] to-[#1B4332] relative items-center justify-center overflow-hidden"
+      style={{ animation: "loginPanelIn 360ms ease-out both" }}
+    >
       {/* Banig pattern overlay */}
       <div
         className="absolute inset-0 opacity-20"

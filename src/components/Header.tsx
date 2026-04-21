@@ -1,5 +1,4 @@
 import React from "react";
-import hainLogo from "../assets/HAINLOGOHAIN.png"
 
 interface HeaderProps {
   activeView: string;

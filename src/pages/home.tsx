@@ -10,6 +10,15 @@ import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 
 type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings" | "notifications";
+const ACTIVE_VIEW_STORAGE_KEY = "hain-admin-active-view";
+const activeViews: ActiveView[] = [
+  "dashboard",
+  "users",
+  "content",
+  "reports",
+  "settings",
+  "notifications",
+];
 
 const pageTitles: Record<string, string> = {
   dashboard: "HAIN Admin - Overview",
@@ -20,19 +29,27 @@ const pageTitles: Record<string, string> = {
   notifications: "HAIN Admin - Notifications",
 };
 
+const getSavedActiveView = (): ActiveView => {
+  const savedView = localStorage.getItem(ACTIVE_VIEW_STORAGE_KEY);
+  return activeViews.includes(savedView as ActiveView)
+    ? (savedView as ActiveView)
+    : "dashboard";
+};
+
 const home = () => {
-  const [activeView, setActiveView] = useState<ActiveView>("dashboard");
+  const [activeView, setActiveView] = useState<ActiveView>(getSavedActiveView);
   const [subView, setSubView] = useState("")
   const [notifModal, setNotifModal] = useState(false)
 
   useEffect(() => {
     document.title = pageTitles[activeView];
+    localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, activeView);
   }, [activeView]);
 
-  const handleViewChange = (view: string) => {
+  const handleViewChange = (view: ActiveView) => {
     setNotifModal(false)
     setSubView("")
-    setActiveView(view as ActiveView)
+    setActiveView(view)
   }
 
   return (
@@ -59,7 +76,7 @@ const home = () => {
           onClose={() => setNotifModal(false)}
           onViewAll={() => {
             setNotifModal(false)
-            setActiveView("notifications")
+            handleViewChange("notifications")
           }}
         />
       )}
