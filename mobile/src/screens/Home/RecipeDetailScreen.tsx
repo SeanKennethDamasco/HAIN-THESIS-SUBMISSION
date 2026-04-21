@@ -845,7 +845,7 @@ const RecipeDetailScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Unfollow</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {post.user.name}'s posts
+                      Stop seeing {post.user.name}&apos;s posts
                     </Text>
                   </View>
                 </TouchableOpacity>

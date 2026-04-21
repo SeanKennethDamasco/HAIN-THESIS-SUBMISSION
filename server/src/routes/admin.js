@@ -1,25 +1,26 @@
 import express from "express";
 import dotenv from "dotenv";
 import { query } from "../../db.js";
+import { adminMiddleware } from "../middleware/adminAuth.js";
 import { approvePost, rejectPost } from "../services/postService.js";
+import { authMiddleware } from "../middleware/auth.js";
+
+const router = express.Router();
 
 dotenv.config();
 
-const router = express.Router();
 const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
 
 // ── API key middleware (used by admin dashboard) ──────────────────────────────
 function apiKeyAuth(req, res, next) {
   const key = req.headers["x-admin-api-key"];
-  if (!key || key !== ADMIN_API_KEY) {
-    return res.status(401).json({ error: "Unauthorized." });
+  if (!key || key !== process.env.ADMIN_API_KEY) {
+    return res.status(403).json({ error: "Invalid admin API key." });
   }
   next();
 }
 
-// ── JWT-based admin check (used by mobile admin features) ────────────────────
-import { authMiddleware } from "../middleware/auth.js";
-
+// Verify the requesting user is an admin
 async function adminOnly(req, res, next) {
   const result = await query(
     "SELECT 1 FROM admins WHERE user_id = $1 LIMIT 1",
@@ -31,10 +32,28 @@ async function adminOnly(req, res, next) {
   next();
 }
 
-/**
- * GET /admin/stats
- * Dashboard overview counts.
- */
+// Ensure is_admin column exists on users table
+(async () => {
+  const run = async (sql) => {
+    try { await query(sql); } catch (e) { console.error("Admin migration error:", e.message); }
+  };
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE`);
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
+})();
+
+// Allow either JWT admin token OR the panel API key
+function adminAuth(req, res, next) {
+  const key = req.headers["x-admin-api-key"];
+  if (key) return apiKeyAuth(req, res, next);
+  return adminMiddleware(req, res, next);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /admin/stats
+// Dashboard counts: posts by status, total users, open reports
+// ─────────────────────────────────────────────────────────────────────────────
 router.get("/stats", apiKeyAuth, async (req, res) => {
   try {
     const result = await query(`
@@ -44,7 +63,7 @@ router.get("/stats", apiKeyAuth, async (req, res) => {
         (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status = 'approved')::int               AS approved_posts,
         (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('pending','resubmitted'))::int AS pending_posts,
         (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('rejected','permanently_rejected'))::int AS rejected_posts,
-        (SELECT COUNT(*) FROM user_reports)::int                                                       AS open_reports
+        (SELECT COUNT(*) FROM reports WHERE status IN ('pending','under_review'))::int                 AS open_reports
     `);
 
     const row = result.rows[0];
@@ -159,41 +178,56 @@ router.get("/posts", apiKeyAuth, async (req, res) => {
   }
 });
 
-/**
- * PATCH /admin/posts/:id/approve
- * Approve a pending or resubmitted post. Inserts into recipes table if recipe post.
- */
-router.patch("/posts/:id/approve", apiKeyAuth, async (req, res) => {
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH /admin/posts/:id/approve
+// Approves the post — syncs both posts + recipes atomically
+// ─────────────────────────────────────────────────────────────────────────────
+router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
   try {
-    await approvePost(req.params.id);
-    return res.json({ success: true });
+    const result = await approvePost(req.params.id);
+    return res.json({ message: "Post approved.", ...result });
   } catch (err) {
-    console.error("Admin approve post error:", err);
-    const status = err.message.includes("not found") ? 404 : 500;
-    return res.status(status).json({ error: err.message });
+    console.error("Admin approve error:", err);
+    return res.status(400).json({ error: err.message });
   }
 });
 
-/**
- * PATCH /admin/posts/:id/reject
- * Reject a pending or resubmitted post.
- * Body: { reason: string }
- */
-router.patch("/posts/:id/reject", apiKeyAuth, async (req, res) => {
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH /admin/posts/:id/reject
+// Rejects with a reason.
+//   - edit_attempts = 0  → status: 'rejected'               (1 edit chance)
+//   - edit_attempts >= 1 → status: 'permanently_rejected'   (no more chances)
+// ─────────────────────────────────────────────────────────────────────────────
+router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
   try {
     const { reason } = req.body;
-    const result = await rejectPost(req.params.id, reason);
-    return res.json({ success: true, final_status: result.final_status });
+
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({ error: "A rejection reason is required." });
+    }
+
+    const result = await rejectPost(req.params.id, reason.trim());
+
+    const message = result.final_status === "permanently_rejected"
+      ? "Post permanently rejected. User has no more edit chances."
+      : "Post rejected. User has been given one chance to edit and resubmit.";
+
+    return res.json({ message, ...result });
   } catch (err) {
-    console.error("Admin reject post error:", err);
-    const status = err.message.includes("not found") ? 404 : 500;
-    return res.status(status).json({ error: err.message });
+    console.error("Admin reject error:", err);
+    return res.status(400).json({ error: err.message });
   }
 });
 
 /**
  * GET /admin/dau
- * Daily active user counts (last N days, default 30, max 90).
+ * Returns daily active user counts.
+ *
+ * Query params:
+ *   days  — how many past days to return (default: 30, max: 90)
+ *
+ * Example response:
+ *   { data: [{ date: "2026-04-14", count: 42 }, ...] }
  */
 router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
   try {
@@ -219,7 +253,7 @@ router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
 
 /**
  * GET /admin/dau/today
- * Today's active user count.
+ * Returns today's active user count only.
  */
 router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
   try {

@@ -876,7 +876,7 @@ const ProfileScreen = () => {
 
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-[#EEF8F5] justify-center items-center">
+      <SafeAreaView className="flex-1 bg-gray-50 justify-center items-center">
         <ActivityIndicator size="large" color="#194132" />
       </SafeAreaView>
     );
@@ -1056,7 +1056,7 @@ const ProfileScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Unfollow</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {activeDropdown?.user.name}'s posts
+                      Stop seeing {activeDropdown?.user.name}&apos;s posts
                     </Text>
                   </View>
                 </TouchableOpacity>
