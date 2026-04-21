@@ -40,6 +40,7 @@ const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => 
                 {index < allSegments.length - 1 ? (
                   <>
                     <span className="hover:text-slate-800 cursor-pointer">{segment}</span>
+                    <span className="hover:text-slate-800 cursor-pointer">{segment}</span>
                     <span className="mx-2 text-slate-400">/</span>
                   </>
                 ) : (
@@ -51,6 +52,7 @@ const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => 
         </div>
 
         <div className="flex items-center gap-4">
+         
           <button
             onClick={onBellClick}
             className="relative p-2 text-slate-400 hover:text-primary hover:bg-primary/5 rounded-full transition-colors"
@@ -63,5 +65,4 @@ const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => 
     </section>
   );
 };
-
 export default Header;
