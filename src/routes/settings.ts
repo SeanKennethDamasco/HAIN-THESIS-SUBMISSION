@@ -23,7 +23,7 @@ router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(
       `INSERT INTO system_backups (backup_type, status, integrity_status, started_at, completed_at, created_at)
-       VALUES ('manual', 'completed', 'passed', NOW(), NOW(), NOW())
+       VALUES ('manual', 'success', 'passed', NOW(), NOW(), NOW())
        RETURNING *`,
     );
     res.status(201).json({ backup: result.rows[0] });
@@ -40,7 +40,7 @@ router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
     let whereClause = "";
 
     if (status) {
-      params.push(status);
+      params.push(status.toString().toLowerCase());
       whereClause = `WHERE status = $1`;
     }
 
