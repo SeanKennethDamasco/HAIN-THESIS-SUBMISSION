@@ -33,11 +33,12 @@ const BRAND_GREEN = "#194132";
 const BRAND_LIGHT = "#e8f5f0";
 
 const REPORT_REASONS: { key: ReportReason; label: string; desc: string }[] = [
-  { key: "spam",          label: "Spam",                    desc: "Unwanted or repetitive content"      },
-  { key: "inappropriate", label: "Inappropriate Content",   desc: "Offensive or explicit material"      },
-  { key: "harassment",    label: "Harassment or Bullying",  desc: "Targeted harmful behaviour"          },
-  { key: "false_info",    label: "False Information",       desc: "Misleading or inaccurate content"    },
-  { key: "other",         label: "Other",                   desc: "Something else not listed above"     },
+  { key: "harassment_bullying",     label: "Harassment & Bullying",     desc: "Targeted harmful behaviour"          },
+  { key: "inappropriate_language",  label: "Inappropriate Language",     desc: "Offensive or explicit language"      },
+  { key: "offensive_content",       label: "Offensive Content",          desc: "Racism, religious disrespect, etc."  },
+  { key: "false_information",       label: "False Information",          desc: "Misleading or inaccurate content"    },
+  { key: "trolling",                label: "Trolling",                   desc: "Chronic arguing or provocation"      },
+  { key: "other",                   label: "Other",                      desc: "Something else not listed above"     },
 ];
 
 const RecipeDetailScreen = () => {

@@ -91,11 +91,12 @@ const ProfileScreen = () => {
   const [mediaViewerPost, setMediaViewerPost] = useState<FeedPost | null>(null);
 
   const REPORT_REASONS: { key: ReportReason; label: string }[] = [
-    { key: "spam", label: "Spam" },
-    { key: "inappropriate", label: "Inappropriate Content" },
-    { key: "harassment", label: "Harassment or Bullying" },
-    { key: "false_info", label: "False Information" },
-    { key: "other", label: "Other" },
+    { key: "harassment_bullying",    label: "Harassment & Bullying"    },
+    { key: "inappropriate_language", label: "Inappropriate Language"    },
+    { key: "offensive_content",      label: "Offensive Content"         },
+    { key: "false_information",      label: "False Information"         },
+    { key: "trolling",               label: "Trolling"                  },
+    { key: "other",                  label: "Other"                     },
   ];
 
   // ── Data fetching ──────────────────────────────────────────────────────────
