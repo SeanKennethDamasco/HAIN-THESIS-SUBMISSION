@@ -53,10 +53,14 @@ export interface FeedPost {
 export interface PostComment {
   id: string;
   postId: string;
+  parentCommentId?: string | null;
   user: FeedUser;
   content: string;
   likesCount: number;
   isLiked: boolean;
+  repliesCount: number;
+  isEdited?: boolean;
+  editedAt?: string | null;
   createdAt: string;
 }
 
@@ -103,10 +107,12 @@ export interface AppNotification {
 }
 
 export type ReportReason =
-  | "spam"
-  | "inappropriate"
-  | "harassment"
-  | "false_info"
+  | "harassment_bullying"
+  | "inappropriate_language"
+  | "misleading_descriptions"
+  | "offensive_content"
+  | "false_information"
+  | "trolling"
   | "other";
 
 export interface SearchUser extends FeedUser {
@@ -199,12 +205,14 @@ export const feedApi = {
     await ApiClient.delete(`/feed/posts/${id}`);
   },
 
-  likePost: async (postId: string): Promise<void> => {
-    await ApiClient.post(`/feed/posts/${postId}/like`);
+  likePost: async (postId: string): Promise<{ isLiked: boolean; likesCount: number }> => {
+    const res = await ApiClient.post<{ isLiked: boolean; likesCount: number }>(`/feed/posts/${postId}/like`);
+    return res.data;
   },
 
-  unlikePost: async (postId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/posts/${postId}/like`);
+  unlikePost: async (postId: string): Promise<{ isLiked: boolean; likesCount: number }> => {
+    const res = await ApiClient.delete<{ isLiked: boolean; likesCount: number }>(`/feed/posts/${postId}/like`);
+    return res.data;
   },
 
   bookmarkPost: async (postId: string): Promise<void> => {
@@ -222,16 +230,38 @@ export const feedApi = {
     return response.data;
   },
 
-  addComment: async (postId: string, content: string): Promise<PostComment> => {
-    const response = await ApiClient.post<PostComment>(
+  addComment: async (postId: string, content: string): Promise<{ comment: PostComment; commentsCount: number }> => {
+    const response = await ApiClient.post<{ comment: PostComment; commentsCount: number }>(
       `/feed/posts/${postId}/comments`,
       { content }
     );
     return response.data;
   },
 
-  deleteComment: async (postId: string, commentId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/posts/${postId}/comments/${commentId}`);
+  deleteComment: async (postId: string, commentId: string): Promise<{ commentsCount: number; repliesCount: number; parentCommentId: string | null }> => {
+    const response = await ApiClient.delete<{ commentsCount: number; repliesCount: number; parentCommentId: string | null }>(
+      `/feed/posts/${postId}/comments/${commentId}`
+    );
+    return response.data;
+  },
+
+  editComment: async (postId: string, commentId: string, content: string): Promise<{ id: string; content: string; isEdited: boolean; editedAt: string | null; parentCommentId: string | null }> => {
+    const res = await ApiClient.patch(`/feed/posts/${postId}/comments/${commentId}`, { content });
+    return res.data;
+  },
+
+  getReplies: async (postId: string, commentId: string): Promise<PostComment[]> => {
+    const res = await ApiClient.get<PostComment[]>(`/feed/posts/${postId}/comments/${commentId}/replies`);
+    return res.data;
+  },
+
+  addReply: async (postId: string, commentId: string, content: string): Promise<{ reply: PostComment; repliesCount: number }> => {
+    const res = await ApiClient.post<{ reply: PostComment; repliesCount: number }>(`/feed/posts/${postId}/comments/${commentId}/replies`, { content });
+    return res.data;
+  },
+
+  reportComment: async (postId: string, commentId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
+    await ApiClient.post(`/feed/posts/${postId}/comments/${commentId}/report`, { reason, reason_text: reasonText || null });
   },
 
   likeComment: async (postId: string, commentId: string): Promise<void> => {
@@ -393,12 +423,12 @@ export const feedApi = {
     await ApiClient.post(`/feed/users/${userId}/block`);
   },
 
-  reportPost: async (postId: string, reason: ReportReason): Promise<void> => {
-    await ApiClient.post(`/feed/posts/${postId}/report`, { reason });
+  reportPost: async (postId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
+    await ApiClient.post(`/feed/posts/${postId}/report`, { reason, reason_text: reasonText || null });
   },
 
-  reportUser: async (userId: string, reason: ReportReason): Promise<void> => {
-    await ApiClient.post(`/feed/users/${userId}/report`, { reason });
+  reportUser: async (userId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/report`, { reason, reason_text: reasonText || null });
   },
 };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -7,24 +7,19 @@ import {
   Image,
   ActivityIndicator,
   ScrollView,
-  Keyboard,
   Alert,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  TextInput,
-  StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
-import { FeedPost, PostComment, feedApi } from "../../api/feedApi";
+import { FeedPost, feedApi } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
+import CommentModal from "../../components/CommentModal";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -46,10 +41,6 @@ const PostFeedScreen = () => {
   // Comments modal
   const [showComments, setShowComments]           = useState(false);
   const [selectedPost, setSelectedPost]           = useState<FeedPost | null>(null);
-  const [comments, setComments]                   = useState<PostComment[]>([]);
-  const [newComment, setNewComment]               = useState("");
-  const [loadingComments, setLoadingComments]     = useState(false);
-  const [submittingComment, setSubmittingComment] = useState(false);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -106,63 +97,9 @@ const PostFeedScreen = () => {
   };
 
   // ── Comments ─────────────────────────────────────────────────────────────
-  const openComments = async (post: FeedPost) => {
+  const openComments = (post: FeedPost) => {
     setSelectedPost(post);
     setShowComments(true);
-    setLoadingComments(true);
-    try {
-      const fetched = await feedApi.getComments(post.id);
-      setComments(fetched || []);
-    } catch {
-      setComments([]);
-    } finally {
-      setLoadingComments(false);
-    }
-  };
-
-  const submitComment = async () => {
-    if (!newComment.trim() || !selectedPost || submittingComment) return;
-    Keyboard.dismiss();
-    setSubmittingComment(true);
-    try {
-      const comment = await feedApi.addComment(selectedPost.id, newComment.trim());
-      setComments((prev) => [...prev, comment]);
-      setNewComment("");
-      updateLocalPost(selectedPost.id, (p) => ({ ...p, commentsCount: p.commentsCount + 1 }));
-      useFeedStore.setState((state) => ({
-        posts: state.posts.map((p) =>
-          p.id === selectedPost.id ? { ...p, commentsCount: p.commentsCount + 1 } : p
-        ),
-      }));
-    } catch {
-      Alert.alert("Error", "Could not submit comment.");
-    } finally {
-      setSubmittingComment(false);
-    }
-  };
-
-  const toggleCommentLike = async (commentId: string) => {
-    const comment = comments.find((c) => c.id === commentId);
-    setComments((prev) =>
-      prev.map((c) =>
-        c.id === commentId
-          ? { ...c, isLiked: !c.isLiked, likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1 }
-          : c
-      )
-    );
-    try {
-      comment?.isLiked
-        ? await feedApi.unlikeComment(selectedPost!.id, commentId)
-        : await feedApi.likeComment(selectedPost!.id, commentId);
-    } catch {
-      setComments((prev) =>
-        prev.map((c) =>
-          c.id === commentId
-            ? { ...c, isLiked: comment!.isLiked, likesCount: comment!.likesCount }
-            : c
-        )
-      );
-    }
   };
 
   // ── Media viewer handlers ─────────────────────────────────────────────────
@@ -202,42 +139,6 @@ const PostFeedScreen = () => {
       setShowShareModal(true);
     }, 200);
   };
-
-  // ── Render comment row ────────────────────────────────────────────────────
-  const renderComment = ({ item }: { item: PostComment }) => (
-    <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingVertical: 12 }}>
-      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-        {item.user.avatar
-          ? <Image source={{ uri: item.user.avatar }} style={{ width: 40, height: 40 }} />
-          : <Ionicons name="person" size={18} color="#9ca3af" />
-        }
-      </View>
-      <View style={{ flex: 1, marginLeft: 12 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 3 }}>
-          <Text style={{ fontWeight: "600", color: "#1f2937", fontSize: 14 }}>{item.user.name}</Text>
-          {item.user.isVerified && (
-            <View style={{ marginLeft: 4, width: 14, height: 14, borderRadius: 7, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
-              <Ionicons name="checkmark" size={8} color="white" />
-            </View>
-          )}
-        </View>
-        <Text style={{ fontSize: 14, color: "#374151", lineHeight: 22 }}>{item.content}</Text>
-        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
-          <Text style={{ fontSize: 12, color: "#9ca3af" }}>{formatTimeAgo(item.createdAt)}</Text>
-          <TouchableOpacity
-            style={{ flexDirection: "row", alignItems: "center", marginLeft: 16 }}
-            onPress={() => toggleCommentLike(item.id)}
-          >
-            <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={13} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
-            <Text style={{ fontSize: 12, color: "#9ca3af", marginLeft: 3 }}>{item.likesCount || 0}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={{ marginLeft: 16 }}>
-            <Text style={{ fontSize: 12, color: "#6b7280", fontWeight: "500" }}>Reply</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
-  );
 
   // ── Render post card ──────────────────────────────────────────────────────
   const renderPostCard = ({ item, index }: { item: FeedPost; index: number }) => {
@@ -500,105 +401,20 @@ const PostFeedScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
-      <Modal
+      <CommentModal
         visible={showComments}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowComments(false)}
-      >
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-          <View style={{ flex: 1, justifyContent: "flex-end" }}>
-            <TouchableOpacity
-              style={{ ...StyleSheet.absoluteFillObject }}
-              activeOpacity={1}
-              onPress={() => setShowComments(false)}
-            />
-            <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, height: "100%", overflow: "hidden" }}>
-              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 4 }} />
-
-              <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
-                <TouchableOpacity onPress={() => setShowComments(false)} style={{ padding: 4, marginLeft: -4, marginRight: 12 }}>
-                  <Ionicons name="arrow-back" size={22} color="#374151" />
-                </TouchableOpacity>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Comments</Text>
-                  {selectedPost && (
-                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }} numberOfLines={1}>
-                      {selectedPost.title ? `${selectedPost.title} · ` : ""}{selectedPost.user.name}
-                    </Text>
-                  )}
-                </View>
-                {selectedPost && (
-                  <Text style={{ fontSize: 14, color: "#9ca3af" }}>{selectedPost.commentsCount}</Text>
-                )}
-              </View>
-
-              {loadingComments ? (
-                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                  <ActivityIndicator size="large" color="#194132" />
-                </View>
-              ) : (
-                <FlatList
-                  data={comments}
-                  extraData={comments}
-                  renderItem={renderComment}
-                  keyExtractor={(item) => item.id}
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
-                  showsVerticalScrollIndicator={false}
-                  ListEmptyComponent={
-                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 80 }}>
-                      <Ionicons name="chatbubble-outline" size={52} color="#e5e7eb" />
-                      <Text style={{ color: "#9ca3af", marginTop: 12, fontWeight: "500", fontSize: 16 }}>No comments yet</Text>
-                      <Text style={{ color: "#d1d5db", fontSize: 14, marginTop: 4 }}>Be the first to comment</Text>
-                    </View>
-                  }
-                />
-              )}
-
-              <View style={{
-                flexDirection: "row",
-                alignItems: "center",
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                paddingBottom: Platform.OS === "ios" ? 24 : 12,
-                borderTopWidth: 1,
-                borderTopColor: "#f3f4f6",
-                backgroundColor: "white",
-              }}>
-                <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", overflow: "hidden", marginRight: 12 }}>
-                  {currentUser?.profile_image_url
-                    ? <Image source={{ uri: currentUser.profile_image_url }} style={{ width: 36, height: 36 }} />
-                    : <Ionicons name="person" size={18} color="#9ca3af" />
-                  }
-                </View>
-                <TextInput
-                  style={{ flex: 1, backgroundColor: "#f3f4f6", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, fontSize: 14, color: "#111827" }}
-                  placeholder="Write a comment..."
-                  placeholderTextColor="#9ca3af"
-                  value={newComment}
-                  onChangeText={setNewComment}
-                  multiline
-                />
-                <TouchableOpacity
-                  onPress={submitComment}
-                  disabled={!newComment.trim() || submittingComment}
-                  style={{
-                    width: 36, height: 36, borderRadius: 18,
-                    backgroundColor: newComment.trim() ? "#194132" : "#e5e7eb",
-                    alignItems: "center", justifyContent: "center", marginLeft: 12,
-                  }}
-                >
-                  {submittingComment
-                    ? <ActivityIndicator size="small" color="white" />
-                    : <Ionicons name="send" size={15} color={newComment.trim() ? "white" : "#9ca3af"} />
-                  }
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        onClose={() => setShowComments(false)}
+        post={selectedPost}
+        currentUser={currentUser}
+        onCommentsCountChange={(postId, count) => {
+          updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
+          useFeedStore.setState((state) => ({
+            posts: state.posts.map((p) =>
+              p.id === postId ? { ...p, commentsCount: count } : p
+            ),
+          }));
+        }}
+      />
 
       {/* ── Share Bottom Sheet ── */}
       <ShareBottomSheet
