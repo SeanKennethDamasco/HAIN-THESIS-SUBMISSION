@@ -46,7 +46,7 @@ export async function createPost({
         substitutions, status, edit_attempts, created_at
       ) VALUES (
         $1, $2, $3, $4, $5,
-        $6, $7, $8::TEXT[], $9::jsonb, $10::TEXT[],
+        $6, $7, $8::TEXT[], $9::jsonb, $10::jsonb,
         $11, $12, $13,
         $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb,
         $19::jsonb, 'pending', 0, NOW()
@@ -61,7 +61,7 @@ export async function createPost({
         visibility   || 'public',
         Array.isArray(tags) ? tags : [],
         JSON.stringify(cleanIngredients),
-        Array.isArray(instructions) ? instructions : null,
+        JSON.stringify(Array.isArray(instructions) ? instructions : []),
         cuisine      || null,
         cooking_time != null ? Number(cooking_time) : null,
         servings     != null ? Number(servings)     : null,
@@ -128,7 +128,7 @@ export async function resubmitPost({
 
     const post = check.rows[0];
 
-    if (post.status !== "rejected") {
+    if (post.status?.toLowerCase() !== "rejected") {
       throw new Error("Only rejected posts can be resubmitted.");
     }
     if (post.edit_attempts >= 1) {
@@ -158,7 +158,7 @@ export async function resubmitPost({
         allergens    = $11::jsonb,
         dietary_tags = $12::jsonb,
         ingredients  = $13::jsonb,
-        instructions = $14::TEXT[],
+        instructions = $14::jsonb,
         substitutions    = $15::jsonb,
         status           = 'resubmitted',
         rejection_reason = NULL,
@@ -179,7 +179,7 @@ export async function resubmitPost({
         JSON.stringify(allergens     ?? []),
         JSON.stringify(dietary_tags  ?? []),
         JSON.stringify(cleanIngredients),
-        Array.isArray(instructions) ? instructions : null,
+        JSON.stringify(Array.isArray(instructions) ? instructions : []),
         JSON.stringify(substitutionsData),
         post_id,
       ]
@@ -208,7 +208,7 @@ export async function approvePost(post_id) {
     const postResult = await client.query(
       `UPDATE posts
        SET status = 'approved', rejection_reason = NULL, reviewed_at = NOW()
-       WHERE id = $1 AND status IN ('pending', 'resubmitted')
+       WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')
        RETURNING id, post_type, title, description, image_url, cuisine,
                  cooking_time, servings, ingredients, instructions,
                  meal_type, course_type, food_category, allergens, dietary_tags,
@@ -300,7 +300,7 @@ export async function rejectPost(post_id, rejection_reason) {
     // Check current state to determine final status
     const check = await client.query(
       `SELECT id, post_type, status, edit_attempts
-       FROM posts WHERE id = $1 AND status IN ('pending', 'resubmitted')`,
+       FROM posts WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')`,
       [post_id]
     );
 
