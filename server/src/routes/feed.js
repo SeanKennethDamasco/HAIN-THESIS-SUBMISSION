@@ -63,6 +63,45 @@ const router = express.Router();
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INTEGER DEFAULT 0`);
 
+  // --- instructions: convert JSONB -> TEXT[] if an older migration created it as JSONB ---
+  await run(`
+    DO $$
+    DECLARE
+      rec record;
+    BEGIN
+      FOR rec IN
+        SELECT table_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name IN ('posts', 'recipes')
+          AND column_name = 'instructions'
+          AND data_type = 'jsonb'
+      LOOP
+        EXECUTE format('ALTER TABLE %I DROP COLUMN IF EXISTS instructions_text_tmp', rec.table_name);
+        EXECUTE format('ALTER TABLE %I ADD COLUMN instructions_text_tmp TEXT[] DEFAULT ARRAY[]::TEXT[]', rec.table_name);
+        EXECUTE format(
+          'UPDATE %I
+           SET instructions_text_tmp = COALESCE(
+             (
+               SELECT array_agg(value)
+               FROM jsonb_array_elements_text(
+                 CASE
+                   WHEN instructions IS NULL THEN ''[]''::jsonb
+                   WHEN jsonb_typeof(instructions) = ''array'' THEN instructions
+                   ELSE jsonb_build_array(instructions)
+                 END
+               ) AS value
+             ),
+             ARRAY[]::TEXT[]
+           )',
+          rec.table_name
+        );
+        EXECUTE format('ALTER TABLE %I DROP COLUMN instructions', rec.table_name);
+        EXECUTE format('ALTER TABLE %I RENAME COLUMN instructions_text_tmp TO instructions', rec.table_name);
+      END LOOP;
+    END $$
+  `);
+
   // --- ingredients: convert TEXT[] → JSONB if needed ---
   await run(`
     DO $$
@@ -143,6 +182,59 @@ const router = express.Router();
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+  await run(`
+    DO $$
+    DECLARE
+      rec record;
+    BEGIN
+      FOR rec IN
+        SELECT table_name, column_name, data_type
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name IN ('posts', 'recipes')
+          AND column_name IN ('meal_type', 'course_type', 'food_category', 'allergens', 'dietary_tags', 'substitutions')
+          AND data_type <> 'jsonb'
+      LOOP
+        IF rec.data_type = 'ARRAY' THEN
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I DROP DEFAULT',
+            rec.table_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I TYPE JSONB USING COALESCE(to_jsonb(%I), ''[]''::jsonb)',
+            rec.table_name,
+            rec.column_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I SET DEFAULT ''[]''::jsonb',
+            rec.table_name,
+            rec.column_name
+          );
+        ELSIF rec.data_type IN ('text', 'character varying') THEN
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I DROP DEFAULT',
+            rec.table_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I TYPE JSONB USING CASE WHEN %I IS NULL OR %I = '''' THEN ''[]''::jsonb ELSE to_jsonb(ARRAY[%I]) END',
+            rec.table_name,
+            rec.column_name,
+            rec.column_name,
+            rec.column_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I SET DEFAULT ''[]''::jsonb',
+            rec.table_name,
+            rec.column_name
+          );
+        END IF;
+      END LOOP;
+    END $$
+  `);
   // Backfill posts.substitutions from per-ingredient substitution field in posts.ingredients
   // Produces [{ name, substitutions: [string] }] format and strips key from ingredients JSONB
   await run(`
@@ -183,6 +275,59 @@ const router = express.Router();
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+  await run(`
+    DO $$
+    DECLARE
+      rec record;
+    BEGIN
+      FOR rec IN
+        SELECT table_name, column_name, data_type
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'recipes'
+          AND column_name IN ('meal_type', 'course_type', 'food_category', 'allergens', 'dietary_tags', 'substitutions')
+          AND data_type <> 'jsonb'
+      LOOP
+        IF rec.data_type = 'ARRAY' THEN
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I DROP DEFAULT',
+            rec.table_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I TYPE JSONB USING COALESCE(to_jsonb(%I), ''[]''::jsonb)',
+            rec.table_name,
+            rec.column_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I SET DEFAULT ''[]''::jsonb',
+            rec.table_name,
+            rec.column_name
+          );
+        ELSIF rec.data_type IN ('text', 'character varying') THEN
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I DROP DEFAULT',
+            rec.table_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I TYPE JSONB USING CASE WHEN %I IS NULL OR %I = '''' THEN ''[]''::jsonb ELSE to_jsonb(ARRAY[%I]) END',
+            rec.table_name,
+            rec.column_name,
+            rec.column_name,
+            rec.column_name,
+            rec.column_name
+          );
+          EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I SET DEFAULT ''[]''::jsonb',
+            rec.table_name,
+            rec.column_name
+          );
+        END IF;
+      END LOOP;
+    END $$
+  `);
   // Backfill substitutions for existing recipe records from posts.substitutions
   await run(`
     UPDATE recipes r
@@ -1675,7 +1820,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         food_image,
         COALESCE(cooking_time, '') AS cooking_time,
         COALESCE(servings, 0) AS servings,
-        COALESCE(dietary_tags, ARRAY[]::TEXT[]) AS dietary_tags,
+        COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags,
         COALESCE(ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(instructions, ARRAY[]::TEXT[]) AS instructions,
         CASE
@@ -1689,9 +1834,17 @@ router.get("/search", authMiddleware, async (req, res) => {
         AND (
           LOWER(title) LIKE $2
           OR LOWER(title) LIKE $3
-          OR EXISTS (SELECT 1 FROM unnest(dietary_tags) t WHERE LOWER(t) LIKE $2)
+          OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(COALESCE(dietary_tags, '[]'::jsonb)) t
+            WHERE LOWER(t) LIKE $2
+          )
           OR LOWER(COALESCE(cuisine, '')) LIKE $2
-          OR LOWER(COALESCE(meal_type, '')) LIKE $2
+          OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(COALESCE(meal_type, '[]'::jsonb)) t
+            WHERE LOWER(t) LIKE $2
+          )
         )
       ORDER BY score DESC, title
       LIMIT 8

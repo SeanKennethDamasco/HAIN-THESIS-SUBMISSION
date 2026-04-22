@@ -88,6 +88,10 @@ const getMealIcon = (label: string): keyof typeof Ionicons.glyphMap => {
   return "nutrition";
 };
 
+const toDateKey = (date = new Date()) => format(date, "yyyy-MM-dd");
+
+const isPlanEnded = (plan: MealPlan) => plan.endDate < toDateKey();
+
 const MealPlanScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("today");
@@ -115,6 +119,9 @@ const MealPlanScreen = () => {
 
   // Meal plan list modal state
   const [showDrawer, setShowDrawer] = useState(false);
+  const [selectedDrawerPlanId, setSelectedDrawerPlanId] = useState<string | null>(
+    null,
+  );
   const [reusePlanId, setReusePlanId] = useState<string | null>(null);
   const [reuseStartDate, setReuseStartDate] = useState(new Date());
   const [showReuseDatePicker, setShowReuseDatePicker] = useState(false);
@@ -370,6 +377,7 @@ const MealPlanScreen = () => {
   };
 
   const openReusePicker = (planId: string) => {
+    setSelectedDrawerPlanId(planId);
     setReusePlanId(planId);
     setReuseStartDate(new Date());
     setShowReuseDatePicker(true);
@@ -440,6 +448,7 @@ const MealPlanScreen = () => {
 
   const openDrawer = () => {
     drawerAnim.setValue(SCREEN_WIDTH);
+    setSelectedDrawerPlanId(currentMealPlan?.id ?? null);
     setShowDrawer(true);
     Animated.spring(drawerAnim, {
       toValue: 0,
@@ -456,7 +465,25 @@ const MealPlanScreen = () => {
       useNativeDriver: true,
     }).start(() => {
       setShowDrawer(false);
+      setSelectedDrawerPlanId(currentMealPlan?.id ?? null);
     });
+  };
+
+  const selectedDrawerPlan = useMemo(
+    () => mealPlans.find((plan) => plan.id === selectedDrawerPlanId) ?? null,
+    [mealPlans, selectedDrawerPlanId],
+  );
+
+  const activateSelectedPlan = async () => {
+    if (!selectedDrawerPlan) return;
+
+    if (isPlanEnded(selectedDrawerPlan)) {
+      openReusePicker(selectedDrawerPlan.id);
+      return;
+    }
+
+    setCurrentMealPlan(selectedDrawerPlan);
+    closeDrawer();
   };
 
   const toggleCalendar = () => {
@@ -1344,7 +1371,7 @@ const MealPlanScreen = () => {
       try {
         const start = format(parseISO(plan.startDate), "MMM d");
         const end = format(parseISO(plan.endDate), "MMM d");
-        return `${start} – ${end}`;
+        return `${start} - ${end}`;
       } catch {
         return "Meal Plan";
       }
@@ -1402,22 +1429,21 @@ const MealPlanScreen = () => {
                   </View>
                 ) : (
                   mealPlans.map((plan) => {
-                    const isSelected = currentMealPlan?.id === plan.id;
+                    const isSelected = selectedDrawerPlanId === plan.id;
+                    const isActive = currentMealPlan?.id === plan.id;
+                    const hasEnded = isPlanEnded(plan);
                     return (
                       <View
                         key={plan.id}
-                        className={`flex-row items-center rounded-2xl mb-3 border-2 ${
+                        className={`rounded-2xl mb-3 border-2 ${
                           isSelected
                             ? "bg-[#eef8f5] border-[#194132]"
-                            : "bg-gray-50 border-transparent"
+                            : "bg-gray-50 border-gray-100"
                         }`}
                       >
                         <TouchableOpacity
-                          onPress={() => {
-                            setCurrentMealPlan(plan);
-                            closeDrawer();
-                          }}
-                          className="flex-row items-center flex-1 p-4"
+                          onPress={() => setSelectedDrawerPlanId(plan.id)}
+                          className="flex-row items-center p-4"
                           activeOpacity={0.75}
                         >
                           <View
@@ -1444,51 +1470,81 @@ const MealPlanScreen = () => {
                               day
                               {(plan.days?.length ?? 0) !== 1 ? "s" : ""}
                             </Text>
+                            <View className="flex-row items-center mt-2">
+                              {isActive ? (
+                                <View className="px-2 py-1 rounded-full bg-[#194132]">
+                                  <Text className="text-[11px] font-semibold text-white">
+                                    Active
+                                  </Text>
+                                </View>
+                              ) : null}
+                              {hasEnded ? (
+                                <View className="px-2 py-1 rounded-full bg-amber-100 ml-2">
+                                  <Text className="text-[11px] font-semibold text-amber-700">
+                                    Needs new date
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
                           </View>
                         </TouchableOpacity>
-                        <TouchableOpacity
-                          className="px-2 py-4"
-                          disabled={isReusing}
-                          onPress={() => openReusePicker(plan.id)}
-                        >
-                          {isReusing && reusePlanId === plan.id ? (
-                            <ActivityIndicator size="small" color="#194132" />
-                          ) : (
+                        <View className="flex-row items-center px-4 pb-4">
+                          <TouchableOpacity
+                            className="w-9 h-9 rounded-full bg-white border border-gray-200 items-center justify-center mr-2"
+                            disabled={isReusing}
+                            onPress={() => openReusePicker(plan.id)}
+                          >
+                            {isReusing && reusePlanId === plan.id ? (
+                              <ActivityIndicator size="small" color="#194132" />
+                            ) : (
+                              <Ionicons
+                                name="repeat-outline"
+                                size={18}
+                                color="#194132"
+                              />
+                            )}
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            className="w-9 h-9 rounded-full bg-white border border-gray-200 items-center justify-center mr-2"
+                            onPress={() => {
+                              closeDrawer();
+                              openPlanForEditing(plan);
+                            }}
+                          >
                             <Ionicons
-                              name="repeat-outline"
-                              size={19}
+                              name="create-outline"
+                              size={18}
                               color="#194132"
                             />
-                          )}
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          className="pr-4 pl-2 py-4"
-                          onPress={() => {
-                            closeDrawer();
-                            openPlanForEditing(plan);
-                          }}
-                        >
-                          <Ionicons
-                            name="chevron-forward"
-                            size={22}
-                            color="#194132"
-                          />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          className="pr-4 pl-1 py-4"
-                          disabled={deletingPlanId === plan.id}
-                          onPress={() => confirmDeletePlan(plan)}
-                        >
-                          {deletingPlanId === plan.id ? (
-                            <ActivityIndicator size="small" color="#ef4444" />
-                          ) : (
-                            <Ionicons
-                              name="trash-outline"
-                              size={19}
-                              color="#ef4444"
-                            />
-                          )}
-                        </TouchableOpacity>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            className="w-9 h-9 rounded-full bg-white border border-red-100 items-center justify-center"
+                            disabled={deletingPlanId === plan.id}
+                            onPress={() => confirmDeletePlan(plan)}
+                          >
+                            {deletingPlanId === plan.id ? (
+                              <ActivityIndicator size="small" color="#ef4444" />
+                            ) : (
+                              <Ionicons
+                                name="trash-outline"
+                                size={18}
+                                color="#ef4444"
+                              />
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                        {isSelected ? (
+                          <View className="px-4 pb-4">
+                            <View className="h-px bg-[#dbe9e3] mb-3" />
+                            <Text className="text-xs text-[#4b635a]">
+                              {hasEnded
+                                ? "This plan has ended. Choose it below to reuse it with a new date."
+                                : isActive
+                                  ? "This plan is already active."
+                                  : "This plan is still within its saved date range and can be activated right away."}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                     );
                   })
@@ -1500,6 +1556,46 @@ const MealPlanScreen = () => {
                 className="px-4 pt-3 gap-3"
                 style={{ paddingBottom: Platform.OS === "ios" ? 36 : 20 }}
               >
+                {selectedDrawerPlan ? (
+                  <TouchableOpacity
+                    className={`flex-row items-center justify-center rounded-2xl py-3 ${
+                      currentMealPlan?.id === selectedDrawerPlan.id
+                        ? "bg-[#d9e9e2]"
+                        : "bg-[#194132]"
+                    }`}
+                    onPress={activateSelectedPlan}
+                    disabled={currentMealPlan?.id === selectedDrawerPlan.id}
+                  >
+                    <Ionicons
+                      name={
+                        currentMealPlan?.id === selectedDrawerPlan.id
+                          ? "checkmark-circle-outline"
+                          : isPlanEnded(selectedDrawerPlan)
+                            ? "repeat-outline"
+                            : "play-circle-outline"
+                      }
+                      size={18}
+                      color={
+                        currentMealPlan?.id === selectedDrawerPlan.id
+                          ? "#194132"
+                          : "#fff"
+                      }
+                    />
+                    <Text
+                      className={`font-semibold ml-2 ${
+                        currentMealPlan?.id === selectedDrawerPlan.id
+                          ? "text-[#194132]"
+                          : "text-white"
+                      }`}
+                    >
+                      {currentMealPlan?.id === selectedDrawerPlan.id
+                        ? "This Plan Is Active"
+                        : isPlanEnded(selectedDrawerPlan)
+                          ? "Use This Plan"
+                          : "Activate This Plan"}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
                 <TouchableOpacity
                   className="flex-row items-center justify-center border-2 border-[#194132] rounded-2xl py-3"
                   onPress={() => {
@@ -2621,20 +2717,18 @@ const MealPlanScreen = () => {
 
           {/* Buttons container on the right */}
           <View className="flex-row items-center gap-2">
-            {currentMealPlan && (
-              <TouchableOpacity
-                className="p-2.5 rounded-full bg-slate-100"
-                onPress={() =>
-                  navigation.getParent()?.navigate("GroceryList" as never)
-                }
-              >
-                <Ionicons
-                  name="cart-outline"
-                  size={18}
-                  color="#194132"
-                />
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              className="p-2.5 rounded-full bg-slate-100"
+              onPress={() =>
+                navigation.getParent()?.navigate("GroceryList" as never)
+              }
+            >
+              <Ionicons
+                name="cart-outline"
+                size={18}
+                color="#194132"
+              />
+            </TouchableOpacity>
             <TouchableOpacity
               className={`p-2.5 rounded-full ${calendarVisible ? "bg-[#194132]" : "bg-slate-100"}`}
               onPress={toggleCalendar}

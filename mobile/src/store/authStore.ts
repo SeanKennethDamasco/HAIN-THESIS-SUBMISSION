@@ -8,6 +8,22 @@ import {
 } from "../api/authApi";
 import ApiClient from "../api/client";
 
+function getApiErrorMessage(error: any, fallback: string) {
+  if (error.response?.data?.error) {
+    return error.response.data.error;
+  }
+
+  if (error.code === "ECONNABORTED") {
+    return "Server request timed out. Check if the API is running.";
+  }
+
+  if (error.message === "Network Error") {
+    return "Cannot reach the API server. Verify the backend is running and the phone/emulator can access it.";
+  }
+
+  return fallback;
+}
+
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
@@ -46,7 +62,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Login failed",
+        error: getApiErrorMessage(error, "Login failed"),
         isLoading: false,
       });
       throw error;
@@ -65,7 +81,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Registration failed",
+        error: getApiErrorMessage(error, "Registration failed"),
         isLoading: false,
       });
       throw error;
@@ -123,7 +139,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Failed to complete profile",
+        error: getApiErrorMessage(error, "Failed to complete profile"),
         isLoading: false,
       });
       throw error;
@@ -140,7 +156,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Failed to update profile",
+        error: getApiErrorMessage(error, "Failed to update profile"),
         isLoading: false,
       });
       throw error;
@@ -156,7 +172,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         isLoading: false,
       }));
     } catch (error: any) {
-      set({ error: error.response?.data?.error || "Failed to delete account", isLoading: false });
+      set({ error: getApiErrorMessage(error, "Failed to delete account"), isLoading: false });
       throw error;
     }
   },
@@ -170,7 +186,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         isLoading: false,
       }));
     } catch (error: any) {
-      set({ error: error.response?.data?.error || "Failed to cancel deletion", isLoading: false });
+      set({ error: getApiErrorMessage(error, "Failed to cancel deletion"), isLoading: false });
       throw error;
     }
   },
