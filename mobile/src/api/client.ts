@@ -1,19 +1,55 @@
 import axios from "axios";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-
-// Toggle for local development
-const USE_LOCAL = true; // Set to false for production (Render)
-
-// API URLs
-// const LOCAL_URL = "http://localhost:4000"; // iOS Simulator
-const LOCAL_URL = "http://10.0.2.2:4000"; // Android Emulator
-// const LOCAL_URL = "http://192.168.0.102:4000"; // Physical device
-// const LOCAL_URL = "http://192.168.254.106:4000"; // Physical device (alt)
-// const LOCAL_URL = "https://uncondensed-irksome-moses.ngrok-free.dev"; // ngrok URL for local development
+import { Platform } from "react-native";
+import Constants from "expo-constants";
 
 const PRODUCTION_URL = "https://hain.onrender.com";
 
-const API_BASE_URL = USE_LOCAL ? LOCAL_URL : PRODUCTION_URL;
+function getExpoHost() {
+  const candidates = [
+    Constants.expoConfig?.hostUri,
+    Constants.expoGoConfig?.debuggerHost,
+    Constants.manifest2?.extra?.expoGo?.debuggerHost,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.length > 0) {
+      return candidate.split(":")[0];
+    }
+  }
+
+  return null;
+}
+
+function getDefaultDevBaseUrl() {
+  if (Platform.OS === "android") {
+    return "http://10.0.2.2:4000";
+  }
+
+  if (Platform.OS === "ios") {
+    return "http://localhost:4000";
+  }
+
+  return "http://localhost:4000";
+}
+
+function resolveApiBaseUrl() {
+  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envUrl) return envUrl;
+
+  if (__DEV__) {
+    const expoHost = getExpoHost();
+    if (expoHost) {
+      return `http://${expoHost}:4000`;
+    }
+
+    return getDefaultDevBaseUrl();
+  }
+
+  return PRODUCTION_URL;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 // Create axios instance
 export const apiClient = axios.create({

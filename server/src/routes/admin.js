@@ -5,13 +5,11 @@ import { adminMiddleware } from "../middleware/adminAuth.js";
 import { approvePost, rejectPost } from "../services/postService.js";
 import { authMiddleware } from "../middleware/auth.js";
 
-const router = express.Router();
-
 dotenv.config();
 
-const ADMIN_API_KEY = process.env.ADMIN_API_KEY;
+const router = express.Router();
 
-// ── API key middleware (used by admin dashboard) ──────────────────────────────
+// API key middleware used by the admin panel web app.
 function apiKeyAuth(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (!key || key !== process.env.ADMIN_API_KEY) {
@@ -20,60 +18,70 @@ function apiKeyAuth(req, res, next) {
   next();
 }
 
-// Verify the requesting user is an admin
+// Verify the requesting JWT user is an admin.
 async function adminOnly(req, res, next) {
-  const result = await query(
-    "SELECT 1 FROM admins WHERE user_id = $1 LIMIT 1",
-    [req.user.user_id]
-  );
-  if (result.rowCount === 0) {
-    return res.status(403).json({ error: "Admin access required." });
+  try {
+    const result = await query(
+      "SELECT 1 FROM admins WHERE user_id = $1 LIMIT 1",
+      [req.user.user_id],
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(403).json({ error: "Admin access required." });
+    }
+
+    next();
+  } catch (err) {
+    console.error("Admin check error:", err);
+    return res.status(500).json({ error: "Internal server error." });
   }
-  next();
 }
 
-// Ensure is_admin column exists on users table
-(async () => {
-  const run = async (sql) => {
-    try { await query(sql); } catch (e) { console.error("Admin migration error:", e.message); }
-  };
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
-})();
-
-// Allow either JWT admin token OR the panel API key
+// Allow either JWT admin token or the panel API key.
 function adminAuth(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (key) return apiKeyAuth(req, res, next);
   return adminMiddleware(req, res, next);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GET /admin/stats
-// Dashboard counts: posts by status, total users, open reports
-// ─────────────────────────────────────────────────────────────────────────────
+// Ensure required columns exist on users/posts/recipes tables.
+(async () => {
+  const run = async (sql) => {
+    try {
+      await query(sql);
+    } catch (err) {
+      console.error("Admin migration error:", err.message);
+    }
+  };
+
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE`,
+  );
+  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
+})();
+
 router.get("/stats", apiKeyAuth, async (req, res) => {
   try {
     const result = await query(`
       SELECT
-        (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL)::int                                     AS total_users,
-        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE)::int                                       AS total_posts,
-        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status = 'approved')::int               AS approved_posts,
+        (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL)::int AS total_users,
+        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE)::int AS total_posts,
+        (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND COALESCE(status, 'approved') = 'approved')::int AS approved_posts,
         (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('pending','resubmitted'))::int AS pending_posts,
         (SELECT COUNT(*) FROM posts WHERE is_active = TRUE AND status IN ('rejected','permanently_rejected'))::int AS rejected_posts,
-        (SELECT COUNT(*) FROM reports WHERE status IN ('pending','under_review'))::int                 AS open_reports
+        (SELECT COUNT(*) FROM reports WHERE status IN ('pending','under_review'))::int AS open_reports
     `);
 
     const row = result.rows[0];
     return res.json({
-      totalUsers:    row.total_users,
-      totalPosts:    row.total_posts,
+      totalUsers: row.total_users,
+      totalPosts: row.total_posts,
       approvedPosts: row.approved_posts,
-      pendingPosts:  row.pending_posts,
+      pendingPosts: row.pending_posts,
       rejectedPosts: row.rejected_posts,
-      openReports:   row.open_reports,
+      openReports: row.open_reports,
     });
   } catch (err) {
     console.error("Admin stats error:", err);
@@ -81,23 +89,29 @@ router.get("/stats", apiKeyAuth, async (req, res) => {
   }
 });
 
-/**
- * GET /admin/posts
- * List posts filtered by status.
- * Query params: status (default: pending), limit (default: 50), offset (default: 0)
- */
-router.get("/posts", apiKeyAuth, async (req, res) => {
+router.get("/posts", adminAuth, async (req, res) => {
   try {
-    const status = req.query.status || "pending";
-    const limit  = Math.min(parseInt(req.query.limit)  || 50, 200);
+    const status = String(req.query.status || "pending").toLowerCase();
+    const limit = Math.min(parseInt(req.query.limit) || 50, 200);
     const offset = parseInt(req.query.offset) || 0;
 
-    // Support "pending" to match both pending and resubmitted (case-insensitive)
-    let statusFilter;
+    let statusClause = "";
+    let params = [];
+
     if (status === "pending") {
-      statusFilter = `LOWER(p.status) IN ('pending', 'resubmitted')`;
+      statusClause = "AND p.status IN ('pending', 'resubmitted')";
+      params = [limit, offset];
     } else {
-      statusFilter = `LOWER(p.status) = '${status.toLowerCase().replace(/'/g, "''")}'`;
+      const allowedStatuses = [
+        "pending",
+        "resubmitted",
+        "approved",
+        "rejected",
+        "permanently_rejected",
+      ];
+      const safeStatus = allowedStatuses.includes(status) ? status : "pending";
+      statusClause = "AND p.status = $1";
+      params = [safeStatus, limit, offset];
     }
 
     const result = await query(
@@ -112,17 +126,17 @@ router.get("/posts", apiKeyAuth, async (req, res) => {
         p.status,
         p.rejection_reason AS "rejectionReason",
         p.edit_attempts    AS "editAttempts",
-        COALESCE(p.tags, ARRAY[]::TEXT[])     AS tags,
-        COALESCE(p.ingredients, '[]'::jsonb)  AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(p.tags, ARRAY[]::TEXT[])      AS tags,
+        COALESCE(p.ingredients, '[]'::jsonb)   AS ingredients,
+        COALESCE(p.instructions, '[]'::jsonb)  AS instructions,
         p.cuisine,
         p.cooking_time     AS "cookingTime",
         p.servings,
-        COALESCE(p.meal_type, '[]'::jsonb)    AS "mealType",
-        COALESCE(p.course_type, '[]'::jsonb)  AS "courseType",
+        COALESCE(p.meal_type, '[]'::jsonb)     AS "mealType",
+        COALESCE(p.course_type, '[]'::jsonb)   AS "courseType",
         COALESCE(p.food_category, '[]'::jsonb) AS "foodCategory",
-        COALESCE(p.allergens, '[]'::jsonb)    AS allergens,
-        COALESCE(p.dietary_tags, '[]'::jsonb) AS "dietaryTags",
+        COALESCE(p.allergens, '[]'::jsonb)     AS allergens,
+        COALESCE(p.dietary_tags, '[]'::jsonb)  AS "dietaryTags",
         p.created_at       AS "createdAt",
         p.reviewed_at      AS "reviewedAt",
         u.user_id,
@@ -131,43 +145,47 @@ router.get("/posts", apiKeyAuth, async (req, res) => {
         u.first_name,
         u.last_name,
         u.profile_image_url
-       FROM posts p
-       JOIN users u ON p.user_id = u.user_id
-       WHERE p.is_active = TRUE AND ${statusFilter}
-       ORDER BY p.created_at ASC
-       LIMIT $1 OFFSET $2`,
-      [limit, offset]
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.is_active = TRUE
+        ${statusClause}
+      ORDER BY p.created_at ASC
+      LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params,
     );
 
     const posts = result.rows.map((row) => ({
-      id:              row.id,
-      title:           row.title,
-      description:     row.description,
-      image:           row.image,
-      video:           row.video,
-      postType:        row.postType,
-      visibility:      row.visibility,
-      status:          row.status?.toLowerCase(),
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image,
+      video: row.video,
+      postType: row.postType,
+      visibility: row.visibility,
+      status: row.status?.toLowerCase(),
       rejectionReason: row.rejectionReason ?? null,
-      editAttempts:    row.editAttempts ?? 0,
-      tags:            row.tags || [],
-      ingredients:     row.ingredients || [],
-      instructions:    row.instructions || [],
-      cuisine:         row.cuisine,
-      cookingTime:     row.cookingTime,
-      servings:        row.servings,
-      mealType:        row.mealType || [],
-      courseType:      row.courseType || [],
-      foodCategory:    row.foodCategory || [],
-      allergens:       row.allergens || [],
-      dietaryTags:     row.dietaryTags || [],
-      createdAt:       row.createdAt,
-      reviewedAt:      row.reviewedAt,
+      editAttempts: row.editAttempts ?? 0,
+      tags: row.tags || [],
+      ingredients: row.ingredients || [],
+      instructions: row.instructions || [],
+      cuisine: row.cuisine,
+      cookingTime: row.cookingTime,
+      servings: row.servings,
+      mealType: row.mealType || [],
+      courseType: row.courseType || [],
+      foodCategory: row.foodCategory || [],
+      allergens: row.allergens || [],
+      dietaryTags: row.dietaryTags || [],
+      createdAt: row.createdAt,
+      reviewedAt: row.reviewedAt,
       user: {
-        id:       row.user_id,
+        id: row.user_id,
         username: row.username,
-        name:     row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
-        avatar:   row.profile_image_url ?? null,
+        name:
+          row.display_name ||
+          [row.first_name, row.last_name].filter(Boolean).join(" ") ||
+          row.username,
+        avatar: row.profile_image_url ?? null,
       },
     }));
 
@@ -178,10 +196,6 @@ router.get("/posts", apiKeyAuth, async (req, res) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// PATCH /admin/posts/:id/approve
-// Approves the post — syncs both posts + recipes atomically
-// ─────────────────────────────────────────────────────────────────────────────
 router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
   try {
     const result = await approvePost(req.params.id);
@@ -192,12 +206,6 @@ router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
   }
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// PATCH /admin/posts/:id/reject
-// Rejects with a reason.
-//   - edit_attempts = 0  → status: 'rejected'               (1 edit chance)
-//   - edit_attempts >= 1 → status: 'permanently_rejected'   (no more chances)
-// ─────────────────────────────────────────────────────────────────────────────
 router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
   try {
     const { reason } = req.body;
@@ -207,10 +215,10 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
     }
 
     const result = await rejectPost(req.params.id, reason.trim());
-
-    const message = result.final_status === "permanently_rejected"
-      ? "Post permanently rejected. User has no more edit chances."
-      : "Post rejected. User has been given one chance to edit and resubmit.";
+    const message =
+      result.final_status === "permanently_rejected"
+        ? "Post permanently rejected. User has no more edit chances."
+        : "Post rejected. User has been given one chance to edit and resubmit.";
 
     return res.json({ message, ...result });
   } catch (err) {
@@ -219,16 +227,6 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
   }
 });
 
-/**
- * GET /admin/dau
- * Returns daily active user counts.
- *
- * Query params:
- *   days  — how many past days to return (default: 30, max: 90)
- *
- * Example response:
- *   { data: [{ date: "2026-04-14", count: 42 }, ...] }
- */
 router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
   try {
     const days = Math.min(parseInt(req.query.days) || 30, 90);
@@ -241,7 +239,7 @@ router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
        WHERE activity_date >= CURRENT_DATE - ($1 - 1) * INTERVAL '1 day'
        GROUP BY activity_date
        ORDER BY activity_date DESC`,
-      [days]
+      [days],
     );
 
     return res.json({ data: result.rows });
@@ -251,20 +249,16 @@ router.get("/dau", authMiddleware, adminOnly, async (req, res) => {
   }
 });
 
-/**
- * GET /admin/dau/today
- * Returns today's active user count only.
- */
 router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
   try {
     const result = await query(
       `SELECT COUNT(DISTINCT user_id)::int AS count
        FROM daily_active_users
-       WHERE activity_date = CURRENT_DATE`
+       WHERE activity_date = CURRENT_DATE`,
     );
 
     return res.json({
-      date:  new Date().toISOString().split("T")[0],
+      date: new Date().toISOString().split("T")[0],
       count: result.rows[0].count,
     });
   } catch (err) {

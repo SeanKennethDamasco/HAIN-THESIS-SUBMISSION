@@ -32,10 +32,71 @@ function getNotifIcon(type: string): { name: React.ComponentProps<typeof Ionicon
       return { name: "heart-outline", color: "#e11d48", bg: "bg-rose-100" };
     case "post_comment":
       return { name: "chatbubble-outline", color: "#d97706", bg: "bg-amber-100" };
+    case "meal_plan_today":
+      return { name: "restaurant-outline", color: "#194132", bg: "bg-emerald-100" };
+    case "meal_prep_reminder":
+      return { name: "time-outline", color: "#ea580c", bg: "bg-orange-100" };
     default:
       return { name: "notifications-outline", color: "#6b7280", bg: "bg-gray-100" };
   }
 }
+
+const mockNotifications: AppNotification[] = [
+  {
+    id: "mock-follow-request",
+    type: "follow_request",
+    title: "Follow request",
+    message: "Maria Santos wants to follow your kitchen updates.",
+    isRead: false,
+    createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+    data: { sender_id: "mock-user-maria" },
+  },
+  {
+    id: "mock-follow-accept",
+    type: "follow_accept",
+    title: "Follow request accepted",
+    message: "Juan Dela Cruz accepted your follow request.",
+    isRead: false,
+    createdAt: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
+    data: { sender_id: "mock-user-juan" },
+  },
+  {
+    id: "mock-post-like",
+    type: "post_like",
+    title: "New like",
+    message: "Ana liked your Chicken Adobo meal plan post.",
+    isRead: true,
+    createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+    data: { post_id: "mock-post-adobo" },
+  },
+  {
+    id: "mock-post-comment",
+    type: "post_comment",
+    title: "New comment",
+    message: "Miguel commented: “Looks good. Can I swap pork for chicken?”",
+    isRead: true,
+    createdAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+    data: { post_id: "mock-post-menudo" },
+  },
+  {
+    id: "mock-meal-plan-today",
+    type: "meal_plan_today",
+    title: "Meal planned today",
+    message: "You have Chicken Adobo scheduled for lunch today.",
+    isRead: false,
+    createdAt: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
+    data: { meal_plan_id: "mock-meal-plan", recipe_id: "mock-adobo" },
+  },
+  {
+    id: "mock-meal-prep-reminder",
+    type: "meal_prep_reminder",
+    title: "Start cooking soon",
+    message: "Pork Sinigang is planned for dinner. Estimated cooking time: 45 mins.",
+    isRead: false,
+    createdAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+    data: { meal_plan_id: "mock-meal-plan", recipe_id: "mock-sinigang" },
+  },
+];
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();
@@ -46,9 +107,10 @@ const NotificationsScreen = () => {
   const loadNotifications = async () => {
     try {
       const data = await feedApi.getNotifications();
-      setNotifications(data);
+      setNotifications(data.length > 0 ? data : mockNotifications);
     } catch (error) {
       console.error("Notifications load error:", error);
+      setNotifications(mockNotifications);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);

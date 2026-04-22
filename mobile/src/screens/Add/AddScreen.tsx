@@ -34,7 +34,7 @@ const AddScreen = () => {
     {
       icon: "cart-outline" as const,
       title: "Grocery List",
-      description: "Manage your shopping list",
+      description: "Manage your grocery list",
       color: "bg-blue-500",
       onPress: () => navigation.getParent()?.navigate("GroceryList" as never),
     },
