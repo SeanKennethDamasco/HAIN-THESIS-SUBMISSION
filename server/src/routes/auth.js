@@ -24,6 +24,10 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
 const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
 const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
+const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 5);
+
+const rateLimitStore = new Map();
+const cooldownStore = new Map();
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 
@@ -111,6 +115,171 @@ function splitFullName(fullName) {
   return { first_name, last_name };
 }
 
+function getClientIp(req) {
+  const forwardedFor = req.headers["x-forwarded-for"];
+  if (typeof forwardedFor === "string" && forwardedFor.length > 0) {
+    return forwardedFor.split(",")[0].trim();
+  }
+
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+function normalizeLimiterKeyPart(value) {
+  if (value == null) {
+    return "unknown";
+  }
+
+  return String(value).trim().toLowerCase() || "unknown";
+}
+
+function pruneStore(store) {
+  const now = Date.now();
+
+  for (const [key, entry] of store.entries()) {
+    const expiresAt = entry?.resetAt ?? entry?.expiresAt ?? 0;
+    if (expiresAt <= now) {
+      store.delete(key);
+    }
+  }
+}
+
+function createRateLimiter({
+  keyPrefix,
+  windowMs,
+  maxRequests,
+  message,
+  keyGenerator,
+}) {
+  return (req, res, next) => {
+    pruneStore(rateLimitStore);
+
+    const key = `${keyPrefix}:${keyGenerator(req)}`;
+    const now = Date.now();
+    const existing = rateLimitStore.get(key);
+
+    if (!existing || existing.resetAt <= now) {
+      rateLimitStore.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+
+    if (existing.count >= maxRequests) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.set("Retry-After", String(retryAfterSeconds));
+      return res.status(429).json({ error: message });
+    }
+
+    existing.count += 1;
+    rateLimitStore.set(key, existing);
+    return next();
+  };
+}
+
+function createCooldown({
+  keyPrefix,
+  cooldownMs,
+  message,
+  keyGenerator,
+}) {
+  return (req, res, next) => {
+    pruneStore(cooldownStore);
+
+    const key = `${keyPrefix}:${keyGenerator(req)}`;
+    const now = Date.now();
+    const existing = cooldownStore.get(key);
+
+    if (existing && existing.expiresAt > now) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((existing.expiresAt - now) / 1000));
+      res.set("Retry-After", String(retryAfterSeconds));
+      return res.status(429).json({ error: message });
+    }
+
+    cooldownStore.set(key, { expiresAt: now + cooldownMs });
+    return next();
+  };
+}
+
+function getNormalizedEmailFromRequest(req) {
+  return normalizeLimiterKeyPart(normalizeEmail(req.body?.email));
+}
+
+const signupRateLimitByIp = createRateLimiter({
+  keyPrefix: "signup-ip",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 5,
+  message: "Too many signup attempts. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(getClientIp(req)),
+});
+
+const loginRateLimitByIp = createRateLimiter({
+  keyPrefix: "login-ip",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  message: "Too many login attempts. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(getClientIp(req)),
+});
+
+const loginRateLimitByEmail = createRateLimiter({
+  keyPrefix: "login-email",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 8,
+  message: "Too many login attempts for this account. Please try again later.",
+  keyGenerator: getNormalizedEmailFromRequest,
+});
+
+const forgotPasswordRateLimitByIp = createRateLimiter({
+  keyPrefix: "forgot-ip",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 5,
+  message: "Too many password reset requests. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(getClientIp(req)),
+});
+
+const forgotPasswordCooldownByEmail = createCooldown({
+  keyPrefix: "forgot-email",
+  cooldownMs: 60 * 1000,
+  message: "Please wait before requesting another password reset code.",
+  keyGenerator: getNormalizedEmailFromRequest,
+});
+
+const resendVerificationRateLimitByUser = createRateLimiter({
+  keyPrefix: "resend-user",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 5,
+  message: "Too many verification code requests. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(req.user?.user_id),
+});
+
+const resendVerificationCooldownByUser = createCooldown({
+  keyPrefix: "resend-user",
+  cooldownMs: 60 * 1000,
+  message: "Please wait before requesting another verification code.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(req.user?.user_id),
+});
+
+const verifyEmailRateLimitByUser = createRateLimiter({
+  keyPrefix: "verify-user",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  message: "Too many verification attempts. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(req.user?.user_id),
+});
+
+const resetPasswordRateLimitByIp = createRateLimiter({
+  keyPrefix: "reset-ip",
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  message: "Too many password reset attempts. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(getClientIp(req)),
+});
+
+const refreshRateLimitByIp = createRateLimiter({
+  keyPrefix: "refresh-ip",
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 30,
+  message: "Too many session refresh attempts. Please try again later.",
+  keyGenerator: (req) => normalizeLimiterKeyPart(getClientIp(req)),
+});
+
 function signAccessToken(user) {
   return jwt.sign(
     { user_id: user.user_id, email: user.email, token_type: "access" },
@@ -134,6 +303,26 @@ async function issueRefreshToken(userId) {
     `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
      VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))`,
     [userId, hashRefreshToken(refreshToken), REFRESH_TOKEN_EXPIRES_IN_DAYS],
+  );
+
+  await query(
+    `DELETE FROM refresh_tokens
+     WHERE user_id = $1
+       AND id NOT IN (
+         SELECT id
+         FROM refresh_tokens
+         WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > NOW()
+         ORDER BY created_at DESC
+         LIMIT $2
+       )`,
+    [userId, MAX_ACTIVE_REFRESH_TOKENS_PER_USER],
+  );
+
+  await query(
+    `DELETE FROM refresh_tokens
+     WHERE user_id = $1
+       AND (revoked_at IS NOT NULL OR expires_at <= NOW())`,
+    [userId],
   );
 
   return refreshToken;
@@ -217,7 +406,7 @@ function handleKnownAuthError(res, err) {
 /**
  * POST /auth/signup
  */
-router.post("/signup", async (req, res) => {
+router.post("/signup", signupRateLimitByIp, async (req, res) => {
   try {
     const fullName = sanitizeMultiSpaceText(req.body.fullName);
     const email = normalizeEmail(req.body.email);
@@ -273,7 +462,7 @@ router.post("/signup", async (req, res) => {
 /**
  * POST /auth/login
  */
-router.post("/login", async (req, res) => {
+router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
     const password = String(req.body.password ?? "");
@@ -484,7 +673,7 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/verify-email", authMiddleware, async (req, res) => {
+router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (req, res) => {
   try {
     const code = sanitizeText(req.body.code);
 
@@ -564,7 +753,12 @@ router.post("/verify-email", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/resend-verification", authMiddleware, async (req, res) => {
+router.post(
+  "/resend-verification",
+  authMiddleware,
+  resendVerificationRateLimitByUser,
+  resendVerificationCooldownByUser,
+  async (req, res) => {
   try {
     const result = await query(
       `SELECT user_id, email, is_verified FROM users WHERE user_id = $1 LIMIT 1`,
@@ -587,7 +781,11 @@ router.post("/resend-verification", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/forgot-password", async (req, res) => {
+router.post(
+  "/forgot-password",
+  forgotPasswordRateLimitByIp,
+  forgotPasswordCooldownByEmail,
+  async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
 
@@ -616,7 +814,7 @@ router.post("/forgot-password", async (req, res) => {
   }
 });
 
-router.post("/refresh", async (req, res) => {
+router.post("/refresh", refreshRateLimitByIp, async (req, res) => {
   try {
     const refreshToken = sanitizeText(req.body.refreshToken);
 
@@ -645,8 +843,6 @@ router.post("/refresh", async (req, res) => {
       return res.status(401).json({ error: "Refresh token has expired." });
     }
 
-    const nextRefreshToken = generateRefreshToken();
-
     await query(
       `UPDATE refresh_tokens
        SET revoked_at = NOW(), last_used_at = NOW()
@@ -654,11 +850,7 @@ router.post("/refresh", async (req, res) => {
       [record.id],
     );
 
-    await query(
-      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-       VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))`,
-      [record.user_id, hashRefreshToken(nextRefreshToken), REFRESH_TOKEN_EXPIRES_IN_DAYS],
-    );
+    const nextRefreshToken = await issueRefreshToken(record.user_id);
 
     const accessToken = signAccessToken({
       user_id: record.user_id,
@@ -690,7 +882,7 @@ router.post("/logout", async (req, res) => {
   }
 });
 
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", resetPasswordRateLimitByIp, async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
     const code = sanitizeText(req.body.code);
