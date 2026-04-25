@@ -114,6 +114,17 @@ export const useAuthStore = create<AuthState>((set) => ({
   loadUser: async () => {
     set({ isLoading: true });
     try {
+      const restored = await authApi.restoreSession();
+      if (!restored) {
+        set({
+          user: null,
+          isAuthenticated: false,
+          profileCompleted: false,
+          isLoading: false,
+        });
+        return;
+      }
+
       const data = await authApi.me();
       set({
         user: data.user,

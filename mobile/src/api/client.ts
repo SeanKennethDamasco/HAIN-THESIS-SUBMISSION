@@ -1,7 +1,13 @@
 import axios from "axios";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  updateAccessToken,
+  updateRefreshToken,
+} from "./tokenStorage";
 
 const PRODUCTION_URL = "https://hain.onrender.com";
 
@@ -60,11 +66,56 @@ export const apiClient = axios.create({
   },
 });
 
+const refreshClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 60000,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = await getRefreshToken();
+
+      if (!refreshToken) {
+        return null;
+      }
+
+      try {
+        const response = await refreshClient.post<{
+          accessToken: string;
+          refreshToken: string;
+        }>("/auth/refresh", { refreshToken });
+
+        await updateAccessToken(response.data.accessToken);
+        await updateRefreshToken(response.data.refreshToken);
+        return response.data.accessToken;
+      } catch {
+        await clearSession();
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+
+  return refreshPromise;
+}
+
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   async (config) => {
-    const token = await AsyncStorage.getItem("authToken");
-    if (token) {
+    if (config.headers?.["x-skip-auth"] === "true") {
+      delete config.headers["x-skip-auth"];
+      return config;
+    }
+
+    const token = await getAccessToken();
+    if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -78,11 +129,28 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.status === 401) {
-      // Handle unauthorized - clear token and redirect to login
-      await AsyncStorage.removeItem("authToken");
-      // You can emit an event or use a store action here
+    const originalRequest = error.config;
+
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !String(originalRequest.url || "").includes("/auth/refresh")
+    ) {
+      originalRequest._retry = true;
+      const accessToken = await refreshAccessToken();
+
+      if (accessToken) {
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+        return apiClient(originalRequest);
+      }
     }
+
+    if (error.response?.status === 401) {
+      await clearSession();
+    }
+
     return Promise.reject(error);
   },
 );

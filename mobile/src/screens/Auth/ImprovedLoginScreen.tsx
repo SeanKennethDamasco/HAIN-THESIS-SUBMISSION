@@ -40,7 +40,7 @@ const ImprovedLoginScreen = () => {
     }
 
     try {
-      await login({ email: normalizedEmail, password });
+      await login({ email: normalizedEmail, password, rememberMe });
     } catch (error: any) {
       Alert.alert(
         "Login Failed",

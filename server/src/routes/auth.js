@@ -1,5 +1,6 @@
 import express from "express";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import pool, { query } from "../../db.js";
@@ -21,7 +22,8 @@ dotenv.config();
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
+const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
+const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 
@@ -59,6 +61,25 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
       CREATE INDEX IF NOT EXISTS idx_password_reset_codes_user_created
       ON password_reset_codes (user_id, created_at DESC)
     `);
+    await query(`
+      CREATE TABLE IF NOT EXISTS refresh_tokens (
+        id BIGSERIAL PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        revoked_at TIMESTAMPTZ,
+        last_used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await query(`
+      CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_created
+      ON refresh_tokens (user_id, created_at DESC)
+    `);
+    await query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_refresh_tokens_token_hash
+      ON refresh_tokens (token_hash)
+    `);
   } catch (err) {
     // Non-fatal — column may already exist or table not ready yet
   }
@@ -88,6 +109,40 @@ function splitFullName(fullName) {
   const first_name = parts[0];
   const last_name = parts.length > 1 ? parts.slice(1).join(" ") : null;
   return { first_name, last_name };
+}
+
+function signAccessToken(user) {
+  return jwt.sign(
+    { user_id: user.user_id, email: user.email, token_type: "access" },
+    JWT_SECRET,
+    { expiresIn: ACCESS_TOKEN_EXPIRES_IN },
+  );
+}
+
+function generateRefreshToken() {
+  return crypto.randomBytes(48).toString("hex");
+}
+
+function hashRefreshToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function issueRefreshToken(userId) {
+  const refreshToken = generateRefreshToken();
+
+  await query(
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+     VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))`,
+    [userId, hashRefreshToken(refreshToken), REFRESH_TOKEN_EXPIRES_IN_DAYS],
+  );
+
+  return refreshToken;
+}
+
+async function issueSessionTokens(user) {
+  const accessToken = signAccessToken(user);
+  const refreshToken = await issueRefreshToken(user.user_id);
+  return { accessToken, refreshToken };
 }
 
 async function issueVerificationCode(userId, email) {
@@ -199,9 +254,14 @@ router.post("/signup", async (req, res) => {
 
     const user = result.rows[0];
     await issueVerificationCode(user.user_id, user.email);
-    const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+    const { accessToken, refreshToken } = await issueSessionTokens(user);
 
-    return res.status(201).json({ token, user, message: "Verification code sent to your email." });
+    return res.status(201).json({
+      accessToken,
+      refreshToken,
+      user,
+      message: "Verification code sent to your email.",
+    });
   } catch (err) {
     console.error("Signup error:", err);
     const handled = handleKnownAuthError(res, err);
@@ -244,10 +304,10 @@ router.post("/login", async (req, res) => {
       // Ignore — login should not fail because of this
     }
 
-    const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     delete user.password_hash;
+    const { accessToken, refreshToken } = await issueSessionTokens(user);
 
-    return res.json({ token, user });
+    return res.json({ accessToken, refreshToken, user });
   } catch (err) {
     console.error("Login error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -556,6 +616,80 @@ router.post("/forgot-password", async (req, res) => {
   }
 });
 
+router.post("/refresh", async (req, res) => {
+  try {
+    const refreshToken = sanitizeText(req.body.refreshToken);
+
+    if (!refreshToken) {
+      return res.status(401).json({ error: "Refresh token is required." });
+    }
+
+    const result = await query(
+      `SELECT rt.id, rt.user_id, rt.expires_at, u.email
+       FROM refresh_tokens rt
+       JOIN users u ON u.user_id = rt.user_id
+       WHERE rt.token_hash = $1
+         AND rt.revoked_at IS NULL
+         AND u.deleted_at IS NULL
+       LIMIT 1`,
+      [hashRefreshToken(refreshToken)],
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(401).json({ error: "Invalid refresh token." });
+    }
+
+    const record = result.rows[0];
+    if (new Date(record.expires_at).getTime() < Date.now()) {
+      await query(`UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`, [record.id]);
+      return res.status(401).json({ error: "Refresh token has expired." });
+    }
+
+    const nextRefreshToken = generateRefreshToken();
+
+    await query(
+      `UPDATE refresh_tokens
+       SET revoked_at = NOW(), last_used_at = NOW()
+       WHERE id = $1`,
+      [record.id],
+    );
+
+    await query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))`,
+      [record.user_id, hashRefreshToken(nextRefreshToken), REFRESH_TOKEN_EXPIRES_IN_DAYS],
+    );
+
+    const accessToken = signAccessToken({
+      user_id: record.user_id,
+      email: record.email,
+    });
+
+    return res.json({ accessToken, refreshToken: nextRefreshToken });
+  } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.post("/logout", async (req, res) => {
+  try {
+    const refreshToken = sanitizeText(req.body.refreshToken);
+
+    if (refreshToken) {
+      await query(
+        `UPDATE refresh_tokens
+         SET revoked_at = NOW(), last_used_at = NOW()
+         WHERE token_hash = $1 AND revoked_at IS NULL`,
+        [hashRefreshToken(refreshToken)],
+      );
+    }
+
+    return res.json({ message: "Logged out." });
+  } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
 router.post("/reset-password", async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
@@ -623,6 +757,13 @@ router.post("/reset-password", async (req, res) => {
            updated_at = NOW()
        WHERE user_id = $2`,
       [newHash, userId],
+    );
+
+    await query(
+      `UPDATE refresh_tokens
+       SET revoked_at = NOW(), last_used_at = NOW()
+       WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId],
     );
 
     return res.json({ message: "Password reset successfully." });
