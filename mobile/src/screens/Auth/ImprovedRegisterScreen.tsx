@@ -156,7 +156,11 @@ const ImprovedRegisterScreen = () => {
   };
 
   const handleGoogleSignUp = () => {
-    Alert.alert("Coming Soon", "Google sign-up will be available soon!");
+    // Temporarily disabled while Google Cloud billing/setup is blocked.
+    Alert.alert(
+      "Google Sign-Up On Hold",
+      "Google sign-up is temporarily unavailable while the Google Cloud setup is on standby.",
+    );
   };
 
   const handleFacebookSignUp = () => {
@@ -377,7 +381,7 @@ const ImprovedRegisterScreen = () => {
             {/* Social Sign Up Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
               <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
+                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm opacity-60"
                 onPress={handleGoogleSignUp}
               >
                 <Ionicons name="logo-google" size={24} color="#DB4437" />

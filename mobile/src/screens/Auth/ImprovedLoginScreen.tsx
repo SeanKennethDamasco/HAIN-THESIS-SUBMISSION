@@ -50,7 +50,11 @@ const ImprovedLoginScreen = () => {
   };
 
   const handleGoogleSignIn = () => {
-    Alert.alert("Coming Soon", "Google sign-in will be available soon!");
+    // Temporarily disabled while Google Cloud billing/setup is blocked.
+    Alert.alert(
+      "Google Sign-In On Hold",
+      "Google sign-in is temporarily unavailable while the Google Cloud setup is on standby.",
+    );
   };
 
   const handleFacebookSignIn = () => {
@@ -198,7 +202,7 @@ const ImprovedLoginScreen = () => {
             {/* Social Login Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
               <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
+                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm opacity-60"
                 onPress={handleGoogleSignIn}
               >
                 <Ionicons name="logo-google" size={24} color="#DB4437" />
