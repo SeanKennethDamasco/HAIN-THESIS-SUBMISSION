@@ -167,10 +167,13 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       await ApiClient.delete("/auth/account", { data: { reason, feedback } });
-      set((state) => ({
-        user: state.user ? { ...state.user, deletion_requested_at: new Date().toISOString() } : null,
+      const data = await authApi.me();
+      set({
+        user: data.user,
+        isAuthenticated: true,
+        profileCompleted: data.user.profile_completed ?? false,
         isLoading: false,
-      }));
+      });
     } catch (error: any) {
       set({ error: getApiErrorMessage(error, "Failed to delete account"), isLoading: false });
       throw error;
@@ -180,11 +183,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   cancelDeletion: async () => {
     set({ isLoading: true, error: null });
     try {
-      await ApiClient.post("/auth/account/cancel-deletion");
-      set((state) => ({
-        user: state.user ? { ...state.user, deletion_requested_at: null } : null,
+      await ApiClient.post("/auth/cancel-deletion");
+      const data = await authApi.me();
+      set({
+        user: data.user,
+        isAuthenticated: true,
+        profileCompleted: data.user.profile_completed ?? false,
         isLoading: false,
-      }));
+      });
     } catch (error: any) {
       set({ error: getApiErrorMessage(error, "Failed to cancel deletion"), isLoading: false });
       throw error;

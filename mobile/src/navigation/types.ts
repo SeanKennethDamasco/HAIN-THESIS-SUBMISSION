@@ -54,6 +54,7 @@ export type ProfileStackParamList = {
   Profile: undefined;
   Settings: undefined;
   Update: undefined;
+  Interests: undefined;
   FoodPreference: undefined;
   AccountProfile: undefined;
   ChangePassword: undefined;

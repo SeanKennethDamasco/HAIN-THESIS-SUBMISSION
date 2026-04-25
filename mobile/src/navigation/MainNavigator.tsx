@@ -28,6 +28,7 @@ import UserProfileScreen from "../screens/Profile/UserProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
 import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
+import InterestsScreen from "../screens/Profile/InterestsScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
 import AccountProfileSettings from "../screens/Profile/AccountProfileSettings";
 import ChangePasswordScreen from "../screens/Profile/ChangePasswordScreen";
@@ -97,6 +98,11 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="Update"
         component={UpdateProfile}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="Interests"
+        component={InterestsScreen}
         options={{ headerShown: false }}
       />
 
