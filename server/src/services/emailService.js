@@ -31,14 +31,12 @@ function getSmtpConfig() {
   };
 }
 
-export async function sendVerificationEmail(email, code) {
+async function sendMail({ to, subject, text, html, fallbackLog }) {
   const smtp = getSmtpConfig();
   const nodemailer = await loadNodemailer();
 
   if (!smtp || !nodemailer) {
-    console.warn(
-      `[email-verification] SMTP not configured or nodemailer unavailable. Verification code for ${email}: ${code}`,
-    );
+    console.warn(fallbackLog);
     return { delivered: false };
   }
 
@@ -51,6 +49,17 @@ export async function sendVerificationEmail(email, code) {
 
   await transporter.sendMail({
     from: smtp.from,
+    to,
+    subject,
+    text,
+    html,
+  });
+
+  return { delivered: true };
+}
+
+export async function sendVerificationEmail(email, code) {
+  return sendMail({
     to: email,
     subject: "Verify your HAIN account",
     text: `Your HAIN verification code is ${code}. This code expires in 15 minutes.`,
@@ -64,7 +73,25 @@ export async function sendVerificationEmail(email, code) {
         <p style="margin: 16px 0 0;">This code expires in 15 minutes.</p>
       </div>
     `,
+    fallbackLog: `[email-verification] SMTP not configured or nodemailer unavailable. Verification code for ${email}: ${code}`,
   });
+}
 
-  return { delivered: true };
+export async function sendPasswordResetEmail(email, code) {
+  return sendMail({
+    to: email,
+    subject: "Reset your HAIN password",
+    text: `Your HAIN password reset code is ${code}. This code expires in 15 minutes.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; color: #111827; line-height: 1.6;">
+        <h2 style="margin-bottom: 12px;">Reset your HAIN password</h2>
+        <p style="margin: 0 0 12px;">Use this code to reset your password:</p>
+        <div style="display: inline-block; padding: 12px 18px; font-size: 24px; font-weight: 700; letter-spacing: 4px; background: #f3f4f6; border-radius: 12px;">
+          ${code}
+        </div>
+        <p style="margin: 16px 0 0;">This code expires in 15 minutes.</p>
+      </div>
+    `,
+    fallbackLog: `[password-reset] SMTP not configured or nodemailer unavailable. Reset code for ${email}: ${code}`,
+  });
 }

@@ -166,7 +166,7 @@ const ImprovedLoginScreen = () => {
                 <Text className="text-sm text-gray-500">Remember me?</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity>
+              <TouchableOpacity onPress={() => navigation.navigate("ForgotPassword" as never)}>
                 <Text className="text-sm text-secondary-500 font-medium">
                   Forgot password?
                 </Text>

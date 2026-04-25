@@ -15,7 +15,7 @@ import {
   sanitizeText,
 } from "../utils/validation.js";
 import { generateVerificationCode, hashVerificationCode } from "../utils/emailVerification.js";
-import { sendVerificationEmail } from "../services/emailService.js";
+import { sendPasswordResetEmail, sendVerificationEmail } from "../services/emailService.js";
 
 dotenv.config();
 
@@ -44,6 +44,20 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
     await query(`
       CREATE INDEX IF NOT EXISTS idx_email_verification_codes_user_created
       ON email_verification_codes (user_id, created_at DESC)
+    `);
+    await query(`
+      CREATE TABLE IF NOT EXISTS password_reset_codes (
+        id BIGSERIAL PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        consumed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await query(`
+      CREATE INDEX IF NOT EXISTS idx_password_reset_codes_user_created
+      ON password_reset_codes (user_id, created_at DESC)
     `);
   } catch (err) {
     // Non-fatal — column may already exist or table not ready yet
@@ -94,6 +108,26 @@ async function issueVerificationCode(userId, email) {
   );
 
   await sendVerificationEmail(email, code);
+}
+
+async function issuePasswordResetCode(userId, email) {
+  const code = generateVerificationCode();
+  const codeHash = hashVerificationCode(code);
+
+  await query(
+    `UPDATE password_reset_codes
+     SET consumed_at = NOW()
+     WHERE user_id = $1 AND consumed_at IS NULL`,
+    [userId],
+  );
+
+  await query(
+    `INSERT INTO password_reset_codes (user_id, code_hash, expires_at)
+     VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
+    [userId, codeHash],
+  );
+
+  await sendPasswordResetEmail(email, code);
 }
 
 function handleKnownAuthError(res, err) {
@@ -489,6 +523,112 @@ router.post("/resend-verification", authMiddleware, async (req, res) => {
     await issueVerificationCode(user.user_id, user.email);
     return res.json({ message: "Verification code sent to your email." });
   } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body.email);
+
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+
+    const result = await query(
+      `SELECT user_id, email
+       FROM users
+       WHERE email = $1 AND deleted_at IS NULL
+       LIMIT 1`,
+      [email],
+    );
+
+    if (result.rowCount > 0) {
+      const user = result.rows[0];
+      await issuePasswordResetCode(user.user_id, user.email);
+    }
+
+    return res.json({
+      message: "If an account exists for that email, a password reset code has been sent.",
+    });
+  } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.post("/reset-password", async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body.email);
+    const code = sanitizeText(req.body.code);
+    const newPassword = String(req.body.newPassword ?? "");
+
+    if (!email || !isValidEmail(email)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "Enter the 6-digit reset code." });
+    }
+    if (!isValidPassword(newPassword)) {
+      return res.status(400).json({ error: getPasswordValidationErrors(newPassword)[0] });
+    }
+
+    const userResult = await query(
+      `SELECT user_id
+       FROM users
+       WHERE email = $1 AND deleted_at IS NULL
+       LIMIT 1`,
+      [email],
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(400).json({ error: "Invalid email or reset code." });
+    }
+
+    const userId = userResult.rows[0].user_id;
+    const resetResult = await query(
+      `SELECT id, code_hash, expires_at
+       FROM password_reset_codes
+       WHERE user_id = $1 AND consumed_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [userId],
+    );
+
+    if (resetResult.rowCount === 0) {
+      return res.status(400).json({ error: "No reset request found. Request a new code." });
+    }
+
+    const record = resetResult.rows[0];
+    if (new Date(record.expires_at).getTime() < Date.now()) {
+      return res.status(400).json({ error: "Reset code has expired. Request a new code." });
+    }
+    if (record.code_hash !== hashVerificationCode(code)) {
+      return res.status(400).json({ error: "Invalid email or reset code." });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const newHash = await bcrypt.hash(newPassword, salt);
+
+    await query(
+      `UPDATE password_reset_codes
+       SET consumed_at = NOW()
+       WHERE id = $1`,
+      [record.id],
+    );
+
+    await query(
+      `UPDATE users
+       SET password_hash = $1,
+           password_changed_at = NOW(),
+           updated_at = NOW()
+       WHERE user_id = $2`,
+      [newHash, userId],
+    );
+
+    return res.json({ message: "Password reset successfully." });
+  } catch (err) {
+    const handled = handleKnownAuthError(res, err);
+    if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
   }
 });
