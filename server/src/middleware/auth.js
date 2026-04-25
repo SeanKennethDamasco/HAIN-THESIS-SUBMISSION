@@ -19,6 +19,10 @@ export function authMiddleware(req, res, next) {
       return res.status(401).json({ error: "Invalid token." });
     }
 
+    if (payload?.token_type && payload.token_type !== "access") {
+      return res.status(401).json({ error: "Invalid token." });
+    }
+
     req.user = payload; // { user_id, email }
     trackDailyActiveUser(payload.user_id); // fire-and-forget DAU tracking
     next();

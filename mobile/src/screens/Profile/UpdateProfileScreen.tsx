@@ -17,6 +17,12 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useAuthStore } from "../../store/authStore";
 import { uploadApi } from "../../api/uploadApi";
+import {
+  containsEmoji,
+  isSafeStrictText,
+  sanitizeMultiSpaceText,
+  sanitizeText,
+} from "../../utils/validation";
 
 const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
 
@@ -91,25 +97,29 @@ export default function UpdateProfileScreen() {
   };
 
   const handleSave = async () => {
-    if (!displayName.trim()) {
+    const sanitizedDisplayName = sanitizeMultiSpaceText(displayName);
+    const sanitizedBio = sanitizeText(bio);
+    const sanitizedAddress = sanitizeMultiSpaceText(address);
+
+    if (!sanitizedDisplayName) {
       Alert.alert("Validation", "Display name is required.");
       return;
     }
-    if (/\d/.test(displayName)) {
-      Alert.alert("Invalid Name", "Numbers are not accepted in the display name. Please use letters only.");
+    if (containsEmoji(sanitizedDisplayName)) {
+      Alert.alert("Invalid Name", "Emojis are not accepted in the display name.");
       return;
     }
-    if (/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/u.test(displayName)) {
-      Alert.alert("Invalid Name", "Emojis are not accepted in the display name. Please use letters only.");
+    if (!isSafeStrictText(sanitizedDisplayName)) {
+      Alert.alert("Invalid Name", "Display name contains unsupported characters.");
       return;
     }
 
     try {
       await updateProfile({
-        displayName: displayName.trim(),
-        bio: bio.trim() || undefined,
+        displayName: sanitizedDisplayName,
+        bio: sanitizedBio || undefined,
         gender: gender || undefined,
-        address: address.trim() || undefined,
+        address: sanitizedAddress || undefined,
         profileImageUrl: uploadedImageUrl ?? undefined,
       });
       Alert.alert("Success", "Profile updated successfully.");

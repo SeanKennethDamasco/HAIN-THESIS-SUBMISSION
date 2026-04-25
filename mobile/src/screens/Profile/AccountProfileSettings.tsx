@@ -45,6 +45,11 @@ const AccountProfileSettings = () => {
 
   const preferences = [
     {
+      icon: "sparkles-outline" as const,
+      title: "Interests",
+      onPress: () => navigation.navigate("Interests" as never),
+    },
+    {
       icon: "nutrition-outline" as const,
       title: "Food Preferences",
       onPress: () => navigation.navigate("FoodPreference" as never),

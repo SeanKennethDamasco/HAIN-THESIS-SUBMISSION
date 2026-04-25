@@ -12,6 +12,37 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
+import {
+  PASSWORD_POLICY,
+  getPasswordValidationErrors,
+  isValidEmail,
+  isValidPassword,
+  normalizeEmail,
+} from "../../utils/validation";
+
+interface PasswordRule {
+  label: string;
+  test: (password: string) => boolean;
+  hint?: (password: string) => boolean;
+}
+
+const PASSWORD_RULES: PasswordRule[] = [
+  {
+    label: `${PASSWORD_POLICY.minLength}-${PASSWORD_POLICY.maxLength} characters`,
+    test: (pw) => pw.length >= PASSWORD_POLICY.minLength && pw.length <= PASSWORD_POLICY.maxLength,
+    hint: (pw) => pw.length > 0,
+  },
+  {
+    label: "1 uppercase, 1 lowercase, 1 number",
+    test: (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /\d/.test(pw),
+    hint: (pw) => /[A-Z]/.test(pw) || /[a-z]/.test(pw) || /\d/.test(pw),
+  },
+  {
+    label: "1 special character, no spaces",
+    test: (pw) => /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) && !/\s/.test(pw),
+    hint: (pw) => /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) || /\s/.test(pw),
+  },
+];
 
 const ImprovedRegisterScreen = () => {
   const navigation = useNavigation();
@@ -23,9 +54,68 @@ const ImprovedRegisterScreen = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const passwordTouched = password.length > 0;
+  const confirmTouched = confirmPassword.length > 0;
+  const passwordsMatch = password === confirmPassword && confirmTouched;
+  const passwordRulesPassed = PASSWORD_RULES.every((rule) => rule.test(password));
+  const passwordStrengthColor = !passwordTouched
+    ? "border-gray-200"
+    : isValidPassword(password)
+      ? "border-green-500"
+      : password.length >= 6
+        ? "border-amber-400"
+        : "border-red-400";
+  const confirmPasswordColor = !confirmTouched
+    ? "border-gray-200"
+    : passwordsMatch
+      ? "border-green-500"
+      : "border-red-400";
+  const canSubmit =
+    !isLoading &&
+    agreedToTerms &&
+    !!email.trim() &&
+    !!password &&
+    !!confirmPassword &&
+    passwordRulesPassed &&
+    isValidPassword(password) &&
+    passwordsMatch;
+
+  const getRuleState = (rule: PasswordRule) => {
+    if (!passwordTouched) {
+      return {
+        icon: <View className="w-[18px] h-[18px] rounded-full border-2 border-gray-300" />,
+        textClassName: "text-gray-400",
+        bgClassName: "bg-gray-50 border-gray-200",
+      };
+    }
+
+    if (rule.test(password)) {
+      return {
+        icon: <Ionicons name="checkmark-circle" size={18} color="#15803d" />,
+        textClassName: "text-green-700 font-medium",
+        bgClassName: "bg-green-50 border-green-200",
+      };
+    }
+
+    if (rule.hint?.(password)) {
+      return {
+        icon: <Ionicons name="alert-circle" size={18} color="#d97706" />,
+        textClassName: "text-amber-700 font-medium",
+        bgClassName: "bg-amber-50 border-amber-200",
+      };
+    }
+
+    return {
+      icon: <Ionicons name="close-circle" size={18} color="#dc2626" />,
+      textClassName: "text-red-600 font-medium",
+      bgClassName: "bg-red-50 border-red-200",
+    };
+  };
 
   const handleRegister = async () => {
-    if (!email || !password || !confirmPassword) {
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !password || !confirmPassword) {
       Alert.alert("Error", "Please fill in all fields");
       return;
     }
@@ -40,13 +130,23 @@ const ImprovedRegisterScreen = () => {
       return;
     }
 
-    if (password.length < 8) {
-      Alert.alert("Error", "Password must be at least 8 characters");
+    if (!isValidEmail(normalizedEmail)) {
+      Alert.alert("Error", "Enter a valid email address");
+      return;
+    }
+
+    if (!isValidPassword(password)) {
+      Alert.alert("Error", getPasswordValidationErrors(password)[0] || "Password does not meet the required rules");
       return;
     }
 
     try {
-      await register({ fullName: email.split("@")[0], name: email.split("@")[0], email, password });
+      await register({
+        fullName: normalizedEmail.split("@")[0],
+        name: normalizedEmail.split("@")[0],
+        email: normalizedEmail,
+        password,
+      });
     } catch (error: any) {
       Alert.alert(
         "Registration Failed",
@@ -56,7 +156,11 @@ const ImprovedRegisterScreen = () => {
   };
 
   const handleGoogleSignUp = () => {
-    Alert.alert("Coming Soon", "Google sign-up will be available soon!");
+    // Temporarily disabled while Google Cloud billing/setup is blocked.
+    Alert.alert(
+      "Google Sign-Up On Hold",
+      "Google sign-up is temporarily unavailable while the Google Cloud setup is on standby.",
+    );
   };
 
   const handleFacebookSignUp = () => {
@@ -122,7 +226,7 @@ const ImprovedRegisterScreen = () => {
               <Text className="text-sm font-semibold text-gray-800 mb-2">
                 Password
               </Text>
-              <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+              <View className={`flex-row items-center bg-gray-50 rounded-xl border px-4 ${passwordStrengthColor}`}>
                 <Ionicons
                   name="lock-closed-outline"
                   size={20}
@@ -149,6 +253,29 @@ const ImprovedRegisterScreen = () => {
                   />
                 </TouchableOpacity>
               </View>
+              <View className="mt-3 rounded-2xl border border-gray-200 bg-gray-50 px-3 py-3">
+                <Text className="text-xs font-semibold text-gray-500 mb-2">
+                  Password Requirements
+                </Text>
+                <View className="gap-2">
+                  {PASSWORD_RULES.map((rule) => {
+                    const state = getRuleState(rule);
+                    return (
+                      <View
+                        key={rule.label}
+                        className="flex-row items-center gap-2"
+                      >
+                        {state.icon}
+                        <Text
+                          className={`text-xs flex-1 ${state.textClassName}`}
+                        >
+                          {rule.label}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
             </View>
 
             {/* Confirm Password Input */}
@@ -156,7 +283,9 @@ const ImprovedRegisterScreen = () => {
               <Text className="text-sm font-semibold text-gray-800 mb-2">
                 Confirm Password
               </Text>
-              <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+              <View
+                className={`flex-row items-center bg-gray-50 rounded-xl border px-4 ${confirmPasswordColor}`}
+              >
                 <Ionicons
                   name="lock-closed-outline"
                   size={20}
@@ -185,6 +314,16 @@ const ImprovedRegisterScreen = () => {
                   />
                 </TouchableOpacity>
               </View>
+              {confirmTouched && !passwordsMatch && (
+                <Text className="text-xs text-red-500 mt-2">
+                  Passwords do not match.
+                </Text>
+              )}
+              {passwordsMatch && (
+                <Text className="text-xs text-green-600 mt-2">
+                  Passwords match.
+                </Text>
+              )}
             </View>
 
             {/* Terms & Conditions Checkbox */}
@@ -220,10 +359,10 @@ const ImprovedRegisterScreen = () => {
             {/* Sign Up Button */}
             <TouchableOpacity
               className={`bg-amber-500 rounded-xl py-4 items-center mt-2 mb-6 ${
-                isLoading ? "opacity-60" : ""
+                !canSubmit ? "opacity-60" : ""
               }`}
               onPress={handleRegister}
-              disabled={isLoading}
+              disabled={!canSubmit}
             >
               <Text className="text-white text-base font-semibold">
                 {isLoading ? "Creating account..." : "Sign Up"}
@@ -242,7 +381,7 @@ const ImprovedRegisterScreen = () => {
             {/* Social Sign Up Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
               <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
+                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm opacity-60"
                 onPress={handleGoogleSignUp}
               >
                 <Ionicons name="logo-google" size={24} color="#DB4437" />
