@@ -32,12 +32,15 @@ export interface User {
   subscription_tier: string;
   profile_completed: boolean;
   created_at: string;
+  is_verified?: boolean;
+  email_verified_at?: string | null;
   deletion_requested_at?: string | null;
 }
 
 export interface AuthResponse {
   user: User;
   token: string;
+  message?: string;
 }
 
 export interface CompleteProfileData {
@@ -123,6 +126,19 @@ export const authApi = {
     // Re-fetch fresh user data after update
     const me = await ApiClient.get<{ user: User }>("/auth/me");
     return me.data;
+  },
+
+  verifyEmail: async (code: string): Promise<{ message: string; user: User }> => {
+    const response = await ApiClient.post<{ message: string; user: User }>(
+      "/auth/verify-email",
+      { code },
+    );
+    return response.data;
+  },
+
+  resendVerification: async (): Promise<{ message: string }> => {
+    const response = await ApiClient.post<{ message: string }>("/auth/resend-verification");
+    return response.data;
   },
 
   /**

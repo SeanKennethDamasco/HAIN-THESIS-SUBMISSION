@@ -13,7 +13,6 @@ import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import {
-  isApprovedEmailProvider,
   isValidEmail,
   normalizeEmail,
 } from "../../utils/validation";
@@ -37,11 +36,6 @@ const ImprovedLoginScreen = () => {
 
     if (!isValidEmail(normalizedEmail)) {
       Alert.alert("Error", "Enter a valid email address");
-      return;
-    }
-
-    if (!isApprovedEmailProvider(normalizedEmail)) {
-      Alert.alert("Error", "Use an email address from an approved provider");
       return;
     }
 

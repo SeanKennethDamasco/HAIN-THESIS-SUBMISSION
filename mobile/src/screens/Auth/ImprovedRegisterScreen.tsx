@@ -15,7 +15,6 @@ import { useAuthStore } from "../../store/authStore";
 import {
   PASSWORD_POLICY,
   getPasswordValidationErrors,
-  isApprovedEmailProvider,
   isValidEmail,
   isValidPassword,
   normalizeEmail,
@@ -133,11 +132,6 @@ const ImprovedRegisterScreen = () => {
 
     if (!isValidEmail(normalizedEmail)) {
       Alert.alert("Error", "Enter a valid email address");
-      return;
-    }
-
-    if (!isApprovedEmailProvider(normalizedEmail)) {
-      Alert.alert("Error", "Use an email address from an approved provider");
       return;
     }
 

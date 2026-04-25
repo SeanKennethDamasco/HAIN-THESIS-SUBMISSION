@@ -38,6 +38,8 @@ interface AuthState {
   loadUser: () => Promise<void>;
   completeProfile: (data: CompleteProfileData) => Promise<void>;
   updateProfile: (data: CompleteProfileData) => Promise<void>;
+  verifyEmail: (code: string) => Promise<string>;
+  resendVerification: () => Promise<string>;
   deleteAccount: (reason?: string, feedback?: string) => Promise<void>;
   cancelDeletion: () => Promise<void>;
   clearError: () => void;
@@ -176,6 +178,41 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({ error: getApiErrorMessage(error, "Failed to delete account"), isLoading: false });
+      throw error;
+    }
+  },
+
+  verifyEmail: async (code) => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await authApi.verifyEmail(code);
+      set({
+        user: response.user,
+        isAuthenticated: true,
+        profileCompleted: response.user.profile_completed ?? false,
+        isLoading: false,
+      });
+      return response.message;
+    } catch (error: any) {
+      set({
+        error: getApiErrorMessage(error, "Failed to verify email"),
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  resendVerification: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await authApi.resendVerification();
+      set({ isLoading: false });
+      return response.message;
+    } catch (error: any) {
+      set({
+        error: getApiErrorMessage(error, "Failed to resend verification"),
+        isLoading: false,
+      });
       throw error;
     }
   },

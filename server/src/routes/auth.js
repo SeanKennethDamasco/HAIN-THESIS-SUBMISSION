@@ -6,7 +6,6 @@ import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
   getPasswordValidationErrors,
-  isApprovedEmailProvider,
   isValidDisplayName,
   isValidEmail,
   isValidPassword,
@@ -15,6 +14,8 @@ import {
   sanitizeProfilePayload,
   sanitizeText,
 } from "../utils/validation.js";
+import { generateVerificationCode, hashVerificationCode } from "../utils/emailVerification.js";
+import { sendVerificationEmail } from "../services/emailService.js";
 
 dotenv.config();
 
@@ -28,6 +29,22 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 (async () => {
   try {
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
+    await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`);
+    await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`);
+    await query(`
+      CREATE TABLE IF NOT EXISTS email_verification_codes (
+        id BIGSERIAL PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        consumed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await query(`
+      CREATE INDEX IF NOT EXISTS idx_email_verification_codes_user_created
+      ON email_verification_codes (user_id, created_at DESC)
+    `);
   } catch (err) {
     // Non-fatal — column may already exist or table not ready yet
   }
@@ -59,6 +76,53 @@ function splitFullName(fullName) {
   return { first_name, last_name };
 }
 
+async function issueVerificationCode(userId, email) {
+  const code = generateVerificationCode();
+  const codeHash = hashVerificationCode(code);
+
+  await query(
+    `UPDATE email_verification_codes
+     SET consumed_at = NOW()
+     WHERE user_id = $1 AND consumed_at IS NULL`,
+    [userId],
+  );
+
+  await query(
+    `INSERT INTO email_verification_codes (user_id, code_hash, expires_at)
+     VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
+    [userId, codeHash],
+  );
+
+  await sendVerificationEmail(email, code);
+}
+
+function handleKnownAuthError(res, err) {
+  const constraint = err?.constraint;
+  const code = err?.code;
+
+  if (constraint === "chk_users_email") {
+    return res.status(400).json({ error: "Enter a valid email address without unsupported characters." });
+  }
+
+  if (constraint === "chk_users_age") {
+    return res.status(400).json({ error: "You must be at least 18 years old to create an account." });
+  }
+
+  if (constraint === "users_email_key") {
+    return res.status(409).json({ error: "Email is already registered." });
+  }
+
+  if (constraint === "users_username_key") {
+    return res.status(409).json({ error: "Generated username already exists. Please try again." });
+  }
+
+  if (code === "22007") {
+    return res.status(400).json({ error: "Enter a valid date of birth." });
+  }
+
+  return null;
+}
+
 // ─── AUTH ROUTES ─────────────────────────────────────────────────────────────
 
 /**
@@ -69,16 +133,14 @@ router.post("/signup", async (req, res) => {
     const fullName = sanitizeMultiSpaceText(req.body.fullName);
     const email = normalizeEmail(req.body.email);
     const password = String(req.body.password ?? "");
-    const dateOfBirth = sanitizeText(req.body.dateOfBirth);
+    const rawDateOfBirth = sanitizeText(req.body.dateOfBirth);
+    const dateOfBirth = rawDateOfBirth || null;
 
     if (!fullName || !email || !password) {
       return res.status(400).json({ error: "fullName, email, and password are required." });
     }
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: "Enter a valid email address." });
-    }
-    if (!isApprovedEmailProvider(email)) {
-      return res.status(400).json({ error: "Use an email address from an approved provider." });
     }
     if (!isValidPassword(password)) {
       return res.status(400).json({ error: getPasswordValidationErrors(password)[0] });
@@ -97,16 +159,19 @@ router.post("/signup", async (req, res) => {
     const result = await query(
       `INSERT INTO users (email, password_hash, username, first_name, last_name, date_of_birth, subscription_tier)
        VALUES ($1, $2, $3, $4, $5, $6, 'free')
-       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at;`,
+       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at, is_verified, email_verified_at;`,
       [email, passwordHash, username, first_name, last_name, dateOfBirth]
     );
 
     const user = result.rows[0];
+    await issueVerificationCode(user.user_id, user.email);
     const token = jwt.sign({ user_id: user.user_id, email: user.email }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 
-    return res.status(201).json({ token, user });
+    return res.status(201).json({ token, user, message: "Verification code sent to your email." });
   } catch (err) {
     console.error("Signup error:", err);
+    const handled = handleKnownAuthError(res, err);
+    if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -124,12 +189,8 @@ router.post("/login", async (req, res) => {
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: "Enter a valid email address." });
     }
-    if (!isApprovedEmailProvider(email)) {
-      return res.status(400).json({ error: "Use an email address from an approved provider." });
-    }
-
     const result = await query(
-      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at 
+      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -201,6 +262,8 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
     return res.json({ message: "Profile completed.", profile_completed: true });
   } catch (err) {
     console.error("Complete Profile error:", err);
+    const handled = handleKnownAuthError(res, err);
+    if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -233,6 +296,8 @@ router.patch("/change-password", authMiddleware, async (req, res) => {
 
     return res.json({ message: "Password updated." });
   } catch (err) {
+    const handled = handleKnownAuthError(res, err);
+    if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -245,7 +310,7 @@ router.get("/me", authMiddleware, async (req, res) => {
     const result = await query(
       `SELECT user_id, email, username, first_name, last_name, display_name, 
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at
+              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
@@ -322,6 +387,109 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
     return res.status(500).json({ error: "Internal server error." });
   } finally {
     client.release();
+  }
+});
+
+router.post("/verify-email", authMiddleware, async (req, res) => {
+  try {
+    const code = sanitizeText(req.body.code);
+
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "Enter the 6-digit verification code." });
+    }
+
+    const userResult = await query(
+      `SELECT is_verified FROM users WHERE user_id = $1 LIMIT 1`,
+      [req.user.user_id],
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    if (userResult.rows[0].is_verified) {
+      const me = await query(
+        `SELECT user_id, email, username, first_name, last_name, display_name,
+                preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
+                bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+         FROM users WHERE user_id = $1`,
+        [req.user.user_id],
+      );
+      return res.json({ message: "Email already verified.", user: me.rows[0] });
+    }
+
+    const verification = await query(
+      `SELECT id, code_hash, expires_at
+       FROM email_verification_codes
+       WHERE user_id = $1 AND consumed_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [req.user.user_id],
+    );
+
+    if (verification.rowCount === 0) {
+      return res.status(400).json({ error: "No verification code found. Request a new code." });
+    }
+
+    const record = verification.rows[0];
+    if (new Date(record.expires_at).getTime() < Date.now()) {
+      return res.status(400).json({ error: "Verification code has expired. Request a new code." });
+    }
+
+    if (record.code_hash !== hashVerificationCode(code)) {
+      return res.status(400).json({ error: "Incorrect verification code." });
+    }
+
+    await query(
+      `UPDATE email_verification_codes
+       SET consumed_at = NOW()
+       WHERE id = $1`,
+      [record.id],
+    );
+
+    await query(
+      `UPDATE users
+       SET is_verified = TRUE,
+           email_verified_at = NOW(),
+           updated_at = NOW()
+       WHERE user_id = $1`,
+      [req.user.user_id],
+    );
+
+    const me = await query(
+      `SELECT user_id, email, username, first_name, last_name, display_name,
+              preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
+              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+       FROM users WHERE user_id = $1`,
+      [req.user.user_id],
+    );
+
+    return res.json({ message: "Email verified successfully.", user: me.rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.post("/resend-verification", authMiddleware, async (req, res) => {
+  try {
+    const result = await query(
+      `SELECT user_id, email, is_verified FROM users WHERE user_id = $1 LIMIT 1`,
+      [req.user.user_id],
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const user = result.rows[0];
+    if (user.is_verified) {
+      return res.status(400).json({ error: "Email is already verified." });
+    }
+
+    await issueVerificationCode(user.user_id, user.email);
+    return res.json({ message: "Verification code sent to your email." });
+  } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
   }
 });
 

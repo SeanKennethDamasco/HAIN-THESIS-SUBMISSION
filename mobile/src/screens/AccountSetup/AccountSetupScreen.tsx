@@ -194,7 +194,7 @@ const AccountSetupScreen = () => {
       } catch (error: any) {
         Alert.alert(
           "Error",
-          error.message || "Failed to complete profile. Please try again.",
+          error.response?.data?.error || error.message || "Failed to complete profile. Please try again.",
         );
       }
     }

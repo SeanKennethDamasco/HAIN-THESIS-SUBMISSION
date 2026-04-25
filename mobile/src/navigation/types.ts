@@ -6,6 +6,10 @@ export type AuthStackParamList = {
   Register: undefined;
 };
 
+export type VerificationStackParamList = {
+  VerifyEmail: undefined;
+};
+
 // Account Setup Stack Params
 export type AccountSetupStackParamList = {
   SetupProfile: undefined;
@@ -88,6 +92,7 @@ export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
   AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
   Main: NavigatorScreenParams<MainTabParamList>;
+  VerifyEmail: undefined;
   PantryItem: { itemId?: string };
   GroceryList: undefined;
   GroceryItem: { itemId?: string };
