@@ -12,6 +12,11 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
+import {
+  isApprovedEmailProvider,
+  isValidEmail,
+  normalizeEmail,
+} from "../../utils/validation";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -23,13 +28,25 @@ const ImprovedLoginScreen = () => {
   const [rememberMe, setRememberMe] = useState(false);
 
   const handleLogin = async () => {
-    if (!email || !password) {
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !password) {
       Alert.alert("Error", "Please fill in all fields");
       return;
     }
 
+    if (!isValidEmail(normalizedEmail)) {
+      Alert.alert("Error", "Enter a valid email address");
+      return;
+    }
+
+    if (!isApprovedEmailProvider(normalizedEmail)) {
+      Alert.alert("Error", "Use an email address from an approved provider");
+      return;
+    }
+
     try {
-      await login({ email, password });
+      await login({ email: normalizedEmail, password });
     } catch (error: any) {
       Alert.alert(
         "Login Failed",

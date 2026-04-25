@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { authApi } from "../../api/authApi";
+import { isValidPassword } from "../../utils/validation";
 
 interface Rule {
   label: string;
@@ -22,22 +23,16 @@ interface Rule {
 
 const RULES: Rule[] = [
   {
-    label: "8 characters (20 max)",
-    test: (pw) => pw.length >= 8 && pw.length <= 20,
+    label: "8-64 characters",
+    test: (pw) => pw.length >= 8 && pw.length <= 64,
   },
   {
-    label: "1 letter, 1 number, 1 special character (# ? ! @ _)",
-    test: (pw) => /[a-zA-Z]/.test(pw) && /[0-9]/.test(pw) && /[#?!@$%^&*_]/.test(pw),
+    label: "1 uppercase, 1 lowercase, 1 number",
+    test: (pw) => /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /[0-9]/.test(pw),
   },
   {
-    label: "Strong password",
-    test: (pw) =>
-      pw.length >= 8 &&
-      pw.length <= 20 &&
-      /[a-zA-Z]/.test(pw) &&
-      /[0-9]/.test(pw) &&
-      /[#?!@$%^&*_]/.test(pw) &&
-      /[A-Z]/.test(pw),
+    label: "1 special character, no spaces",
+    test: (pw) => /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) && !/\s/.test(pw),
   },
 ];
 
@@ -52,7 +47,7 @@ export default function ChangePasswordScreen() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  const allRulesPassed = RULES.every((r) => r.test(newPassword));
+  const allRulesPassed = RULES.every((r) => r.test(newPassword)) && isValidPassword(newPassword);
   const passwordsMatch = newPassword === confirmPassword && confirmPassword.length > 0;
   const canSubmit =
     currentPassword.length > 0 && allRulesPassed && passwordsMatch && !isLoading;

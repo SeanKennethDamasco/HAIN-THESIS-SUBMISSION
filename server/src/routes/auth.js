@@ -4,6 +4,17 @@ import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import {
+  getPasswordValidationErrors,
+  isApprovedEmailProvider,
+  isValidDisplayName,
+  isValidEmail,
+  isValidPassword,
+  normalizeEmail,
+  sanitizeMultiSpaceText,
+  sanitizeProfilePayload,
+  sanitizeText,
+} from "../utils/validation.js";
 
 dotenv.config();
 
@@ -55,9 +66,22 @@ function splitFullName(fullName) {
  */
 router.post("/signup", async (req, res) => {
   try {
-    const { fullName, email, password, dateOfBirth } = req.body;
+    const fullName = sanitizeMultiSpaceText(req.body.fullName);
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password ?? "");
+    const dateOfBirth = sanitizeText(req.body.dateOfBirth);
+
     if (!fullName || !email || !password) {
       return res.status(400).json({ error: "fullName, email, and password are required." });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+    if (!isApprovedEmailProvider(email)) {
+      return res.status(400).json({ error: "Use an email address from an approved provider." });
+    }
+    if (!isValidPassword(password)) {
+      return res.status(400).json({ error: getPasswordValidationErrors(password)[0] });
     }
 
     const existingEmail = await query("SELECT user_id FROM users WHERE email = $1", [email]);
@@ -92,9 +116,16 @@ router.post("/signup", async (req, res) => {
  */
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const password = String(req.body.password ?? "");
     if (!email || !password) {
       return res.status(400).json({ error: "Email and password are required." });
+    }
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ error: "Enter a valid email address." });
+    }
+    if (!isApprovedEmailProvider(email)) {
+      return res.status(400).json({ error: "Use an email address from an approved provider." });
     }
 
     const result = await query(
@@ -137,7 +168,11 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
     const {
       preferredLanguage, gender, address, displayName,
       interests, dietaryRestrictions, foodPreferences, bio, profileImageUrl, dateOfBirth
-    } = req.body;
+    } = sanitizeProfilePayload(req.body);
+
+    if (displayName && !isValidDisplayName(displayName)) {
+      return res.status(400).json({ error: "Display name contains unsupported characters." });
+    }
 
     await query(
       `UPDATE users
@@ -175,9 +210,13 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
  */
 router.patch("/change-password", authMiddleware, async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const currentPassword = String(req.body.currentPassword ?? "");
+    const newPassword = String(req.body.newPassword ?? "");
     if (!currentPassword || !newPassword) {
       return res.status(400).json({ error: "All fields are required." });
+    }
+    if (!isValidPassword(newPassword)) {
+      return res.status(400).json({ error: getPasswordValidationErrors(newPassword)[0] });
     }
 
     const result = await query("SELECT password_hash FROM users WHERE user_id = $1", [req.user.user_id]);

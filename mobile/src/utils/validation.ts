@@ -1,89 +1,125 @@
-/**
- * Validate email format
- */
-export const isValidEmail = (email: string): boolean => {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
-};
+export const APPROVED_EMAIL_PROVIDERS = [
+  "gmail.com",
+  "yahoo.com",
+  "ymail.com",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "proton.me",
+  "protonmail.com",
+  "aol.com",
+  "gmx.com",
+] as const;
 
-/**
- * Validate password strength
- * At least 8 characters, 1 uppercase, 1 lowercase, 1 number
- */
-export const isValidPassword = (password: string): boolean => {
-  if (password.length < 8) return false;
-  
-  const hasUpperCase = /[A-Z]/.test(password);
-  const hasLowerCase = /[a-z]/.test(password);
-  const hasNumber = /\d/.test(password);
-  
-  return hasUpperCase && hasLowerCase && hasNumber;
-};
+export const PASSWORD_POLICY = {
+  minLength: 8,
+  maxLength: 64,
+  requiresUppercase: true,
+  requiresLowercase: true,
+  requiresNumber: true,
+  requiresSpecial: true,
+  disallowSpaces: true,
+} as const;
 
-/**
- * Get password strength level
- */
-export const getPasswordStrength = (password: string): 'weak' | 'medium' | 'strong' => {
-  if (password.length < 8) return 'weak';
-  
-  let strength = 0;
-  if (/[a-z]/.test(password)) strength++;
-  if (/[A-Z]/.test(password)) strength++;
-  if (/\d/.test(password)) strength++;
-  if (/[^a-zA-Z0-9]/.test(password)) strength++;
-  
-  if (strength < 2) return 'weak';
-  if (strength < 4) return 'medium';
-  return 'strong';
-};
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PASSWORD_SPECIAL_REGEX = /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/;
+const EMOJI_REGEX = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/u;
+const CONTROL_CHARS_REGEX = /[\u0000-\u001F\u007F]/g;
+const STRICT_TEXT_REGEX = /^[A-Za-z0-9 .,'-]+$/;
 
-/**
- * Validate phone number (US format)
- */
-export const isValidPhone = (phone: string): boolean => {
-  const phoneRegex = /^\(?([0-9]{3})\)?[-. ]?([0-9]{3})[-. ]?([0-9]{4})$/;
-  return phoneRegex.test(phone);
-};
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
 
-/**
- * Validate URL format
- */
-export const isValidUrl = (url: string): boolean => {
-  try {
-    new URL(url);
-    return true;
-  } catch {
+export function isValidEmail(email: string): boolean {
+  return EMAIL_REGEX.test(normalizeEmail(email));
+}
+
+export function getEmailDomain(email: string): string | null {
+  if (!isValidEmail(email)) return null;
+  return normalizeEmail(email).split("@")[1] ?? null;
+}
+
+export function isApprovedEmailProvider(email: string): boolean {
+  const domain = getEmailDomain(email);
+  return domain ? APPROVED_EMAIL_PROVIDERS.includes(domain as (typeof APPROVED_EMAIL_PROVIDERS)[number]) : false;
+}
+
+export function sanitizeText(value: string): string {
+  return value.replace(CONTROL_CHARS_REGEX, "").trim();
+}
+
+export function sanitizeMultiSpaceText(value: string): string {
+  return sanitizeText(value).replace(/\s+/g, " ");
+}
+
+export function containsEmoji(value: string): boolean {
+  return EMOJI_REGEX.test(value);
+}
+
+export function isSafeStrictText(value: string): boolean {
+  return STRICT_TEXT_REGEX.test(value);
+}
+
+export function isValidPassword(password: string): boolean {
+  if (password.length < PASSWORD_POLICY.minLength || password.length > PASSWORD_POLICY.maxLength) {
     return false;
   }
-};
 
-/**
- * Validate required field
- */
-export const isRequired = (value: any): boolean => {
-  if (typeof value === 'string') {
-    return value.trim().length > 0;
+  if (PASSWORD_POLICY.disallowSpaces && /\s/.test(password)) return false;
+  if (PASSWORD_POLICY.requiresUppercase && !/[A-Z]/.test(password)) return false;
+  if (PASSWORD_POLICY.requiresLowercase && !/[a-z]/.test(password)) return false;
+  if (PASSWORD_POLICY.requiresNumber && !/\d/.test(password)) return false;
+  if (PASSWORD_POLICY.requiresSpecial && !PASSWORD_SPECIAL_REGEX.test(password)) return false;
+
+  return true;
+}
+
+export function getPasswordValidationErrors(password: string): string[] {
+  const errors: string[] = [];
+
+  if (password.length < PASSWORD_POLICY.minLength || password.length > PASSWORD_POLICY.maxLength) {
+    errors.push(`Password must be ${PASSWORD_POLICY.minLength}-${PASSWORD_POLICY.maxLength} characters long.`);
   }
-  return value !== null && value !== undefined;
-};
+  if (PASSWORD_POLICY.disallowSpaces && /\s/.test(password)) {
+    errors.push("Password must not contain spaces.");
+  }
+  if (PASSWORD_POLICY.requiresUppercase && !/[A-Z]/.test(password)) {
+    errors.push("Password must include at least one uppercase letter.");
+  }
+  if (PASSWORD_POLICY.requiresLowercase && !/[a-z]/.test(password)) {
+    errors.push("Password must include at least one lowercase letter.");
+  }
+  if (PASSWORD_POLICY.requiresNumber && !/\d/.test(password)) {
+    errors.push("Password must include at least one number.");
+  }
+  if (PASSWORD_POLICY.requiresSpecial && !PASSWORD_SPECIAL_REGEX.test(password)) {
+    errors.push("Password must include at least one special character.");
+  }
 
-/**
- * Validate number range
- */
-export const isInRange = (value: number, min: number, max: number): boolean => {
-  return value >= min && value <= max;
-};
+  return errors;
+}
 
-/**
- * Validate minimum length
- */
-export const hasMinLength = (value: string, minLength: number): boolean => {
-  return value.length >= minLength;
-};
+export function getPasswordStrength(password: string): "weak" | "medium" | "strong" {
+  if (password.length < PASSWORD_POLICY.minLength) return "weak";
 
-/**
- * Validate maximum length
- */
-export const hasMaxLength = (value: string, maxLength: number): boolean => {
-  return value.length <= maxLength;
-};
+  let score = 0;
+  if (/[a-z]/.test(password)) score++;
+  if (/[A-Z]/.test(password)) score++;
+  if (/\d/.test(password)) score++;
+  if (PASSWORD_SPECIAL_REGEX.test(password)) score++;
+  if (!/\s/.test(password)) score++;
+  if (password.length >= 12) score++;
+
+  if (score <= 3) return "weak";
+  if (score <= 5) return "medium";
+  return "strong";
+}
+
+export function isValidDisplayName(value: string): boolean {
+  const sanitized = sanitizeMultiSpaceText(value);
+  return sanitized.length > 0 && !containsEmoji(sanitized) && isSafeStrictText(sanitized);
+}

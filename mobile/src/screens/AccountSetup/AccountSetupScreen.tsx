@@ -21,6 +21,12 @@ import DateTimePicker, {
 import { useProfileSetupStore } from "../../store/profileSetupStore";
 import { useAuthStore } from "../../store/authStore";
 import { uploadApi } from "../../api/uploadApi";
+import {
+  containsEmoji,
+  isSafeStrictText,
+  sanitizeMultiSpaceText,
+  sanitizeText,
+} from "../../utils/validation";
 
 const TOTAL_STEPS = 5;
 
@@ -162,17 +168,26 @@ const AccountSetupScreen = () => {
       setStep(step + 1);
     } else {
       // Final step - submit
-      profileStore.setProfile({ displayName, bio, profileImageUrl: "" });
+      const sanitizedDisplayName = sanitizeMultiSpaceText(displayName);
+      const sanitizedBio = sanitizeText(bio);
+      const sanitizedAddress = sanitizeMultiSpaceText(address);
+
+      if (sanitizedDisplayName && (containsEmoji(sanitizedDisplayName) || !isSafeStrictText(sanitizedDisplayName))) {
+        Alert.alert("Error", "Display name contains unsupported characters.");
+        return;
+      }
+
+      profileStore.setProfile({ displayName: sanitizedDisplayName, bio: sanitizedBio, profileImageUrl: "" });
       try {
         await completeProfile({
           preferredLanguage: undefined,
           dateOfBirth: formatDateForDB(birthdate),
-          address: address || undefined,
+          address: sanitizedAddress || undefined,
           gender: gender || undefined,
           interests: selectedInterests,
           foodPreferences: selectedPrefs,
-          displayName: displayName || undefined,
-          bio: bio || undefined,
+          displayName: sanitizedDisplayName || undefined,
+          bio: sanitizedBio || undefined,
           profileImageUrl: uploadedImageUrl ?? undefined,
         });
         profileStore.reset();
