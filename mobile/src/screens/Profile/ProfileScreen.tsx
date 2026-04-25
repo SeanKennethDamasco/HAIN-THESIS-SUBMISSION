@@ -118,6 +118,17 @@ const ProfileScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
+      // Sync like/bookmark state from feedStore immediately (before API returns)
+      // so the heart buttons are never stale when navigating back from the feed
+      const feedStorePosts = useFeedStore.getState().posts;
+      if (feedStorePosts.length > 0) {
+        setPosts((prev) =>
+          prev.map((p) => {
+            const live = feedStorePosts.find((fp) => fp.id === p.id);
+            return live ? { ...p, isLiked: live.isLiked, likesCount: live.likesCount, isBookmarked: live.isBookmarked } : p;
+          })
+        );
+      }
       fetchProfileData();
     }, [fetchProfileData])
   );
@@ -562,65 +573,66 @@ const ProfileScreen = () => {
     // ── Status Banner (pending / rejected / permanently_rejected) ────────────
     const postStatus = item.status?.toLowerCase();
     const isApproved = !postStatus || postStatus === "approved";
+    // needs revision = admin set status to REVISION with a reason, user still has edit chance
+    const needsRevision =
+      postStatus === "revision" &&
+      !!(item.rejectionReason ?? (item as any).adminRemarks) &&
+      (item.editAttempts ?? (item.canResubmit ? 0 : 1)) < 1;
 
     const StatusBanner = !isApproved ? (
       <View style={{ marginHorizontal: 20, marginTop: 12, marginBottom: 16, borderRadius: 14, overflow: "hidden" }}>
-        {/* ── Pending / Resubmitted ── */}
+        {/* ── Needs Revision: admin returned post for one edit chance ── */}
+        {needsRevision && (
+          <View style={{ backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fed7aa", borderRadius: 14, padding: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
+              <Ionicons name="create-outline" size={16} color="#ea580c" />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "#9a3412", marginLeft: 6 }}>
+                Needs Revision
+              </Text>
+            </View>
+            {!!item.rejectionReason && (
+              <Text style={{ fontSize: 12, color: "#c2410c", lineHeight: 18, marginBottom: 10 }}>
+                {item.rejectionReason}
+              </Text>
+            )}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* ── Under Review: pending (initial or after resubmit) ── */}
         {(postStatus === "pending" || postStatus === "resubmitted") && (
           <View style={{ backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", borderRadius: 14, padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
               <Ionicons name="time-outline" size={16} color="#d97706" />
               <Text style={{ fontSize: 13, fontWeight: "700", color: "#92400e", marginLeft: 6 }}>
-                {postStatus === "resubmitted" ? "Resubmitted · Under Review" : "Under Review"}
+                Under Review
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#b45309", lineHeight: 18 }}>
-              {postStatus === "resubmitted"
-                ? "Your edited post has been resubmitted and is waiting for admin approval."
-                : "Your post is waiting for admin approval before it appears in the feed."}
+              Your post is waiting for admin approval before it appears in the feed.
             </Text>
           </View>
         )}
 
-        {/* ── Rejected (can still edit) ── */}
-        {postStatus === "rejected" && (
+        {/* ── Rejected: permanent ── */}
+        {(postStatus === "rejected" || postStatus === "permanently_rejected") && (
           <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 14, padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
-              <Ionicons name="close-circle" size={16} color="#dc2626" />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Post Rejected
-              </Text>
-            </View>
-            {!!item.rejectionReason && (
-              <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18, marginBottom: 10 }}>
-                {item.rejectionReason}
-              </Text>
-            )}
-            {item.canResubmit && (
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
-                onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
-              >
-                <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-
-        {/* ── Permanently Rejected ── */}
-        {postStatus === "permanently_rejected" && (
-          <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fca5a5", borderRadius: 14, padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
               <Ionicons name="ban-outline" size={16} color="#dc2626" />
               <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Not Approved
+                Post Rejected
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18 }}>
               {item.rejectionReason
                 ? item.rejectionReason
-                : "This post did not meet our community guidelines and cannot be reposted."}
+                : "This post did not meet our community guidelines."}
             </Text>
           </View>
         )}

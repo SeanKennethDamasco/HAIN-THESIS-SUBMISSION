@@ -88,6 +88,8 @@ const ProfileStackNavigator = () => {
         component={ProfileScreen}
         options={{ headerShown: false }}
       />
+      <ProfileStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
       <ProfileStack.Screen
         name="Settings"
         component={SettingsScreen}

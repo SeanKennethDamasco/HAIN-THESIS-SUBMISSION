@@ -1,4 +1,5 @@
 import { NavigatorScreenParams } from "@react-navigation/native";
+import { FeedPost } from "../api/feedApi";
 
 // Auth Stack Params
 export type AuthStackParamList = {
@@ -20,7 +21,7 @@ export type AccountSetupStackParamList = {
 export type FeedStackParamList = {
   Feed: undefined;
   Notifications: undefined;
-  CreatePost: undefined;
+  CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };
   PostFeed: { postId: string; query?: string };
   OfficialRecipeDetail: { recipeId: string; title?: string };
@@ -52,6 +53,8 @@ export type RecipesStackParamList = {
 // Profile Stack Params
 export type ProfileStackParamList = {
   Profile: undefined;
+  RecipeDetail: { postId: string };
+  CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   Settings: undefined;
   Update: undefined;
   FoodPreference: undefined;

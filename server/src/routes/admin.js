@@ -2,7 +2,7 @@ import express from "express";
 import dotenv from "dotenv";
 import { query } from "../../db.js";
 import { adminMiddleware } from "../middleware/adminAuth.js";
-import { approvePost, rejectPost } from "../services/postService.js";
+import { approvePost, rejectPost, needsRevisionPost } from "../services/postService.js";
 import { authMiddleware } from "../middleware/auth.js";
 
 dotenv.config();
@@ -99,12 +99,11 @@ router.get("/posts", adminAuth, async (req, res) => {
     let params = [];
 
     if (status === "pending") {
-      statusClause = "AND p.status IN ('pending', 'resubmitted')";
+      statusClause = "AND p.status = 'pending'";
       params = [limit, offset];
     } else {
       const allowedStatuses = [
         "pending",
-        "resubmitted",
         "approved",
         "rejected",
         "permanently_rejected",
@@ -124,11 +123,12 @@ router.get("/posts", adminAuth, async (req, res) => {
         p.post_type        AS "postType",
         p.visibility,
         p.status,
-        p.rejection_reason AS "rejectionReason",
+        COALESCE(p.rejection_reason, p.admin_remarks) AS "rejectionReason",
+        p.admin_remarks    AS "adminRemarks",
         p.edit_attempts    AS "editAttempts",
         COALESCE(p.tags, ARRAY[]::TEXT[])      AS tags,
         COALESCE(p.ingredients, '[]'::jsonb)   AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb)  AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb)  AS instructions,
         p.cuisine,
         p.cooking_time     AS "cookingTime",
         p.servings,
@@ -164,7 +164,9 @@ router.get("/posts", adminAuth, async (req, res) => {
       visibility: row.visibility,
       status: row.status?.toLowerCase(),
       rejectionReason: row.rejectionReason ?? null,
+      adminRemarks: row.adminRemarks ?? null,
       editAttempts: row.editAttempts ?? 0,
+      canGiveRevision: (row.editAttempts ?? 0) < 1,
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
@@ -215,14 +217,28 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
     }
 
     const result = await rejectPost(req.params.id, reason.trim());
-    const message =
-      result.final_status === "permanently_rejected"
-        ? "Post permanently rejected. User has no more edit chances."
-        : "Post rejected. User has been given one chance to edit and resubmit.";
-
-    return res.json({ message, ...result });
+    return res.json({ message: "Post rejected.", ...result });
   } catch (err) {
     console.error("Admin reject error:", err);
+    return res.status(400).json({ error: err.message });
+  }
+});
+
+router.patch("/posts/:id/needs-revision", adminAuth, async (req, res) => {
+  try {
+    const { reason } = req.body;
+
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({ error: "A revision reason is required." });
+    }
+
+    const result = await needsRevisionPost(req.params.id, reason.trim());
+    return res.json({
+      message: "Post returned to user for revision. They have one chance to edit and resubmit.",
+      ...result,
+    });
+  } catch (err) {
+    console.error("Admin needs-revision error:", err);
     return res.status(400).json({ error: err.message });
   }
 });

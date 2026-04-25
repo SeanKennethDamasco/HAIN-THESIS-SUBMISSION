@@ -645,18 +645,19 @@ const FeedScreen = () => {
     finally { setLoadingDetailComments(false); }
   };
 
-  const handleDetailLike = () => {
+  const handleDetailLike = async () => {
     if (!detailPost) return;
-    const wasLiked = detailPost.isLiked;
-    setDetailPost((p) => p ? { ...p, isLiked: !wasLiked, likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1 } : p);
-    toggleLike(detailPost.id);
+    await toggleLike(detailPost.id);
+    // Sync detailPost from store after toggle so count stays consistent
+    const updated = useFeedStore.getState().posts.find((p) => p.id === detailPost.id);
+    if (updated) setDetailPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
   };
 
-  const handleDetailBookmark = () => {
+  const handleDetailBookmark = async () => {
     if (!detailPost) return;
-    const wasBookmarked = detailPost.isBookmarked;
-    setDetailPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
-    toggleBookmark(detailPost.id);
+    await toggleBookmark(detailPost.id);
+    const updated = useFeedStore.getState().posts.find((p) => p.id === detailPost.id);
+    if (updated) setDetailPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
   };
 
   const handleOpenShare = (post: FeedPost) => {
@@ -669,20 +670,18 @@ const FeedScreen = () => {
     setShowMediaViewer(true);
   };
 
-  const handleMediaLike = () => {
+  const handleMediaLike = async () => {
     if (!mediaViewerPost) return;
-    const wasLiked = mediaViewerPost.isLiked;
-    setMediaViewerPost((p) =>
-      p ? { ...p, isLiked: !wasLiked, likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1 } : p
-    );
-    toggleLike(mediaViewerPost.id);
+    await toggleLike(mediaViewerPost.id);
+    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
+    if (updated) setMediaViewerPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
   };
 
-  const handleMediaBookmark = () => {
+  const handleMediaBookmark = async () => {
     if (!mediaViewerPost) return;
-    const wasBookmarked = mediaViewerPost.isBookmarked;
-    setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
-    toggleBookmark(mediaViewerPost.id);
+    await toggleBookmark(mediaViewerPost.id);
+    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
+    if (updated) setMediaViewerPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
   };
 
   const handleMediaComment = () => {

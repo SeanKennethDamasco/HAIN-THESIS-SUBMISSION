@@ -158,24 +158,7 @@ const router = express.Router();
     END $$
   `);
 
-  // --- instructions: convert TEXT[] → JSONB if needed ---
-  await run(`
-    DO $$
-    DECLARE
-      col_type text;
-    BEGIN
-      SELECT data_type INTO col_type
-      FROM information_schema.columns
-      WHERE table_name = 'posts' AND column_name = 'instructions';
-
-      IF col_type IS NULL THEN
-        EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
-      ELSIF col_type = 'ARRAY' THEN
-        EXECUTE 'ALTER TABLE posts DROP COLUMN instructions';
-        EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
-      END IF;
-    END $$
-  `);
+  // instructions stays as TEXT[] — no conversion needed
 
   // --- users columns ---
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
@@ -425,7 +408,7 @@ const router = express.Router();
       p.cooking_time::TEXT,
       p.servings,
       COALESCE(p.ingredients, '[]'::jsonb),
-      COALESCE(p.instructions, '[]'::jsonb),
+      COALESCE(p.instructions, ARRAY[]::TEXT[]),
       COALESCE(p.meal_type,     '[]'::jsonb),
       COALESCE(p.course_type,   '[]'::jsonb),
       COALESCE(p.food_category, '[]'::jsonb),
@@ -456,7 +439,7 @@ const router = express.Router();
       cooking_time  = p.cooking_time::TEXT,
       servings      = p.servings,
       ingredients   = COALESCE(p.ingredients,   '[]'::jsonb),
-      instructions  = COALESCE(p.instructions,  '[]'::jsonb),
+      instructions  = COALESCE(p.instructions,  ARRAY[]::TEXT[]),
       meal_type     = COALESCE(p.meal_type,     '[]'::jsonb),
       course_type   = COALESCE(p.course_type,   '[]'::jsonb),
       food_category = COALESCE(p.food_category, '[]'::jsonb),
@@ -694,6 +677,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         p.visibility,
         p.status,
         p.rejection_reason,
+        p.admin_remarks,
         p.edit_attempts,
         p.tags,
         p.ingredients,
@@ -737,9 +721,10 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
       postType:        row.post_type,
       visibility:      row.visibility,
       status:          row.status?.toLowerCase(),
-      rejectionReason: row.rejection_reason ?? null,
+      rejectionReason: row.rejection_reason ?? row.admin_remarks ?? null,
+      adminRemarks:    row.admin_remarks ?? null,
       editAttempts:    row.edit_attempts ?? 0,
-      canResubmit:     row.status?.toLowerCase() === "rejected" && (row.edit_attempts ?? 0) < 1,
+      canResubmit:     row.status?.toLowerCase() === "revision" && !!(row.rejection_reason ?? row.admin_remarks) && (row.edit_attempts ?? 0) < 1,
       tags:            row.tags         || [],
       ingredients:     row.ingredients  || [],
       instructions:    row.instructions || [],
@@ -804,11 +789,11 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.status, p.rejection_reason, p.edit_attempts,
+        p.status, p.rejection_reason, p.admin_remarks, p.edit_attempts,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
         p.created_at,
@@ -861,8 +846,9 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
       dietaryTags:  row.dietary_tags || [],
       ...(isOwner ? {
         status:          row.status?.toLowerCase(),
-        rejectionReason: row.rejection_reason ?? null,
-        canResubmit:     row.status?.toLowerCase() === 'rejected' && (row.edit_attempts ?? 0) < 1,
+        rejectionReason: row.rejection_reason ?? row.admin_remarks ?? null,
+        editAttempts:    row.edit_attempts ?? 0,
+        canResubmit:     row.status?.toLowerCase() === 'revision' && !!(row.rejection_reason ?? row.admin_remarks) && (row.edit_attempts ?? 0) < 1,
       } : {}),
       user: {
         id:          row.user_id,
@@ -913,7 +899,7 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
 
     return res.json({
       message: "Post resubmitted for review. This was your one edit chance.",
-      status: "resubmitted",
+      status: "pending",
     });
   } catch (err) {
     console.error("Resubmit post error:", err);
@@ -1164,10 +1150,11 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
     const postId = req.params.id;
 
     const insert = await query(
-      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING *`,
+      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT (post_id, user_id) DO NOTHING RETURNING *`,
       [postId, userId]
     );
 
+    console.log(`[LIKE] post=${postId} user=${userId} inserted=${insert.rowCount}`);
     // Only increment and notify if the like was actually inserted (not a duplicate)
     if (insert.rowCount > 0) {
       await query(`UPDATE posts SET likes_count = likes_count + 1 WHERE id = $1`, [postId]);
@@ -2095,7 +2082,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2183,7 +2170,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(servings, 0) AS servings,
         COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags,
         COALESCE(ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(instructions), '[]'::jsonb) AS instructions,
         CASE
           WHEN LOWER(title) = $1 THEN 10
           WHEN LOWER(title) LIKE $3 THEN 6
@@ -2360,7 +2347,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2422,7 +2409,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2522,7 +2509,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         COALESCE(p.comments_count, 0) AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2902,7 +2889,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[])    AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0)           AS likes_count,
         COALESCE(p.comments_count, 0)        AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,

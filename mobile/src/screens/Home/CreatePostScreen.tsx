@@ -16,8 +16,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { useNavigation } from "@react-navigation/native";
-import { feedApi, Ingredient, RecipeOptions } from "../../api/feedApi";
+import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
+import { feedApi, Ingredient, RecipeOptions, FeedPost } from "../../api/feedApi";
+import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
 
@@ -64,9 +65,22 @@ const Divider = () => <View style={{ height: 1, backgroundColor: "#f3f4f6", marg
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+// Helper: strip unit suffix from combined amount string (e.g. "200 g" + "g" → "200")
+const parseQty = (amount: string, unit?: string): string => {
+  if (!unit || !amount) return amount || "";
+  const suffix = ` ${unit}`;
+  return amount.endsWith(suffix) ? amount.slice(0, -suffix.length).trim() : amount;
+};
+
 const CreatePostScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute<RouteProp<FeedStackParamList, "CreatePost">>();
   const { fetchFeed, createPost: submitPost } = useFeedStore();
+
+  // ── Resubmit params ───────────────────────────────────────────────────────
+  const resubmitPostId = route.params?.resubmitPostId;
+  const resubmitPost   = route.params?.post as FeedPost | undefined;
+  const isResubmitMode = !!resubmitPostId;
 
   // ── Mode ──────────────────────────────────────────────────────────────────
   const [postMode, setPostMode] = useState<"simple" | "recipe">("simple");
@@ -77,6 +91,10 @@ const CreatePostScreen = () => {
   const [postVisibility,       setPostVisibility]       = useState<"public" | "followers" | "private">("public");
   const [showVisibilityPicker, setShowVisibilityPicker] = useState(false);
   const [creatingPost,         setCreatingPost]         = useState(false);
+
+  // ── Resubmit: track existing uploaded media ───────────────────────────────
+  const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
+  const [existingVideoUrl, setExistingVideoUrl] = useState<string | null>(null);
 
   // ── Recipe: General Info ──────────────────────────────────────────────────
   const [postTitle,   setPostTitle]   = useState("");
@@ -104,6 +122,48 @@ const CreatePostScreen = () => {
       .catch(() => { /* keep defaults */ });
   }, []);
 
+  // ── Pre-fill form when editing a rejected post ────────────────────────────
+  useEffect(() => {
+    if (!isResubmitMode || !resubmitPost) return;
+
+    const isRecipe = resubmitPost.postType === "recipe" ||
+      !!(resubmitPost.ingredients?.length || resubmitPost.instructions?.length);
+
+    setPostMode(isRecipe ? "recipe" : "simple");
+    setPostCaption(resubmitPost.description || "");
+    setPostVisibility(resubmitPost.visibility || "public");
+
+    if (resubmitPost.image) setExistingImageUrl(resubmitPost.image);
+    if (resubmitPost.video) setExistingVideoUrl(resubmitPost.video);
+
+    if (isRecipe) {
+      setPostTitle(resubmitPost.title || "");
+      setCuisine(resubmitPost.cuisine || "");
+      setCookingTime(resubmitPost.cookingTime ? String(resubmitPost.cookingTime) : "");
+      setServings(resubmitPost.servings ? String(resubmitPost.servings) : "");
+      setMealTypes(resubmitPost.mealType || []);
+      setCourses(resubmitPost.course || []);
+      setFoodCategories(resubmitPost.foodCategory || []);
+      setAllergens(resubmitPost.allergens || []);
+      setDietaryTags(resubmitPost.dietaryTags || []);
+
+      if (resubmitPost.ingredients?.length) {
+        setIngredients(
+          resubmitPost.ingredients.map((ing) => ({
+            name: ing.name,
+            amount: parseQty(ing.amount, ing.unit),
+            unit: ing.unit || "",
+            substitutions: ing.substitutions || [],
+          }))
+        );
+      }
+      if (resubmitPost.instructions?.length) {
+        setSteps(resubmitPost.instructions as string[]);
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ── Recipe: Classifications ───────────────────────────────────────────────
   const [mealTypes,             setMealTypes]             = useState<string[]>([]);
   const [courses,               setCourses]               = useState<string[]>([]);
@@ -126,8 +186,9 @@ const CreatePostScreen = () => {
   const validSteps       = steps.filter((s) => s.trim());
   const effectiveCuisine = cuisine === "Other" ? customCuisine.trim() : cuisine;
 
+  const hasMedia = !!postMedia || !!existingImageUrl || !!existingVideoUrl;
   const isPostEnabled = isRecipeMode
-    ? !!(postTitle.trim() && postMedia && validIngredients.length > 0 && validSteps.length > 0)
+    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length > 0)
     : postCaption.trim().length > 0;
 
   // ─── Media ─────────────────────────────────────────────────────────────────
@@ -296,6 +357,80 @@ const CreatePostScreen = () => {
     }
   };
 
+  // ─── Resubmit ───────────────────────────────────────────────────────────────
+  const handleResubmit = async () => {
+    if (creatingPost || !resubmitPostId) return;
+
+    if (isRecipeMode && !isPostEnabled) {
+      Alert.alert(
+        "Almost There!",
+        "A recipe needs a title, a photo, at least one ingredient, and one cooking step.",
+      );
+      return;
+    }
+    if (!isPostEnabled) return;
+
+    setCreatingPost(true);
+    try {
+      let imageUrl: string | null = existingImageUrl;
+      let videoUrl: string | null = existingVideoUrl;
+
+      if (postMedia) {
+        if (postMedia.type === "video") {
+          const r = await uploadApi.uploadVideo(postMedia.uri);
+          videoUrl = r.url;
+          imageUrl = null;
+        } else {
+          const r = await uploadApi.uploadImage(postMedia.uri);
+          imageUrl = r.url;
+          videoUrl = null;
+        }
+      }
+
+      const autoTags: string[] = [];
+      if (isRecipeMode) {
+        if (effectiveCuisine) autoTags.push(effectiveCuisine);
+        autoTags.push(...mealTypes, ...courses, ...foodCategories, ...dietaryTags);
+      }
+
+      await feedApi.resubmitPost(resubmitPostId, {
+        title:        isRecipeMode ? postTitle.trim() || null : null,
+        description:  postCaption.trim() || null,
+        image:        imageUrl,
+        video:        videoUrl,
+        tags:         autoTags.length > 0 ? autoTags : undefined,
+        ingredients:  isRecipeMode && validIngredients.length > 0
+          ? validIngredients.map(({ name, amount, unit, substitutions }) => ({
+              name: name.trim(),
+              amount: [amount.trim(), unit.trim()].filter(Boolean).join(" "),
+              unit: unit.trim() || undefined,
+              substitutions: substitutions.filter(s => s.trim()).length > 0
+                ? substitutions.filter(s => s.trim())
+                : undefined,
+            }))
+          : null,
+        instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
+        visibility:   postVisibility,
+        postType:     isRecipeMode ? "recipe" : "simple",
+        cuisine:      isRecipeMode ? effectiveCuisine || null : null,
+        cookingTime:  isRecipeMode && cookingTime ? parseInt(cookingTime, 10) : null,
+        servings:     isRecipeMode && servings ? parseInt(servings, 10) : null,
+        mealType:     isRecipeMode && mealTypes.length > 0 ? mealTypes : null,
+        course:       isRecipeMode && courses.length > 0 ? courses : null,
+        foodCategory: isRecipeMode && foodCategories.length > 0 ? foodCategories : null,
+        allergens:    isRecipeMode && allergens.length > 0 ? allergens : null,
+        dietaryTags:  isRecipeMode && dietaryTags.length > 0 ? dietaryTags : null,
+      });
+
+      navigation.goBack();
+    } catch (error) {
+      console.error("Error resubmitting post:", error);
+      Alert.alert("Error", "Failed to resubmit post. Please try again.");
+    } finally {
+      setCreatingPost(false);
+    }
+  };
+
   const currentVisibility = VISIBILITY_OPTIONS.find((o) => o.value === postVisibility)!;
 
   // ─── Render ────────────────────────────────────────────────────────────────
@@ -308,24 +443,57 @@ const CreatePostScreen = () => {
           <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.6}>
             <Text style={{ fontSize: 15, color: "#9ca3af" }}>Cancel</Text>
           </TouchableOpacity>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>New Post</Text>
+          <View style={{ alignItems: "center" }}>
+            <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>
+              {isResubmitMode ? "Edit Post" : "New Post"}
+            </Text>
+            {isResubmitMode && (
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#f59e0b", marginRight: 4 }} />
+                <Text style={{ fontSize: 11, color: "#92400e", fontWeight: "600" }}>1 edit remaining</Text>
+              </View>
+            )}
+          </View>
           <TouchableOpacity
-            onPress={handleCreatePost}
+            onPress={isResubmitMode ? handleResubmit : handleCreatePost}
             disabled={creatingPost || !isPostEnabled}
             activeOpacity={0.6}
             style={{ opacity: isPostEnabled ? 1 : 0.3 }}
           >
             {creatingPost
               ? <ActivityIndicator size="small" color="#194132" />
-              : <Text style={{ fontSize: 15, fontWeight: "700", color: "#194132" }}>Share</Text>
+              : <Text style={{ fontSize: 15, fontWeight: "700", color: "#194132" }}>
+                  {isResubmitMode ? "Resubmit" : "Share"}
+                </Text>
             }
           </TouchableOpacity>
         </View>
 
+        {/* ── Rejection reason banner (resubmit mode only) ── */}
+        {isResubmitMode && resubmitPost?.rejectionReason && (
+          <View style={{ backgroundColor: "#fffbeb", borderBottomWidth: 1, borderBottomColor: "#fde68a", paddingHorizontal: 20, paddingVertical: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+              <Ionicons name="warning-outline" size={15} color="#d97706" style={{ marginRight: 8, marginTop: 1, flexShrink: 0 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: "#92400e", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 3 }}>
+                  Why it was rejected
+                </Text>
+                <Text style={{ fontSize: 13, color: "#78350f", lineHeight: 18 }}>
+                  {resubmitPost.rejectionReason}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+
         {/* ── Mode Tabs ── */}
         <View style={{ flexDirection: "row", paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10, gap: 24 }}>
           {(["simple", "recipe"] as const).map((mode) => (
-            <TouchableOpacity key={mode} onPress={() => setPostMode(mode)} activeOpacity={0.7}>
+            <TouchableOpacity
+              key={mode}
+              onPress={() => !isResubmitMode && setPostMode(mode)}
+              activeOpacity={isResubmitMode ? 1 : 0.7}
+            >
               <Text style={{ fontSize: 15, fontWeight: "600", color: postMode === mode ? "#111827" : "#d1d5db" }}>
                 {mode === "simple" ? "Post" : "Recipe"}
               </Text>
@@ -384,6 +552,7 @@ const CreatePostScreen = () => {
           {/* ════════════════════════════
               MEDIA
               ════════════════════════════ */}
+          {/* New local media takes priority, then existing uploaded media, then empty state */}
           {postMedia ? (
             <View>
               {postMedia.type === "image" ? (
@@ -398,6 +567,45 @@ const CreatePostScreen = () => {
               )}
               <TouchableOpacity
                 onPress={() => setPostMedia(null)}
+                style={{ position: "absolute", top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
+              >
+                <Ionicons name="close" size={17} color="white" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={pickMedia}
+                style={{ position: "absolute", bottom: 12, right: 12, flexDirection: "row", alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}
+              >
+                <Ionicons name="images-outline" size={14} color="white" />
+                <Text style={{ color: "white", fontSize: 12, fontWeight: "500", marginLeft: 5 }}>Change</Text>
+              </TouchableOpacity>
+            </View>
+          ) : existingImageUrl ? (
+            <View>
+              <Image source={{ uri: existingImageUrl }} style={{ width: "100%", height: 300 }} resizeMode="cover" />
+              <TouchableOpacity
+                onPress={() => setExistingImageUrl(null)}
+                style={{ position: "absolute", top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
+              >
+                <Ionicons name="close" size={17} color="white" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={pickMedia}
+                style={{ position: "absolute", bottom: 12, right: 12, flexDirection: "row", alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}
+              >
+                <Ionicons name="images-outline" size={14} color="white" />
+                <Text style={{ color: "white", fontSize: 12, fontWeight: "500", marginLeft: 5 }}>Change</Text>
+              </TouchableOpacity>
+            </View>
+          ) : existingVideoUrl ? (
+            <View>
+              <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
+                <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name="videocam" size={28} color="white" />
+                </View>
+                <Text style={{ color: "#9ca3af", fontSize: 13, marginTop: 10 }}>Existing video</Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setExistingVideoUrl(null)}
                 style={{ position: "absolute", top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
               >
                 <Ionicons name="close" size={17} color="white" />

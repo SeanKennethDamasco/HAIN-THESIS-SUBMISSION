@@ -45,8 +45,10 @@ export interface FeedPost {
   allergens?: string[];
   dietaryTags?: string[];
   // Approval workflow (only present on own posts)
-  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected";
+  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected" | "revision";
   rejectionReason?: string | null;
+  adminRemarks?: string | null;
+  editAttempts?: number;
   canResubmit?: boolean;
 }
 
@@ -417,6 +419,36 @@ export const feedApi = {
     visibility: "public" | "followers" | "private"
   ): Promise<void> => {
     await ApiClient.patch(`/feed/posts/${postId}/visibility`, { visibility });
+  },
+
+  resubmitPost: async (
+    postId: string,
+    data: CreatePostData
+  ): Promise<{ message: string; status: string }> => {
+    const payload = {
+      title:         data.title,
+      description:   data.description,
+      image:         data.image,
+      video:         data.video,
+      tags:          data.tags,
+      ingredients:   data.ingredients,
+      instructions:  data.instructions,
+      visibility:    data.visibility,
+      post_type:     data.postType,
+      cuisine:       data.cuisine,
+      cooking_time:  data.cookingTime,
+      servings:      data.servings,
+      meal_type:     data.mealType,
+      course_type:   data.course,
+      food_category: data.foodCategory,
+      allergens:     data.allergens,
+      dietary_tags:  data.dietaryTags,
+    };
+    const response = await ApiClient.patch<{ message: string; status: string }>(
+      `/feed/posts/${postId}/resubmit`,
+      payload
+    );
+    return response.data;
   },
 
   blockUser: async (userId: string): Promise<void> => {
