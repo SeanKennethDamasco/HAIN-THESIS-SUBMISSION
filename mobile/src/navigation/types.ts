@@ -5,6 +5,12 @@ import { FeedPost } from "../api/feedApi";
 export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
+  ForgotPassword: undefined;
+  ResetPassword: { email: string };
+};
+
+export type VerificationStackParamList = {
+  VerifyEmail: undefined;
 };
 
 // Account Setup Stack Params
@@ -57,6 +63,7 @@ export type ProfileStackParamList = {
   CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   Settings: undefined;
   Update: undefined;
+  Interests: undefined;
   FoodPreference: undefined;
   AccountProfile: undefined;
   ChangePassword: undefined;
@@ -90,6 +97,7 @@ export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
   AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
   Main: NavigatorScreenParams<MainTabParamList>;
+  VerifyEmail: undefined;
   PantryItem: { itemId?: string };
   GroceryList: undefined;
   GroceryItem: { itemId?: string };

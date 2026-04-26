@@ -1,9 +1,16 @@
 import ApiClient from "./client";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  persistSession,
+  shouldRememberSession,
+} from "./tokenStorage";
 
 export interface LoginCredentials {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface RegisterData {
@@ -32,12 +39,16 @@ export interface User {
   subscription_tier: string;
   profile_completed: boolean;
   created_at: string;
+  is_verified?: boolean;
+  email_verified_at?: string | null;
   deletion_requested_at?: string | null;
 }
 
 export interface AuthResponse {
   user: User;
-  token: string;
+  accessToken: string;
+  refreshToken: string;
+  message?: string;
 }
 
 export interface CompleteProfileData {
@@ -63,10 +74,11 @@ export const authApi = {
       credentials,
     );
 
-    // Store token
-    if (response.data.token) {
-      await AsyncStorage.setItem("authToken", response.data.token);
-    }
+    await persistSession(
+      response.data.accessToken,
+      response.data.refreshToken,
+      Boolean(credentials.rememberMe),
+    );
 
     return response.data;
   },
@@ -77,12 +89,50 @@ export const authApi = {
   register: async (data: RegisterData): Promise<AuthResponse> => {
     const response = await ApiClient.post<AuthResponse>("/auth/signup", data);
 
-    // Store token
-    if (response.data.token) {
-      await AsyncStorage.setItem("authToken", response.data.token);
-    }
+    await persistSession(response.data.accessToken, response.data.refreshToken, true);
 
     return response.data;
+  },
+
+  refreshSession: async (): Promise<{ accessToken: string; refreshToken: string }> => {
+    const refreshToken = await getRefreshToken();
+
+    if (!refreshToken) {
+      throw new Error("No refresh token available.");
+    }
+
+    const response = await ApiClient.post<{ accessToken: string; refreshToken: string }>(
+      "/auth/refresh",
+      { refreshToken },
+      {
+        headers: {
+          "x-skip-auth": "true",
+        },
+      },
+    );
+
+    await persistSession(
+      response.data.accessToken,
+      response.data.refreshToken,
+      await shouldRememberSession(),
+    );
+
+    return response.data;
+  },
+
+  restoreSession: async (): Promise<boolean> => {
+    const accessToken = await getAccessToken();
+    if (accessToken) {
+      return true;
+    }
+
+    const refreshToken = await getRefreshToken();
+    if (!refreshToken) {
+      return false;
+    }
+
+    await authApi.refreshSession();
+    return true;
   },
 
   /**
@@ -125,11 +175,53 @@ export const authApi = {
     return me.data;
   },
 
+  verifyEmail: async (code: string): Promise<{ message: string; user: User }> => {
+    const response = await ApiClient.post<{ message: string; user: User }>(
+      "/auth/verify-email",
+      { code },
+    );
+    return response.data;
+  },
+
+  resendVerification: async (): Promise<{ message: string }> => {
+    const response = await ApiClient.post<{ message: string }>("/auth/resend-verification");
+    return response.data;
+  },
+
+  forgotPassword: async (email: string): Promise<{ message: string }> => {
+    const response = await ApiClient.post<{ message: string }>("/auth/forgot-password", { email });
+    return response.data;
+  },
+
+  resetPassword: async (email: string, code: string, newPassword: string): Promise<{ message: string }> => {
+    const response = await ApiClient.post<{ message: string }>("/auth/reset-password", {
+      email,
+      code,
+      newPassword,
+    });
+    return response.data;
+  },
+
   /**
    * Logout user
    */
   logout: async (): Promise<void> => {
-    await AsyncStorage.removeItem("authToken");
+    try {
+      const refreshToken = await getRefreshToken();
+      if (refreshToken) {
+        await ApiClient.post(
+          "/auth/logout",
+          { refreshToken },
+          {
+            headers: {
+              "x-skip-auth": "true",
+            },
+          },
+        );
+      }
+    } finally {
+      await clearSession();
+    }
   },
 };
 
