@@ -105,8 +105,24 @@ const ProfileScreen = () => {
       await Promise.all([
         loadUser(),
         feedApi.getProfileStats().then(setStats),
-        feedApi.getMyPosts().then(setPosts),
-        feedApi.getBookmarkedPosts().then(setSavedPosts),
+        feedApi.getMyPosts().then((fresh) =>
+          setPosts((cur) => {
+            const curMap = new Map(cur.map((p) => [p.id, p]));
+            return fresh.map((p) => {
+              const live = curMap.get(p.id);
+              return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+            });
+          })
+        ),
+        feedApi.getBookmarkedPosts().then((fresh) =>
+          setSavedPosts((cur) => {
+            const curMap = new Map(cur.map((p) => [p.id, p]));
+            return fresh.map((p) => {
+              const live = curMap.get(p.id);
+              return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+            });
+          })
+        ),
       ]);
     } catch (error) {
       console.error("Error fetching profile data:", error);
@@ -116,10 +132,15 @@ const ProfileScreen = () => {
     }
   }, [loadUser]);
 
+  // Fetch profile data once on initial mount
+  useEffect(() => {
+    fetchProfileData();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useFocusEffect(
     useCallback(() => {
-      // Sync like/bookmark state from feedStore immediately (before API returns)
-      // so the heart buttons are never stale when navigating back from the feed
+      // Sync like/bookmark state from feedStore on every focus so the heart
+      // buttons reflect actions done in the feed without a full re-fetch
       const feedStorePosts = useFeedStore.getState().posts;
       if (feedStorePosts.length > 0) {
         setPosts((prev) =>
@@ -129,8 +150,7 @@ const ProfileScreen = () => {
           })
         );
       }
-      fetchProfileData();
-    }, [fetchProfileData])
+    }, [])
   );
 
   const onRefresh = useCallback(() => {
@@ -169,9 +189,13 @@ const ProfileScreen = () => {
     setSavedPosts(updater);
   };
 
+  const likingInProgress = React.useRef(new Set<string>()).current;
+
   const toggleLike = async (postId: string) => {
+    if (likingInProgress.has(postId)) return;
     const target = [...posts, ...savedPosts].find((p) => p.id === postId);
     if (!target) return;
+    likingInProgress.add(postId);
     const wasLiked = target.isLiked;
     const optimisticCount = wasLiked ? target.likesCount - 1 : target.likesCount + 1;
 
@@ -215,6 +239,8 @@ const ProfileScreen = () => {
           p.id === postId ? { ...p, isLiked: wasLiked, likesCount: target.likesCount } : p
         ),
       }));
+    } finally {
+      likingInProgress.delete(postId);
     }
   };
 

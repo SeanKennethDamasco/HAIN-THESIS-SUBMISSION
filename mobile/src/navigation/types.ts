@@ -26,6 +26,7 @@ export type AccountSetupStackParamList = {
 // Feed Stack Params
 export type FeedStackParamList = {
   Feed: undefined;
+  Search: undefined;
   Notifications: undefined;
   CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };

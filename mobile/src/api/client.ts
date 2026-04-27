@@ -56,6 +56,7 @@ function resolveApiBaseUrl() {
 }
 
 const API_BASE_URL = resolveApiBaseUrl();
+console.log("[API] Base URL:", API_BASE_URL);
 
 // Create axios instance
 export const apiClient = axios.create({
@@ -73,6 +74,13 @@ const refreshClient = axios.create({
     "Content-Type": "application/json",
   },
 });
+
+// Called when a session is forcefully cleared (refresh token expired/invalid).
+// Register this via setOnSessionExpired() so the auth store can redirect to login.
+let onSessionExpiredCallback: (() => void) | null = null;
+export function setOnSessionExpired(cb: () => void) {
+  onSessionExpiredCallback = cb;
+}
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -96,6 +104,7 @@ async function refreshAccessToken() {
         return response.data.accessToken;
       } catch {
         await clearSession();
+        onSessionExpiredCallback?.();
         return null;
       } finally {
         refreshPromise = null;
@@ -149,6 +158,7 @@ apiClient.interceptors.response.use(
 
     if (error.response?.status === 401) {
       await clearSession();
+      onSessionExpiredCallback?.();
     }
 
     return Promise.reject(error);

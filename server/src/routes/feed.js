@@ -100,6 +100,9 @@ const router = express.Router();
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INTEGER DEFAULT 0`);
 
+  // --- pg_trgm extension for fuzzy / similarity search ---
+  await run(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+
   // --- instructions: convert JSONB -> TEXT[] if an older migration created it as JSONB ---
   await run(`
     DO $$
@@ -1155,9 +1158,8 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
     );
 
     console.log(`[LIKE] post=${postId} user=${userId} inserted=${insert.rowCount}`);
-    // Only increment and notify if the like was actually inserted (not a duplicate)
+    // Only notify if the like was actually inserted (not a duplicate)
     if (insert.rowCount > 0) {
-      await query(`UPDATE posts SET likes_count = likes_count + 1 WHERE id = $1`, [postId]);
       const [postResult, senderResult] = await Promise.all([
         query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
         query(`SELECT first_name, last_name FROM users WHERE user_id = $1`, [userId]),
@@ -1182,14 +1184,14 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
       }
     }
 
-    // Always return the real confirmed count from DB
+    // Always resync likes_count from actual post_likes rows (self-heals any drift)
     const confirmed = await query(
-      `SELECT likes_count FROM posts WHERE id = $1`,
+      `UPDATE posts SET likes_count = (SELECT COUNT(*) FROM post_likes WHERE post_id = $1) WHERE id = $1 RETURNING likes_count`,
       [postId]
     );
     return res.json({
       isLiked: true,
-      likesCount: confirmed.rows[0]?.likes_count ?? 0,
+      likesCount: parseInt(confirmed.rows[0]?.likes_count ?? 0),
     });
   } catch (err) {
     console.error("Like post error:", err);
@@ -1205,22 +1207,18 @@ router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const postId = req.params.id;
 
-    const unlikeResult = await query(
+    await query(
       `DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2`,
       [postId, userId]
     );
-    if (unlikeResult.rowCount > 0) {
-      await query(`UPDATE posts SET likes_count = GREATEST(0, likes_count - 1) WHERE id = $1`, [postId]);
-    }
-
-    // Always return the real confirmed count from DB
+    // Always resync likes_count from actual post_likes rows (self-heals any drift)
     const confirmed = await query(
-      `SELECT likes_count FROM posts WHERE id = $1`,
+      `UPDATE posts SET likes_count = (SELECT COUNT(*) FROM post_likes WHERE post_id = $1) WHERE id = $1 RETURNING likes_count`,
       [postId]
     );
     return res.json({
       isLiked: false,
-      likesCount: confirmed.rows[0]?.likes_count ?? 0,
+      likesCount: parseInt(confirmed.rows[0]?.likes_count ?? 0),
     });
   } catch (err) {
     console.error("Unlike post error:", err);
@@ -2052,7 +2050,10 @@ router.get("/search", authMiddleware, async (req, res) => {
         CASE
           WHEN LOWER(CONCAT(u.first_name, ' ', u.last_name)) = $2 THEN 10
           WHEN LOWER(u.first_name) = $2 OR LOWER(u.username) = $2 THEN 10
+          WHEN LOWER(COALESCE(u.display_name, '')) = $2 THEN 10
+          WHEN LOWER(u.email) = $2 THEN 10
           WHEN LOWER(u.first_name) LIKE $4 OR LOWER(CONCAT(u.first_name,' ',u.last_name)) LIKE $4 THEN 5
+          WHEN LOWER(COALESCE(u.display_name, '')) LIKE $4 THEN 5
           ELSE 2
         END AS score
       FROM users u
@@ -2064,6 +2065,13 @@ router.get("/search", authMiddleware, async (req, res) => {
           OR LOWER(u.last_name) LIKE $3
           OR LOWER(u.username) LIKE $3
           OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $3
+          OR LOWER(COALESCE(u.display_name, '')) LIKE $3
+          OR LOWER(u.email) LIKE $3
+          OR similarity(LOWER(COALESCE(u.first_name, '')), $2) > 0.15
+          OR similarity(LOWER(COALESCE(u.last_name, '')), $2) > 0.15
+          OR similarity(LOWER(COALESCE(u.username, '')), $2) > 0.15
+          OR similarity(LOWER(CONCAT(u.first_name, ' ', u.last_name)), $2) > 0.15
+          OR similarity(LOWER(COALESCE(u.display_name, '')), $2) > 0.15
         )
       ORDER BY score DESC, u.first_name
       LIMIT 10
@@ -2136,12 +2144,7 @@ router.get("/search", authMiddleware, async (req, res) => {
             )
           )
         )
-        -- Only recipe posts (have ingredients or instructions)
-        AND (
-          jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
-          OR jsonb_array_length(COALESCE(p.instructions, '[]'::jsonb)) > 0
-        )
-        -- Match on title, tags, ingredients, or description
+        -- Match on title, tags, ingredients, description, or fuzzy title similarity
         AND (
           LOWER(p.title) LIKE $3
           OR EXISTS(SELECT 1 FROM unnest(p.tags) t WHERE LOWER(t) LIKE $3)
@@ -2150,8 +2153,10 @@ router.get("/search", authMiddleware, async (req, res) => {
             WHERE LOWER(ing->>'name') LIKE $3
           )
           OR LOWER(p.description) LIKE $3
+          OR word_similarity($2, LOWER(COALESCE(p.title, ''))) > 0.25
         )
-      ORDER BY score DESC, p.created_at DESC
+      -- 4. Popularity: sort by score DESC, then likes (trending) DESC, then recency
+      ORDER BY score DESC, p.likes_count DESC, p.created_at DESC
       LIMIT 10
       `,
       [userId, term, like, starts]
@@ -2167,7 +2172,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(region, '') AS region,
         food_image,
         COALESCE(cooking_time, '') AS cooking_time,
-        COALESCE(servings, 0) AS servings,
+        COALESCE(servings, '') AS servings,
         COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags,
         COALESCE(ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(instructions), '[]'::jsonb) AS instructions,
@@ -2182,6 +2187,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         AND (
           LOWER(title) LIKE $2
           OR LOWER(title) LIKE $3
+          OR word_similarity($1, LOWER(COALESCE(title, ''))) > 0.25
           OR EXISTS (
             SELECT 1
             FROM jsonb_array_elements_text(COALESCE(dietary_tags, '[]'::jsonb)) t
@@ -2719,10 +2725,14 @@ router.get("/notifications", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const result = await query(
-      `SELECT notification_id, type, title, message, data, is_read, read_at, created_at
-       FROM notifications
-       WHERE user_id = $1
-       ORDER BY created_at DESC
+      `SELECT n.notification_id, n.type, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at,
+              u.profile_image_url AS sender_avatar
+       FROM notifications n
+       LEFT JOIN users u
+         ON n.data ? 'sender_id'
+        AND u.user_id::text = n.data->>'sender_id'
+       WHERE n.user_id = $1
+       ORDER BY n.created_at DESC
        LIMIT 50`,
       [userId]
     );
@@ -2735,6 +2745,7 @@ router.get("/notifications", authMiddleware, async (req, res) => {
       data: row.data || {},
       isRead: row.is_read,
       readAt: row.read_at,
+      senderAvatar: row.sender_avatar || null,
       createdAt: row.created_at,
     })));
   } catch (err) {

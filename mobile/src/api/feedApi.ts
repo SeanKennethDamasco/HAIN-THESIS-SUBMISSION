@@ -105,6 +105,7 @@ export interface AppNotification {
   data: Record<string, string>;
   isRead: boolean;
   readAt?: string;
+  senderAvatar?: string | null;
   createdAt: string;
 }
 

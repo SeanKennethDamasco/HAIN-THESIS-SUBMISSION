@@ -12,7 +12,6 @@ import {
   Alert,
   TextInput,
   Share,
-  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
@@ -56,10 +55,7 @@ const UserProfileScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
-  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
-  const [expandedInstructions, setExpandedInstructions] = useState<Set<string>>(new Set());
 
   // ── Options / Report / Block state ───────────────────────────────────────
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
@@ -210,13 +206,10 @@ const UserProfileScreen = () => {
 
   // ── Post card ─────────────────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
-    const isRecipeExpanded       = expandedPosts.has(item.id);
-    const isCaptionExpanded      = expandedCaptions.has(item.id);
-    const isIngredientsExpanded  = expandedIngredients.has(item.id);
-    const isInstructionsExpanded = expandedInstructions.has(item.id);
-    const hasIngredients         = !!(item.ingredients && item.ingredients.length > 0);
-    const hasInstructions        = !!(item.instructions && item.instructions.length > 0);
-    const isRecipePost           = hasIngredients || hasInstructions;
+    const isCaptionExpanded = expandedCaptions.has(item.id);
+    const isRecipePost = item.postType === "recipe" ||
+      !!(item.ingredients && item.ingredients.length > 0) ||
+      !!(item.instructions && item.instructions.length > 0);
 
     const UserHeader = (
       <View className="flex-row items-center px-5 pt-5 pb-4">
@@ -282,11 +275,15 @@ const UserProfileScreen = () => {
       </View>
     );
 
-    return (
-      <View className="bg-white">
-        {UserHeader}
-        {isRecipePost ? (
-          <>
+    // Recipe posts → tappable card that opens RecipeDetailScreen
+    if (isRecipePost) {
+      return (
+        <TouchableOpacity
+          activeOpacity={0.95}
+          onPress={() => (navigation as any).navigate("RecipeDetail", { postId: item.id })}
+        >
+          <View className="bg-white">
+            {UserHeader}
             {!!item.title && (
               <View className="px-5 mt-2 mb-2">
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
@@ -303,60 +300,19 @@ const UserProfileScreen = () => {
             )}
             {Caption}
             {Media}
-            {!isRecipeExpanded && (
-              <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center px-5 pt-4 pb-2">
-                <Ionicons name="restaurant-outline" size={15} color="#194132" />
-                <Text className="text-sm font-semibold text-primary-700 ml-1.5">View recipe</Text>
-                <Ionicons name="chevron-down" size={14} color="#194132" style={{ marginLeft: 3 }} />
-              </TouchableOpacity>
-            )}
-            {isRecipeExpanded && (
-              <View className="px-5 pt-5">
-                {hasIngredients && (
-                  <View>
-                    <TouchableOpacity className="flex-row items-center justify-between py-4 border-b border-gray-100" onPress={() => setExpandedIngredients(toggle(expandedIngredients, item.id))} activeOpacity={0.6}>
-                      <Text className="text-base font-semibold text-gray-800">Ingredients <Text className="font-normal text-gray-400">({item.ingredients!.length})</Text></Text>
-                      <Ionicons name={isIngredientsExpanded ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
-                    </TouchableOpacity>
-                    {isIngredientsExpanded && item.ingredients!.map((ing, i) => {
-                      const name   = typeof ing === "string" ? ing : ing.name;
-                      const amount = typeof ing === "string" ? "" : ing.amount;
-                      return (
-                        <View key={i} className="flex-row items-center py-3.5 border-b border-gray-100">
-                          <View className="w-2 h-2 rounded-full bg-gray-300 mr-4 shrink-0" />
-                          <Text className="text-base text-gray-900 flex-1">{name}{amount ? <Text className="text-gray-600"> — {amount}</Text> : null}</Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-                )}
-                {hasInstructions && (
-                  <View className="mt-1">
-                    <TouchableOpacity className="flex-row items-center justify-between py-4 border-b border-gray-100" onPress={() => setExpandedInstructions(toggle(expandedInstructions, item.id))} activeOpacity={0.6}>
-                      <Text className="text-base font-semibold text-gray-800">Steps</Text>
-                      <Ionicons name={isInstructionsExpanded ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
-                    </TouchableOpacity>
-                    {isInstructionsExpanded && item.instructions!.map((step, i) => (
-                      <View key={i} className="flex-row items-start py-3.5 border-b border-gray-100">
-                        <Text style={{ fontSize: 15, fontWeight: "700", color: "#194132", minWidth: 32, marginRight: 12, marginTop: 2 }}>{String(i + 1).padStart(2, "0")}</Text>
-                        <Text className="text-base text-gray-900 flex-1 leading-[26px]">{step}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-                <TouchableOpacity onPress={() => setExpandedPosts(toggle(expandedPosts, item.id))} activeOpacity={0.6} className="flex-row items-center py-4">
-                  <Ionicons name="chevron-up" size={15} color="#9ca3af" />
-                  <Text className="text-sm text-gray-400 ml-1.5">Hide recipe</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </>
-        ) : (
-          <>
-            {Caption}
-            {Media}
-          </>
-        )}
+            {EngagementBar}
+            <View className="h-4 bg-gray-50" />
+          </View>
+        </TouchableOpacity>
+      );
+    }
+
+    // Standard posts — no navigation on tap
+    return (
+      <View className="bg-white">
+        {UserHeader}
+        {Caption}
+        {Media}
         {EngagementBar}
         <View className="h-4 bg-gray-50" />
       </View>

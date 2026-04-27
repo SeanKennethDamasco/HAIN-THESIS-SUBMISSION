@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -6,201 +6,543 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
+  Image,
+  AppState,
+  AppStateStatus,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, AppNotification } from "../../api/feedApi";
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
 
 function formatTimeAgo(dateString: string): string {
   const now = new Date();
   const date = new Date(dateString);
-  const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
+  const diffInMinutes = Math.floor(
+    (now.getTime() - date.getTime()) / (1000 * 60),
+  );
   if (diffInMinutes < 1) return "Just now";
   if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
   if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
   return `${Math.floor(diffInMinutes / 1440)}d ago`;
 }
 
-function getNotifIcon(type: string): { name: React.ComponentProps<typeof Ionicons>["name"]; color: string; bg: string } {
+// Sub-badge shown at the bottom-right corner of a sender avatar
+type BadgeCfg = {
+  name: React.ComponentProps<typeof Ionicons>["name"];
+  color: string;
+  bg: string;
+};
+
+function getSubBadge(type: string): BadgeCfg | null {
   switch (type) {
-    case "follow_request":
-      return { name: "person-add-outline", color: "#194132", bg: "bg-primary-100" };
-    case "follow_accept":
-      return { name: "checkmark-circle-outline", color: "#2563eb", bg: "bg-blue-100" };
     case "post_like":
-      return { name: "heart-outline", color: "#e11d48", bg: "bg-rose-100" };
+      return { name: "heart", color: "#e11d48", bg: "#ffe4e6" };
     case "post_comment":
-      return { name: "chatbubble-outline", color: "#d97706", bg: "bg-amber-100" };
-    case "meal_plan_today":
-      return { name: "restaurant-outline", color: "#194132", bg: "bg-emerald-100" };
-    case "meal_prep_reminder":
-      return { name: "time-outline", color: "#ea580c", bg: "bg-orange-100" };
+      return { name: "chatbubble", color: "#d97706", bg: "#fef3c7" };
+    case "follow_request":
+      return { name: "person-add", color: "#2563eb", bg: "#dbeafe" };
+    case "follow_accept":
+      return { name: "checkmark-circle", color: "#16a34a", bg: "#dcfce7" };
     default:
-      return { name: "notifications-outline", color: "#6b7280", bg: "bg-gray-100" };
+      return null;
   }
 }
 
-const mockNotifications: AppNotification[] = [
-  {
-    id: "mock-follow-request",
-    type: "follow_request",
-    title: "Follow request",
-    message: "Maria Santos wants to follow your kitchen updates.",
-    isRead: false,
-    createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-    data: { sender_id: "mock-user-maria" },
-  },
-  {
-    id: "mock-follow-accept",
-    type: "follow_accept",
-    title: "Follow request accepted",
-    message: "Juan Dela Cruz accepted your follow request.",
-    isRead: false,
-    createdAt: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
-    data: { sender_id: "mock-user-juan" },
-  },
-  {
-    id: "mock-post-like",
-    type: "post_like",
-    title: "New like",
-    message: "Ana liked your Chicken Adobo meal plan post.",
-    isRead: true,
-    createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
-    data: { post_id: "mock-post-adobo" },
-  },
-  {
-    id: "mock-post-comment",
-    type: "post_comment",
-    title: "New comment",
-    message: "Miguel commented: “Looks good. Can I swap pork for chicken?”",
-    isRead: true,
-    createdAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
-    data: { post_id: "mock-post-menudo" },
-  },
-  {
-    id: "mock-meal-plan-today",
-    type: "meal_plan_today",
-    title: "Meal planned today",
-    message: "You have Chicken Adobo scheduled for lunch today.",
-    isRead: false,
-    createdAt: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
-    data: { meal_plan_id: "mock-meal-plan", recipe_id: "mock-adobo" },
-  },
-  {
-    id: "mock-meal-prep-reminder",
-    type: "meal_prep_reminder",
-    title: "Start cooking soon",
-    message: "Pork Sinigang is planned for dinner. Estimated cooking time: 45 mins.",
-    isRead: false,
-    createdAt: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
-    data: { meal_plan_id: "mock-meal-plan", recipe_id: "mock-sinigang" },
-  },
+// Full-circle icon for system / meal / chatbot notifications (no sender avatar)
+type IconCfg = {
+  name: React.ComponentProps<typeof Ionicons>["name"];
+  color: string;
+  bg: string;
+};
+
+function getSystemIcon(type: string): IconCfg {
+  switch (type) {
+    case "meal_plan_today":
+      return { name: "restaurant-outline", color: "#194132", bg: "#d1fae5" };
+    case "meal_prep_reminder":
+      return { name: "time-outline", color: "#ea580c", bg: "#ffedd5" };
+    case "chatbot_session":
+      return { name: "hardware-chip-outline", color: "#7c3aed", bg: "#ede9fe" };
+    default:
+      return { name: "notifications-outline", color: "#6b7280", bg: "#f3f4f6" };
+  }
+}
+
+const PERSONAL_TYPES = [
+  "post_like",
+  "post_comment",
+  "follow_request",
+  "follow_accept",
 ];
+
+// ─── Avatar component ────────────────────────────────────────────────────────
+
+const NotifAvatar = ({
+  type,
+  senderAvatar,
+}: {
+  type: string;
+  senderAvatar?: string | null;
+}) => {
+  const isPersonal = PERSONAL_TYPES.includes(type);
+
+  if (isPersonal) {
+    const badge = getSubBadge(type);
+    return (
+      <View style={{ marginRight: 12, marginTop: 2, flexShrink: 0 }}>
+        {senderAvatar ? (
+          <Image
+            source={{ uri: senderAvatar }}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              backgroundColor: "#e5e7eb",
+            }}
+          />
+        ) : (
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              backgroundColor: "#e5e7eb",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons name="person" size={22} color="#9ca3af" />
+          </View>
+        )}
+        {badge && (
+          <View
+            style={{
+              position: "absolute",
+              bottom: -2,
+              right: -2,
+              width: 20,
+              height: 20,
+              borderRadius: 10,
+              backgroundColor: badge.bg,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 2,
+              borderColor: "#ffffff",
+            }}
+          >
+            <Ionicons name={badge.name} size={10} color={badge.color} />
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  // System notification — plain coloured circle
+  const icon = getSystemIcon(type);
+  return (
+    <View
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: icon.bg,
+        alignItems: "center",
+        justifyContent: "center",
+        marginRight: 12,
+        marginTop: 2,
+        flexShrink: 0,
+      }}
+    >
+      <Ionicons name={icon.name} size={22} color={icon.color} />
+    </View>
+  );
+};
+
+// ─── Main screen ─────────────────────────────────────────────────────────────
+
+const POLL_INTERVAL_MS = 30_000;
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
-  const loadNotifications = async () => {
+  // ── Data fetching ──────────────────────────────────────────────────────────
+
+  const loadNotifications = useCallback(async (silent = false) => {
+    if (!silent) {
+      // Only show full spinner on first load; pull-to-refresh has its own indicator
+    }
     try {
       const data = await feedApi.getNotifications();
-      setNotifications(data.length > 0 ? data : mockNotifications);
+      setNotifications(data);
     } catch (error) {
       console.error("Notifications load error:", error);
-      setNotifications(mockNotifications);
+      setNotifications([]);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, []);
 
+  // Initial load
   useEffect(() => {
     loadNotifications();
-    // Mark all as read when screen opens
     feedApi.markAllNotificationsRead().catch(() => {});
   }, []);
+
+  // Poll every 30s while focused
+  useFocusEffect(
+    useCallback(() => {
+      // Refresh list immediately on focus
+      loadNotifications(true);
+
+      intervalRef.current = setInterval(
+        () => loadNotifications(true),
+        POLL_INTERVAL_MS,
+      );
+      return () => {
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+          intervalRef.current = null;
+        }
+      };
+    }, [loadNotifications]),
+  );
+
+  // Pause polling when app goes to background
+  useEffect(() => {
+    const sub = AppState.addEventListener(
+      "change",
+      (nextState: AppStateStatus) => {
+        if (
+          appStateRef.current.match(/inactive|background/) &&
+          nextState === "active"
+        ) {
+          loadNotifications(true);
+          intervalRef.current = setInterval(
+            () => loadNotifications(true),
+            POLL_INTERVAL_MS,
+          );
+        } else if (nextState.match(/inactive|background/)) {
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+            intervalRef.current = null;
+          }
+        }
+        appStateRef.current = nextState;
+      },
+    );
+    return () => sub.remove();
+  }, [loadNotifications]);
 
   const onRefresh = useCallback(async () => {
     setIsRefreshing(true);
     await loadNotifications();
+  }, [loadNotifications]);
+
+  // ── Actions ────────────────────────────────────────────────────────────────
+
+  const markRead = useCallback((id: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+    );
+    feedApi.markNotificationRead(id).catch(() => {});
   }, []);
 
-  const handleAcceptFollow = async (notif: AppNotification) => {
-    const senderId = notif.data?.sender_id;
-    if (!senderId) return;
-    try {
-      await feedApi.acceptFollowRequest(senderId);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
-      );
-    } catch (error) {
-      console.error("Accept follow error:", error);
-    }
-  };
+  const handleAcceptFollow = useCallback(
+    async (notif: AppNotification) => {
+      const senderId = notif.data?.sender_id;
+      if (!senderId) return;
+      try {
+        await feedApi.acceptFollowRequest(senderId);
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)),
+        );
+      } catch (error) {
+        console.error("Accept follow error:", error);
+      }
+    },
+    [],
+  );
 
-  const handleDeclineFollow = async (notif: AppNotification) => {
-    const senderId = notif.data?.sender_id;
-    if (!senderId) return;
-    try {
-      await feedApi.declineFollowRequest(senderId);
-      setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
-    } catch (error) {
-      console.error("Decline follow error:", error);
-    }
-  };
+  const handleDeclineFollow = useCallback(
+    async (notif: AppNotification) => {
+      const senderId = notif.data?.sender_id;
+      if (!senderId) return;
+      try {
+        await feedApi.declineFollowRequest(senderId);
+        setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+      } catch (error) {
+        console.error("Decline follow error:", error);
+      }
+    },
+    [],
+  );
 
-  const handleNotifPress = async (notif: AppNotification) => {
-    // Mark as read locally
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
-    );
-    feedApi.markNotificationRead(notif.id).catch(() => {});
+  const handleNotifPress = useCallback(
+    (notif: AppNotification) => {
+      markRead(notif.id);
+      if (
+        (notif.type === "post_like" || notif.type === "post_comment") &&
+        notif.data?.post_id
+      ) {
+        navigation.goBack();
+      } else if (
+        notif.type === "follow_accept" &&
+        notif.data?.sender_id
+      ) {
+        navigation.goBack();
+      }
+    },
+    [markRead, navigation],
+  );
 
-    // Navigate based on type
-    if ((notif.type === "post_like" || notif.type === "post_comment") && notif.data?.post_id) {
-      // Navigate to feed — post navigation can be expanded later
-      navigation.goBack();
-    } else if (notif.type === "follow_accept" && notif.data?.sender_id) {
-      navigation.goBack();
-    }
-  };
+  // ── Derived ────────────────────────────────────────────────────────────────
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
+  // ── Render helpers ─────────────────────────────────────────────────────────
+
+  const renderActionButtons = (notif: AppNotification) => {
+    const { type, isRead } = notif;
+
+    if (type === "follow_request" && !isRead) {
+      return (
+        <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
+          <TouchableOpacity
+            style={{
+              flex: 1,
+              paddingVertical: 10,
+              borderRadius: 12,
+              backgroundColor: "#1B4332",
+              alignItems: "center",
+            }}
+            activeOpacity={0.8}
+            onPress={() => handleAcceptFollow(notif)}
+          >
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>
+              Accept
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={{
+              flex: 1,
+              paddingVertical: 10,
+              borderRadius: 12,
+              backgroundColor: "#f3f4f6",
+              alignItems: "center",
+            }}
+            activeOpacity={0.8}
+            onPress={() => handleDeclineFollow(notif)}
+          >
+            <Text
+              style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}
+            >
+              Decline
+            </Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    if (type === "meal_plan_today" || type === "meal_schedule") {
+      return (
+        <TouchableOpacity
+          style={{
+            marginTop: 10,
+            alignSelf: "flex-start",
+            paddingVertical: 7,
+            paddingHorizontal: 16,
+            borderRadius: 10,
+            backgroundColor: "#d1fae5",
+          }}
+          activeOpacity={0.8}
+          onPress={() => markRead(notif.id)}
+        >
+          <Text style={{ fontSize: 14, fontWeight: "600", color: "#1B4332" }}>
+            View Meal
+          </Text>
+        </TouchableOpacity>
+      );
+    }
+
+    if (type === "chatbot_session") {
+      return (
+        <TouchableOpacity
+          style={{
+            marginTop: 10,
+            alignSelf: "flex-start",
+            paddingVertical: 7,
+            paddingHorizontal: 16,
+            borderRadius: 10,
+            backgroundColor: "#ede9fe",
+          }}
+          activeOpacity={0.8}
+          onPress={() => markRead(notif.id)}
+        >
+          <Text style={{ fontSize: 14, fontWeight: "600", color: "#7c3aed" }}>
+            Resume Chat
+          </Text>
+        </TouchableOpacity>
+      );
+    }
+
+    return null;
+  };
+
+  const renderItem = ({ item }: { item: AppNotification }) => {
+    const isFollowRequest = item.type === "follow_request";
+    const isTappable = !isFollowRequest;
+
+    return (
+      <TouchableOpacity
+        onPress={() => isTappable && handleNotifPress(item)}
+        activeOpacity={isTappable ? 0.7 : 1}
+        style={{
+          paddingHorizontal: 20,
+          paddingVertical: 14,
+          borderBottomWidth: 1,
+          borderBottomColor: "#f9fafb",
+          backgroundColor: !item.isRead ? "rgba(27,67,50,0.05)" : "#ffffff",
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+          {/* Avatar with sub-badge */}
+          <NotifAvatar type={item.type} senderAvatar={item.senderAvatar} />
+
+          {/* Content */}
+          <View style={{ flex: 1 }}>
+            <Text
+              style={{
+                fontSize: 15,
+                fontWeight: "600",
+                color: "#1f2937",
+                lineHeight: 21,
+              }}
+            >
+              {item.title}
+            </Text>
+            <Text
+              style={{
+                fontSize: 15,
+                color: "#6b7280",
+                marginTop: 2,
+                lineHeight: 22,
+              }}
+            >
+              {item.message}
+            </Text>
+            <Text
+              style={{ fontSize: 12, color: "#d1d5db", marginTop: 4 }}
+            >
+              {formatTimeAgo(item.createdAt)}
+            </Text>
+
+            {/* Type-specific action buttons */}
+            {renderActionButtons(item)}
+          </View>
+
+          {/* Unread dot */}
+          {!item.isRead && (
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: "#1B4332",
+                marginTop: 6,
+                marginLeft: 8,
+                flexShrink: 0,
+              }}
+            />
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  // ── JSX ────────────────────────────────────────────────────────────────────
+
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: "#ffffff" }}
+      edges={["top"]}
+    >
       {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-100">
-        <View className="flex-row items-center">
-          <TouchableOpacity onPress={() => navigation.goBack()} className="p-1 mr-3" activeOpacity={0.7}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderBottomWidth: 1,
+          borderBottomColor: "#f3f4f6",
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={{ padding: 4, marginRight: 12 }}
+            activeOpacity={0.7}
+          >
             <Ionicons name="arrow-back" size={24} color="#374151" />
           </TouchableOpacity>
-          <Text className="text-lg font-bold text-gray-900">Notifications</Text>
+          <Text
+            style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}
+          >
+            Notifications
+          </Text>
           {unreadCount > 0 && (
-            <View className="ml-2 px-2 py-0.5 rounded-full bg-primary-600">
-              <Text className="text-xs font-semibold text-white">{unreadCount}</Text>
+            <View
+              style={{
+                marginLeft: 8,
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+                borderRadius: 99,
+                backgroundColor: "#1B4332",
+              }}
+            >
+              <Text
+                style={{ fontSize: 12, fontWeight: "700", color: "#ffffff" }}
+              >
+                {unreadCount}
+              </Text>
             </View>
           )}
         </View>
+
         {unreadCount > 0 && (
           <TouchableOpacity
             onPress={() => {
               feedApi.markAllNotificationsRead().catch(() => {});
-              setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+              setNotifications((prev) =>
+                prev.map((n) => ({ ...n, isRead: true })),
+              );
             }}
             activeOpacity={0.7}
           >
-            <Text className="text-xs text-primary-600 font-medium">Mark all read</Text>
+            <Text
+              style={{ fontSize: 14, color: "#1B4332", fontWeight: "500" }}
+            >
+              Mark all read
+            </Text>
           </TouchableOpacity>
         )}
       </View>
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#194132" />
+        <View
+          style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
+        >
+          <ActivityIndicator size="large" color="#1B4332" />
         </View>
       ) : (
         <FlatList
@@ -208,66 +550,45 @@ const NotificationsScreen = () => {
           keyExtractor={(item) => item.id}
           contentContainerStyle={{ flexGrow: 1 }}
           refreshControl={
-            <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+              colors={["#1B4332"]}
+              tintColor="#1B4332"
+            />
           }
           ListEmptyComponent={
-            <View className="flex-1 items-center justify-center py-24">
-              <Ionicons name="notifications-outline" size={56} color="#d1d5db" />
-              <Text className="text-base font-semibold text-gray-400 mt-4">All caught up!</Text>
-              <Text className="text-sm text-gray-300 mt-1">No notifications yet.</Text>
+            <View
+              style={{
+                flex: 1,
+                alignItems: "center",
+                justifyContent: "center",
+                paddingVertical: 96,
+              }}
+            >
+              <Ionicons
+                name="notifications-outline"
+                size={56}
+                color="#d1d5db"
+              />
+              <Text
+                style={{
+                  fontSize: 18,
+                  fontWeight: "600",
+                  color: "#9ca3af",
+                  marginTop: 16,
+                }}
+              >
+                All caught up!
+              </Text>
+              <Text
+                style={{ fontSize: 15, color: "#d1d5db", marginTop: 4 }}
+              >
+                No notifications yet.
+              </Text>
             </View>
           }
-          renderItem={({ item }) => {
-            const icon = getNotifIcon(item.type);
-            const isFollowRequest = item.type === "follow_request";
-
-            return (
-              <TouchableOpacity
-                onPress={() => handleNotifPress(item)}
-                activeOpacity={isFollowRequest ? 1 : 0.7}
-                className={`px-5 py-4 border-b border-gray-50 ${!item.isRead ? "bg-primary-50/20" : "bg-white"}`}
-              >
-                <View className="flex-row items-start">
-                  {/* Icon */}
-                  <View className={`w-10 h-10 rounded-full ${icon.bg} items-center justify-center mr-3 mt-0.5 shrink-0`}>
-                    <Ionicons name={icon.name} size={20} color={icon.color} />
-                  </View>
-
-                  {/* Content */}
-                  <View className="flex-1">
-                    <Text className="text-sm font-semibold text-gray-800">{item.title}</Text>
-                    <Text className="text-sm text-gray-500 mt-0.5 leading-5">{item.message}</Text>
-                    <Text className="text-xs text-gray-300 mt-1">{formatTimeAgo(item.createdAt)}</Text>
-
-                    {/* Accept / Decline — only for follow requests that are unread */}
-                    {isFollowRequest && !item.isRead && (
-                      <View className="flex-row mt-3 gap-2">
-                        <TouchableOpacity
-                          className="flex-1 py-2.5 rounded-xl bg-primary-700 items-center"
-                          activeOpacity={0.8}
-                          onPress={() => handleAcceptFollow(item)}
-                        >
-                          <Text className="text-sm font-semibold text-white">Accept</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          className="flex-1 py-2.5 rounded-xl bg-gray-100 items-center"
-                          activeOpacity={0.8}
-                          onPress={() => handleDeclineFollow(item)}
-                        >
-                          <Text className="text-sm font-semibold text-gray-600">Decline</Text>
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                  </View>
-
-                  {/* Unread dot */}
-                  {!item.isRead && (
-                    <View className="w-2 h-2 rounded-full bg-primary-500 mt-1.5 ml-2 shrink-0" />
-                  )}
-                </View>
-              </TouchableOpacity>
-            );
-          }}
+          renderItem={renderItem}
         />
       )}
     </SafeAreaView>

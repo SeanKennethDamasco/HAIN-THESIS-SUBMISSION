@@ -34,6 +34,9 @@ interface FeedState {
   clearPostSubmittedBanner: () => void;
 }
 
+// Prevents double-tap from firing simultaneous like API calls for the same post
+const likingInProgress = new Set<string>();
+
 export const useFeedStore = create<FeedState>((set, get) => ({
   posts: [],
   suggestedUsers: [],
@@ -54,8 +57,16 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       // ordering, so we disable load-more after a refresh.
       const fetchSize = refresh ? PAGE_SIZE * 3 : PAGE_SIZE;
       const posts = await feedApi.getFeed(fetchSize, 0);
+      // Merge with current store state: prefer the store's isLiked/isBookmarked
+      // over the server snapshot, which may have been captured before the user's
+      // most recent like/bookmark action completed on the DB.
+      const current = get().posts;
+      const merged = posts.map((p) => {
+        const live = current.find((c) => c.id === p.id);
+        return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+      });
       set({
-        posts,
+        posts: merged,
         offset: posts.length,
         hasMore: !refresh && posts.length === PAGE_SIZE,
         isLoading: false,
@@ -141,9 +152,11 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   },
 
   toggleLike: async (postId) => {
+    if (likingInProgress.has(postId)) return;
     const post = get().posts.find((p) => p.id === postId);
     if (!post) return;
 
+    likingInProgress.add(postId);
     // Optimistic update
     set((state) => ({
       posts: state.posts.map((p) =>
@@ -179,6 +192,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             : p
         ),
       }));
+    } finally {
+      likingInProgress.delete(postId);
     }
   },
 

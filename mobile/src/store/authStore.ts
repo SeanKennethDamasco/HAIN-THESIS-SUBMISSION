@@ -6,7 +6,7 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient from "../api/client";
+import ApiClient, { setOnSessionExpired } from "../api/client";
 
 function getApiErrorMessage(error: any, fallback: string) {
   if (error.response?.data?.error) {
@@ -43,6 +43,7 @@ interface AuthState {
   deleteAccount: (reason?: string, feedback?: string) => Promise<void>;
   cancelDeletion: () => Promise<void>;
   clearError: () => void;
+  forceLogout: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -246,4 +247,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   clearError: () => set({ error: null }),
+
+  forceLogout: () => {
+    set({ user: null, isAuthenticated: false, profileCompleted: false, isLoading: false, error: null });
+  },
 }));
+
+// When the Axios interceptor clears the session (expired/invalid refresh token),
+// force a logout so the user is redirected to the login screen.
+setOnSessionExpired(() => {
+  useAuthStore.getState().forceLogout();
+});

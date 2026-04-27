@@ -89,6 +89,11 @@ const FeedScreen = () => {
   const pendingBannerTranslateY = useRef(new Animated.Value(-16)).current;
   const pendingBannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Fetch feed once on initial mount only
+  useEffect(() => {
+    loadData();
+  }, []);
+
   useEffect(() => {
     if (!postJustSubmitted) return;
 
@@ -271,11 +276,11 @@ const FeedScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
-      // true = refresh silently (keeps existing posts visible while fetching)
-      loadData(true);
       fetchUnreadCount();
       loadRecentSearches();
-    }, [loadData, fetchUnreadCount, loadRecentSearches])
+      const pollInterval = setInterval(fetchUnreadCount, 30_000);
+      return () => clearInterval(pollInterval);
+    }, [fetchUnreadCount, loadRecentSearches])
   );
 
   // Listen for FAB trigger — navigate to CreatePost screen
@@ -1158,7 +1163,7 @@ const FeedScreen = () => {
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity
-            onPress={() => setShowSearchResults(true)}
+            onPress={() => navigation.navigate("Search")}
             activeOpacity={0.7}
           >
             <View
