@@ -50,46 +50,63 @@ const StatsCards: React.FC<{
   const [totalUsers, setTotalUsers] = useState<number | null>(null);
   const [recipeStats, setRecipeStats] = useState<RecipeStats | null>(null);
   const [reportStats, setReportStats] = useState<ReportStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchStats = async () => {
+  const fetchStats = async () => {
+    if (!token) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
       const config = {
         headers: { Authorization: `Bearer ${token}` },
       };
       const baseUrl = import.meta.env.VITE_API_URL;
 
-      axios
-        .get(`${baseUrl}/api/stats/users`, config)
-        .then((res) => setTotalUsers(res.data.total))
-        .catch((err) =>
-          console.error("Users API Error:", err.response?.data || err.message),
-        );
+      const [usersRes, recipesRes, reportsRes] = await Promise.all([
+        axios.get(`${baseUrl}/api/stats/users`, config),
+        axios.get(`${baseUrl}/api/stats/recipes`, config),
+        axios.get(`${baseUrl}/api/stats/reports`, config),
+      ]);
 
-      axios
-        .get(`${baseUrl}/api/stats/recipes`, config)
-        .then((res) => setRecipeStats(res.data))
-        .catch((err) =>
-          console.error(
-            "Recipes API Error:",
-            err.response?.data || err.message,
-          ),
-        );
-
-      axios
-        .get(`${baseUrl}/api/stats/reports`, config)
-        .then((res) => setReportStats(res.data))
-        .catch((err) =>
-          console.error(
-            "Reports API Error:",
-            err.response?.data || err.message,
-          ),
-        );
-    };
-
-    if (token) {
-      fetchStats();
+      setTotalUsers(usersRes.data.total);
+      setRecipeStats(recipesRes.data);
+      setReportStats(reportsRes.data);
+    } catch (err) {
+      console.error("Dashboard stats error:", err);
+      setError("Unable to load overview statistics.");
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    fetchStats();
   }, [token]);
+
+  if (error) {
+    return (
+      <MotionPanel
+        delayMs={80}
+        className="mb-8 rounded-xl border border-red-200 bg-white p-6 shadow-sm"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-red-700">Overview Stats Unavailable</h3>
+            <p className="mt-1 text-sm text-slate-600">{error}</p>
+          </div>
+          <button
+            onClick={fetchStats}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-green-900"
+          >
+            Retry
+          </button>
+        </div>
+      </MotionPanel>
+    );
+  }
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
@@ -108,7 +125,7 @@ const StatsCards: React.FC<{
             <span className="material-icons text-white">people_outline</span>
           </div>
           <StatValue
-            value={totalUsers}
+            value={loading ? null : totalUsers}
             className="text-3xl font-bold"
             skeletonClassName="h-9 w-28 bg-white/30"
           />
@@ -131,7 +148,7 @@ const StatsCards: React.FC<{
           </div>
           <div className="text-right">
             <StatValue
-              value={recipeStats?.total ?? null}
+              value={loading ? null : (recipeStats?.total ?? null)}
               className="text-2xl font-bold text-primary"
               skeletonClassName="ml-auto h-8 w-20"
             />
@@ -144,19 +161,19 @@ const StatsCards: React.FC<{
           <div className="text-center">
             <p className="text-xs text-slate-500">Pending</p>
             <p className="font-bold text-primary-accent">
-              {recipeStats !== null ? recipeStats.pending.toLocaleString() : "N/A"}
+              {!loading && recipeStats !== null ? recipeStats.pending.toLocaleString() : "N/A"}
             </p>
           </div>
           <div className="text-center border-x border-slate-200 px-2">
             <p className="text-xs text-slate-500">Published</p>
             <p className="font-bold text-primary">
-              {recipeStats !== null ? recipeStats.total.toLocaleString() : "N/A"}
+              {!loading && recipeStats !== null ? recipeStats.total.toLocaleString() : "N/A"}
             </p>
           </div>
           <div className="text-center">
             <p className="text-xs text-slate-500">Rejected</p>
             <p className="font-bold text-red-500">
-              {recipeStats !== null ? recipeStats.rejected.toLocaleString() : "N/A"}
+              {!loading && recipeStats !== null ? recipeStats.rejected.toLocaleString() : "N/A"}
             </p>
           </div>
         </div>
@@ -174,7 +191,7 @@ const StatsCards: React.FC<{
         </div>
         <div>
           <StatValue
-            value={reportStats?.open ?? null}
+            value={loading ? null : (reportStats?.open ?? null)}
             className="text-3xl font-bold text-primary"
             skeletonClassName="h-9 w-24"
           />
@@ -182,7 +199,7 @@ const StatsCards: React.FC<{
             Open Reports Count
           </p>
           <p className="text-[10px] text-primary-accent font-semibold mt-1">
-            {reportStats !== null
+            {!loading && reportStats !== null
               ? `${reportStats.pending} pending, ${reportStats.underReview} under review`
               : "Requires Attention"}
           </p>

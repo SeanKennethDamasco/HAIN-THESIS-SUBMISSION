@@ -35,23 +35,29 @@ const SystemStatus: React.FC = () => {
   const { token } = useAuth();
   const [system, setSystem] = useState<SystemData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchSystem = async () => {
+    if (!token) return;
+
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await axios.get(
+        `${import.meta.env.VITE_API_URL}/api/stats/system`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      setSystem(res.data);
+    } catch (err) {
+      console.error(err);
+      setError("Unable to load current system health.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchSystem = async () => {
-      try {
-        const res = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/stats/system`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
-        setSystem(res.data);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (token) fetchSystem();
+    fetchSystem();
   }, [token]);
 
   const health = system?.health ?? "operational";
@@ -94,7 +100,18 @@ const SystemStatus: React.FC = () => {
 
       <div className="flex-1 flex flex-col justify-between">
         <div className="space-y-4 flex-1 flex flex-col justify-start">
-          {loading ? (
+          {error ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+              <p className="text-sm font-bold text-red-700">System Status Unavailable</p>
+              <p className="mt-1 text-xs text-red-600">{error}</p>
+              <button
+                onClick={fetchSystem}
+                className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-green-900"
+              >
+                Retry
+              </button>
+            </div>
+          ) : loading ? (
             <>
               <StatusSkeleton />
               <StatusSkeleton />

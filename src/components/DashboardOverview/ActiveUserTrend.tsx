@@ -36,23 +36,29 @@ const ActiveUserTrend = () => {
     total: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchTrend = async () => {
+    if (!token) return;
+
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await axios.get(
+        `${import.meta.env.VITE_API_URL}/api/stats/active-users?range=${rangeMap[activeRange]}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      setTrend(res.data);
+    } catch (err) {
+      console.error(err);
+      setError("Unable to load active user trend data.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchTrend = async () => {
-      try {
-        setLoading(true);
-        const res = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/stats/active-users?range=${rangeMap[activeRange]}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
-        setTrend(res.data);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    if (token) fetchTrend();
+    fetchTrend();
   }, [token, activeRange]);
 
   return (
@@ -127,6 +133,17 @@ const ActiveUserTrend = () => {
               <SkeletonBlock className="h-12 w-[92%]" />
               <SkeletonBlock className="h-16 w-[76%]" />
               <SkeletonBlock className="h-24 w-[88%]" />
+            </div>
+          ) : error ? (
+            <div className="h-full flex flex-col items-center justify-center text-center">
+              <p className="text-sm font-semibold text-red-700">Trend Unavailable</p>
+              <p className="mt-1 text-xs text-slate-500">{error}</p>
+              <button
+                onClick={fetchTrend}
+                className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-green-900"
+              >
+                Retry
+              </button>
             </div>
           ) : trend.data.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-400 text-sm">
