@@ -18,10 +18,19 @@ router.get("/users", verifyToken, async (req: Request, res: Response) => {
 
 router.get("/recipes", verifyToken, async (req: Request, res: Response) => {
   try {
-    const total = await pool.query("SELECT COUNT(*) FROM recipes");
+    const result = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM recipes) AS total,
+        (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'recipe') AS pending,
+        (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'REJECTED' AND post_type = 'recipe') AS rejected,
+        (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'REVISION' AND post_type = 'recipe') AS revision
+    `);
 
     res.json({
-      total: parseInt(total.rows[0].count),
+      total: Number(result.rows[0]?.total ?? 0),
+      pending: Number(result.rows[0]?.pending ?? 0),
+      rejected: Number(result.rows[0]?.rejected ?? 0),
+      revision: Number(result.rows[0]?.revision ?? 0),
     });
   } catch (err) {
     console.error(err);
@@ -34,20 +43,26 @@ router.get("/reports", verifyToken, async (req: Request, res: Response) => {
     const result = await pool.query(`
       SELECT 
         COUNT(*) as total,
-        COUNT(*) FILTER (WHERE status = 'open') as open,
+        COUNT(*) FILTER (WHERE status = 'pending') as pending,
+        COUNT(*) FILTER (WHERE status = 'under_review') as under_review,
         COUNT(*) FILTER (WHERE status = 'resolved') as resolved
       FROM reports
     `);
 
+    const pending = parseInt(result.rows[0].pending) || 0;
+    const underReview = parseInt(result.rows[0].under_review) || 0;
+
     res.json({
       total: parseInt(result.rows[0].total) || 0,
-      open: parseInt(result.rows[0].open) || 0,
+      open: pending + underReview,
+      pending,
+      underReview,
       resolved: parseInt(result.rows[0].resolved) || 0,
     });
   } catch (err: any) {
     console.error("DETAILED ERROR IN REPORTS:", err.message);
 
-    res.json({ total: 0, open: 0, resolved: 0 });
+    res.json({ total: 0, open: 0, pending: 0, underReview: 0, resolved: 0 });
   }
 });
 
