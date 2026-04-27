@@ -1,15 +1,15 @@
 import React from "react";
-import StatsCards from "../components/DashboardOverview/StatsCard";
+import StatsCards, {
+  type DashboardNavigationTarget,
+} from "../components/DashboardOverview/StatsCard";
 import UserTierChart from "../components/DashboardOverview/UserTierChart";
 import SystemStatus from "../components/DashboardOverview/SystemStatus";
 import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
 import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
 
-type DashboardTargetView = "users" | "content" | "reports";
-
 const DashboardOverview: React.FC<{
-  onNavigate?: (view: DashboardTargetView) => void;
+  onNavigate?: (target: DashboardNavigationTarget) => void;
 }> = ({ onNavigate }) => {
   return (
     <section>

@@ -18,7 +18,10 @@ interface ReportStats {
   resolved: number;
 }
 
-type DashboardTargetView = "users" | "content" | "reports";
+export type DashboardNavigationTarget =
+  | { view: "users" }
+  | { view: "content"; type: "recipe" }
+  | { view: "reports"; reportView: "posts" };
 
 const StatValue = ({
   value,
@@ -41,7 +44,7 @@ const StatValue = ({
 );
 
 const StatsCards: React.FC<{
-  onNavigate?: (view: DashboardTargetView) => void;
+  onNavigate?: (target: DashboardNavigationTarget) => void;
 }> = ({ onNavigate }) => {
   const { token } = useAuth();
   const [totalUsers, setTotalUsers] = useState<number | null>(null);
@@ -93,7 +96,7 @@ const StatsCards: React.FC<{
       <MotionPanel
         delayMs={80}
         className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group cursor-pointer"
-        onClick={() => onNavigate?.("users")}
+        onClick={() => onNavigate?.({ view: "users" })}
       >
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
           <span className="material-icons" style={{ fontSize: "128px" }}>
@@ -118,7 +121,7 @@ const StatsCards: React.FC<{
       <MotionPanel
         delayMs={140}
         className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col cursor-pointer"
-        onClick={() => onNavigate?.("content")}
+        onClick={() => onNavigate?.({ view: "content", type: "recipe" })}
       >
         <div className="flex justify-between items-start mb-4">
           <div className="p-2 bg-white rounded-lg shadow-sm">
@@ -162,7 +165,7 @@ const StatsCards: React.FC<{
       <MotionPanel
         delayMs={200}
         className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4 cursor-pointer"
-        onClick={() => onNavigate?.("reports")}
+        onClick={() => onNavigate?.({ view: "reports", reportView: "posts" })}
       >
         <div className="p-4 bg-orange-100 rounded-full">
           <span className="material-icons text-primary-accent text-3xl">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Footer from "../components/Footer";
 import {
   DashboardMotionStyles,
@@ -15,10 +15,16 @@ type ReportView = "posts" | "recipes" | "comments" | "users";
 
 interface ReportsProps {
   onSubViewChange?: (view: string) => void;
+  initialView?: ReportView;
 }
 
-const Reports = ({ onSubViewChange }: ReportsProps) => {
-  const [activeView, setActiveView] = useState<ReportView>("posts");
+const Reports = ({ onSubViewChange, initialView = "posts" }: ReportsProps) => {
+  const [activeView, setActiveView] = useState<ReportView>(initialView);
+
+  useEffect(() => {
+    setActiveView(initialView);
+    onSubViewChange?.(initialView);
+  }, [initialView, onSubViewChange]);
 
   const handleViewChange = (view: ReportView) => {
     setActiveView(view);

@@ -16,6 +16,8 @@ const breadcrumbs: Record<string, { segments: string[] }> = {
 };
 
 const subViewLabels: Record<string, string> = {
+  recipe: "Recipe Posts",
+  standard: "Standard Posts",
   posts: "Post Reports",
   recipes: "Recipe Reports",
   comments: "Comment Reports",
