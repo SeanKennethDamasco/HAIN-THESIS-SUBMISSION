@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import StatsCards, {
   type DashboardNavigationTarget,
 } from "../components/DashboardOverview/StatsCard";
@@ -7,10 +9,66 @@ import SystemStatus from "../components/DashboardOverview/SystemStatus";
 import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
 import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
+import { useAuth } from "../context/AuthContext";
+
+interface DashboardExportRow {
+  category: string;
+  metric: string;
+  value: string;
+}
 
 const DashboardOverview: React.FC<{
   onNavigate?: (target: DashboardNavigationTarget) => void;
 }> = ({ onNavigate }) => {
+  const { token } = useAuth();
+  const [exporting, setExporting] = useState(false);
+
+  const handleExportReport = async () => {
+    if (!token || exporting) return;
+
+    setExporting(true);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/stats/dashboard-export`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to export dashboard report");
+      }
+
+      const data = await res.json();
+      const rows: DashboardExportRow[] = Array.isArray(data.rows) ? data.rows : [];
+
+      const doc = new jsPDF();
+      doc.setFontSize(16);
+      doc.setTextColor(29, 60, 47);
+      doc.text("HAIN Admin - Dashboard Overview Report", 14, 20);
+
+      doc.setFontSize(9);
+      doc.setTextColor(107, 114, 128);
+      doc.text(
+        `Exported: ${new Date(data.exportedAt ?? Date.now()).toLocaleString()}`,
+        14,
+        28,
+      );
+
+      autoTable(doc, {
+        startY: 35,
+        head: [["Category", "Metric", "Value"]],
+        body: rows.map((row) => [row.category, row.metric, row.value]),
+        headStyles: { fillColor: [29, 60, 47], textColor: 255, fontSize: 9 },
+        bodyStyles: { fontSize: 9 },
+        alternateRowStyles: { fillColor: [249, 250, 251] },
+      });
+
+      doc.save(`dashboard_overview_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <section>
       <DashboardMotionStyles />
@@ -28,9 +86,13 @@ const DashboardOverview: React.FC<{
                 Key metrics and system performance metrics.
               </p>
             </div>
-            <button className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-900 transition-colors shadow-lg shadow-green-900/20">
+            <button
+              onClick={handleExportReport}
+              disabled={exporting}
+              className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-900 transition-colors shadow-lg shadow-green-900/20 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
               <span className="material-icons text-sm">download</span>
-              Export Report
+              {exporting ? "Exporting..." : "Export Report"}
             </button>
           </div>
 
