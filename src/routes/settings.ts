@@ -4,20 +4,24 @@ import { verifyToken } from "../middleware/verifyToken";
 
 const router = Router();
 
-router.get("/backup-status", verifyToken, async (req: Request, res: Response) => {
-  try {
-    const result = await pool.query(
-      `SELECT backup_id, backup_type, status, integrity_status, started_at, completed_at, file_path, notes, created_at
+router.get(
+  "/backup-status",
+  verifyToken,
+  async (req: Request, res: Response) => {
+    try {
+      const result = await pool.query(
+        `SELECT backup_id, backup_type, status, integrity_status, started_at, completed_at, file_path, notes, created_at
        FROM system_backups
        ORDER BY created_at DESC
        LIMIT 1`,
-    );
-    res.json({ backup: result.rows[0] || null });
-  } catch (err) {
-    console.error("Error fetching backup status:", err);
-    res.status(500).json({ message: "Server error" });
-  }
-});
+      );
+      res.json({ backup: result.rows[0] || null });
+    } catch (err) {
+      console.error("Error fetching backup status:", err);
+      res.status(500).json({ message: "Server error" });
+    }
+  },
+);
 
 router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
   try {
