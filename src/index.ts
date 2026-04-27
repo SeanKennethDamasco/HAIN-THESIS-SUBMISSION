@@ -6,6 +6,7 @@ import statsRoutes from "./routes/stats";
 import usersRoutes from "./routes/users";
 import postsRoutes from "./routes/posts";
 import reportsRoutes from "./routes/reports";
+import settingsRoutes from "./routes/settings";
 
 dotenv.config();
 
@@ -25,6 +26,7 @@ app.use(express.json());
 
 app.use("/api", authRoutes);
 app.use("/api/stats", statsRoutes);
+app.use("/api/settings", settingsRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/posts", postsRoutes);
 app.use("/api/reports", reportsRoutes);
