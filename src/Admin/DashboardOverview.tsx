@@ -6,7 +6,11 @@ import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
 import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
 
-const DashboardOverview: React.FC = () => {
+type DashboardTargetView = "users" | "content" | "reports";
+
+const DashboardOverview: React.FC<{
+  onNavigate?: (view: DashboardTargetView) => void;
+}> = ({ onNavigate }) => {
   return (
     <section>
       <DashboardMotionStyles />
@@ -30,7 +34,7 @@ const DashboardOverview: React.FC = () => {
             </button>
           </div>
 
-          <StatsCards />
+          <StatsCards onNavigate={onNavigate} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <UserTierChart />

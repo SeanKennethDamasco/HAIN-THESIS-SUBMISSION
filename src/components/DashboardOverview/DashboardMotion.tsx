@@ -56,6 +56,7 @@ interface MotionPanelProps {
   className?: string;
   delayMs?: number;
   style?: CSSProperties;
+  onClick?: () => void;
 }
 
 export const MotionPanel = ({
@@ -63,8 +64,13 @@ export const MotionPanel = ({
   className = "",
   delayMs = 0,
   style,
+  onClick,
 }: MotionPanelProps) => (
-  <div className={className} style={{ ...fadeUpStyle(delayMs), ...style }}>
+  <div
+    className={className}
+    style={{ ...fadeUpStyle(delayMs), ...style }}
+    onClick={onClick}
+  >
     {children}
   </div>
 );

@@ -3,6 +3,23 @@ import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
 
+interface RecipeStats {
+  total: number;
+  pending: number;
+  rejected: number;
+  revision: number;
+}
+
+interface ReportStats {
+  total: number;
+  open: number;
+  pending: number;
+  underReview: number;
+  resolved: number;
+}
+
+type DashboardTargetView = "users" | "content" | "reports";
+
 const StatValue = ({
   value,
   className,
@@ -23,11 +40,13 @@ const StatValue = ({
   </h3>
 );
 
-const StatsCards: React.FC = () => {
+const StatsCards: React.FC<{
+  onNavigate?: (view: DashboardTargetView) => void;
+}> = ({ onNavigate }) => {
   const { token } = useAuth();
   const [totalUsers, setTotalUsers] = useState<number | null>(null);
-  const [totalRecipes, setTotalRecipes] = useState<number | null>(null);
-  const [totalReports, setTotalReports] = useState<number | null>(null);
+  const [recipeStats, setRecipeStats] = useState<RecipeStats | null>(null);
+  const [reportStats, setReportStats] = useState<ReportStats | null>(null);
 
   useEffect(() => {
     const fetchStats = async () => {
@@ -45,7 +64,7 @@ const StatsCards: React.FC = () => {
 
       axios
         .get(`${baseUrl}/api/stats/recipes`, config)
-        .then((res) => setTotalRecipes(res.data.total))
+        .then((res) => setRecipeStats(res.data))
         .catch((err) =>
           console.error(
             "Recipes API Error:",
@@ -55,7 +74,7 @@ const StatsCards: React.FC = () => {
 
       axios
         .get(`${baseUrl}/api/stats/reports`, config)
-        .then((res) => setTotalReports(res.data.total))
+        .then((res) => setReportStats(res.data))
         .catch((err) =>
           console.error(
             "Reports API Error:",
@@ -73,7 +92,8 @@ const StatsCards: React.FC = () => {
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
       <MotionPanel
         delayMs={80}
-        className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group"
+        className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group cursor-pointer"
+        onClick={() => onNavigate?.("users")}
       >
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
           <span className="material-icons" style={{ fontSize: "128px" }}>
@@ -97,7 +117,8 @@ const StatsCards: React.FC = () => {
 
       <MotionPanel
         delayMs={140}
-        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col"
+        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col cursor-pointer"
+        onClick={() => onNavigate?.("content")}
       >
         <div className="flex justify-between items-start mb-4">
           <div className="p-2 bg-white rounded-lg shadow-sm">
@@ -107,36 +128,41 @@ const StatsCards: React.FC = () => {
           </div>
           <div className="text-right">
             <StatValue
-              value={totalRecipes}
+              value={recipeStats?.total ?? null}
               className="text-2xl font-bold text-primary"
               skeletonClassName="ml-auto h-8 w-20"
             />
             <p className="text-secondary text-xs font-medium uppercase tracking-wider">
-              Total Recipes
+              Published Recipes
             </p>
           </div>
         </div>
         <div className="mt-auto grid grid-cols-3 gap-2 border-t border-slate-200 pt-4">
           <div className="text-center">
             <p className="text-xs text-slate-500">Pending</p>
-            <p className="font-bold text-primary-accent">45</p>
+            <p className="font-bold text-primary-accent">
+              {recipeStats !== null ? recipeStats.pending.toLocaleString() : "N/A"}
+            </p>
           </div>
           <div className="text-center border-x border-slate-200 px-2">
-            <p className="text-xs text-slate-500">Approved</p>
+            <p className="text-xs text-slate-500">Published</p>
             <p className="font-bold text-primary">
-              {totalRecipes !== null ? totalRecipes.toLocaleString() : "N/A"}
+              {recipeStats !== null ? recipeStats.total.toLocaleString() : "N/A"}
             </p>
           </div>
           <div className="text-center">
             <p className="text-xs text-slate-500">Rejected</p>
-            <p className="font-bold text-red-500">125</p>
+            <p className="font-bold text-red-500">
+              {recipeStats !== null ? recipeStats.rejected.toLocaleString() : "N/A"}
+            </p>
           </div>
         </div>
       </MotionPanel>
 
       <MotionPanel
         delayMs={200}
-        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4"
+        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4 cursor-pointer"
+        onClick={() => onNavigate?.("reports")}
       >
         <div className="p-4 bg-orange-100 rounded-full">
           <span className="material-icons text-primary-accent text-3xl">
@@ -145,7 +171,7 @@ const StatsCards: React.FC = () => {
         </div>
         <div>
           <StatValue
-            value={totalReports}
+            value={reportStats?.open ?? null}
             className="text-3xl font-bold text-primary"
             skeletonClassName="h-9 w-24"
           />
@@ -153,7 +179,9 @@ const StatsCards: React.FC = () => {
             Open Reports Count
           </p>
           <p className="text-[10px] text-primary-accent font-semibold mt-1">
-            Requires Attention
+            {reportStats !== null
+              ? `${reportStats.pending} pending, ${reportStats.underReview} under review`
+              : "Requires Attention"}
           </p>
         </div>
       </MotionPanel>

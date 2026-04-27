@@ -62,7 +62,9 @@ const home = () => {
           onBellClick={() => setNotifModal((prev) => !prev)}
         />
         <main className="flex-1 overflow-y-auto">
-          {activeView === "dashboard" && <DashboardOverview />}
+          {activeView === "dashboard" && (
+            <DashboardOverview onNavigate={handleViewChange} />
+          )}
           {activeView === "users" && <UserManagement />}
           {activeView === "content" && <ContentModeration />}
           {activeView === "reports" && <Reports onSubViewChange={setSubView} />}
