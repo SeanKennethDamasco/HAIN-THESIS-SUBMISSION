@@ -4,6 +4,27 @@ import { verifyToken } from "../middleware/verifyToken";
 
 const router = Router();
 
+const getLatestBackupOrNull = async () => {
+  const tableCheck = await pool.query(
+    `SELECT to_regclass('public.settings_backups') AS table_name`,
+  );
+
+  if (!tableCheck.rows[0]?.table_name) {
+    return null;
+  }
+
+  const result = await pool.query(
+    `
+      SELECT started_at, completed_at, status, notes
+      FROM settings_backups
+      ORDER BY started_at DESC
+      LIMIT 1
+    `,
+  );
+
+  return result.rows[0] ?? null;
+};
+
 router.get("/users", verifyToken, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(
@@ -97,22 +118,85 @@ router.get("/system", verifyToken, async (req: Request, res: Response) => {
     await pool.query("SELECT 1");
     const dbResponseTime = Date.now() - dbStart;
 
+    const [reportCountsResult, latestBackup] = await Promise.all([
+      pool.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+          COUNT(*) FILTER (WHERE status = 'under_review')::int AS under_review,
+          COUNT(*) FILTER (
+            WHERE status IN ('pending', 'under_review')
+            AND priority = 'high'
+          )::int AS high_priority
+        FROM reports
+      `),
+      getLatestBackupOrNull(),
+    ]);
+
+    const pendingReports = Number(reportCountsResult.rows[0]?.pending ?? 0);
+    const underReviewReports = Number(
+      reportCountsResult.rows[0]?.under_review ?? 0,
+    );
+    const highPriorityReports = Number(
+      reportCountsResult.rows[0]?.high_priority ?? 0,
+    );
+
+    const lastBackup = latestBackup?.started_at
+      ? String(latestBackup.started_at)
+      : null;
+    const backupAgeHours = lastBackup
+      ? (Date.now() - new Date(lastBackup).getTime()) / (1000 * 60 * 60)
+      : null;
+    const backupState = String(latestBackup?.status ?? "").toLowerCase();
+    const backupWarning =
+      !lastBackup ||
+      backupState === "failed" ||
+      backupState === "error" ||
+      (backupAgeHours !== null && backupAgeHours > 24);
+    const performanceWarning = dbResponseTime >= 1000;
+
+    const criticalAlerts =
+      highPriorityReports + (backupState === "failed" || backupState === "error" ? 1 : 0);
+    const warningAlerts =
+      (pendingReports > 0 ? 1 : 0) +
+      (underReviewReports > 0 ? 1 : 0) +
+      (backupWarning ? 1 : 0) +
+      (performanceWarning ? 1 : 0);
+
+    const health =
+      criticalAlerts > 0 ? "critical" : warningAlerts > 0 ? "warning" : "operational";
+
     res.json({
       api: { status: "online" },
       database: {
         status: "online",
         responseTime: dbResponseTime,
       },
-      activeErrors: 0,
-      lastBackup: null,
+      health,
+      activeErrors: criticalAlerts,
+      warningAlerts,
+      criticalAlerts,
+      pendingReports,
+      underReviewReports,
+      highPriorityReports,
+      lastBackup,
+      lastBackupStatus: latestBackup?.status ?? null,
+      lastBackupNotes: latestBackup?.notes ?? null,
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({
       api: { status: "online" },
       database: { status: "offline", responseTime: null },
+      health: "critical",
       activeErrors: 1,
+      warningAlerts: 0,
+      criticalAlerts: 1,
+      pendingReports: 0,
+      underReviewReports: 0,
+      highPriorityReports: 0,
       lastBackup: null,
+      lastBackupStatus: null,
+      lastBackupNotes: null,
     });
   }
 });
