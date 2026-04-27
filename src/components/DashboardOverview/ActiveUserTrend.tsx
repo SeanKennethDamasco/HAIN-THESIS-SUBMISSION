@@ -24,9 +24,18 @@ interface TrendData {
   avgDaily: number;
   peakDaily: number;
   total: number;
+  totalDailyActivity: number;
+  uniqueUsers: number;
 }
 
-const ActiveUserTrend = () => {
+const formatLastUpdated = (value: string | null) =>
+  value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+
+const ActiveUserTrend = ({
+  refreshKey = 0,
+}: {
+  refreshKey?: number;
+}) => {
   const { token } = useAuth();
   const [activeRange, setActiveRange] = useState<Range>("28 Days");
   const [trend, setTrend] = useState<TrendData>({
@@ -34,26 +43,36 @@ const ActiveUserTrend = () => {
     avgDaily: 0,
     peakDaily: 0,
     total: 0,
+    totalDailyActivity: 0,
+    uniqueUsers: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+
+  const fetchTrend = async () => {
+    if (!token) return;
+
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await axios.get(
+        `${import.meta.env.VITE_API_URL}/api/stats/active-users?range=${rangeMap[activeRange]}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      setTrend(res.data);
+      setLastUpdated(new Date().toISOString());
+    } catch (err) {
+      console.error(err);
+      setError("Unable to load active user trend data.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchTrend = async () => {
-      try {
-        setLoading(true);
-        const res = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/stats/active-users?range=${rangeMap[activeRange]}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
-        setTrend(res.data);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    if (token) fetchTrend();
-  }, [token, activeRange]);
+    fetchTrend();
+  }, [token, activeRange, refreshKey]);
 
   return (
     <MotionPanel
@@ -66,7 +85,7 @@ const ActiveUserTrend = () => {
             Active Users Trend
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Monitor engagement growth over time.
+            Monitor daily engagement and unique active users over time.
           </p>
         </div>
         <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-1">
@@ -92,16 +111,19 @@ const ActiveUserTrend = () => {
       <div className="flex gap-6">
         <div className="flex flex-col justify-between min-w-[160px]">
           <div className="bg-slate-50 rounded-xl p-4 mb-4">
-            <p className="text-xs text-slate-400 mb-1">Active Users</p>
+            <p className="text-xs text-slate-400 mb-1">Unique Active Users</p>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-bold text-slate-800">
                 {loading ? (
                   <SkeletonBlock className="h-8 w-20" />
                 ) : (
-                  trend.total.toLocaleString()
+                  trend.uniqueUsers.toLocaleString()
                 )}
               </span>
             </div>
+            <p className="mt-2 text-[11px] text-slate-500">
+              Distinct users active in the selected range.
+            </p>
           </div>
 
           <div className="space-y-4">
@@ -117,6 +139,12 @@ const ActiveUserTrend = () => {
                 {loading ? "N/A" : trend.peakDaily.toLocaleString()}
               </p>
             </div>
+            <div>
+              <p className="text-xs text-slate-400">Total Activity</p>
+              <p className="text-sm font-bold text-slate-800">
+                {loading ? "N/A" : trend.totalDailyActivity.toLocaleString()}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -127,6 +155,17 @@ const ActiveUserTrend = () => {
               <SkeletonBlock className="h-12 w-[92%]" />
               <SkeletonBlock className="h-16 w-[76%]" />
               <SkeletonBlock className="h-24 w-[88%]" />
+            </div>
+          ) : error ? (
+            <div className="h-full flex flex-col items-center justify-center text-center">
+              <p className="text-sm font-semibold text-red-700">Trend Unavailable</p>
+              <p className="mt-1 text-xs text-slate-500">{error}</p>
+              <button
+                onClick={fetchTrend}
+                className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-green-900"
+              >
+                Retry
+              </button>
             </div>
           ) : trend.data.length === 0 ? (
             <div className="h-full flex items-center justify-center text-slate-400 text-sm">
@@ -177,6 +216,9 @@ const ActiveUserTrend = () => {
           )}
         </div>
       </div>
+      <p className="mt-4 text-right text-xs text-slate-400">
+        {loading ? "Updating trend..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
+      </p>
     </MotionPanel>
   );
 };

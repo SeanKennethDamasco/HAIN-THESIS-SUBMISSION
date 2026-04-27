@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 
 export const DashboardMotionStyles = () => (
   <style>
@@ -56,6 +56,10 @@ interface MotionPanelProps {
   className?: string;
   delayMs?: number;
   style?: CSSProperties;
+  onClick?: () => void;
+  role?: string;
+  tabIndex?: number;
+  ariaLabel?: string;
 }
 
 export const MotionPanel = ({
@@ -63,8 +67,29 @@ export const MotionPanel = ({
   className = "",
   delayMs = 0,
   style,
+  onClick,
+  role,
+  tabIndex,
+  ariaLabel,
 }: MotionPanelProps) => (
-  <div className={className} style={{ ...fadeUpStyle(delayMs), ...style }}>
+  <div
+    className={className}
+    style={{ ...fadeUpStyle(delayMs), ...style }}
+    onClick={onClick}
+    role={role ?? (onClick ? "button" : undefined)}
+    tabIndex={tabIndex ?? (onClick ? 0 : undefined)}
+    aria-label={ariaLabel}
+    onKeyDown={
+      onClick
+        ? (event: KeyboardEvent<HTMLDivElement>) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onClick();
+            }
+          }
+        : undefined
+    }
+  >
     {children}
   </div>
 );

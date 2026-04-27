@@ -105,6 +105,7 @@ export default function UsersTable({
   const [total, setTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [actionSubmitting, setActionSubmitting] = useState(false);
   const limit = 10;
 
   const [modal, setModal] = useState<{
@@ -167,8 +168,13 @@ export default function UsersTable({
       unban: "unban", // Backend expects "unban", then updates DB to "active"
     };
 
-    await handleAction(userId, actionMap[modal.type]);
-    setModal((prev) => ({ ...prev, isOpen: false }));
+    try {
+      setActionSubmitting(true);
+      await handleAction(userId, actionMap[modal.type]);
+      setModal((prev) => ({ ...prev, isOpen: false }));
+    } finally {
+      setActionSubmitting(false);
+    }
   };
 
   const { search, status, dateFrom, dateTo } = filters;
@@ -408,7 +414,11 @@ export default function UsersTable({
         isOpen={modal.isOpen}
         type={modal.type}
         user={modal.user}
-        onClose={() => setModal((prev) => ({ ...prev, isOpen: false }))}
+        isSubmitting={actionSubmitting}
+        onClose={() => {
+          if (actionSubmitting) return;
+          setModal((prev) => ({ ...prev, isOpen: false }));
+        }}
         onConfirm={handleConfirm}
       />
     </MotionPanel>

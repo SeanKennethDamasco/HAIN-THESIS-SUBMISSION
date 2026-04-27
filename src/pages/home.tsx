@@ -8,8 +8,11 @@ import Settings from "../Admin/Settings";
 import Notifications from "../Admin/Notifications";
 import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
+import type { PostType } from "../components/PostsComponents/PostsNavbar";
+import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
 
 type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings" | "notifications";
+type ReportView = "posts" | "recipes" | "comments" | "users";
 const ACTIVE_VIEW_STORAGE_KEY = "hain-admin-active-view";
 const activeViews: ActiveView[] = [
   "dashboard",
@@ -38,8 +41,10 @@ const getSavedActiveView = (): ActiveView => {
 
 const home = () => {
   const [activeView, setActiveView] = useState<ActiveView>(getSavedActiveView);
-  const [subView, setSubView] = useState("")
-  const [notifModal, setNotifModal] = useState(false)
+  const [subView, setSubView] = useState("");
+  const [notifModal, setNotifModal] = useState(false);
+  const [contentInitialType, setContentInitialType] = useState<PostType>("standard");
+  const [reportsInitialView, setReportsInitialView] = useState<ReportView>("posts");
 
   useEffect(() => {
     document.title = pageTitles[activeView];
@@ -47,10 +52,37 @@ const home = () => {
   }, [activeView]);
 
   const handleViewChange = (view: ActiveView) => {
-    setNotifModal(false)
-    setSubView("")
-    setActiveView(view)
-  }
+    setNotifModal(false);
+    setSubView("");
+    setActiveView(view);
+  };
+
+  const handleDashboardNavigate = (target: DashboardNavigationTarget) => {
+    setNotifModal(false);
+
+    if (target.view === "settings") {
+      setSubView("");
+      setActiveView("settings");
+      return;
+    }
+
+    if (target.view === "content") {
+      setContentInitialType(target.type);
+      setSubView(target.type);
+      setActiveView("content");
+      return;
+    }
+
+    if (target.view === "reports") {
+      setReportsInitialView(target.reportView);
+      setSubView(target.reportView);
+      setActiveView("reports");
+      return;
+    }
+
+    setSubView("");
+    setActiveView(target.view);
+  };
 
   return (
     <div className="flex h-screen bg-[#EEF8F5]">
@@ -62,10 +94,19 @@ const home = () => {
           onBellClick={() => setNotifModal((prev) => !prev)}
         />
         <main className="flex-1 overflow-y-auto">
-          {activeView === "dashboard" && <DashboardOverview />}
+          {activeView === "dashboard" && (
+            <DashboardOverview onNavigate={handleDashboardNavigate} />
+          )}
           {activeView === "users" && <UserManagement />}
-          {activeView === "content" && <ContentModeration />}
-          {activeView === "reports" && <Reports onSubViewChange={setSubView} />}
+          {activeView === "content" && (
+            <ContentModeration initialType={contentInitialType} />
+          )}
+          {activeView === "reports" && (
+            <Reports
+              initialView={reportsInitialView}
+              onSubViewChange={setSubView}
+            />
+          )}
           {activeView === "settings" && <Settings />}
           {activeView === "notifications" && <Notifications />}
         </main>
@@ -75,8 +116,8 @@ const home = () => {
         <NotificationModal
           onClose={() => setNotifModal(false)}
           onViewAll={() => {
-            setNotifModal(false)
-            handleViewChange("notifications")
+            setNotifModal(false);
+            handleViewChange("notifications");
           }}
         />
       )}

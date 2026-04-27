@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom";
+import { SkeletonBlock } from "../../DashboardOverview/DashboardMotion";
 
 interface UserData {
   name: string;
@@ -7,132 +8,278 @@ interface UserData {
   image?: string;
 }
 
+type UserAction = "suspend" | "ban" | "unban";
+
 interface ModalProps {
   isOpen: boolean;
-  type: "suspend" | "ban" | "unban";
+  type: UserAction;
   user: UserData;
+  isSubmitting?: boolean;
   onClose: () => void;
   onConfirm: (userId: string) => void;
 }
+
+const modalConfig: Record<
+  UserAction,
+  {
+    title: string;
+    eyebrow: string;
+    themeColor: string;
+    toneBg: string;
+    confirmText: string;
+    prompt: string;
+    description: string;
+    impact: string;
+  }
+> = {
+  unban: {
+    title: "Unban User",
+    eyebrow: "Restore access",
+    themeColor: "#1B4332",
+    toneBg: "#ecfdf5",
+    confirmText: "Unban User",
+    prompt: "Restore this user's platform access?",
+    description:
+      "The user will be able to sign in and use the platform again after this action.",
+    impact: "Account status will return to active.",
+  },
+  suspend: {
+    title: "Suspend User",
+    eyebrow: "Temporary restriction",
+    themeColor: "#d69f40",
+    toneBg: "#fff7ed",
+    confirmText: "Suspend User",
+    prompt: "Temporarily restrict this user?",
+    description:
+      "The user will be prevented from accessing the platform while the suspension is active.",
+    impact: "Use this for reviewable or temporary violations.",
+  },
+  ban: {
+    title: "Ban User",
+    eyebrow: "Permanent restriction",
+    themeColor: "#D62828",
+    toneBg: "#fef2f2",
+    confirmText: "Ban User",
+    prompt: "Permanently ban this user?",
+    description:
+      "The user will no longer be able to sign in. This should be used for severe or repeated violations.",
+    impact: "This action has the highest moderation impact.",
+  },
+};
+
+const getFallbackImage = (name: string) =>
+  `https://ui-avatars.com/api/?name=${encodeURIComponent(
+    name || "User",
+  )}&background=8da399&color=fff`;
 
 const ConfirmationModal: React.FC<ModalProps> = ({
   isOpen,
   type,
   user,
+  isSubmitting = false,
   onClose,
   onConfirm,
 }) => {
-  if (!isOpen) return null;
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const [contentReady, setContentReady] = useState(false);
 
-  const modalConfig = {
-    unban: {
-      title: "Unban User?",
-      icon: "person_check",
-      themeColor: "#1B4332",
-      confirmText: "Unban",
-      subIcon: "verified_user",
-      description:
-        "This action will restore the user's access to the platform. Their data may also be restored.",
-    },
-    suspend: {
-      title: "Suspend User?",
-      icon: "person_off",
-      themeColor: "#d69f40",
-      confirmText: "Suspend",
-      subIcon: "verified_user",
-      description:
-        "This action will temporarily prevent the user from logging in and accessing the platform.",
-    },
-    ban: {
-      title: "Ban User?",
-      icon: "person_off",
-      themeColor: "#D62828",
-      confirmText: "Ban User",
-      subIcon: "warning",
-      description:
-        "This action will permanently prevent the user from logging in. All their data may be permanently deleted.",
-    },
-  };
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      setIsLeaving(false);
+      setContentReady(false);
+
+      const readyTimer = window.setTimeout(() => setContentReady(true), 180);
+      return () => window.clearTimeout(readyTimer);
+    }
+
+    if (!shouldRender) return;
+
+    setIsLeaving(true);
+    const closeTimer = window.setTimeout(() => {
+      setShouldRender(false);
+      setIsLeaving(false);
+      setContentReady(false);
+    }, 220);
+
+    return () => window.clearTimeout(closeTimer);
+  }, [isOpen, shouldRender]);
+
+  if (!shouldRender) return null;
 
   const current = modalConfig[type];
+  const showSkeleton = !contentReady;
+
+  const handleClose = () => {
+    if (isSubmitting) return;
+    setIsLeaving(true);
+    window.setTimeout(onClose, 180);
+  };
+
+  const handleConfirm = () => {
+    if (isSubmitting || showSkeleton) return;
+    onConfirm(user.id);
+  };
 
   return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
+      <style>
+        {`
+          @keyframes userModalBackdropIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+          }
+
+          @keyframes userModalBackdropOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+          }
+
+          @keyframes userModalIn {
+            from {
+              opacity: 0;
+              transform: translateY(14px) scale(0.97);
+            }
+            to {
+              opacity: 1;
+              transform: translateY(0) scale(1);
+            }
+          }
+
+          @keyframes userModalOut {
+            from {
+              opacity: 1;
+              transform: translateY(0) scale(1);
+            }
+            to {
+              opacity: 0;
+              transform: translateY(10px) scale(0.98);
+            }
+          }
+        `}
+      </style>
+
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={handleClose}
+        style={{
+          animation: isLeaving
+            ? "userModalBackdropOut 180ms ease-in both"
+            : "userModalBackdropIn 180ms ease-out both",
+        }}
       />
 
-      <div className="relative bg-white w-[90%] sm:w-[440px] rounded-xl shadow-2xl overflow-hidden z-10 animate-in zoom-in-95 duration-200 flex flex-col">
+      <div
+        className="relative z-10 flex flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+        style={{
+          width: "min(420px, calc(100vw - 32px))",
+          animation: isLeaving
+            ? "userModalOut 200ms ease-in both"
+            : "userModalIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both",
+        }}
+      >
         <div
-          className="h-20 flex items-center px-8 relative overflow-hidden flex-shrink-0"
+          className="relative flex min-h-20 items-center overflow-hidden px-8 py-5 text-white"
           style={{ backgroundColor: current.themeColor }}
         >
-          <div className="absolute -right-6 -top-6 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
-
-          <div className="z-10 flex items-center gap-4 text-white">
-            <h3 className="text-xl font-extrabold tracking-tight font-headline">
+          <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
+          <div className="absolute -bottom-10 left-8 h-24 w-24 rounded-full bg-white/10 blur-2xl" />
+          <div className="relative min-w-0">
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-white/75">
+              {current.eyebrow}
+            </p>
+            <h3 className="mt-1 text-xl font-extrabold tracking-tight">
               {current.title}
             </h3>
           </div>
         </div>
 
-        <div className="px-8 pt-8 pb-10 flex flex-col">
-          <div className="space-y-2 mb-6">
-            <p className="text-md font-bold text-slate-800 font-headline leading-tight">
-              Are you sure you want to {type} this user?
-            </p>
-            <p className="text-slate-500 text-xs leading-relaxed font-body">
-              {current.description}
-            </p>
-          </div>
+        <div className="px-8 py-9">
+          {showSkeleton ? (
+            <div className="space-y-8">
+              <div className="space-y-4">
+                <SkeletonBlock className="h-5 w-48" />
+                <SkeletonBlock className="h-3 w-full" />
+                <SkeletonBlock className="h-3 w-4/5" />
+              </div>
 
-          <div className="bg-slate-50 p-4 rounded-lg flex items-center gap-4 border border-slate-100 mb-10">
-            <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white shadow-sm flex-shrink-0">
-              <img
-                src={
-                  user.image ||
-                  `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}&background=8da399&color=fff`
-                }
-                alt={user.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-slate-700 truncate font-body">
-                {user.name}
-              </p>
-              <p className="text-[10px] text-slate-400 truncate font-mono">
-                ID: {user.id}
-              </p>
-            </div>
-            <span
-              className="material-symbols-outlined text-sm opacity-40"
-              style={{ color: current.themeColor }}
-            >
-              {current.subIcon}
-            </span>
-          </div>
+              <div className="flex items-center gap-5 rounded-lg border border-slate-100 bg-slate-50 p-6">
+                <SkeletonBlock className="h-10 w-10 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <SkeletonBlock className="h-4 w-36" />
+                  <SkeletonBlock className="h-3 w-40" />
+                </div>
+              </div>
 
-          <div className="flex items-center justify-end gap-3 mt-auto mb-4 pt-4">
-            <button
-              onClick={onClose}
-              className="px-5 py-2.5 rounded-lg font-bold text-slate-400 hover:bg-slate-100 transition-all text-[11px] uppercase tracking-[0.1em] cursor-pointer font-label"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={() => onConfirm(user.id)}
-              className="text-white px-7 py-2.5 rounded-lg font-bold hover:brightness-110 active:scale-95 transition-all text-[11px] uppercase tracking-[0.1em] shadow-md cursor-pointer font-label"
-              style={{ backgroundColor: current.themeColor }}
-            >
-              {current.confirmText}
-            </button>
-          </div>
+              <SkeletonBlock className="h-11 w-full" />
+            </div>
+          ) : (
+            <>
+              <div className="space-y-4">
+                <p className="text-base font-bold leading-tight text-slate-900">
+                  {current.prompt}
+                </p>
+                <p className="text-sm leading-6 text-slate-500">
+                  {current.description}
+                </p>
+              </div>
+
+              <div
+                className="mt-7 rounded-lg border border-slate-100 p-6"
+                style={{ backgroundColor: current.toneBg }}
+              >
+                <div className="flex items-center gap-5">
+                  <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-white shadow-sm">
+                    <img
+                      src={user.image || getFallbackImage(user.name)}
+                      alt={user.name}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-slate-800">
+                      {user.name}
+                    </p>
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-slate-500">
+                      ID: {user.id}
+                    </p>
+                  </div>
+                </div>
+
+                <p
+                  className="mt-6 rounded-md bg-white/70 px-4 py-3 text-xs font-semibold leading-5"
+                  style={{ color: current.themeColor }}
+                >
+                  {current.impact}
+                </p>
+              </div>
+
+              <div className="mt-10 flex items-center justify-end gap-4">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  disabled={isSubmitting}
+                  className="rounded-md px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400 transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirm}
+                  disabled={isSubmitting}
+                  className="rounded-md px-7 py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-white shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:translate-y-0 disabled:opacity-70"
+                  style={{ backgroundColor: current.themeColor }}
+                >
+                  {isSubmitting ? "Processing..." : current.confirmText}
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         <div
-          className="h-1 opacity-20 flex-shrink-0"
+          className="h-1 opacity-30"
           style={{ backgroundColor: current.themeColor }}
         />
       </div>

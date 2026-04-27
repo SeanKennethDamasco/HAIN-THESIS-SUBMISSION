@@ -14,13 +14,21 @@ const TYPE_TABS: { type: PostType; label: string; icon: string }[] = [
   { type: "recipe", label: "Recipe Posts", icon: "menu_book" },
 ];
 
-const ContentModeration = () => {
-  const [activeType, setActiveType] = useState<PostType>("standard");
+const ContentModeration = ({
+  initialType = "standard",
+}: {
+  initialType?: PostType;
+}) => {
+  const [activeType, setActiveType] = useState<PostType>(initialType);
   const [search, setSearch] = useState("");
   const [counts, setCounts] = useState<Record<PostType, number>>({
     standard: 0,
     recipe: 0,
   });
+
+  React.useEffect(() => {
+    setActiveType(initialType);
+  }, [initialType]);
 
   return (
     <section className="flex flex-col h-screen bg-[#EEF8F5] overflow-hidden">
