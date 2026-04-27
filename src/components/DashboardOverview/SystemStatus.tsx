@@ -18,6 +18,9 @@ interface SystemData {
   lastBackupNotes: string | null;
 }
 
+const formatLastUpdated = (value: string | null) =>
+  value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+
 const StatusSkeleton = () => (
   <div className="flex items-center justify-between p-4 bg-background-light rounded-lg">
     <div className="flex items-center gap-4">
@@ -36,6 +39,7 @@ const SystemStatus: React.FC = () => {
   const [system, setSystem] = useState<SystemData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const fetchSystem = async () => {
     if (!token) return;
@@ -48,6 +52,7 @@ const SystemStatus: React.FC = () => {
         { headers: { Authorization: `Bearer ${token}` } },
       );
       setSystem(res.data);
+      setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error(err);
       setError("Unable to load current system health.");
@@ -214,6 +219,9 @@ const SystemStatus: React.FC = () => {
             </p>
           ) : null}
         </div>
+        <p className="mt-3 text-right text-xs text-slate-400">
+          {loading ? "Updating system health..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
+        </p>
       </div>
     </MotionPanel>
   );

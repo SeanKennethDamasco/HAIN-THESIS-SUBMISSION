@@ -9,6 +9,9 @@ interface TierData {
   total: number;
 }
 
+const formatLastUpdated = (value: string | null) =>
+  value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+
 const UserTierChart: React.FC = () => {
   const { token } = useAuth();
   const [tiers, setTiers] = useState<TierData>({
@@ -18,6 +21,7 @@ const UserTierChart: React.FC = () => {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const fetchTiers = async () => {
     if (!token) return;
@@ -30,6 +34,7 @@ const UserTierChart: React.FC = () => {
         { headers: { Authorization: `Bearer ${token}` } },
       );
       setTiers(res.data);
+      setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error(err);
       setError("Unable to load user tier distribution.");
@@ -205,6 +210,9 @@ const UserTierChart: React.FC = () => {
           </div>
         </div>
       )}
+      <p className="mt-4 text-right text-xs text-slate-400">
+        {loading ? "Updating tier distribution..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
+      </p>
     </MotionPanel>
   );
 };

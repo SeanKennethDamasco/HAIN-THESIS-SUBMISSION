@@ -43,6 +43,9 @@ const StatValue = ({
   </h3>
 );
 
+const formatLastUpdated = (value: string | null) =>
+  value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+
 const StatsCards: React.FC<{
   onNavigate?: (target: DashboardNavigationTarget) => void;
 }> = ({ onNavigate }) => {
@@ -52,6 +55,7 @@ const StatsCards: React.FC<{
   const [reportStats, setReportStats] = useState<ReportStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const fetchStats = async () => {
     if (!token) return;
@@ -74,6 +78,7 @@ const StatsCards: React.FC<{
       setTotalUsers(usersRes.data.total);
       setRecipeStats(recipesRes.data);
       setReportStats(reportsRes.data);
+      setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error("Dashboard stats error:", err);
       setError("Unable to load overview statistics.");
@@ -109,7 +114,8 @@ const StatsCards: React.FC<{
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+    <div className="mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
       <MotionPanel
         delayMs={80}
         className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group cursor-pointer"
@@ -205,6 +211,10 @@ const StatsCards: React.FC<{
           </p>
         </div>
       </MotionPanel>
+      </div>
+      <p className="mt-3 text-right text-xs text-slate-400">
+        {loading ? "Updating statistics..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
+      </p>
     </div>
   );
 };

@@ -26,6 +26,9 @@ interface TrendData {
   total: number;
 }
 
+const formatLastUpdated = (value: string | null) =>
+  value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+
 const ActiveUserTrend = () => {
   const { token } = useAuth();
   const [activeRange, setActiveRange] = useState<Range>("28 Days");
@@ -37,6 +40,7 @@ const ActiveUserTrend = () => {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const fetchTrend = async () => {
     if (!token) return;
@@ -49,6 +53,7 @@ const ActiveUserTrend = () => {
         { headers: { Authorization: `Bearer ${token}` } },
       );
       setTrend(res.data);
+      setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error(err);
       setError("Unable to load active user trend data.");
@@ -194,6 +199,9 @@ const ActiveUserTrend = () => {
           )}
         </div>
       </div>
+      <p className="mt-4 text-right text-xs text-slate-400">
+        {loading ? "Updating trend..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
+      </p>
     </MotionPanel>
   );
 };
