@@ -381,6 +381,15 @@ router.get(
         [days],
       );
 
+      const uniqueUsersResult = await pool.query(
+        `
+          SELECT COUNT(DISTINCT user_id)::int AS unique_users
+          FROM daily_active_users
+          WHERE activity_date >= (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1)
+        `,
+        [days],
+      );
+
       const allDates: { date: string; users: number }[] = result.rows.map(
         (row) => ({
           date: row.label,
@@ -399,6 +408,8 @@ router.get(
         avgDaily,
         peakDaily,
         total: allDates.reduce((sum, d) => sum + d.users, 0),
+        totalDailyActivity: allDates.reduce((sum, d) => sum + d.users, 0),
+        uniqueUsers: Number(uniqueUsersResult.rows[0]?.unique_users ?? 0),
       });
     } catch (err) {
       console.error(err);
