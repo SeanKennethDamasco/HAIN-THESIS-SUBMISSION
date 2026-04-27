@@ -1,61 +1,19 @@
 import axios from "axios";
-import { Platform } from "react-native";
-import Constants from "expo-constants";
-import {
-  clearSession,
-  getAccessToken,
-  getRefreshToken,
-  updateAccessToken,
-  updateRefreshToken,
-} from "./tokenStorage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+// Toggle for local development
+const USE_LOCAL = true; // Set to false for production (Render)
+
+// API URLs
+// const LOCAL_URL = "http://localhost:4000"; // iOS Simulator
+// const LOCAL_URL = "http://10.0.2.2:4000"; // Android Emulator
+const LOCAL_URL = "http://192.168.254.106:4000"; // Physical device
+
+// const LOCAL_URL = "https://uncondensed-irksome-moses.ngrok-free.dev"; // ngork URL for local development
 
 const PRODUCTION_URL = "https://hain.onrender.com";
 
-function getExpoHost() {
-  const candidates = [
-    Constants.expoConfig?.hostUri,
-    Constants.expoGoConfig?.debuggerHost,
-    Constants.manifest2?.extra?.expoGo?.debuggerHost,
-  ];
-
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.length > 0) {
-      return candidate.split(":")[0];
-    }
-  }
-
-  return null;
-}
-
-function getDefaultDevBaseUrl() {
-  if (Platform.OS === "android") {
-    return "http://10.0.2.2:4000";
-  }
-
-  if (Platform.OS === "ios") {
-    return "http://localhost:4000";
-  }
-
-  return "http://localhost:4000";
-}
-
-function resolveApiBaseUrl() {
-  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (envUrl) return envUrl;
-
-  if (__DEV__) {
-    const expoHost = getExpoHost();
-    if (expoHost) {
-      return `http://${expoHost}:4000`;
-    }
-
-    return getDefaultDevBaseUrl();
-  }
-
-  return PRODUCTION_URL;
-}
-
-const API_BASE_URL = resolveApiBaseUrl();
+const API_BASE_URL = USE_LOCAL ? LOCAL_URL : PRODUCTION_URL;
 
 // Create axios instance
 export const apiClient = axios.create({
@@ -66,56 +24,11 @@ export const apiClient = axios.create({
   },
 });
 
-const refreshClient = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 60000,
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
-
-let refreshPromise: Promise<string | null> | null = null;
-
-async function refreshAccessToken() {
-  if (!refreshPromise) {
-    refreshPromise = (async () => {
-      const refreshToken = await getRefreshToken();
-
-      if (!refreshToken) {
-        return null;
-      }
-
-      try {
-        const response = await refreshClient.post<{
-          accessToken: string;
-          refreshToken: string;
-        }>("/auth/refresh", { refreshToken });
-
-        await updateAccessToken(response.data.accessToken);
-        await updateRefreshToken(response.data.refreshToken);
-        return response.data.accessToken;
-      } catch {
-        await clearSession();
-        return null;
-      } finally {
-        refreshPromise = null;
-      }
-    })();
-  }
-
-  return refreshPromise;
-}
-
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   async (config) => {
-    if (config.headers?.["x-skip-auth"] === "true") {
-      delete config.headers["x-skip-auth"];
-      return config;
-    }
-
-    const token = await getAccessToken();
-    if (token && config.headers) {
+    const token = await AsyncStorage.getItem("authToken");
+    if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -129,28 +42,11 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
-
-    if (
-      error.response?.status === 401 &&
-      originalRequest &&
-      !originalRequest._retry &&
-      !String(originalRequest.url || "").includes("/auth/refresh")
-    ) {
-      originalRequest._retry = true;
-      const accessToken = await refreshAccessToken();
-
-      if (accessToken) {
-        originalRequest.headers = originalRequest.headers || {};
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-        return apiClient(originalRequest);
-      }
-    }
-
     if (error.response?.status === 401) {
-      await clearSession();
+      // Handle unauthorized - clear token and redirect to login
+      await AsyncStorage.removeItem("authToken");
+      // You can emit an event or use a store action here
     }
-
     return Promise.reject(error);
   },
 );
