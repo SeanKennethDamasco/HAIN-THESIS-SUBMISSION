@@ -283,4 +283,140 @@ router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
   }
 });
 
+// PATCH /admin/reports/:id/status — update report status + notify reporter/post owner
+router.patch("/reports/:id/status", adminAuth, async (req, res) => {
+  try {
+    const { status, admin_notes } = req.body;
+    const allowedStatuses = ["pending", "under_review", "resolved", "dismissed"];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ error: "Invalid status." });
+    }
+
+    const reportResult = await query(
+      `UPDATE reports SET status = $1, admin_notes = COALESCE($2, admin_notes), updated_at = NOW()
+       WHERE report_id = $3
+       RETURNING report_id, reporter_id, reported_post_id, status`,
+      [status, admin_notes || null, req.params.id]
+    );
+
+    if (reportResult.rowCount === 0) {
+      return res.status(404).json({ error: "Report not found." });
+    }
+
+    const report = reportResult.rows[0];
+
+    // Notify the reporter that their report is being reviewed
+    if (status === "under_review" && report.reporter_id) {
+      query(
+        `INSERT INTO notifications (user_id, type, category, title, message, data)
+         VALUES ($1, 'report_reviewing', 'system', 'Report Under Review', $2, $3::jsonb)`,
+        [
+          report.reporter_id,
+          "Your report is currently being reviewed by our team.",
+          JSON.stringify({ report_id: report.report_id }),
+        ]
+      ).catch((err) => console.error("report_reviewing notification error:", err));
+    }
+
+    // If resolved: notify reporter + optionally hide the post and notify its owner
+    if (status === "resolved" && report.reported_post_id) {
+      // Hide the post
+      const postResult = await query(
+        `UPDATE posts SET is_active = FALSE WHERE id = $1 RETURNING user_id, title`,
+        [report.reported_post_id]
+      );
+
+      if (postResult.rowCount > 0) {
+        const post = postResult.rows[0];
+        // Notify post owner
+        query(
+          `INSERT INTO notifications (user_id, type, category, title, message, data)
+           VALUES ($1, 'post_hidden', 'system', 'Post Removed', $2, $3::jsonb)`,
+          [
+            post.user_id,
+            `Your post "${post.title || "Untitled"}" has been removed for violating community guidelines.`,
+            JSON.stringify({ post_id: report.reported_post_id }),
+          ]
+        ).catch((err) => console.error("post_hidden notification error:", err));
+      }
+
+      // Notify reporter of resolution
+      if (report.reporter_id) {
+        query(
+          `INSERT INTO notifications (user_id, type, category, title, message, data)
+           VALUES ($1, 'report_reviewing', 'system', 'Report Resolved', $2, $3::jsonb)`,
+          [
+            report.reporter_id,
+            "Thank you — the post you reported has been reviewed and removed.",
+            JSON.stringify({ report_id: report.report_id }),
+          ]
+        ).catch((err) => console.error("report resolved notification error:", err));
+      }
+    }
+
+    return res.json({ message: "Report status updated.", report_id: report.report_id, status });
+  } catch (err) {
+    console.error("Admin update report status error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// GET /admin/reports — list reports
+router.get("/reports", adminAuth, async (req, res) => {
+  try {
+    const status = req.query.status || "pending";
+    const limit = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset = parseInt(req.query.offset) || 0;
+
+    const result = await query(
+      `SELECT r.report_id, r.reason, r.description, r.status, r.admin_notes, r.created_at,
+              r.reporter_id, ru.username AS reporter_username, ru.display_name AS reporter_name,
+              r.reported_post_id, p.title AS post_title, p.image_url AS post_image
+       FROM reports r
+       LEFT JOIN users ru ON r.reporter_id = ru.user_id
+       LEFT JOIN posts p ON r.reported_post_id = p.id
+       WHERE r.status = $1
+       ORDER BY r.created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [status, limit, offset]
+    );
+
+    return res.json(result.rows);
+  } catch (err) {
+    console.error("Admin get reports error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// POST /admin/announcements — broadcast system_announcement to all users
+router.post("/announcements", adminAuth, async (req, res) => {
+  try {
+    const { title, message } = req.body;
+    if (!title?.trim() || !message?.trim()) {
+      return res.status(400).json({ error: "Title and message are required." });
+    }
+
+    // Insert a notification for every non-deleted user
+    await query(
+      `INSERT INTO notifications (user_id, type, category, title, message, data)
+       SELECT user_id, 'system_announcement', 'system', $1, $2, '{}'::jsonb
+       FROM users
+       WHERE deleted_at IS NULL`,
+      [title.trim(), message.trim()]
+    );
+
+    const countResult = await query(
+      `SELECT COUNT(*) FROM users WHERE deleted_at IS NULL`
+    );
+
+    return res.json({
+      message: "Announcement sent.",
+      recipients: parseInt(countResult.rows[0].count),
+    });
+  } catch (err) {
+    console.error("Admin announcement error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
 export default router;

@@ -100,11 +100,13 @@ export interface CreatePostData {
 export interface AppNotification {
   id: string;
   type: string;
+  category: "social" | "system" | "account" | "meal" | null;
   title: string;
   message: string;
   data: Record<string, string>;
   isRead: boolean;
   readAt?: string;
+  senderId?: string | null;
   senderAvatar?: string | null;
   createdAt: string;
 }
@@ -462,6 +464,34 @@ export const feedApi = {
 
   reportUser: async (userId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
     await ApiClient.post(`/feed/users/${userId}/report`, { reason, reason_text: reasonText || null });
+  },
+};
+
+export interface HelpTicket {
+  ticket_id: string;
+  subject: string;
+  description: string;
+  category: string;
+  status: "open" | "answered" | "closed";
+  admin_reply: string | null;
+  replied_at: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export const helpApi = {
+  createTicket: async (data: { subject: string; description: string; category?: string }): Promise<HelpTicket> => {
+    const response = await ApiClient.post<HelpTicket>("/help", data);
+    return response.data;
+  },
+
+  getMyTickets: async (): Promise<HelpTicket[]> => {
+    const response = await ApiClient.get<HelpTicket[]>("/help");
+    return response.data;
+  },
+
+  closeTicket: async (ticketId: string): Promise<void> => {
+    await ApiClient.patch(`/help/${ticketId}/close`);
   },
 };
 

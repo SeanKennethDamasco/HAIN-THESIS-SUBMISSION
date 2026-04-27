@@ -1173,11 +1173,12 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
         const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ");
         const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
         await query(
-          `INSERT INTO notifications (user_id, type, title, message, data)
-           VALUES ($1, 'post_like', 'New Like', $2, $3::jsonb)`,
+          `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+           VALUES ($1, 'post_like', 'social', 'New Like', $2, $3, $4::jsonb)`,
           [
             postOwner.user_id,
             `${senderName} liked ${postLabel}.`,
+            userId,
             JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
           ]
         );
@@ -1438,11 +1439,12 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
       const senderName = [user.first_name, user.last_name].filter(Boolean).join(" ");
       const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
       query(
-        `INSERT INTO notifications (user_id, type, title, message, data)
-         VALUES ($1, 'post_comment', 'New Comment', $2, $3::jsonb)`,
+        `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+         VALUES ($1, 'post_comment', 'social', 'New Comment', $2, $3, $4::jsonb)`,
         [
           postOwner.user_id,
           `${senderName} commented on ${postLabel}.`,
+          userId,
           JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
         ]
       ).catch((notifErr) => console.error("Comment notification error:", notifErr));
@@ -1492,14 +1494,37 @@ router.post("/posts/:postId/comments/:commentId/like", authMiddleware, async (re
     const userId = req.user.user_id;
     const { commentId } = req.params;
 
-    try {
-      await query(
-        `INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-        [commentId, userId]
-      );
-    } catch {
-      // Table might not exist yet - silently ignore
-    }
+    await query(
+      `INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [commentId, userId]
+    );
+
+    // Fire-and-forget: notify comment owner
+    (async () => {
+      try {
+        const [commentResult, senderResult] = await Promise.all([
+          query(`SELECT user_id FROM post_comments WHERE id = $1`, [commentId]),
+          query(`SELECT first_name, last_name FROM users WHERE user_id = $1`, [userId]),
+        ]);
+        const commentOwner = commentResult.rows[0];
+        const sender = senderResult.rows[0];
+        if (commentOwner && commentOwner.user_id !== userId && sender) {
+          const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ");
+          await query(
+            `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+             VALUES ($1, 'comment_like', 'social', 'Comment Liked', $2, $3, $4::jsonb)`,
+            [
+              commentOwner.user_id,
+              `${senderName} liked your comment.`,
+              userId,
+              JSON.stringify({ comment_id: commentId, sender_id: userId, sender_name: senderName }),
+            ]
+          );
+        }
+      } catch (notifErr) {
+        console.error("Comment like notification error:", notifErr);
+      }
+    })();
 
     return res.json({ message: "Comment liked." });
   } catch (err) {
@@ -2624,9 +2649,9 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     console.log(`[FOLLOW] Inserted pending follow`);
 
     await query(
-      `INSERT INTO notifications (user_id, type, title, message, data)
-       VALUES ($1, 'follow_request', 'New Follow Request', $2, $3::jsonb)`,
-      [followingId, `${senderName} wants to follow you.`, JSON.stringify({ sender_id: followerId, sender_name: senderName })]
+      `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+       VALUES ($1, 'follow_request', 'social', 'New Follow Request', $2, $3, $4::jsonb)`,
+      [followingId, `${senderName} wants to follow you.`, followerId, JSON.stringify({ sender_id: followerId, sender_name: senderName })]
     );
     console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
 
@@ -2668,11 +2693,12 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     if (acceptor) {
       const acceptorName = [acceptor.first_name, acceptor.last_name].filter(Boolean).join(" ");
       await query(
-        `INSERT INTO notifications (user_id, type, title, message, data)
-         VALUES ($1, 'follow_accept', 'Follow Request Accepted', $2, $3::jsonb)`,
+        `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+         VALUES ($1, 'follow_accept', 'social', 'Follow Request Accepted', $2, $3, $4::jsonb)`,
         [
           followerId,
           `${acceptorName} accepted your follow request.`,
+          userId,
           JSON.stringify({ sender_id: userId, sender_name: acceptorName }),
         ]
       );
@@ -2739,12 +2765,10 @@ router.get("/notifications", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const result = await query(
-      `SELECT n.notification_id, n.type, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at,
+      `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at, n.sender_id,
               u.profile_image_url AS sender_avatar
        FROM notifications n
-       LEFT JOIN users u
-         ON n.data ? 'sender_id'
-        AND u.user_id::text = n.data->>'sender_id'
+       LEFT JOIN users u ON n.sender_id = u.user_id
        WHERE n.user_id = $1
        ORDER BY n.created_at DESC
        LIMIT 50`,
@@ -2754,11 +2778,13 @@ router.get("/notifications", authMiddleware, async (req, res) => {
     return res.json(result.rows.map((row) => ({
       id: row.notification_id,
       type: row.type,
+      category: row.category || null,
       title: row.title,
       message: row.message,
       data: row.data || {},
       isRead: row.is_read,
       readAt: row.read_at,
+      senderId: row.sender_id || null,
       senderAvatar: row.sender_avatar || null,
       createdAt: row.created_at,
     })));

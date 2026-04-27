@@ -14,6 +14,8 @@ import mealPlanRouter from "./src/routes/mealPlan.js";
 import feedRouter from "./src/routes/feed.js";
 import uploadRouter from "./src/routes/upload.js";
 import adminRouter from "./src/routes/admin.js";
+import groceryRouter from "./src/routes/grocery.js";
+import helpRouter from "./src/routes/help.js";
 import { logger } from "./src/middleware/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -36,6 +38,8 @@ app.use("/meal-plan", mealPlanRouter);
 app.use("/feed", feedRouter);
 app.use("/upload", uploadRouter);
 app.use("/admin", adminRouter);
+app.use("/grocery", groceryRouter);
+app.use("/help", helpRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });

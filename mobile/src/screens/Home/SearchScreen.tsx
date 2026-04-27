@@ -304,7 +304,7 @@ const SearchScreen = () => {
     } : null;
 
     const officialSection: SearchSection | null = hasOfficial ? {
-      title: hasPosts ? "From HAIN Library" : "Recipes",
+      title: "HAIN Library",
       key: "official",
       data: [...results.officialRecipes]
         .sort((a, b) => prefixFirst(a.title, b.title))

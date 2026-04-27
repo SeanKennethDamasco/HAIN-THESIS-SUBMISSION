@@ -628,6 +628,18 @@ router.delete("/account", authMiddleware, async (req, res) => {
     );
 
     await client.query("COMMIT");
+
+    // Notify the user that their deletion request was received
+    query(
+      `INSERT INTO notifications (user_id, type, category, title, message, data)
+       VALUES ($1, 'account_deletion_update', 'account', 'Deletion Request Received', $2, $3::jsonb)`,
+      [
+        userId,
+        "Your account deletion request has been received. Your account will be permanently deleted in 30 days. You can cancel this request at any time.",
+        JSON.stringify({ scheduled_for: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() }),
+      ]
+    ).catch((err) => console.error("Account deletion notification error:", err));
+
     return res.json({ message: "Deletion request submitted successfully." });
   } catch (err) {
     await client.query("ROLLBACK");

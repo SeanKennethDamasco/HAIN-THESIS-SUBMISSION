@@ -41,6 +41,7 @@ import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import { useNotificationPolling } from "../../hooks/useNotificationPolling";
 
 const FeedScreen = () => {
   const {
@@ -250,20 +251,6 @@ const FeedScreen = () => {
     [toastAnim],
   );
 
-  const fetchUnreadCount = useCallback(async () => {
-    try {
-      const count = await feedApi.getUnreadNotificationCount();
-      setUnreadCount(count);
-      if (count > 0) {
-        showToast(
-          count === 1
-            ? "You have 1 new notification"
-            : `You have ${count} new notifications`,
-        );
-      }
-    } catch {}
-  }, [showToast]);
-
   // ── Recent searches persistence ────────────────────────────────────────
   const RECENT_KEY = "hain_recent_searches";
 
@@ -274,13 +261,22 @@ const FeedScreen = () => {
     } catch {}
   }, []);
 
+  // Use the dedicated polling hook — handles focus, AppState, and cleanup
+  useNotificationPolling((count) => {
+    setUnreadCount(count);
+    if (count > 0) {
+      showToast(
+        count === 1
+          ? "You have 1 new notification"
+          : `You have ${count} new notifications`,
+      );
+    }
+  });
+
   useFocusEffect(
     useCallback(() => {
-      fetchUnreadCount();
       loadRecentSearches();
-      const pollInterval = setInterval(fetchUnreadCount, 30_000);
-      return () => clearInterval(pollInterval);
-    }, [fetchUnreadCount, loadRecentSearches])
+    }, [loadRecentSearches])
   );
 
   // Listen for FAB trigger — navigate to CreatePost screen
