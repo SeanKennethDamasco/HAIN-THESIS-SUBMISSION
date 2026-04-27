@@ -30,6 +30,7 @@ app.use("/api/settings", settingsRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/posts", postsRoutes);
 app.use("/api/reports", reportsRoutes);
+app.use("/api/settings", settingsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });

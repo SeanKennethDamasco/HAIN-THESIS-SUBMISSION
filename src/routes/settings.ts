@@ -4,6 +4,7 @@ import { verifyToken } from "../middleware/verifyToken";
 
 const router = Router();
 
+<<<<<<< HEAD
 type DiagnosticLevel = "CRITICAL" | "WARNING" | "INFO";
 
 interface DiagnosticRow {
@@ -399,11 +400,26 @@ router.get("/backup-status", verifyToken, async (_req: Request, res: Response) =
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Failed to load backup status" });
+=======
+router.get("/backup-status", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const result = await pool.query(
+      `SELECT backup_id, backup_type, status, integrity_status, started_at, completed_at, file_path, notes, created_at
+       FROM system_backups
+       ORDER BY created_at DESC
+       LIMIT 1`,
+    );
+    res.json({ backup: result.rows[0] || null });
+  } catch (err) {
+    console.error("Error fetching backup status:", err);
+    res.status(500).json({ message: "Server error" });
+>>>>>>> origin/main
   }
 });
 
 router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
   try {
+<<<<<<< HEAD
     await ensureSettingsTables();
 
     const authUser = (req as any).user || {};
@@ -434,11 +450,23 @@ router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Failed to trigger backup" });
+=======
+    const result = await pool.query(
+      `INSERT INTO system_backups (backup_type, status, integrity_status, started_at, completed_at, created_at)
+       VALUES ('manual', 'success', 'passed', NOW(), NOW(), NOW())
+       RETURNING *`,
+    );
+    res.status(201).json({ backup: result.rows[0] });
+  } catch (err) {
+    console.error("Error creating backup:", err);
+    res.status(500).json({ message: "Server error" });
+>>>>>>> origin/main
   }
 });
 
 router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
   try {
+<<<<<<< HEAD
     const requestedStatus =
       typeof req.query.status === "string" ? req.query.status : "All";
     const rows = await buildDiagnostics();
@@ -450,11 +478,35 @@ router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Failed to load diagnostics" });
+=======
+    const { status } = req.query;
+    const params: any[] = [];
+    let whereClause = "";
+
+    if (status) {
+      params.push(status.toString().toLowerCase());
+      whereClause = `WHERE status = $1`;
+    }
+
+    const result = await pool.query(
+      `SELECT diagnostic_id, error_message, diagnostics, status, source_module, logged_at, created_at
+       FROM system_diagnostics
+       ${whereClause}
+       ORDER BY logged_at DESC`,
+      params,
+    );
+
+    res.json({ diagnostics: result.rows });
+  } catch (err) {
+    console.error("Error fetching diagnostics:", err);
+    res.status(500).json({ message: "Server error" });
+>>>>>>> origin/main
   }
 });
 
 router.get("/export", verifyToken, async (req: Request, res: Response) => {
   try {
+<<<<<<< HEAD
     const startDate = normalizeDate(req.query.startDate) || startOfCurrentMonth();
     const endDate = normalizeDate(req.query.endDate) || endOfCurrentMonth();
     const reportType = normalizeDate(req.query.reportType) || DEFAULT_REPORT_TYPES[0].label;
@@ -488,6 +540,28 @@ router.get("/export", verifyToken, async (req: Request, res: Response) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Failed to export settings data" });
+=======
+    const { startDate, endDate, reportType } = req.query;
+
+    const result = await pool.query(
+      `SELECT diagnostic_id, error_message, diagnostics, status, source_module, logged_at, created_at
+       FROM system_diagnostics
+       WHERE logged_at BETWEEN $1 AND $2
+       ORDER BY logged_at DESC`,
+      [startDate, endDate],
+    );
+
+    res.json({
+      reportType: reportType || null,
+      startDate: startDate || null,
+      endDate: endDate || null,
+      exportedAt: new Date().toISOString(),
+      data: result.rows,
+    });
+  } catch (err) {
+    console.error("Error exporting diagnostics:", err);
+    res.status(500).json({ message: "Server error" });
+>>>>>>> origin/main
   }
 });
 
