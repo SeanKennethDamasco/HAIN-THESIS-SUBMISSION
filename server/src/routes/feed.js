@@ -1433,11 +1433,11 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
     const postOwner = postResult.rows[0];
     const commentsCount = countResult.rows[0]?.comments_count ?? 0;
 
-    // Notify post owner (skip if commenting on own post)
-    if (postOwner && postOwner.user_id !== userId) {
+    // Notify post owner — fire-and-forget so a notification failure never breaks comment submission
+    if (user && postOwner && postOwner.user_id !== userId) {
       const senderName = [user.first_name, user.last_name].filter(Boolean).join(" ");
       const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
-      await query(
+      query(
         `INSERT INTO notifications (user_id, type, title, message, data)
          VALUES ($1, 'post_comment', 'New Comment', $2, $3::jsonb)`,
         [
@@ -1445,7 +1445,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
           `${senderName} commented on ${postLabel}.`,
           JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
         ]
-      );
+      ).catch((notifErr) => console.error("Comment notification error:", notifErr));
     }
 
     return res.status(201).json({
@@ -1460,11 +1460,18 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
         isEdited: false,
         editedAt: null,
         createdAt: comment.created_at,
-        user: {
+        user: user ? {
           id: user.user_id,
           name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
+          isFollowing: false,
+          followStatus: 'none',
+        } : {
+          id: userId,
+          name: "User",
+          avatar: null,
+          isVerified: false,
           isFollowing: false,
           followStatus: 'none',
         },
@@ -1688,11 +1695,18 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
         isEdited: false,
         editedAt: null,
         createdAt: reply.created_at,
-        user: {
+        user: user ? {
           id: user.user_id,
           name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" "),
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
+          isFollowing: false,
+          followStatus: "none",
+        } : {
+          id: userId,
+          name: "User",
+          avatar: null,
+          isVerified: false,
           isFollowing: false,
           followStatus: "none",
         },
@@ -2904,6 +2918,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0)           AS likes_count,
         COALESCE(p.comments_count, 0)        AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,
+        COALESCE(p.post_type, 'standard')    AS post_type,
         p.created_at,
         u.user_id,
         u.first_name,
@@ -2950,6 +2965,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
       visibility:   row.visibility,
       isLiked:      row.is_liked,
       isBookmarked: row.is_bookmarked,
+      postType:     row.post_type,
       createdAt:    row.created_at,
       user: {
         id:          row.user_id,

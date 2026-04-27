@@ -364,23 +364,29 @@ const SearchScreen = () => {
             <View style={[styles.emptyIconWrap, { backgroundColor: BRAND_LIGHT }]}>
               <Ionicons name="search" size={36} color={BRAND} />
             </View>
-            <Text style={styles.emptyTitle}>Discover something delicious</Text>
+            <Text style={styles.emptyTitle}>What are you craving?</Text>
             <Text style={styles.emptySubtitle}>
-              Search for recipes, dishes, or people by name, username, or email.
+              Search for recipes, dishes, or people by name or username.
             </Text>
+            <Text style={styles.hintLabel}>Popular searches</Text>
             <View style={styles.hintRow}>
-              <View style={styles.hintChip}>
-                <Ionicons name="restaurant-outline" size={13} color={BRAND} />
-                <Text style={styles.hintChipText}>Adobo</Text>
-              </View>
-              <View style={styles.hintChip}>
-                <Ionicons name="restaurant-outline" size={13} color={BRAND} />
-                <Text style={styles.hintChipText}>Sinigang</Text>
-              </View>
-              <View style={styles.hintChip}>
-                <Ionicons name="person-outline" size={13} color={BRAND} />
-                <Text style={styles.hintChipText}>People</Text>
-              </View>
+              {[
+                { label: "Adobo",    icon: "restaurant-outline" as const },
+                { label: "Sinigang", icon: "restaurant-outline" as const },
+                { label: "Kare-kare",icon: "restaurant-outline" as const },
+                { label: "Lechon",   icon: "restaurant-outline" as const },
+                { label: "People",   icon: "person-outline"     as const },
+              ].map(({ label, icon }) => (
+                <TouchableOpacity
+                  key={label}
+                  style={styles.hintChip}
+                  activeOpacity={0.7}
+                  onPress={() => handleRecentPress(label)}
+                >
+                  <Ionicons name={icon} size={13} color={BRAND} />
+                  <Text style={styles.hintChipText}>{label}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
           </View>
         );
@@ -388,11 +394,32 @@ const SearchScreen = () => {
       // No results state — searched but nothing found
       return (
         <View style={styles.emptyState}>
-          <View style={styles.emptyIconWrap}>
-            <Ionicons name="search-outline" size={40} color="#d1d5db" />
+          <View style={[styles.emptyIconWrap, { backgroundColor: "#f9fafb" }]}>
+            <Ionicons name="search-outline" size={36} color="#d1d5db" />
           </View>
-          <Text style={styles.emptyTitle}>No results for &quot;{query}&quot;</Text>
-          <Text style={styles.emptySubtitle}>Try different keywords or check spelling</Text>
+          <Text style={styles.emptyTitle}>No results for "{query}"</Text>
+          <Text style={styles.emptySubtitle}>
+            Try a different keyword or check for spelling mistakes.
+          </Text>
+          <Text style={styles.hintLabel}>Try searching for</Text>
+          <View style={styles.hintRow}>
+            {[
+              { label: "Adobo",    icon: "restaurant-outline" as const },
+              { label: "Sinigang", icon: "restaurant-outline" as const },
+              { label: "Kare-kare",icon: "restaurant-outline" as const },
+              { label: "Lechon",   icon: "restaurant-outline" as const },
+            ].map(({ label, icon }) => (
+              <TouchableOpacity
+                key={label}
+                style={styles.hintChip}
+                activeOpacity={0.7}
+                onPress={() => handleRecentPress(label)}
+              >
+                <Ionicons name={icon} size={13} color={BRAND} />
+                <Text style={styles.hintChipText}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
       );
     }
@@ -859,6 +886,15 @@ const styles = StyleSheet.create({
   },
 
   // Hint chips
+  hintLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#9ca3af",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginTop: 20,
+    marginBottom: 4,
+  },
   hintRow: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -18,6 +18,10 @@ import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
 import { FeedStackParamList } from "../../navigation/types";
+import { useAuthStore } from "../../store/authStore";
+import CommentModal from "../../components/CommentModal";
+import ShareBottomSheet from "../../components/ShareBottomSheet";
+import MediaViewerModal from "../../components/MediaViewerModal";
 
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
@@ -56,6 +60,26 @@ const UserProfileScreen = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
+
+  const { user: currentUser } = useAuthStore();
+
+  // ── Comment / Share / Media viewer state ─────────────────────────────────
+  const [showComments, setShowComments]         = useState(false);
+  const [selectedPost, setSelectedPost]         = useState<FeedPost | null>(null);
+  const [showShareModal, setShowShareModal]     = useState(false);
+  const [sharePost, setSharePost]               = useState<FeedPost | null>(null);
+  const [showMediaViewer, setShowMediaViewer]   = useState(false);
+  const [mediaViewerPost, setMediaViewerPost]   = useState<FeedPost | null>(null);
+
+  // ── Per-post options (three dots) ─────────────────────────────────────────
+  const [postOptions, setPostOptions]           = useState<FeedPost | null>(null);
+  const [showPostDeleteConfirm, setShowPostDeleteConfirm] = useState(false);
+  const [deletingPost, setDeletingPost]         = useState(false);
+  const [showPrivacyPicker, setShowPrivacyPicker] = useState(false);
+  const [updatingPrivacy, setUpdatingPrivacy]   = useState(false);
+  const [showPostReportSheet, setShowPostReportSheet] = useState(false);
+  const [postReportReason, setPostReportReason] = useState<ReportReason | "">("");
+  const [submittingPostReport, setSubmittingPostReport] = useState(false);
 
   // ── Options / Report / Block state ───────────────────────────────────────
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
@@ -174,6 +198,139 @@ const UserProfileScreen = () => {
     } catch {}
   };
 
+  // ── Post interaction helpers ──────────────────────────────────────────────
+  const updatePost = useCallback((id: string, updater: (p: FeedPost) => FeedPost) => {
+    setPosts((prev) => prev.map((p) => p.id === id ? updater(p) : p));
+    setMediaViewerPost((prev) => prev?.id === id ? updater(prev) : prev);
+  }, []);
+
+  const handleLike = useCallback(async (post: FeedPost) => {
+    const wasLiked = post.isLiked;
+    updatePost(post.id, (p) => ({
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    }));
+    try {
+      const result = wasLiked
+        ? await feedApi.unlikePost(post.id)
+        : await feedApi.likePost(post.id);
+      updatePost(post.id, (p) => ({ ...p, isLiked: result.isLiked, likesCount: result.likesCount }));
+    } catch {
+      updatePost(post.id, (p) => ({ ...p, isLiked: wasLiked, likesCount: post.likesCount }));
+    }
+  }, [updatePost]);
+
+  const handleBookmark = useCallback(async (post: FeedPost) => {
+    const wasBookmarked = post.isBookmarked;
+    updatePost(post.id, (p) => ({ ...p, isBookmarked: !wasBookmarked }));
+    try {
+      wasBookmarked
+        ? await feedApi.removeBookmark(post.id)
+        : await feedApi.bookmarkPost(post.id);
+    } catch {
+      updatePost(post.id, (p) => ({ ...p, isBookmarked: wasBookmarked }));
+    }
+  }, [updatePost]);
+
+  // ── Media viewer callbacks ────────────────────────────────────────────────
+  const handleMediaLike = useCallback(() => {
+    if (!mediaViewerPost) return;
+    handleLike(mediaViewerPost);
+  }, [mediaViewerPost, handleLike]);
+
+  const handleMediaBookmark = useCallback(() => {
+    if (!mediaViewerPost) return;
+    handleBookmark(mediaViewerPost);
+  }, [mediaViewerPost, handleBookmark]);
+
+  const handleMediaComment = useCallback(() => {
+    if (!mediaViewerPost) return;
+    setShowMediaViewer(false);
+    setTimeout(() => {
+      setSelectedPost(mediaViewerPost);
+      setShowComments(true);
+    }, 200);
+  }, [mediaViewerPost]);
+
+  const handleMediaShare = useCallback(() => {
+    if (!mediaViewerPost) return;
+    setShowMediaViewer(false);
+    setTimeout(() => {
+      setSharePost(mediaViewerPost);
+      setShowShareModal(true);
+    }, 200);
+  }, [mediaViewerPost]);
+
+  // ── Post three-dots handlers ──────────────────────────────────────────────
+  const handleDeletePost = useCallback(async () => {
+    if (!postOptions || deletingPost) return;
+    setDeletingPost(true);
+    try {
+      await feedApi.deletePost(postOptions.id);
+      setPosts((prev) => prev.filter((p) => p.id !== postOptions.id));
+      setShowPostDeleteConfirm(false);
+      setPostOptions(null);
+    } catch {
+      Alert.alert("Error", "Could not delete post.");
+    } finally {
+      setDeletingPost(false);
+    }
+  }, [postOptions, deletingPost]);
+
+  const handleUpdateVisibility = useCallback(async (v: "public" | "followers" | "private") => {
+    if (!postOptions || updatingPrivacy) return;
+    setUpdatingPrivacy(true);
+    try {
+      await feedApi.updatePostVisibility(postOptions.id, v);
+      updatePost(postOptions.id, (p) => ({ ...p, visibility: v }));
+      setShowPrivacyPicker(false);
+    } catch {
+      Alert.alert("Error", "Could not update privacy.");
+    } finally {
+      setUpdatingPrivacy(false);
+    }
+  }, [postOptions, updatingPrivacy, updatePost]);
+
+  const handleUnfollowFromPost = useCallback(async () => {
+    setPostOptions(null);
+    setFollowStatus("none");
+    setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+    try {
+      await feedApi.unfollowUser(userId);
+    } catch {
+      setFollowStatus("accepted");
+      Alert.alert("Error", "Could not unfollow.");
+    }
+  }, [userId]);
+
+  const handleBlockFromPost = useCallback(async () => {
+    setPostOptions(null);
+    try {
+      await feedApi.blockUser(userId);
+      Alert.alert("User Blocked", `${guestProfile?.name} has been blocked.`);
+      navigation.goBack();
+    } catch {
+      Alert.alert("Error", "Could not block user.");
+    }
+  }, [userId, guestProfile, navigation]);
+
+  const handleSubmitPostReport = useCallback(async () => {
+    if (!postOptions || !postReportReason || submittingPostReport) return;
+    setSubmittingPostReport(true);
+    try {
+      await feedApi.reportPost(postOptions.id, postReportReason as ReportReason);
+      setShowPostReportSheet(false);
+      setPostReportReason("");
+      setPostOptions(null);
+      Alert.alert("Report Submitted", "Thank you. We will review it shortly.");
+    } catch {
+      Alert.alert("Error", "Failed to submit report.");
+    } finally {
+      setSubmittingPostReport(false);
+    }
+  }, [postOptions, postReportReason, submittingPostReport]);
+
   // ── Helpers ───────────────────────────────────────────────────────────────
   const formatCount = (n: number) => {
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -224,6 +381,13 @@ const UserProfileScreen = () => {
           <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
           <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
         </View>
+        <TouchableOpacity
+          onPress={() => setPostOptions(item)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.6}
+        >
+          <Ionicons name="ellipsis-horizontal" size={20} color="#9ca3af" />
+        </TouchableOpacity>
       </View>
     );
 
@@ -245,69 +409,99 @@ const UserProfileScreen = () => {
       </View>
     ) : null;
 
+    const openMedia = () => {
+      setMediaViewerPost({ ...item });
+      setShowMediaViewer(true);
+    };
+
     const Media = item.image ? (
-      <View className="px-5 mt-4">
+      <TouchableOpacity activeOpacity={0.92} onPress={openMedia} className="px-5 mt-4">
         <Image source={{ uri: item.image }} style={{ width: "100%", height: 340, borderRadius: 20 }} resizeMode="cover" />
-      </View>
+      </TouchableOpacity>
     ) : item.video ? (
-      <View className="px-5 mt-4">
+      <TouchableOpacity activeOpacity={0.92} onPress={openMedia} className="px-5 mt-4">
         <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
           <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
             <Ionicons name="play" size={30} color="white" />
           </View>
-          <Text className="text-sm text-gray-400 mt-2">Video post</Text>
+          <Text className="text-sm text-gray-400 mt-2">Tap to play</Text>
         </View>
-      </View>
+      </TouchableOpacity>
     ) : null;
 
     const EngagementBar = (
       <View className="flex-row items-center px-5 pt-4 pb-6">
-        <View className="flex-row items-center mr-7">
+        <TouchableOpacity
+          className="flex-row items-center mr-7"
+          activeOpacity={0.6}
+          onPress={() => handleLike(item)}
+        >
           <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={24} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
           <Text className={`text-base ml-2 ${item.isLiked ? "text-red-400" : "text-gray-400"}`}>{formatCount(item.likesCount)}</Text>
-        </View>
-        <View className="flex-row items-center mr-7">
+        </TouchableOpacity>
+        <TouchableOpacity
+          className="flex-row items-center mr-7"
+          activeOpacity={0.6}
+          onPress={() => { setSelectedPost(item); setShowComments(true); }}
+        >
           <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
           <Text className="text-base text-gray-400 ml-2">{formatCount(item.commentsCount)}</Text>
-        </View>
+        </TouchableOpacity>
         <View className="flex-1" />
-        <Ionicons name={item.isBookmarked ? "bookmark" : "bookmark-outline"} size={24} color={item.isBookmarked ? "#194132" : "#9ca3af"} />
+        <TouchableOpacity className="mr-6" activeOpacity={0.6} onPress={() => handleBookmark(item)}>
+          <Ionicons name={item.isBookmarked ? "bookmark" : "bookmark-outline"} size={24} color={item.isBookmarked ? "#194132" : "#9ca3af"} />
+        </TouchableOpacity>
+        <TouchableOpacity activeOpacity={0.6} onPress={() => { setSharePost(item); setShowShareModal(true); }}>
+          <Ionicons name="share-outline" size={24} color="#9ca3af" />
+        </TouchableOpacity>
       </View>
     );
 
-    // Recipe posts → tappable card that opens RecipeDetailScreen
+    const goToRecipeDetail = () =>
+      (navigation as any).navigate("RecipeDetail", { postId: item.id });
+
+    // Recipe posts → title + media tap opens RecipeDetail
     if (isRecipePost) {
       return (
-        <TouchableOpacity
-          activeOpacity={0.95}
-          onPress={() => (navigation as any).navigate("RecipeDetail", { postId: item.id })}
-        >
-          <View className="bg-white">
-            {UserHeader}
-            {!!item.title && (
-              <View className="px-5 mt-2 mb-2">
-                <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
+        <View className="bg-white">
+          {UserHeader}
+          {!!item.title && (
+            <TouchableOpacity activeOpacity={0.75} onPress={goToRecipeDetail} className="px-5 mt-2 mb-2">
+              <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
+            </TouchableOpacity>
+          )}
+          {item.tags && item.tags.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
+              {item.tags.map((tag, i) => (
+                <View key={i} className="bg-primary-50 px-4 py-1.5 rounded-full mr-2">
+                  <Text className="text-sm font-medium text-primary-700">{tag}</Text>
+                </View>
+              ))}
+            </ScrollView>
+          )}
+          {Caption}
+          {/* Recipe media → RecipeDetail */}
+          {item.image ? (
+            <TouchableOpacity activeOpacity={0.92} onPress={goToRecipeDetail} className="px-5 mt-4">
+              <Image source={{ uri: item.image }} style={{ width: "100%", height: 340, borderRadius: 20 }} resizeMode="cover" />
+            </TouchableOpacity>
+          ) : item.video ? (
+            <TouchableOpacity activeOpacity={0.92} onPress={goToRecipeDetail} className="px-5 mt-4">
+              <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
+                <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
+                  <Ionicons name="play" size={30} color="white" />
+                </View>
+                <Text className="text-sm text-gray-400 mt-2">Tap to view recipe</Text>
               </View>
-            )}
-            {item.tags && item.tags.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
-                {item.tags.map((tag, i) => (
-                  <View key={i} className="bg-primary-50 px-4 py-1.5 rounded-full mr-2">
-                    <Text className="text-sm font-medium text-primary-700">{tag}</Text>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-            {Caption}
-            {Media}
-            {EngagementBar}
-            <View className="h-4 bg-gray-50" />
-          </View>
-        </TouchableOpacity>
+            </TouchableOpacity>
+          ) : null}
+          {EngagementBar}
+          <View className="h-4 bg-gray-50" />
+        </View>
       );
     }
 
-    // Standard posts — no navigation on tap
+    // Standard posts — media opens MediaViewerModal
     return (
       <View className="bg-white">
         {UserHeader}
@@ -592,6 +786,312 @@ const UserProfileScreen = () => {
           </View>
         </View>
       </Modal>
+
+      {/* ══ POST OPTIONS BOTTOM SHEET ══ */}
+      <Modal
+        visible={!!postOptions}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setPostOptions(null)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          activeOpacity={1}
+          onPress={() => setPostOptions(null)}
+        >
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
+            <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingVertical: 10, textTransform: "uppercase", letterSpacing: 0.8, fontWeight: "600" }}>
+              {postOptions?.title || "Post options"}
+            </Text>
+
+            {postOptions && currentUser?.user_id === postOptions.user.id ? (
+              /* ── OWN POST ── */
+              <>
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  onPress={() => {
+                    const p = postOptions;
+                    setPostOptions(null);
+                    setTimeout(() => (navigation as any).navigate("RecipeDetail", { postId: p.id }), 300);
+                  }}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <Ionicons name="create-outline" size={20} color="#194132" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>Edit Post</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>Edit title, caption, ingredients & steps</Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  onPress={() => {
+                    setPostOptions(null);
+                    setTimeout(() => setShowPrivacyPicker(true), 300);
+                  }}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: "#f0f4ff", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <Ionicons name="eye-outline" size={20} color="#6366f1" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>Change Privacy</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1, textTransform: "capitalize" }}>
+                      Currently: {postOptions?.visibility ?? "public"}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14 }}
+                  onPress={() => {
+                    setPostOptions(null);
+                    setTimeout(() => setShowPostDeleteConfirm(true), 300);
+                  }}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <Ionicons name="trash-outline" size={20} color="#ef4444" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#ef4444" }}>Delete Post</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>This cannot be undone</Text>
+                  </View>
+                </TouchableOpacity>
+              </>
+            ) : (
+              /* ── OTHER USER'S POST ── */
+              <>
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  onPress={() => {
+                    setPostOptions(null);
+                    setPostReportReason("");
+                    setTimeout(() => setShowPostReportSheet(true), 300);
+                  }}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <Ionicons name="flag-outline" size={20} color="#ef4444" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>Report Post</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>Flag this post for review</Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  onPress={handleUnfollowFromPost}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <Ionicons name="person-remove-outline" size={20} color="#374151" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>Unfollow</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>
+                      Stop seeing {postOptions?.user.name}&apos;s posts
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14 }}
+                  onPress={handleBlockFromPost}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: "#fff7ed", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <Ionicons name="ban-outline" size={20} color="#f97316" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>Block User</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>
+                      Block {postOptions?.user.name} from your feed
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </>
+            )}
+
+            <TouchableOpacity
+              style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 16, backgroundColor: "#f3f4f6", alignItems: "center" }}
+              onPress={() => setPostOptions(null)}
+            >
+              <Text style={{ fontWeight: "600", color: "#6b7280", fontSize: 15 }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ══ DELETE CONFIRM ══ */}
+      <Modal
+        visible={showPostDeleteConfirm}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setShowPostDeleteConfirm(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <View style={{ backgroundColor: "white", borderRadius: 24, padding: 24, width: "100%", alignItems: "center" }}>
+            <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+              <Ionicons name="trash-outline" size={26} color="#ef4444" />
+            </View>
+            <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>Delete Post?</Text>
+            <Text style={{ fontSize: 14, color: "#6b7280", textAlign: "center", marginTop: 8, lineHeight: 20 }}>
+              This will permanently remove the post. This cannot be undone.
+            </Text>
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 24, width: "100%" }}>
+              <TouchableOpacity
+                onPress={() => setShowPostDeleteConfirm(false)}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 14, backgroundColor: "#f3f4f6", alignItems: "center" }}
+              >
+                <Text style={{ fontWeight: "600", color: "#374151" }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleDeletePost}
+                disabled={deletingPost}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 14, backgroundColor: "#ef4444", alignItems: "center" }}
+              >
+                {deletingPost
+                  ? <ActivityIndicator size="small" color="white" />
+                  : <Text style={{ fontWeight: "600", color: "white" }}>Delete</Text>
+                }
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ══ PRIVACY PICKER ══ */}
+      <Modal
+        visible={showPrivacyPicker}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowPrivacyPicker(false)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          activeOpacity={1}
+          onPress={() => setShowPrivacyPicker(false)}
+        >
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
+            <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Change Privacy</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Who can see this post?</Text>
+            </View>
+            {(["public", "followers", "private"] as const).map((v) => {
+              const icons   = { public: "globe-outline", followers: "people-outline", private: "lock-closed-outline" } as const;
+              const labels  = { public: "Public", followers: "Followers only", private: "Only me" };
+              const descs   = { public: "Anyone can see this post", followers: "Only your accepted followers", private: "Only visible to you" };
+              const isCurrent = postOptions?.visibility === v || (!postOptions?.visibility && v === "public");
+              return (
+                <TouchableOpacity
+                  key={v}
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  onPress={() => handleUpdateVisibility(v)}
+                  disabled={updatingPrivacy}
+                >
+                  <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: isCurrent ? "#e8f5f0" : "#f3f4f6", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    {updatingPrivacy && isCurrent
+                      ? <ActivityIndicator size="small" color="#194132" />
+                      : <Ionicons name={icons[v]} size={20} color={isCurrent ? "#194132" : "#9ca3af"} />
+                    }
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: isCurrent ? "#194132" : "#111827" }}>{labels[v]}</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>{descs[v]}</Text>
+                  </View>
+                  {isCurrent && <Ionicons name="checkmark" size={18} color="#194132" />}
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity
+              style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 16, backgroundColor: "#f3f4f6", alignItems: "center" }}
+              onPress={() => setShowPrivacyPicker(false)}
+            >
+              <Text style={{ fontWeight: "600", color: "#6b7280", fontSize: 15 }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ══ REPORT POST SHEET ══ */}
+      <Modal
+        visible={showPostReportSheet}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowPostReportSheet(false)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          activeOpacity={1}
+          onPress={() => setShowPostReportSheet(false)}
+        >
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+            <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
+            <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Report Post</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Select a reason below</Text>
+            </View>
+            {REPORT_REASONS.map((r) => (
+              <TouchableOpacity
+                key={r.key}
+                style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                onPress={() => setPostReportReason(r.key)}
+              >
+                <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: postReportReason === r.key ? "#194132" : "#d1d5db", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                  {postReportReason === r.key && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#194132" }} />}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>{r.label}</Text>
+                  {r.sublabel && <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>{r.sublabel}</Text>}
+                </View>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 16, backgroundColor: postReportReason ? "#ef4444" : "#f3f4f6", alignItems: "center" }}
+              onPress={handleSubmitPostReport}
+              disabled={!postReportReason || submittingPostReport}
+            >
+              {submittingPostReport
+                ? <ActivityIndicator size="small" color="white" />
+                : <Text style={{ fontWeight: "600", fontSize: 15, color: postReportReason ? "white" : "#9ca3af" }}>Submit Report</Text>
+              }
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Comment Modal ── */}
+      {selectedPost && (
+        <CommentModal
+          key={selectedPost.id}
+          visible={showComments}
+          onClose={() => setShowComments(false)}
+          post={selectedPost}
+          currentUser={currentUser}
+          onCommentsCountChange={(postId, count) => {
+            updatePost(postId, (p) => ({ ...p, commentsCount: count }));
+          }}
+        />
+      )}
+
+      {/* ── Share Bottom Sheet ── */}
+      <ShareBottomSheet
+        visible={showShareModal}
+        post={sharePost}
+        onDismiss={() => setShowShareModal(false)}
+        onToast={() => {}}
+      />
+
+      {/* ── Media Viewer Modal (standard posts) ── */}
+      <MediaViewerModal
+        visible={showMediaViewer}
+        post={mediaViewerPost}
+        onDismiss={() => setShowMediaViewer(false)}
+        onLike={handleMediaLike}
+        onBookmark={handleMediaBookmark}
+        onComment={handleMediaComment}
+        onShare={handleMediaShare}
+      />
 
       {/* ── Block Confirm Modal ── */}
       <Modal

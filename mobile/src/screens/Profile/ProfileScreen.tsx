@@ -960,22 +960,25 @@ const ProfileScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
-      <CommentModal
-        visible={showComments}
-        onClose={() => setShowComments(false)}
-        post={selectedPost}
-        currentUser={user}
-        onCommentsCountChange={(postId, count) => {
-          updateBothLists((prev) =>
-            prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
-          );
-          useFeedStore.setState((state) => ({
-            posts: state.posts.map((p) =>
-              p.id === postId ? { ...p, commentsCount: count } : p
-            ),
-          }));
-        }}
-      />
+      {selectedPost && (
+        <CommentModal
+          key={selectedPost.id}
+          visible={showComments}
+          onClose={() => setShowComments(false)}
+          post={selectedPost}
+          currentUser={user}
+          onCommentsCountChange={(postId, count) => {
+            updateBothLists((prev) =>
+              prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
+            );
+            useFeedStore.setState((state) => ({
+              posts: state.posts.map((p) =>
+                p.id === postId ? { ...p, commentsCount: count } : p
+              ),
+            }));
+          }}
+        />
+      )}
 
       {/* ── Post Options Bottom Sheet ── */}
       <Modal

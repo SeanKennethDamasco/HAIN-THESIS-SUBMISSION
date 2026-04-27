@@ -153,8 +153,9 @@ export default function CommentModal({
         onCommentsCountChange?.(post.id, result.commentsCount);
       }
       setNewComment("");
-    } catch {
-      Alert.alert("Error", "Could not submit comment.");
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || "Could not submit comment. Please try again.";
+      Alert.alert("Error", msg);
     } finally {
       setSubmittingComment(false);
     }
