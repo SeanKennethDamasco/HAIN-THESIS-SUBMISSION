@@ -20,6 +20,7 @@ interface ReportStats {
 
 export type DashboardNavigationTarget =
   | { view: "users" }
+  | { view: "settings" }
   | { view: "content"; type: "recipe" }
   | { view: "reports"; reportView: "posts" };
 
@@ -48,7 +49,8 @@ const formatLastUpdated = (value: string | null) =>
 
 const StatsCards: React.FC<{
   onNavigate?: (target: DashboardNavigationTarget) => void;
-}> = ({ onNavigate }) => {
+  refreshKey?: number;
+}> = ({ onNavigate, refreshKey = 0 }) => {
   const { token } = useAuth();
   const [totalUsers, setTotalUsers] = useState<number | null>(null);
   const [recipeStats, setRecipeStats] = useState<RecipeStats | null>(null);
@@ -89,7 +91,7 @@ const StatsCards: React.FC<{
 
   useEffect(() => {
     fetchStats();
-  }, [token]);
+  }, [token, refreshKey]);
 
   if (error) {
     return (
@@ -118,8 +120,9 @@ const StatsCards: React.FC<{
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
       <MotionPanel
         delayMs={80}
-        className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group cursor-pointer"
+        className="bg-primary rounded-xl p-6 text-white shadow-xl shadow-primary/20 relative overflow-hidden group cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
         onClick={() => onNavigate?.({ view: "users" })}
+        ariaLabel="Open users module"
       >
         <div className="absolute right-0 top-0 p-4 opacity-10 group-hover:scale-110 transition-transform duration-500">
           <span className="material-icons" style={{ fontSize: "128px" }}>
@@ -143,8 +146,9 @@ const StatsCards: React.FC<{
 
       <MotionPanel
         delayMs={140}
-        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col cursor-pointer"
+        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-col cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
         onClick={() => onNavigate?.({ view: "content", type: "recipe" })}
+        ariaLabel="Open content moderation recipe queue"
       >
         <div className="flex justify-between items-start mb-4">
           <div className="p-2 bg-white rounded-lg shadow-sm">
@@ -187,8 +191,9 @@ const StatsCards: React.FC<{
 
       <MotionPanel
         delayMs={200}
-        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4 cursor-pointer"
+        className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex items-center gap-4 cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
         onClick={() => onNavigate?.({ view: "reports", reportView: "posts" })}
+        ariaLabel="Open reports module"
       >
         <div className="p-4 bg-orange-100 rounded-full">
           <span className="material-icons text-primary-accent text-3xl">

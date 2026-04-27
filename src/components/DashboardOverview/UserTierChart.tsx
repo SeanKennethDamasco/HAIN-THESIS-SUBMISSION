@@ -12,7 +12,9 @@ interface TierData {
 const formatLastUpdated = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
 
-const UserTierChart: React.FC = () => {
+const UserTierChart: React.FC<{
+  refreshKey?: number;
+}> = ({ refreshKey = 0 }) => {
   const { token } = useAuth();
   const [tiers, setTiers] = useState<TierData>({
     free: 0,
@@ -45,7 +47,7 @@ const UserTierChart: React.FC = () => {
 
   useEffect(() => {
     fetchTiers();
-  }, [token]);
+  }, [token, refreshKey]);
 
   const freePct =
     tiers.total > 0 ? Math.round((tiers.free / tiers.total) * 100) : 0;

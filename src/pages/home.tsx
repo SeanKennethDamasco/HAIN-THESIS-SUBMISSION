@@ -60,6 +60,12 @@ const home = () => {
   const handleDashboardNavigate = (target: DashboardNavigationTarget) => {
     setNotifModal(false);
 
+    if (target.view === "settings") {
+      setSubView("");
+      setActiveView("settings");
+      return;
+    }
+
     if (target.view === "content") {
       setContentInitialType(target.type);
       setSubView(target.type);

@@ -31,7 +31,11 @@ interface TrendData {
 const formatLastUpdated = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
 
-const ActiveUserTrend = () => {
+const ActiveUserTrend = ({
+  refreshKey = 0,
+}: {
+  refreshKey?: number;
+}) => {
   const { token } = useAuth();
   const [activeRange, setActiveRange] = useState<Range>("28 Days");
   const [trend, setTrend] = useState<TrendData>({
@@ -68,7 +72,7 @@ const ActiveUserTrend = () => {
 
   useEffect(() => {
     fetchTrend();
-  }, [token, activeRange]);
+  }, [token, activeRange, refreshKey]);
 
   return (
     <MotionPanel

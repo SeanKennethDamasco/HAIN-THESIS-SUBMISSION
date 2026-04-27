@@ -34,7 +34,9 @@ const StatusSkeleton = () => (
   </div>
 );
 
-const SystemStatus: React.FC = () => {
+const SystemStatus: React.FC<{
+  refreshKey?: number;
+}> = ({ refreshKey = 0 }) => {
   const { token } = useAuth();
   const [system, setSystem] = useState<SystemData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +65,7 @@ const SystemStatus: React.FC = () => {
 
   useEffect(() => {
     fetchSystem();
-  }, [token]);
+  }, [token, refreshKey]);
 
   const health = system?.health ?? "operational";
   const hasErrors = (system?.criticalAlerts ?? 0) > 0;

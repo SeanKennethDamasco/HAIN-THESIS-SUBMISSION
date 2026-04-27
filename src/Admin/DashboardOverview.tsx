@@ -22,6 +22,7 @@ const DashboardOverview: React.FC<{
 }> = ({ onNavigate }) => {
   const { token } = useAuth();
   const [exporting, setExporting] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const handleExportReport = async () => {
     if (!token || exporting) return;
@@ -86,23 +87,32 @@ const DashboardOverview: React.FC<{
                 Key metrics and system performance metrics.
               </p>
             </div>
-            <button
-              onClick={handleExportReport}
-              disabled={exporting}
-              className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-900 transition-colors shadow-lg shadow-green-900/20 disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <span className="material-icons text-sm">download</span>
-              {exporting ? "Exporting..." : "Export Report"}
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setRefreshKey((value) => value + 1)}
+                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-primary hover:text-primary"
+              >
+                <span className="material-icons text-sm">refresh</span>
+                Refresh
+              </button>
+              <button
+                onClick={handleExportReport}
+                disabled={exporting}
+                className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-900 transition-colors shadow-lg shadow-green-900/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <span className="material-icons text-sm">download</span>
+                {exporting ? "Exporting..." : "Export Report"}
+              </button>
+            </div>
           </div>
 
-          <StatsCards onNavigate={onNavigate} />
+          <StatsCards onNavigate={onNavigate} refreshKey={refreshKey} />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <UserTierChart />
-            <SystemStatus />
+            <UserTierChart refreshKey={refreshKey} />
+            <SystemStatus refreshKey={refreshKey} />
           </div>
-          <ActiveUserTrend />
+          <ActiveUserTrend refreshKey={refreshKey} />
         </div>
       </main>
       <Footer />
