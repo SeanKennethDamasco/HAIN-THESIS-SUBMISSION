@@ -112,6 +112,150 @@ router.get("/user-tiers", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response) => {
+  try {
+    const [
+      usersResult,
+      recipesResult,
+      reportsResult,
+      tiersResult,
+      latestBackup,
+    ] = await Promise.all([
+      pool.query("SELECT COUNT(*)::int AS total FROM users WHERE deleted_at IS NULL"),
+      pool.query(`
+        SELECT
+          (SELECT COUNT(*)::int FROM recipes) AS total,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'recipe') AS pending,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'REJECTED' AND post_type = 'recipe') AS rejected,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'REVISION' AND post_type = 'recipe') AS revision
+      `),
+      pool.query(`
+        SELECT 
+          COUNT(*)::int as total,
+          COUNT(*) FILTER (WHERE status = 'pending')::int as pending,
+          COUNT(*) FILTER (WHERE status = 'under_review')::int as under_review,
+          COUNT(*) FILTER (WHERE status = 'resolved')::int as resolved,
+          COUNT(*) FILTER (
+            WHERE status IN ('pending', 'under_review')
+            AND priority = 'high'
+          )::int AS high_priority
+        FROM reports
+      `),
+      pool.query(`
+        SELECT subscription_tier, COUNT(*)::int AS count
+        FROM users
+        WHERE deleted_at IS NULL
+        GROUP BY subscription_tier
+      `),
+      getLatestBackupOrNull(),
+    ]);
+
+    const dbStart = Date.now();
+    await pool.query("SELECT 1");
+    const dbResponseTime = Date.now() - dbStart;
+
+    const pendingReports = Number(reportsResult.rows[0]?.pending ?? 0);
+    const underReviewReports = Number(reportsResult.rows[0]?.under_review ?? 0);
+    const resolvedReports = Number(reportsResult.rows[0]?.resolved ?? 0);
+    const highPriorityReports = Number(reportsResult.rows[0]?.high_priority ?? 0);
+    const lastBackup = latestBackup?.started_at ? String(latestBackup.started_at) : null;
+    const backupAgeHours = lastBackup
+      ? (Date.now() - new Date(lastBackup).getTime()) / (1000 * 60 * 60)
+      : null;
+    const backupState = String(latestBackup?.status ?? "").toLowerCase();
+    const backupWarning =
+      !lastBackup ||
+      backupState === "failed" ||
+      backupState === "error" ||
+      (backupAgeHours !== null && backupAgeHours > 24);
+    const performanceWarning = dbResponseTime >= 1000;
+    const criticalAlerts =
+      highPriorityReports + (backupState === "failed" || backupState === "error" ? 1 : 0);
+    const warningAlerts =
+      (pendingReports > 0 ? 1 : 0) +
+      (underReviewReports > 0 ? 1 : 0) +
+      (backupWarning ? 1 : 0) +
+      (performanceWarning ? 1 : 0);
+    const health =
+      criticalAlerts > 0 ? "critical" : warningAlerts > 0 ? "warning" : "operational";
+
+    const tierMap = tiersResult.rows.reduce(
+      (acc: Record<string, number>, row) => {
+        acc[String(row.subscription_tier)] = Number(row.count) || 0;
+        return acc;
+      },
+      {},
+    );
+
+    const activeUsersDays = 28;
+    const activeUsersResult = await pool.query(
+      `
+        WITH date_series AS (
+          SELECT generate_series(
+            (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1),
+            (NOW() AT TIME ZONE 'Asia/Manila')::date,
+            INTERVAL '1 day'
+          )::date AS activity_date
+        ),
+        daily_counts AS (
+          SELECT
+            activity_date,
+            COUNT(DISTINCT user_id)::int AS active_users
+          FROM daily_active_users
+          WHERE activity_date >= (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1)
+          GROUP BY activity_date
+        )
+        SELECT COALESCE(dc.active_users, 0)::int AS active_users
+        FROM date_series ds
+        LEFT JOIN daily_counts dc ON dc.activity_date = ds.activity_date
+        ORDER BY ds.activity_date ASC
+      `,
+      [activeUsersDays],
+    );
+
+    const activeUserValues = activeUsersResult.rows.map((row) => Number(row.active_users) || 0);
+    const activeUsersTotal = activeUserValues.reduce((sum, value) => sum + value, 0);
+    const activeUsersAvgDaily =
+      activeUserValues.length > 0
+        ? Math.round(activeUsersTotal / activeUserValues.length)
+        : 0;
+    const activeUsersPeakDaily =
+      activeUserValues.length > 0 ? Math.max(...activeUserValues) : 0;
+
+    const rows = [
+      { category: "Users", metric: "Total Registered Users", value: String(Number(usersResult.rows[0]?.total ?? 0)) },
+      { category: "Recipes", metric: "Published Recipes", value: String(Number(recipesResult.rows[0]?.total ?? 0)) },
+      { category: "Recipes", metric: "Pending Recipe Posts", value: String(Number(recipesResult.rows[0]?.pending ?? 0)) },
+      { category: "Recipes", metric: "Rejected Recipe Posts", value: String(Number(recipesResult.rows[0]?.rejected ?? 0)) },
+      { category: "Recipes", metric: "Revision Requested Recipes", value: String(Number(recipesResult.rows[0]?.revision ?? 0)) },
+      { category: "Reports", metric: "Open Reports", value: String(pendingReports + underReviewReports) },
+      { category: "Reports", metric: "Pending Reports", value: String(pendingReports) },
+      { category: "Reports", metric: "Reports Under Review", value: String(underReviewReports) },
+      { category: "Reports", metric: "Resolved Reports", value: String(resolvedReports) },
+      { category: "Reports", metric: "High Priority Reports", value: String(highPriorityReports) },
+      { category: "Users", metric: "Free Tier Users", value: String(tierMap.free || 0) },
+      { category: "Users", metric: "Premium Tier Users", value: String(tierMap.premium || 0) },
+      { category: "System", metric: "System Health", value: health },
+      { category: "System", metric: "Database Response Time", value: `${dbResponseTime} ms` },
+      { category: "System", metric: "Critical Alerts", value: String(criticalAlerts) },
+      { category: "System", metric: "Warning Alerts", value: String(warningAlerts) },
+      { category: "System", metric: "Last Backup", value: lastBackup ?? "No backup recorded" },
+      { category: "System", metric: "Last Backup Status", value: latestBackup?.status ?? "unknown" },
+      { category: "Engagement", metric: "Active Users (Last 28 Days)", value: String(activeUsersTotal) },
+      { category: "Engagement", metric: "Average Daily Active Users", value: String(activeUsersAvgDaily) },
+      { category: "Engagement", metric: "Peak Daily Active Users", value: String(activeUsersPeakDaily) },
+    ];
+
+    res.json({
+      exportedAt: new Date().toISOString(),
+      rows,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to build dashboard export" });
+  }
+});
+
 router.get("/system", verifyToken, async (req: Request, res: Response) => {
   try {
     const dbStart = Date.now();
