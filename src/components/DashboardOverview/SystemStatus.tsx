@@ -6,8 +6,16 @@ import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
 interface SystemData {
   api: { status: string };
   database: { status: string; responseTime: number | null };
+  health: "operational" | "warning" | "critical";
   activeErrors: number;
+  warningAlerts: number;
+  criticalAlerts: number;
+  pendingReports: number;
+  underReviewReports: number;
+  highPriorityReports: number;
   lastBackup: string | null;
+  lastBackupStatus: string | null;
+  lastBackupNotes: string | null;
 }
 
 const StatusSkeleton = () => (
@@ -46,7 +54,26 @@ const SystemStatus: React.FC = () => {
     if (token) fetchSystem();
   }, [token]);
 
-  const hasErrors = (system?.activeErrors ?? 0) > 0;
+  const health = system?.health ?? "operational";
+  const hasErrors = (system?.criticalAlerts ?? 0) > 0;
+  const statusBadge =
+    health === "critical"
+      ? {
+          label: "CRITICAL",
+          className: "bg-red-100 text-red-700",
+          dotClassName: "bg-red-500",
+        }
+      : health === "warning"
+        ? {
+            label: "WARNING",
+            className: "bg-amber-100 text-amber-700",
+            dotClassName: "bg-amber-500",
+          }
+        : {
+            label: "OPERATIONAL",
+            className: "bg-green-100 text-green-700",
+            dotClassName: "bg-green-500",
+          };
 
   return (
     <MotionPanel
@@ -55,9 +82,13 @@ const SystemStatus: React.FC = () => {
     >
       <div className="flex justify-between items-center mb-8">
         <h3 className="text-lg font-bold text-primary">System Status</h3>
-        <span className="flex items-center gap-1.5 px-3 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold">
-          <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-          {loading ? "CHECKING" : "OPERATIONAL"}
+        <span
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${statusBadge.className}`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${statusBadge.dotClassName} ${loading ? "animate-pulse" : ""}`}
+          />
+          {loading ? "CHECKING" : statusBadge.label}
         </span>
       </div>
 
@@ -80,7 +111,9 @@ const SystemStatus: React.FC = () => {
                       {system?.api.status === "online" ? "Online" : "Offline"}
                     </p>
                     <p className="text-xs text-slate-500">
-                      Service Connectivity: Success
+                      {system?.api.status === "online"
+                        ? "Service connectivity is stable."
+                        : "API is not responding normally."}
                     </p>
                   </div>
                 </div>
@@ -127,9 +160,13 @@ const SystemStatus: React.FC = () => {
                   </span>
                   <div>
                     <p className="text-sm font-bold text-primary">
-                      Active Errors (Last 24h): {system?.activeErrors ?? 0}
+                      Active Critical Alerts: {system?.criticalAlerts ?? 0}
                     </p>
-                    <p className="text-xs text-slate-500">Critical Alerts: None</p>
+                    <p className="text-xs text-slate-500">
+                      {system?.warningAlerts ?? 0} warning signals,{" "}
+                      {system?.pendingReports ?? 0} pending reports,{" "}
+                      {system?.underReviewReports ?? 0} under review.
+                    </p>
                   </div>
                 </div>
                 <span
@@ -146,8 +183,19 @@ const SystemStatus: React.FC = () => {
 
         <div className="mt-6 p-4 border border-dashed border-slate-200 rounded-lg text-center bg-slate-50">
           <p className="text-xs text-slate-500 font-medium">
-            Last Backup: {loading ? "Checking..." : system?.lastBackup ?? "N/A"}
+            Last Backup:{" "}
+            {loading
+              ? "Checking..."
+              : system?.lastBackup
+                ? new Date(system.lastBackup).toLocaleString()
+                : "N/A"}
           </p>
+          {!loading && system ? (
+            <p className="mt-1 text-[11px] text-slate-500">
+              Status: {system.lastBackupStatus ?? "Unknown"}
+              {system.lastBackupNotes ? ` • ${system.lastBackupNotes}` : ""}
+            </p>
+          ) : null}
         </div>
       </div>
     </MotionPanel>
