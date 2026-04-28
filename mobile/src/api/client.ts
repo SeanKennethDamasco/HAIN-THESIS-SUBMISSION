@@ -1,61 +1,44 @@
 import axios from "axios";
-import { Platform } from "react-native";
 import Constants from "expo-constants";
 import {
   clearSession,
   getAccessToken,
   getRefreshToken,
+  shouldRememberSession,
   updateAccessToken,
   updateRefreshToken,
 } from "./tokenStorage";
 
 const PRODUCTION_URL = "https://hain.onrender.com";
+const DEV_PORT = "4000";
+const CONFIGURED_API_URL = process.env.EXPO_PUBLIC_API_URL?.trim();
 
-function getExpoHost() {
-  const candidates = [
-    Constants.expoConfig?.hostUri,
-    Constants.expoGoConfig?.debuggerHost,
-    Constants.manifest2?.extra?.expoGo?.debuggerHost,
-  ];
+function getExpoHostApiUrl(): string | null {
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    Constants.manifest2?.extra?.expoGo?.debuggerHost ||
+    null;
 
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.length > 0) {
-      return candidate.split(":")[0];
-    }
+  if (!hostUri) {
+    return null;
   }
 
-  return null;
+  const host = hostUri.split(":")[0]?.trim();
+  if (!host) {
+    return null;
+  }
+
+  return `http://${host}:${DEV_PORT}`;
 }
 
-function getDefaultDevBaseUrl() {
-  if (Platform.OS === "android") {
-    return "http://10.0.2.2:4000";
-  }
+const DEV_API_URL = __DEV__ ? getExpoHostApiUrl() : null;
+const API_BASE_URL = CONFIGURED_API_URL || DEV_API_URL || PRODUCTION_URL;
 
-  if (Platform.OS === "ios") {
-    return "http://localhost:4000";
-  }
-
-  return "http://localhost:4000";
+if (!CONFIGURED_API_URL) {
+  console.warn(
+    `[apiClient] EXPO_PUBLIC_API_URL is not set. Using ${API_BASE_URL}.`,
+  );
 }
-
-function resolveApiBaseUrl() {
-  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (envUrl) return envUrl;
-
-  if (__DEV__) {
-    const expoHost = getExpoHost();
-    if (expoHost) {
-      return `http://${expoHost}:4000`;
-    }
-
-    return getDefaultDevBaseUrl();
-  }
-
-  return PRODUCTION_URL;
-}
-
-const API_BASE_URL = resolveApiBaseUrl();
 
 // Create axios instance
 export const apiClient = axios.create({
@@ -66,37 +49,42 @@ export const apiClient = axios.create({
   },
 });
 
-const refreshClient = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 60000,
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
-
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken() {
+async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       const refreshToken = await getRefreshToken();
-
       if (!refreshToken) {
         return null;
       }
 
       try {
-        const response = await refreshClient.post<{
+        const response = await axios.post<{
           accessToken: string;
           refreshToken: string;
-        }>("/auth/refresh", { refreshToken });
+        }>(
+          `${API_BASE_URL}/auth/refresh`,
+          { refreshToken },
+          {
+            timeout: 60000,
+            headers: {
+              "Content-Type": "application/json",
+              "x-skip-auth": "true",
+            },
+          },
+        );
 
-        await updateAccessToken(response.data.accessToken);
-        await updateRefreshToken(response.data.refreshToken);
+        await Promise.all([
+          updateAccessToken(response.data.accessToken),
+          updateRefreshToken(response.data.refreshToken),
+          shouldRememberSession(),
+        ]);
+
         return response.data.accessToken;
-      } catch {
+      } catch (error) {
         await clearSession();
-        return null;
+        throw error;
       } finally {
         refreshPromise = null;
       }
@@ -109,13 +97,13 @@ async function refreshAccessToken() {
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   async (config) => {
-    if (config.headers?.["x-skip-auth"] === "true") {
-      delete config.headers["x-skip-auth"];
+    const skipAuth = config.headers?.["x-skip-auth"] === "true";
+    if (skipAuth) {
       return config;
     }
 
     const token = await getAccessToken();
-    if (token && config.headers) {
+    if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -130,29 +118,33 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+    const status = error.response?.status;
+    const skipAuth = originalRequest?.headers?.["x-skip-auth"] === "true";
+    const isRefreshCall = originalRequest?.url?.includes("/auth/refresh");
 
-    if (
-      error.response?.status === 401 &&
-      originalRequest &&
-      !originalRequest._retry &&
-      !String(originalRequest.url || "").includes("/auth/refresh")
-    ) {
+    if (status === 401 && originalRequest && !originalRequest._retry && !skipAuth && !isRefreshCall) {
       originalRequest._retry = true;
-      const accessToken = await refreshAccessToken();
 
-      if (accessToken) {
-        originalRequest.headers = originalRequest.headers || {};
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+      try {
+        const nextAccessToken = await refreshAccessToken();
+        if (!nextAccessToken) {
+          await clearSession();
+          return Promise.reject(error);
+        }
+
+        originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
         return apiClient(originalRequest);
+      } catch (refreshError) {
+        return Promise.reject(refreshError);
       }
     }
 
     if (error.response?.status === 401) {
       await clearSession();
     }
-
     return Promise.reject(error);
   },
 );
 
+export { API_BASE_URL };
 export default apiClient;

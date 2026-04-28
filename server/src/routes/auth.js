@@ -25,7 +25,6 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
 const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
 const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 5);
-
 const rateLimitStore = new Map();
 const cooldownStore = new Map();
 
@@ -351,7 +350,7 @@ async function issueVerificationCode(userId, email) {
     [userId, codeHash],
   );
 
-  await sendVerificationEmail(email, code);
+  return sendVerificationEmail(email, code);
 }
 
 async function issuePasswordResetCode(userId, email) {
@@ -371,7 +370,7 @@ async function issuePasswordResetCode(userId, email) {
     [userId, codeHash],
   );
 
-  await sendPasswordResetEmail(email, code);
+  return sendPasswordResetEmail(email, code);
 }
 
 function handleKnownAuthError(res, err) {
@@ -442,7 +441,10 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
     );
 
     const user = result.rows[0];
-    await issueVerificationCode(user.user_id, user.email);
+    const verificationResult = await issueVerificationCode(user.user_id, user.email);
+    if (!verificationResult?.delivered) {
+      return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+    }
     const { accessToken, refreshToken } = await issueSessionTokens(user);
 
     return res.status(201).json({
@@ -493,10 +495,26 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
       // Ignore — login should not fail because of this
     }
 
+    if (!user.is_verified) {
+      const verificationResult = await issueVerificationCode(user.user_id, user.email);
+      if (!verificationResult?.delivered) {
+        return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+      }
+    }
+
     delete user.password_hash;
     const { accessToken, refreshToken } = await issueSessionTokens(user);
 
-    return res.json({ accessToken, refreshToken, user });
+    return res.json({
+      accessToken,
+      refreshToken,
+      user,
+      ...(!user.is_verified
+        ? {
+            message: "Verification code sent to your email.",
+          }
+        : {}),
+    });
   } catch (err) {
     console.error("Login error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -774,7 +792,10 @@ router.post(
       return res.status(400).json({ error: "Email is already verified." });
     }
 
-    await issueVerificationCode(user.user_id, user.email);
+    const verificationResult = await issueVerificationCode(user.user_id, user.email);
+    if (!verificationResult?.delivered) {
+      return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+    }
     return res.json({ message: "Verification code sent to your email." });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
@@ -803,7 +824,14 @@ router.post(
 
     if (result.rowCount > 0) {
       const user = result.rows[0];
-      await issuePasswordResetCode(user.user_id, user.email);
+      const resetResult = await issuePasswordResetCode(user.user_id, user.email);
+      if (!resetResult?.delivered) {
+        return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+      }
+
+      return res.json({
+        message: "Password reset code sent to your email.",
+      });
     }
 
     return res.json({

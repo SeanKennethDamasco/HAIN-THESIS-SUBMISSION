@@ -6,7 +6,7 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient from "../api/client";
+import ApiClient, { API_BASE_URL } from "../api/client";
 
 function getApiErrorMessage(error: any, fallback: string) {
   if (error.response?.data?.error) {
@@ -18,7 +18,7 @@ function getApiErrorMessage(error: any, fallback: string) {
   }
 
   if (error.message === "Network Error") {
-    return "Cannot reach the API server. Verify the backend is running and the phone/emulator can access it.";
+    return `Cannot reach the API server at ${API_BASE_URL}. Verify the backend is running and the device can access that address.`;
   }
 
   return fallback;
