@@ -3,6 +3,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 let nodemailerModulePromise = null;
+let transporterPromise = null;
 
 async function loadNodemailer() {
   if (!nodemailerModulePromise) {
@@ -11,6 +12,31 @@ async function loadNodemailer() {
 
   const mod = await nodemailerModulePromise;
   return mod?.default ?? mod;
+}
+
+async function getTransporter() {
+  if (!transporterPromise) {
+    transporterPromise = (async () => {
+      const smtp = getSmtpConfig();
+      const nodemailer = await loadNodemailer();
+
+      if (!smtp || !nodemailer) {
+        return null;
+      }
+
+      return nodemailer.createTransport({
+        host: smtp.host,
+        port: smtp.port,
+        secure: smtp.secure,
+        auth: smtp.auth,
+      });
+    })().catch((error) => {
+      transporterPromise = null;
+      throw error;
+    });
+  }
+
+  return transporterPromise;
 }
 
 function getSmtpConfig() {
@@ -33,29 +59,35 @@ function getSmtpConfig() {
 
 async function sendMail({ to, subject, text, html, fallbackLog }) {
   const smtp = getSmtpConfig();
-  const nodemailer = await loadNodemailer();
+  const transporter = await getTransporter();
 
-  if (!smtp || !nodemailer) {
+  if (!smtp || !transporter) {
     console.warn(fallbackLog);
-    return { delivered: false };
+    return { delivered: false, reason: "smtp_unavailable" };
   }
 
-  const transporter = nodemailer.createTransport({
-    host: smtp.host,
-    port: smtp.port,
-    secure: smtp.secure,
-    auth: smtp.auth,
-  });
+  try {
+    const info = await transporter.sendMail({
+      from: smtp.from,
+      to,
+      subject,
+      text,
+      html,
+    });
 
-  await transporter.sendMail({
-    from: smtp.from,
-    to,
-    subject,
-    text,
-    html,
-  });
-
-  return { delivered: true };
+    return {
+      delivered: true,
+      messageId: info?.messageId ?? null,
+      response: info?.response ?? null,
+    };
+  } catch (error) {
+    console.error(`[email] Failed to send "${subject}" to ${to}:`, error);
+    return {
+      delivered: false,
+      reason: error?.code || "send_failed",
+      message: error?.message || "Unknown email delivery error",
+    };
+  }
 }
 
 export async function sendVerificationEmail(email, code) {

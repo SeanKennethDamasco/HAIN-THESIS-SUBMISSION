@@ -351,7 +351,7 @@ async function issueVerificationCode(userId, email) {
     [userId, codeHash],
   );
 
-  await sendVerificationEmail(email, code);
+  return sendVerificationEmail(email, code);
 }
 
 async function issuePasswordResetCode(userId, email) {
@@ -371,7 +371,7 @@ async function issuePasswordResetCode(userId, email) {
     [userId, codeHash],
   );
 
-  await sendPasswordResetEmail(email, code);
+  return sendPasswordResetEmail(email, code);
 }
 
 function handleKnownAuthError(res, err) {
@@ -442,7 +442,10 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
     );
 
     const user = result.rows[0];
-    await issueVerificationCode(user.user_id, user.email);
+    const verificationResult = await issueVerificationCode(user.user_id, user.email);
+    if (!verificationResult?.delivered) {
+      return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+    }
     const { accessToken, refreshToken } = await issueSessionTokens(user);
 
     return res.status(201).json({
@@ -774,7 +777,10 @@ router.post(
       return res.status(400).json({ error: "Email is already verified." });
     }
 
-    await issueVerificationCode(user.user_id, user.email);
+    const verificationResult = await issueVerificationCode(user.user_id, user.email);
+    if (!verificationResult?.delivered) {
+      return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+    }
     return res.json({ message: "Verification code sent to your email." });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
@@ -803,7 +809,10 @@ router.post(
 
     if (result.rowCount > 0) {
       const user = result.rows[0];
-      await issuePasswordResetCode(user.user_id, user.email);
+      const resetResult = await issuePasswordResetCode(user.user_id, user.email);
+      if (!resetResult?.delivered) {
+        return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+      }
     }
 
     return res.json({
