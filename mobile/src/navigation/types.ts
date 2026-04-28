@@ -94,6 +94,7 @@ export type RootStackParamList = {
   Onboarding: undefined;
   Auth: NavigatorScreenParams<AuthStackParamList>;
   AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
+  OnboardingSuccess: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
   VerifyEmail: undefined;
   PantryItem: { itemId?: string };

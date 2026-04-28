@@ -15,6 +15,7 @@ interface AuthState {
   isLoading: boolean;
   error: string | null;
   profileCompleted: boolean;
+  showOnboardingSuccess: boolean;
   verificationExpiresAt: string | null;
   pendingSignupToken: string | null;
   pendingVerificationEmail: string | null;
@@ -31,6 +32,7 @@ interface AuthState {
   deleteAccount: (reason?: string, feedback?: string) => Promise<void>;
   cancelDeletion: () => Promise<void>;
   clearError: () => void;
+  clearOnboardingSuccess: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -39,6 +41,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isLoading: false,
   error: null,
   profileCompleted: false,
+  showOnboardingSuccess: false,
   verificationExpiresAt: null,
   pendingSignupToken: null,
   pendingVerificationEmail: null,
@@ -51,6 +54,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: response.verificationExpiresAt ?? null,
         isLoading: false,
       });
@@ -71,6 +75,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: response.verificationExpiresAt ?? null,
         pendingSignupToken: response.pendingSignupToken,
         pendingVerificationEmail: response.email,
@@ -93,6 +98,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: null,
         pendingSignupToken: null,
         pendingVerificationEmail: null,
@@ -104,6 +110,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: null,
         pendingSignupToken: null,
         pendingVerificationEmail: null,
@@ -121,6 +128,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           user: null,
           isAuthenticated: false,
           profileCompleted: false,
+          showOnboardingSuccess: false,
           verificationExpiresAt: null,
           pendingSignupToken: null,
           pendingVerificationEmail: null,
@@ -134,6 +142,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: data.user,
         isAuthenticated: true,
         profileCompleted: data.user.profile_completed ?? false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: null,
         pendingSignupToken: null,
         pendingVerificationEmail: null,
@@ -144,6 +153,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: null,
         pendingSignupToken: null,
         pendingVerificationEmail: null,
@@ -156,8 +166,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       await authApi.completeProfile(data);
+      const me = await authApi.me();
       set({
+        user: me.user,
         profileCompleted: true,
+        showOnboardingSuccess: true,
         isLoading: false,
       });
     } catch (error: any) {
@@ -215,6 +228,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        showOnboardingSuccess: false,
         verificationExpiresAt: null,
         pendingSignupToken: null,
         pendingVerificationEmail: null,
@@ -271,6 +285,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: data.user,
         isAuthenticated: true,
         profileCompleted: data.user.profile_completed ?? false,
+        showOnboardingSuccess: false,
         pendingSignupToken: null,
         pendingVerificationEmail: null,
         isLoading: false,
@@ -282,4 +297,5 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+  clearOnboardingSuccess: () => set({ showOnboardingSuccess: false }),
 }));

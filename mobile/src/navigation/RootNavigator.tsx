@@ -15,6 +15,7 @@ import Auth_Navigator from "./AuthNavigator";
 import Account_SetupNavigator from "./AccountSetupNavigator";
 import Main_Navigator from "./MainNavigator";
 import VerifyEmailScreen from "../screens/Auth/VerifyEmailScreen";
+import OnboardingSuccessScreen from "../screens/AccountSetup/OnboardingSuccessScreen";
 import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
 // Import modal screens
@@ -30,7 +31,7 @@ const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const RootNavigator = () => {
-  const { isAuthenticated, profileCompleted, user } = useAuthStore();
+  const { isAuthenticated, profileCompleted, user, showOnboardingSuccess } = useAuthStore();
   const [showSplash, setShowSplash] = useState(true);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
     null,
@@ -124,6 +125,11 @@ export const RootNavigator = () => {
           <Stack.Screen
             name="AccountSetup"
             component={Account_SetupNavigator}
+          />
+        ) : showOnboardingSuccess ? (
+          <Stack.Screen
+            name="OnboardingSuccess"
+            component={OnboardingSuccessScreen}
           />
         ) : (
           <>

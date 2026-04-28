@@ -106,6 +106,14 @@ const cooldownStore = new Map();
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_completed BOOLEAN DEFAULT FALSE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS interests JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS dietary_restrictions JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS food_preferences JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_tier TEXT DEFAULT 'free'`);
   await run(`ALTER TABLE users ALTER COLUMN username DROP NOT NULL`);
   await run(`ALTER TABLE users ALTER COLUMN first_name DROP NOT NULL`);
   await run(`ALTER TABLE users ALTER COLUMN last_name DROP NOT NULL`);
@@ -602,7 +610,7 @@ router.post("/verify-signup-email", async (req, res) => {
     const result = await client.query(
       `INSERT INTO users (email, password_hash, date_of_birth, subscription_tier, is_verified, email_verified_at)
        VALUES ($1, $2, $3, 'free', TRUE, NOW())
-       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at, is_verified, email_verified_at;`,
+       RETURNING user_id, email, username, first_name, last_name, subscription_tier, profile_completed, created_at, is_verified, email_verified_at;`,
       [email, pending.password_hash, pending.date_of_birth],
     );
 
@@ -720,7 +728,7 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
       return res.status(400).json({ error: "Enter a valid email address." });
     }
     const result = await query(
-      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+      `SELECT user_id, email, password_hash, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -780,7 +788,7 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const {
-      preferredLanguage, gender, address, displayName,
+      preferredLanguage, gender, displayName,
       interests, dietaryRestrictions, foodPreferences, bio, profileImageUrl, dateOfBirth
     } = sanitizeProfilePayload(req.body);
 
@@ -799,18 +807,18 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
        SET preferred_language = COALESCE($2, preferred_language),
            gender = COALESCE($3, gender),
            address = address,
-           display_name = COALESCE($5, display_name),
-           interests = COALESCE($6::jsonb, interests),
-           dietary_restrictions = COALESCE($7::jsonb, dietary_restrictions),
-           food_preferences = COALESCE($8::jsonb, food_preferences),
-           bio = COALESCE($9, bio),
-           profile_image_url = COALESCE($10, profile_image_url),
-           date_of_birth = COALESCE($11, date_of_birth),
+           display_name = COALESCE($4, display_name),
+           interests = COALESCE($5::jsonb, interests),
+           dietary_restrictions = COALESCE($6::jsonb, dietary_restrictions),
+           food_preferences = COALESCE($7::jsonb, food_preferences),
+           bio = COALESCE($8, bio),
+           profile_image_url = COALESCE($9, profile_image_url),
+           date_of_birth = COALESCE($10, date_of_birth),
            profile_completed = true,
            updated_at = now()
        WHERE user_id = $1;`,
       [
-        userId, preferredLanguage, gender, address, displayName,
+        userId, preferredLanguage, gender, displayName,
         interests != null ? JSON.stringify(interests) : null,
         dietaryRestrictions != null ? JSON.stringify(dietaryRestrictions) : null,
         foodPreferences != null ? JSON.stringify(foodPreferences) : null,
@@ -869,7 +877,7 @@ router.get("/me", authMiddleware, async (req, res) => {
     const result = await query(
       `SELECT user_id, email, username, first_name, last_name, display_name, 
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
@@ -974,7 +982,7 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
       const me = await client.query(
         `SELECT user_id, email, username, first_name, last_name, display_name,
                 preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-                bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+                bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
          FROM users WHERE user_id = $1`,
         [req.user.user_id],
       );
@@ -1026,7 +1034,7 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
     const me = await client.query(
       `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
        FROM users WHERE user_id = $1`,
       [req.user.user_id],
     );
