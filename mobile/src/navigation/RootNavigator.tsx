@@ -26,6 +26,7 @@ import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
 import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import InoAssistantScreen from "../screens/AI/InoAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
+import CookTutorialScreen from "../screens/Recipes/CookTutorialScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -170,6 +171,11 @@ export const RootNavigator = () => {
               <Stack.Screen
                 name="InoAssistant"
                 component={InoAssistantScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="CookTutorial"
+                component={CookTutorialScreen}
                 options={{ headerShown: false }}
               />
             </Stack.Group>

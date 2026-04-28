@@ -121,6 +121,15 @@ export type RootStackParamList = {
     servings?: number;
   };
   RecipesTab: undefined | { screen: string; id?: string };
+  CookTutorial: {
+    meal: {
+      name?: string;
+      full_recipe?: {
+        title?: string;
+        instructions?: string;
+      };
+    };
+  };
 };
 
 // Navigation Props Helper Types
