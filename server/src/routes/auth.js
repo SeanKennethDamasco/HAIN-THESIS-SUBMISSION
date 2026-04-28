@@ -7,9 +7,11 @@ import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
   getPasswordValidationErrors,
+  isAllowedGender,
   isValidDisplayName,
   isValidEmail,
   isValidPassword,
+  isValidProfileBio,
   normalizeEmail,
   sanitizeProfilePayload,
   sanitizeText,
@@ -785,12 +787,18 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
     if (displayName && !isValidDisplayName(displayName)) {
       return res.status(400).json({ error: "Display name contains unsupported characters." });
     }
+    if (bio && !isValidProfileBio(bio)) {
+      return res.status(400).json({ error: "Bio contains unsupported characters." });
+    }
+    if (gender && !isAllowedGender(gender)) {
+      return res.status(400).json({ error: "Select a valid gender option." });
+    }
 
     await query(
       `UPDATE users
        SET preferred_language = COALESCE($2, preferred_language),
            gender = COALESCE($3, gender),
-           address = COALESCE($4, address),
+           address = address,
            display_name = COALESCE($5, display_name),
            interests = COALESCE($6::jsonb, interests),
            dietary_restrictions = COALESCE($7::jsonb, dietary_restrictions),

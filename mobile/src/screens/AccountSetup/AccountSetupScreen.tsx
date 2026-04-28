@@ -22,10 +22,11 @@ import { useProfileSetupStore } from "../../store/profileSetupStore";
 import { useAuthStore } from "../../store/authStore";
 import { uploadApi } from "../../api/uploadApi";
 import {
-  containsEmoji,
-  isSafeStrictText,
-  sanitizeMultiSpaceText,
-  sanitizeText,
+  GENDER_OPTIONS,
+  getDisplayNameValidationError,
+  sanitizeDateInput,
+  sanitizeDisplayNameInput,
+  sanitizeProfileBioInput,
 } from "../../utils/validation";
 
 const TOTAL_STEPS = 5;
@@ -50,8 +51,6 @@ const PREFERENCES = [
   "Gluten-free",
 ];
 
-const GENDERS = ["Male", "Female"];
-
 const STEP_TITLES = [
   "",
   "Tell us about yourself",
@@ -68,7 +67,6 @@ const AccountSetupScreen = () => {
   const [birthdate, setBirthdate] = useState("");
   const [birthdateObj, setBirthdateObj] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [address, setAddress] = useState("");
   const [gender, setGender] = useState("");
 
   // Step 3 - Interests
@@ -162,19 +160,19 @@ const AccountSetupScreen = () => {
     if (step < TOTAL_STEPS - 1) {
       // Save current step data to store
       if (step === 1)
-        profileStore.setAboutYou({ dateOfBirth: birthdate, address, gender });
+        profileStore.setAboutYou({ dateOfBirth: birthdate, gender });
       if (step === 2) profileStore.setInterests(selectedInterests);
       if (step === 3) profileStore.setFoodPreferences(selectedPrefs);
 
       setStep(step + 1);
     } else {
       // Final step - submit
-      const sanitizedDisplayName = sanitizeMultiSpaceText(displayName);
-      const sanitizedBio = sanitizeText(bio);
-      const sanitizedAddress = sanitizeMultiSpaceText(address);
+      const sanitizedDisplayName = sanitizeDisplayNameInput(displayName);
+      const sanitizedBio = sanitizeProfileBioInput(bio);
+      const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
 
-      if (sanitizedDisplayName && (containsEmoji(sanitizedDisplayName) || !isSafeStrictText(sanitizedDisplayName))) {
-        Alert.alert("Error", "Display name contains unsupported characters.");
+      if (displayNameError) {
+        Alert.alert("Error", displayNameError);
         return;
       }
 
@@ -183,7 +181,6 @@ const AccountSetupScreen = () => {
         await completeProfile({
           preferredLanguage: undefined,
           dateOfBirth: formatDateForDB(birthdate),
-          address: sanitizedAddress || undefined,
           gender: gender || undefined,
           interests: selectedInterests,
           foodPreferences: selectedPrefs,
@@ -232,7 +229,7 @@ const AccountSetupScreen = () => {
 
       <View className="mb-5">
         <Text className="text-sm font-semibold text-gray-800 mb-2">
-          What do you want us to call you?
+          What do you want us to call you? <Text className="text-red-500">*</Text>
         </Text>
         <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
           <Ionicons
@@ -246,8 +243,9 @@ const AccountSetupScreen = () => {
             placeholder="Enter a display name"
             placeholderTextColor="#9ca3af"
             value={displayName}
-            onChangeText={setDisplayName}
+            onChangeText={(value) => setDisplayName(sanitizeDisplayNameInput(value))}
             editable={!isLoading}
+            maxLength={50}
           />
         </View>
       </View>
@@ -345,40 +343,22 @@ const AccountSetupScreen = () => {
 
       <View className="mb-5">
         <Text className="text-sm font-semibold text-gray-800 mb-2">
-          Address
-        </Text>
-        <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
-          <Ionicons
-            name="location-outline"
-            size={20}
-            color="#9ca3af"
-            style={{ marginRight: 12 }}
-          />
-          <TextInput
-            className="flex-1 h-14 text-base text-gray-800"
-            placeholder="Enter your address"
-            placeholderTextColor="#9ca3af"
-            value={address}
-            onChangeText={setAddress}
-          />
-        </View>
-      </View>
-
-      <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
           Gender <Text className="text-red-500">*</Text>
         </Text>
-        <View className="flex-row gap-3">
-          {GENDERS.map((g) => {
+        <View className="flex-row flex-wrap gap-3">
+          {GENDER_OPTIONS.map((g, index) => {
             const isSelected = gender === g;
+            const isLastOddItem =
+              GENDER_OPTIONS.length % 2 === 1 && index === GENDER_OPTIONS.length - 1;
             return (
               <TouchableOpacity
                 key={g}
-                className={`flex-1 py-4 rounded-xl border items-center ${
+                className={`py-4 rounded-xl border items-center ${
                   isSelected
                     ? "border-primary-500 bg-primary-50"
                     : "border-gray-200 bg-gray-50"
                 }`}
+                style={{ width: isLastOddItem ? "100%" : "48%" }}
                 onPress={() => setGender(g)}
               >
                 <Text
@@ -506,11 +486,12 @@ const AccountSetupScreen = () => {
             placeholder="Tell us about yourself..."
             placeholderTextColor="#9ca3af"
             value={bio}
-            onChangeText={setBio}
+            onChangeText={(value) => setBio(sanitizeProfileBioInput(value))}
             multiline
             numberOfLines={4}
             style={{ minHeight: 100, textAlignVertical: "top" }}
             editable={!isLoading}
+            maxLength={160}
           />
         </View>
       </View>

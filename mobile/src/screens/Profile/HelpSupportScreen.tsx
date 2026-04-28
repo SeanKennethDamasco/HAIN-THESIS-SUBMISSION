@@ -72,7 +72,7 @@ const FAQS: FAQ[] = [
     id: "6",
     question: "How do I update my profile information?",
     answer:
-      "Go to Profile → Settings (gear icon) → Update Profiles. You can change your display name, bio, gender, address, and profile photo.",
+      "Go to Profile → Settings (gear icon) → Update Profiles. You can change your display name, bio, gender, and profile photo.",
     category: "Account",
   },
   {

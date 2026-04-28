@@ -14,6 +14,11 @@ import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useProfileSetupStore } from "../../store/profileSetupStore";
 import { useAuthStore } from "../../store/authStore";
+import {
+  getDisplayNameValidationError,
+  sanitizeDisplayNameInput,
+  sanitizeProfileBioInput,
+} from "../../utils/validation";
 
 const TOTAL_STEPS = 6;
 const CURRENT_STEP = 6;
@@ -38,18 +43,26 @@ const CompleteProfileScreen = () => {
   };
 
   const handleFinish = async () => {
-    profileStore.setProfile({ displayName, bio, profileImageUrl: "" });
+    const sanitizedDisplayName = sanitizeDisplayNameInput(displayName);
+    const sanitizedBio = sanitizeProfileBioInput(bio);
+    const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
+
+    if (displayNameError) {
+      Alert.alert("Error", displayNameError);
+      return;
+    }
+
+    profileStore.setProfile({ displayName: sanitizedDisplayName, bio: sanitizedBio, profileImageUrl: "" });
 
     try {
       await completeProfile({
         preferredLanguage: profileStore.preferredLanguage.join(","),
         dateOfBirth: formatDateForDB(profileStore.dateOfBirth),
-        address: profileStore.address || undefined,
         gender: profileStore.gender || undefined,
         interests: profileStore.interests,
         foodPreferences: profileStore.foodPreferences,
-        displayName: displayName || undefined,
-        bio: bio || undefined,
+        displayName: sanitizedDisplayName || undefined,
+        bio: sanitizedBio || undefined,
         profileImageUrl: undefined,
       });
       profileStore.reset();
@@ -129,7 +142,7 @@ const CompleteProfileScreen = () => {
           {/* Display Name */}
           <View className="mb-5">
             <Text className="text-sm font-semibold text-gray-800 mb-2">
-              Display Name
+              Display Name <Text className="text-red-500">*</Text>
             </Text>
             <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
               <Ionicons
@@ -143,8 +156,9 @@ const CompleteProfileScreen = () => {
                 placeholder="Enter a display name"
                 placeholderTextColor="#9ca3af"
                 value={displayName}
-                onChangeText={setDisplayName}
+                onChangeText={(value) => setDisplayName(sanitizeDisplayNameInput(value))}
                 editable={!isLoading}
+                maxLength={50}
               />
             </View>
           </View>
@@ -160,11 +174,12 @@ const CompleteProfileScreen = () => {
                 placeholder="Tell us about yourself..."
                 placeholderTextColor="#9ca3af"
                 value={bio}
-                onChangeText={setBio}
+                onChangeText={(value) => setBio(sanitizeProfileBioInput(value))}
                 multiline
                 numberOfLines={4}
                 style={{ minHeight: 100, textAlignVertical: "top" }}
                 editable={!isLoading}
+                maxLength={160}
               />
             </View>
           </View>
