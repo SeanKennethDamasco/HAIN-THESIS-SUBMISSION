@@ -49,6 +49,12 @@ export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   message?: string;
+  verificationExpiresAt?: string;
+}
+
+export interface VerificationMessageResponse {
+  message: string;
+  verificationExpiresAt?: string;
 }
 
 export interface CompleteProfileData {
@@ -183,8 +189,8 @@ export const authApi = {
     return response.data;
   },
 
-  resendVerification: async (): Promise<{ message: string }> => {
-    const response = await ApiClient.post<{ message: string }>("/auth/resend-verification");
+  resendVerification: async (): Promise<VerificationMessageResponse> => {
+    const response = await ApiClient.post<VerificationMessageResponse>("/auth/resend-verification");
     return response.data;
   },
 

@@ -6,23 +6,8 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient, { API_BASE_URL } from "../api/client";
-
-function getApiErrorMessage(error: any, fallback: string) {
-  if (error.response?.data?.error) {
-    return error.response.data.error;
-  }
-
-  if (error.code === "ECONNABORTED") {
-    return "Server request timed out. Check if the API is running.";
-  }
-
-  if (error.message === "Network Error") {
-    return `Cannot reach the API server at ${API_BASE_URL}. Verify the backend is running and the device can access that address.`;
-  }
-
-  return fallback;
-}
+import ApiClient from "../api/client";
+import { getApiErrorMessage } from "../api/errorMessage";
 
 interface AuthState {
   user: User | null;
@@ -30,6 +15,7 @@ interface AuthState {
   isLoading: boolean;
   error: string | null;
   profileCompleted: boolean;
+  verificationExpiresAt: string | null;
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
@@ -51,6 +37,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: false,
   error: null,
   profileCompleted: false,
+  verificationExpiresAt: null,
 
   login: async (credentials) => {
     set({ isLoading: true, error: null });
@@ -60,6 +47,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        verificationExpiresAt: response.verificationExpiresAt ?? null,
         isLoading: false,
       });
     } catch (error: any) {
@@ -79,6 +67,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        verificationExpiresAt: response.verificationExpiresAt ?? null,
         isLoading: false,
       });
     } catch (error: any) {
@@ -98,6 +87,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        verificationExpiresAt: null,
         isLoading: false,
       });
     } catch (error) {
@@ -106,6 +96,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        verificationExpiresAt: null,
         isLoading: false,
       });
     }
@@ -120,6 +111,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           user: null,
           isAuthenticated: false,
           profileCompleted: false,
+          verificationExpiresAt: null,
           isLoading: false,
         });
         return;
@@ -130,6 +122,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: data.user,
         isAuthenticated: true,
         profileCompleted: data.user.profile_completed ?? false,
+        verificationExpiresAt: null,
         isLoading: false,
       });
     } catch {
@@ -137,6 +130,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        verificationExpiresAt: null,
         isLoading: false,
       });
     }
@@ -201,6 +195,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        verificationExpiresAt: null,
         isLoading: false,
       });
       return response.message;
@@ -217,7 +212,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const response = await authApi.resendVerification();
-      set({ isLoading: false });
+      set({
+        isLoading: false,
+        verificationExpiresAt: response.verificationExpiresAt ?? null,
+      });
       return response.message;
     } catch (error: any) {
       set({

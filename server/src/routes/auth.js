@@ -25,6 +25,7 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
 const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
 const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 5);
+const VERIFICATION_CODE_EXPIRES_IN_MINUTES = 15;
 const rateLimitStore = new Map();
 const cooldownStore = new Map();
 
@@ -86,6 +87,24 @@ const cooldownStore = new Map();
   } catch (err) {
     // Non-fatal — column may already exist or table not ready yet
   }
+})();
+
+// Backfill additional auth columns independently so one missing column does not block the rest.
+(async () => {
+  const run = async (sql) => {
+    try {
+      await query(sql);
+    } catch (error) {
+      console.error("Auth migration error:", error.message);
+    }
+  };
+
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE`);
 })();
 
 /**
@@ -295,16 +314,16 @@ function hashRefreshToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-async function issueRefreshToken(userId) {
+async function issueRefreshToken(userId, db = { query }) {
   const refreshToken = generateRefreshToken();
 
-  await query(
+  await db.query(
     `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
      VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))`,
     [userId, hashRefreshToken(refreshToken), REFRESH_TOKEN_EXPIRES_IN_DAYS],
   );
 
-  await query(
+  await db.query(
     `DELETE FROM refresh_tokens
      WHERE user_id = $1
        AND id NOT IN (
@@ -317,7 +336,7 @@ async function issueRefreshToken(userId) {
     [userId, MAX_ACTIVE_REFRESH_TOKENS_PER_USER],
   );
 
-  await query(
+  await db.query(
     `DELETE FROM refresh_tokens
      WHERE user_id = $1
        AND (revoked_at IS NOT NULL OR expires_at <= NOW())`,
@@ -327,15 +346,16 @@ async function issueRefreshToken(userId) {
   return refreshToken;
 }
 
-async function issueSessionTokens(user) {
+async function issueSessionTokens(user, db = { query }) {
   const accessToken = signAccessToken(user);
-  const refreshToken = await issueRefreshToken(user.user_id);
+  const refreshToken = await issueRefreshToken(user.user_id, db);
   return { accessToken, refreshToken };
 }
 
 async function issueVerificationCode(userId, email, db = { query }) {
   const code = generateVerificationCode();
   const codeHash = hashVerificationCode(code);
+  const expiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
 
   await db.query(
     `UPDATE email_verification_codes
@@ -346,16 +366,21 @@ async function issueVerificationCode(userId, email, db = { query }) {
 
   await db.query(
     `INSERT INTO email_verification_codes (user_id, code_hash, expires_at)
-     VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
-    [userId, codeHash],
+     VALUES ($1, $2, $3)`,
+    [userId, codeHash, expiresAt],
   );
 
-  return sendVerificationEmail(email, code);
+  const deliveryResult = await sendVerificationEmail(email, code);
+  return {
+    ...deliveryResult,
+    expiresAt: expiresAt.toISOString(),
+  };
 }
 
 async function issuePasswordResetCode(userId, email, db = { query }) {
   const code = generateVerificationCode();
   const codeHash = hashVerificationCode(code);
+  const expiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
 
   await db.query(
     `UPDATE password_reset_codes
@@ -366,11 +391,15 @@ async function issuePasswordResetCode(userId, email, db = { query }) {
 
   await db.query(
     `INSERT INTO password_reset_codes (user_id, code_hash, expires_at)
-     VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
-    [userId, codeHash],
+     VALUES ($1, $2, $3)`,
+    [userId, codeHash, expiresAt],
   );
 
-  return sendPasswordResetEmail(email, code);
+  const deliveryResult = await sendPasswordResetEmail(email, code);
+  return {
+    ...deliveryResult,
+    expiresAt: expiresAt.toISOString(),
+  };
 }
 
 function handleKnownAuthError(res, err) {
@@ -450,14 +479,15 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
       return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
     }
 
+    const { accessToken, refreshToken } = await issueSessionTokens(user, client);
     await client.query("COMMIT");
-    const { accessToken, refreshToken } = await issueSessionTokens(user);
 
     return res.status(201).json({
       accessToken,
       refreshToken,
       user,
       message: "Verification code sent to your email.",
+      verificationExpiresAt: verificationResult.expiresAt,
     });
   } catch (err) {
     try {
@@ -508,25 +538,30 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
       // Ignore — login should not fail because of this
     }
 
+    delete user.password_hash;
+
     if (!user.is_verified) {
       const verificationResult = await issueVerificationCode(user.user_id, user.email);
       if (!verificationResult?.delivered) {
         return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
       }
+
+      const { accessToken, refreshToken } = await issueSessionTokens(user);
+      return res.json({
+        accessToken,
+        refreshToken,
+        user,
+        message: "Verification code sent to your email.",
+        verificationExpiresAt: verificationResult.expiresAt,
+      });
     }
 
-    delete user.password_hash;
     const { accessToken, refreshToken } = await issueSessionTokens(user);
 
     return res.json({
       accessToken,
       refreshToken,
       user,
-      ...(!user.is_verified
-        ? {
-            message: "Verification code sent to your email.",
-          }
-        : {}),
     });
   } catch (err) {
     console.error("Login error:", err);
@@ -705,6 +740,7 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
 });
 
 router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (req, res) => {
+  const client = await pool.connect();
   try {
     const code = sanitizeText(req.body.code);
 
@@ -712,27 +748,31 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
       return res.status(400).json({ error: "Enter the 6-digit verification code." });
     }
 
-    const userResult = await query(
+    await client.query("BEGIN");
+
+    const userResult = await client.query(
       `SELECT is_verified FROM users WHERE user_id = $1 LIMIT 1`,
       [req.user.user_id],
     );
 
     if (userResult.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({ error: "User not found." });
     }
 
     if (userResult.rows[0].is_verified) {
-      const me = await query(
+      const me = await client.query(
         `SELECT user_id, email, username, first_name, last_name, display_name,
                 preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
                 bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
          FROM users WHERE user_id = $1`,
         [req.user.user_id],
       );
+      await client.query("COMMIT");
       return res.json({ message: "Email already verified.", user: me.rows[0] });
     }
 
-    const verification = await query(
+    const verification = await client.query(
       `SELECT id, code_hash, expires_at
        FROM email_verification_codes
        WHERE user_id = $1 AND consumed_at IS NULL
@@ -742,26 +782,29 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
     );
 
     if (verification.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "No verification code found. Request a new code." });
     }
 
     const record = verification.rows[0];
     if (new Date(record.expires_at).getTime() < Date.now()) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "Verification code has expired. Request a new code." });
     }
 
     if (record.code_hash !== hashVerificationCode(code)) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "Incorrect verification code." });
     }
 
-    await query(
+    await client.query(
       `UPDATE email_verification_codes
        SET consumed_at = NOW()
        WHERE id = $1`,
       [record.id],
     );
 
-    await query(
+    await client.query(
       `UPDATE users
        SET is_verified = TRUE,
            email_verified_at = NOW(),
@@ -770,7 +813,7 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
       [req.user.user_id],
     );
 
-    const me = await query(
+    const me = await client.query(
       `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
               bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
@@ -778,9 +821,18 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
       [req.user.user_id],
     );
 
+    await client.query("COMMIT");
     return res.json({ message: "Email verified successfully.", user: me.rows[0] });
   } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
+    console.error("Verify email error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -809,7 +861,10 @@ router.post(
     if (!verificationResult?.delivered) {
       return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
     }
-    return res.json({ message: "Verification code sent to your email." });
+    return res.json({
+      message: "Verification code sent to your email.",
+      verificationExpiresAt: verificationResult.expiresAt,
+    });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
   }

@@ -14,6 +14,7 @@ import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorMessage";
 
 type LoginScreenNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -38,7 +39,7 @@ const LoginScreen = () => {
     } catch (error: any) {
       Alert.alert(
         "Login Failed",
-        error.response?.data?.error || error.message || "Invalid credentials",
+        getApiErrorMessage(error, "Invalid credentials"),
       );
     }
   };

@@ -13,6 +13,22 @@ const PRODUCTION_URL = "https://hain.onrender.com";
 const DEV_PORT = "4000";
 const CONFIGURED_API_URL = process.env.EXPO_PUBLIC_API_URL?.trim();
 
+function isLocalDevelopmentUrl(url: string): boolean {
+  try {
+    const { hostname } = new URL(url);
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "10.0.2.2" ||
+      /^192\.168\./.test(hostname) ||
+      /^10\./.test(hostname) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function getExpoHostApiUrl(): string | null {
   const hostUri =
     Constants.expoConfig?.hostUri ||
@@ -32,11 +48,23 @@ function getExpoHostApiUrl(): string | null {
 }
 
 const DEV_API_URL = __DEV__ ? getExpoHostApiUrl() : null;
-const API_BASE_URL = CONFIGURED_API_URL || DEV_API_URL || PRODUCTION_URL;
+const SHOULD_PREFER_EXPO_HOST =
+  __DEV__ &&
+  Boolean(DEV_API_URL) &&
+  Boolean(CONFIGURED_API_URL) &&
+  isLocalDevelopmentUrl(CONFIGURED_API_URL) &&
+  CONFIGURED_API_URL !== DEV_API_URL;
+const API_BASE_URL = SHOULD_PREFER_EXPO_HOST
+  ? DEV_API_URL!
+  : CONFIGURED_API_URL || DEV_API_URL || PRODUCTION_URL;
 
 if (!CONFIGURED_API_URL) {
   console.warn(
     `[apiClient] EXPO_PUBLIC_API_URL is not set. Using ${API_BASE_URL}.`,
+  );
+} else if (SHOULD_PREFER_EXPO_HOST) {
+  console.warn(
+    `[apiClient] Ignoring stale EXPO_PUBLIC_API_URL ${CONFIGURED_API_URL} and using Expo host ${API_BASE_URL}.`,
   );
 }
 

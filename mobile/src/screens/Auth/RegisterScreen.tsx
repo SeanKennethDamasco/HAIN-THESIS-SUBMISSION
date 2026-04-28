@@ -15,6 +15,7 @@ import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorMessage";
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -49,7 +50,7 @@ const RegisterScreen = () => {
     try {
       await register({ fullName: name, name, email, password });
     } catch (error: any) {
-      Alert.alert("Registration Failed", error.message || "Please try again");
+      Alert.alert("Registration Failed", getApiErrorMessage(error, "Please try again"));
     }
   };
 
