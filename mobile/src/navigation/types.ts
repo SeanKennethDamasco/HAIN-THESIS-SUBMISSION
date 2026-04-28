@@ -124,6 +124,7 @@ export type RootStackParamList = {
   CookTutorial: {
     meal: {
       name?: string;
+      image_url?: string;
       full_recipe?: {
         title?: string;
         instructions?: string;
