@@ -38,16 +38,7 @@ export default function ForgotPasswordScreen() {
     setIsLoading(true);
     try {
       const response = await authApi.forgotPassword(normalizedEmail);
-      if (__DEV__ && response.debug?.emailFound === false) {
-        Alert.alert("Debug", "No account was found for that email on the backend.");
-        return;
-      }
-
-      const alertMessage = __DEV__ && response.debug?.code
-        ? `${response.message}\n\nDebug reset code: ${response.debug.code}`
-        : response.message;
-
-      Alert.alert("Check Your Email", alertMessage, [
+      Alert.alert("Check Your Email", response.message, [
         {
           text: "Continue",
           onPress: () => navigation.navigate("ResetPassword", { email: normalizedEmail }),

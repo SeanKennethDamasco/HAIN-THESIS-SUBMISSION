@@ -15,7 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 
 export default function VerifyEmailScreen() {
-  const { user, verifyEmail, resendVerification, logout, isLoading, verificationDebugCode } = useAuthStore();
+  const { user, verifyEmail, resendVerification, logout, isLoading } = useAuthStore();
   const [code, setCode] = useState("");
   const [isResending, setIsResending] = useState(false);
 
@@ -69,11 +69,6 @@ export default function VerifyEmailScreen() {
                 We sent a 6-digit verification code to{" "}
                 <Text className="font-semibold text-gray-700">{user?.email}</Text>.
               </Text>
-              {__DEV__ && verificationDebugCode ? (
-                <Text className="text-xs text-amber-700 text-center leading-5 mt-3">
-                  Debug verification code: {verificationDebugCode}
-                </Text>
-              ) : null}
             </View>
 
             <View className="mb-5">

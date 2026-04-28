@@ -49,17 +49,6 @@ export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   message?: string;
-  debug?: {
-    code?: string;
-  };
-}
-
-export interface ForgotPasswordResponse {
-  message: string;
-  debug?: {
-    emailFound: boolean;
-    code?: string;
-  };
 }
 
 export interface CompleteProfileData {
@@ -199,8 +188,8 @@ export const authApi = {
     return response.data;
   },
 
-  forgotPassword: async (email: string): Promise<ForgotPasswordResponse> => {
-    const response = await ApiClient.post<ForgotPasswordResponse>("/auth/forgot-password", { email });
+  forgotPassword: async (email: string): Promise<{ message: string }> => {
+    const response = await ApiClient.post<{ message: string }>("/auth/forgot-password", { email });
     return response.data;
   },
 
