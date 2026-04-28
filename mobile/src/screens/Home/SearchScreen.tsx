@@ -60,20 +60,21 @@ function HighlightText({
   style?: object | object[];
   numberOfLines?: number;
 }) {
+  const safeText = text ?? "";
   if (!highlight.trim()) {
-    return <Text style={style} numberOfLines={numberOfLines}>{text}</Text>;
+    return <Text style={style} numberOfLines={numberOfLines}>{safeText}</Text>;
   }
-  const idx = text.toLowerCase().indexOf(highlight.trim().toLowerCase());
+  const idx = safeText.toLowerCase().indexOf(highlight.trim().toLowerCase());
   if (idx === -1) {
     return <Text style={style} numberOfLines={numberOfLines}>{text}</Text>;
   }
   return (
     <Text style={style} numberOfLines={numberOfLines}>
-      {text.slice(0, idx)}
+      {safeText.slice(0, idx)}
       <Text style={{ color: ACCENT, fontWeight: "700" }}>
-        {text.slice(idx, idx + highlight.trim().length)}
+        {safeText.slice(idx, idx + highlight.trim().length)}
       </Text>
-      {text.slice(idx + highlight.trim().length)}
+      {safeText.slice(idx + highlight.trim().length)}
     </Text>
   );
 }
@@ -273,12 +274,14 @@ const SearchScreen = () => {
     const q = query.trim().toLowerCase();
 
     // 3. Prefix-first then alphabetical
-    const prefixFirst = (a: string, b: string) => {
-      const aP = a.toLowerCase().startsWith(q);
-      const bP = b.toLowerCase().startsWith(q);
+    const prefixFirst = (a: string | null | undefined, b: string | null | undefined) => {
+      const as = (a ?? "").toLowerCase();
+      const bs = (b ?? "").toLowerCase();
+      const aP = as.startsWith(q);
+      const bP = bs.startsWith(q);
       if (aP && !bP) return -1;
       if (!aP && bP) return 1;
-      return a.localeCompare(b);
+      return as.localeCompare(bs);
     };
 
     // 6. People section
@@ -466,9 +469,7 @@ const SearchScreen = () => {
                 <Ionicons name="checkmark-circle" size={14} color={BRAND} style={{ marginLeft: 4 }} />
               )}
               {u.isPremium && (
-                <View style={styles.proBadge}>
-                  <Text style={styles.proBadgeText}>PRO</Text>
-                </View>
+                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
               )}
             </View>
 
@@ -532,7 +533,7 @@ const SearchScreen = () => {
           </View>
           <View style={styles.recipeInfo}>
             <HighlightText
-              text={p.title}
+              text={p.title ?? ""}
               highlight={query}
               style={styles.recipeTitle}
               numberOfLines={1}
@@ -799,14 +800,6 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },
   userName: { fontSize: 15, fontWeight: "700", color: "#1f2937", flexShrink: 1 },
   userSnippet: { fontSize: 13, color: "#9ca3af", marginTop: 2 },
-  proBadge: {
-    backgroundColor: BRAND,
-    borderRadius: 4,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    marginLeft: 6,
-  },
-  proBadgeText: { color: "#fff", fontSize: 9, fontWeight: "700" },
   followBtn: {
     backgroundColor: BRAND,
     borderRadius: 20,

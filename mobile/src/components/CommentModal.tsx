@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -61,6 +61,7 @@ export default function CommentModal({
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [newComment, setNewComment] = useState("");
+  const [localCommentsCount, setLocalCommentsCount] = useState(post?.commentsCount ?? 0);
   const [submittingComment, setSubmittingComment] = useState(false);
 
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
@@ -81,9 +82,15 @@ export default function CommentModal({
 
   const inputRef = useRef<TextInput>(null);
 
+  const flatListExtraData = useMemo(
+    () => ({ comments, replies, editingComment, expandedReplies }),
+    [comments, replies, editingComment, expandedReplies]
+  );
+
   // Fetch comments when modal opens
   useEffect(() => {
     if (visible && post) {
+      setLocalCommentsCount(post.commentsCount);
       setLoadingComments(true);
       feedApi.getComments(post.id)
         .then((data) => setComments(data || []))
@@ -132,30 +139,52 @@ export default function CommentModal({
     setSubmittingComment(true);
     try {
       if (replyTo) {
-        const result = await feedApi.addReply(post.id, replyTo.id, newComment.trim());
-        // Update replies list for the parent
-        setReplies((prev) => ({
-          ...prev,
-          [replyTo.id]: [...(prev[replyTo.id] || []), result.reply],
-        }));
+        // If replying to a reply, post under the top-level comment (flat threading)
+        const topLevelId = replyTo.parentCommentId ?? replyTo.id;
+        const result = await feedApi.addReply(post.id, topLevelId, newComment.trim());
+        // If existing replies were already loaded, append; otherwise fetch all so we don't show a partial list
+        const existingReplies = replies[topLevelId];
+        if (existingReplies !== undefined) {
+          setReplies((prev) => ({
+            ...prev,
+            [topLevelId]: [...existingReplies, result.reply],
+          }));
+        } else {
+          // Replies weren't loaded yet — fetch them all (new reply is already in DB)
+          const allReplies = await feedApi.getReplies(post.id, topLevelId);
+          setReplies((prev) => ({ ...prev, [topLevelId]: allReplies }));
+        }
         // Ensure replies are expanded
-        setExpandedReplies((prev) => new Set([...prev, replyTo.id]));
+        setExpandedReplies((prev) => new Set([...prev, topLevelId]));
         // Update repliesCount on parent comment
         setComments((prev) =>
           prev.map((c) =>
-            c.id === replyTo.id ? { ...c, repliesCount: result.repliesCount } : c
+            c.id === topLevelId ? { ...c, repliesCount: result.repliesCount } : c
           )
         );
         setReplyTo(null);
       } else {
         const result = await feedApi.addComment(post.id, newComment.trim());
         setComments((prev) => [...prev, result.comment]);
+        setLocalCommentsCount(result.commentsCount);
         onCommentsCountChange?.(post.id, result.commentsCount);
       }
       setNewComment("");
     } catch (err: any) {
-      const msg = err?.response?.data?.error || "Could not submit comment. Please try again.";
-      Alert.alert("Error", msg);
+      const isNetworkError = !err?.response;
+      const msg = isNetworkError
+        ? "The server is starting up. Please wait a moment and try again."
+        : (err?.response?.data?.error || "Could not submit comment. Please try again.");
+      Alert.alert(
+        isNetworkError ? "Server Starting Up" : "Error",
+        msg,
+        isNetworkError
+          ? [
+              { text: "Cancel", style: "cancel" },
+              { text: "Retry", onPress: submitComment },
+            ]
+          : [{ text: "OK" }]
+      );
     } finally {
       setSubmittingComment(false);
     }
@@ -217,6 +246,7 @@ export default function CommentModal({
                 );
               } else {
                 setComments((prev) => prev.filter((c) => c.id !== comment.id));
+                setLocalCommentsCount(result.commentsCount);
                 onCommentsCountChange?.(post.id, result.commentsCount);
               }
             } catch {
@@ -340,6 +370,9 @@ export default function CommentModal({
                   <Ionicons name="checkmark" size={9} color="white" />
                 </View>
               )}
+              {item.user.isPremium && (
+                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
+              )}
               {item.isEdited && (
                 <Text style={styles.editedLabel}> · edited</Text>
               )}
@@ -414,10 +447,8 @@ export default function CommentModal({
               <Text style={styles.timeText}>{formatTimeAgo(item.createdAt)}</Text>
               <TouchableOpacity
                 onPress={() => {
-                  if (!isReply) {
-                    setReplyTo(item);
-                    setTimeout(() => inputRef.current?.focus(), 100);
-                  }
+                  setReplyTo(item);
+                  setTimeout(() => inputRef.current?.focus(), 100);
                 }}
                 activeOpacity={0.6}
               >
@@ -518,7 +549,7 @@ export default function CommentModal({
                   )}
                 </View>
                 {post && (
-                  <Text style={styles.countText}>{post.commentsCount}</Text>
+                  <Text style={styles.countText}>{localCommentsCount}</Text>
                 )}
               </View>
 
@@ -530,7 +561,7 @@ export default function CommentModal({
               ) : (
                 <FlatList
                   data={comments}
-                  extraData={comments}
+                  extraData={flatListExtraData}
                   renderItem={renderComment}
                   keyExtractor={(item) => item.id}
                   style={{ flex: 1 }}
@@ -972,7 +1003,7 @@ const styles = StyleSheet.create({
     width: 15,
     height: 15,
     borderRadius: 8,
-    backgroundColor: "#194132",
+    backgroundColor: "#E8763A",
     alignItems: "center",
     justifyContent: "center",
   },

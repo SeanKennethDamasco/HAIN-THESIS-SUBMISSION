@@ -478,12 +478,7 @@ const RecipeDetailScreen = () => {
                   {post.user.name}
                 </Text>
                 {post.user.isPremium && (
-                  <View
-                    className="ml-1.5 px-1.5 py-0.5 rounded"
-                    style={{ backgroundColor: BRAND_GREEN }}
-                  >
-                    <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                  </View>
+                  <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
                 )}
                 {post.user.isVerified && (
                   <Ionicons

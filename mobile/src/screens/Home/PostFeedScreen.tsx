@@ -173,9 +173,7 @@ const PostFeedScreen = () => {
             <View className="flex-row items-center">
               <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
               {item.user.isPremium && (
-                <View className="ml-1.5 px-1.5 py-0.5 rounded" style={{ backgroundColor: "#194132" }}>
-                  <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                </View>
+                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
               )}
               {isFocal && (
                 <View className="ml-2 px-2 py-0.5 rounded-full bg-primary-50">

@@ -1,5 +1,5 @@
 import express from "express";
-import { query } from "../../db.js";
+import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { createPost, resubmitPost } from "../services/postService.js";
 
@@ -542,6 +542,7 @@ router.get("/", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
@@ -598,6 +599,7 @@ router.get("/", authMiddleware, async (req, res) => {
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -705,7 +707,8 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         u.first_name,
         u.last_name,
         u.profile_image_url,
-        COALESCE(u.is_verified, FALSE) AS is_verified
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.user_id = $1
@@ -750,6 +753,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar:      row.profile_image_url ?? null,
         isVerified:  row.is_verified,
+        isPremium:   row.subscription_tier === 'premium',
         isFollowing: true,
         followStatus: 'accepted',
       },
@@ -802,6 +806,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         p.created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name,
         u.profile_image_url, COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
@@ -858,6 +863,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar:      row.profile_image_url,
         isVerified:  row.is_verified,
+        isPremium:   row.subscription_tier === 'premium',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -1361,6 +1367,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         ${likesCountQuery} as likes_count,
         ${isLikedQuery} as is_liked
       FROM post_comments c
@@ -1387,6 +1394,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
         isFollowing: false,
         followStatus: 'none',
       },
@@ -1403,38 +1411,47 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
  * POST /feed/posts/:id/comments
  */
 router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
+  const userId = req.user.user_id;
+  const postId = req.params.id;
+  const { content } = req.body;
+
+  if (!content || !content.trim()) {
+    return res.status(400).json({ error: "Comment content is required." });
+  }
+
+  const client = await pool.connect();
   try {
-    const userId = req.user.user_id;
-    const postId = req.params.id;
-    const { content } = req.body;
+    await client.query("BEGIN");
 
-    if (!content || !content.trim()) {
-      return res.status(400).json({ error: "Comment content is required." });
-    }
-
-    const result = await query(
-      `
-      INSERT INTO post_comments (post_id, user_id, content)
-      VALUES ($1, $2, $3)
-      RETURNING id, content, created_at
-      `,
+    const insertResult = await client.query(
+      `INSERT INTO post_comments (post_id, user_id, content)
+       VALUES ($1, $2, $3)
+       RETURNING id, content, created_at`,
       [postId, userId, content.trim()]
     );
+    const comment = insertResult.rows[0];
 
-    const comment = result.rows[0];
-
-    await query(`UPDATE posts SET comments_count = comments_count + 1 WHERE id = $1`, [postId]);
-
-    const [userResult, postResult, countResult] = await Promise.all([
-      query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
-      query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
-      query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]),
-    ]);
-    const user = userResult.rows[0];
-    const postOwner = postResult.rows[0];
+    const countResult = await client.query(
+      `UPDATE posts SET comments_count = COALESCE(comments_count, 0) + 1
+       WHERE id = $1 RETURNING comments_count`,
+      [postId]
+    );
     const commentsCount = countResult.rows[0]?.comments_count ?? 0;
 
-    // Notify post owner — fire-and-forget so a notification failure never breaks comment submission
+    const [userResult, postResult] = await Promise.all([
+      client.query(
+        `SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
+        [userId]
+      ),
+      client.query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
+    ]);
+
+    await client.query("COMMIT");
+
+    const user = userResult.rows[0];
+    const postOwner = postResult.rows[0];
+
+    // Notify post owner — fire-and-forget
     if (user && postOwner && postOwner.user_id !== userId) {
       const senderName = [user.first_name, user.last_name].filter(Boolean).join(" ");
       const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
@@ -1453,7 +1470,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
     return res.status(201).json({
       comment: {
         id: comment.id,
-        postId: postId,
+        postId,
         parentCommentId: null,
         content: comment.content,
         likesCount: 0,
@@ -1467,22 +1484,27 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
           name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
+          isPremium: user.subscription_tier === 'premium',
           isFollowing: false,
-          followStatus: 'none',
+          followStatus: "none",
         } : {
           id: userId,
           name: "User",
           avatar: null,
           isVerified: false,
+          isPremium: false,
           isFollowing: false,
-          followStatus: 'none',
+          followStatus: "none",
         },
       },
       commentsCount,
     });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("Add comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -1559,51 +1581,101 @@ router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (
 
 /**
  * DELETE /feed/posts/:postId/comments/:commentId
- * Soft-delete a comment or reply. Owner only.
+ * Hard-delete a comment or reply. Owner only.
+ * If top-level, also deletes all its replies and their likes/reports.
  */
 router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, res) => {
-  try {
-    const userId = req.user.user_id;
-    const { postId, commentId } = req.params;
+  const userId = req.user.user_id;
+  const { postId, commentId } = req.params;
 
-    // Read the comment first to check if it's top-level or a reply
-    const readResult = await query(
-      `SELECT id, parent_comment_id FROM post_comments WHERE id = $1 AND post_id = $2 AND user_id = $3 AND COALESCE(is_active, TRUE) = TRUE`,
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // Verify ownership and get parent info
+    const readResult = await client.query(
+      `SELECT id, parent_comment_id FROM post_comments
+       WHERE id = $1 AND post_id = $2 AND user_id = $3`,
       [commentId, postId, userId]
     );
 
     if (readResult.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({ error: "Comment not found or not authorized." });
     }
 
     const parentCommentId = readResult.rows[0].parent_comment_id ?? null;
 
-    await query(
-      `UPDATE post_comments SET is_active = FALSE WHERE id = $1`,
-      [commentId]
-    );
-
     let commentsCount = 0;
     let repliesCount = 0;
 
     if (!parentCommentId) {
-      // Top-level comment: decrement post's comments_count
-      await query(`UPDATE posts SET comments_count = GREATEST(0, comments_count - 1) WHERE id = $1`, [postId]);
-      const countResult = await query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]);
+      // Top-level comment — collect reply IDs first, then delete everything
+      const replyIds = await client.query(
+        `SELECT id FROM post_comments WHERE parent_comment_id = $1`,
+        [commentId]
+      );
+      const allIds = [commentId, ...replyIds.rows.map((r) => r.id)];
+
+      // Delete likes and reports for comment + all replies
+      await client.query(
+        `DELETE FROM comment_likes WHERE comment_id = ANY($1::uuid[])`,
+        [allIds]
+      );
+      await client.query(
+        `DELETE FROM comment_reports WHERE comment_id = ANY($1::uuid[])`,
+        [allIds]
+      );
+
+      // Delete replies then the comment itself
+      await client.query(
+        `DELETE FROM post_comments WHERE parent_comment_id = $1`,
+        [commentId]
+      );
+      await client.query(`DELETE FROM post_comments WHERE id = $1`, [commentId]);
+
+      // Decrement post comments_count
+      const countResult = await client.query(
+        `UPDATE posts SET comments_count = GREATEST(0, COALESCE(comments_count, 0) - 1)
+         WHERE id = $1 RETURNING comments_count`,
+        [postId]
+      );
       commentsCount = countResult.rows[0]?.comments_count ?? 0;
     } else {
-      // Reply: decrement parent's replies_count
-      await query(`UPDATE post_comments SET replies_count = GREATEST(0, replies_count - 1) WHERE id = $1`, [parentCommentId]);
-      const parentResult = await query(`SELECT replies_count FROM post_comments WHERE id = $1`, [parentCommentId]);
+      // Reply — delete its likes and reports, then the reply itself
+      await client.query(
+        `DELETE FROM comment_likes WHERE comment_id = $1`,
+        [commentId]
+      );
+      await client.query(
+        `DELETE FROM comment_reports WHERE comment_id = $1`,
+        [commentId]
+      );
+      await client.query(`DELETE FROM post_comments WHERE id = $1`, [commentId]);
+
+      // Decrement parent's replies_count
+      const parentResult = await client.query(
+        `UPDATE post_comments SET replies_count = GREATEST(0, COALESCE(replies_count, 0) - 1)
+         WHERE id = $1 RETURNING replies_count`,
+        [parentCommentId]
+      );
       repliesCount = parentResult.rows[0]?.replies_count ?? 0;
-      const countResult = await query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]);
+
+      const countResult = await client.query(
+        `SELECT COALESCE(comments_count, 0) AS comments_count FROM posts WHERE id = $1`,
+        [postId]
+      );
       commentsCount = countResult.rows[0]?.comments_count ?? 0;
     }
 
+    await client.query("COMMIT");
     return res.json({ commentsCount, repliesCount, parentCommentId });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("Delete comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -1646,6 +1718,7 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
       SELECT c.id, c.content, c.created_at, c.edited_at, c.parent_comment_id,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0) as likes_count,
         EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked
       FROM post_comments c
@@ -1670,6 +1743,7 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
         isFollowing: false,
         followStatus: "none",
       },
@@ -1686,27 +1760,37 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
  * Add a reply to a comment.
  */
 router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async (req, res) => {
-  try {
-    const userId = req.user.user_id;
-    const { postId, commentId } = req.params;
-    const { content } = req.body;
-    if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
+  const userId = req.user.user_id;
+  const { postId, commentId } = req.params;
+  const { content } = req.body;
+  if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
 
-    const result = await query(
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const insertResult = await client.query(
       `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
        VALUES ($1, $2, $3, $4) RETURNING id, content, created_at`,
       [postId, userId, content.trim(), commentId]
     );
-    const reply = result.rows[0];
+    const reply = insertResult.rows[0];
 
-    await query(`UPDATE post_comments SET replies_count = replies_count + 1 WHERE id = $1`, [commentId]);
+    const countResult = await client.query(
+      `UPDATE post_comments SET replies_count = COALESCE(replies_count, 0) + 1
+       WHERE id = $1 RETURNING replies_count`,
+      [commentId]
+    );
+    const repliesCount = parseInt(countResult.rows[0]?.replies_count) || 0;
 
-    const [userResult, parentResult] = await Promise.all([
-      query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
-      query(`SELECT replies_count FROM post_comments WHERE id = $1`, [commentId]),
-    ]);
+    const userResult = await client.query(
+      `SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
+      [userId]
+    );
+
+    await client.query("COMMIT");
+
     const user = userResult.rows[0];
-    const repliesCount = parseInt(parentResult.rows[0]?.replies_count) || 0;
 
     return res.status(201).json({
       reply: {
@@ -1725,6 +1809,7 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
           name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" "),
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
+          isPremium: user.subscription_tier === 'premium',
           isFollowing: false,
           followStatus: "none",
         } : {
@@ -1732,6 +1817,7 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
           name: "User",
           avatar: null,
           isVerified: false,
+          isPremium: false,
           isFollowing: false,
           followStatus: "none",
         },
@@ -1739,8 +1825,11 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
       repliesCount,
     });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("Add reply error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -1821,6 +1910,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
         TRUE as is_bookmarked,
         EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) as is_following
@@ -1850,6 +1940,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
         isFollowing: row.is_following,
       },
     }));
@@ -1879,6 +1970,7 @@ router.get("/users/following", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         TRUE as is_following,
         (u.last_login_at > now() - interval '30 minutes') as is_online
       FROM users u
@@ -1898,6 +1990,7 @@ router.get("/users/following", authMiddleware, async (req, res) => {
       fullName: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
       isFollowing: true,
       isOnline: row.is_online === true,
     }));
@@ -1927,6 +2020,7 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         FALSE as is_following,
         (u.last_login_at > now() - interval '30 minutes') as is_online
       FROM users u
@@ -1945,6 +2039,7 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
       name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
       isFollowing: false,
       followStatus: 'none',
       isOnline: row.is_online === true,
@@ -2341,6 +2436,7 @@ router.get("/users/search", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) as is_following
       FROM users u
       WHERE u.user_id != $1
@@ -2365,6 +2461,7 @@ router.get("/users/search", authMiddleware, async (req, res) => {
       name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
       isFollowing: row.is_following,
     }));
 
@@ -2565,6 +2662,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked
       FROM posts p
@@ -2597,6 +2695,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url ?? null,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
         isFollowing: false,
         followStatus: 'none',
       },
@@ -2953,6 +3052,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         u.username,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE)       AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1)     AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)    AS follow_status
@@ -2998,6 +3098,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar:      row.profile_image_url ?? null,
         isVerified:  row.is_verified,
+        isPremium:   row.subscription_tier === 'premium',
         isFollowing: row.follow_status === "accepted",
         followStatus: row.follow_status || "none",
       },

@@ -36,6 +36,11 @@ export async function createPost({
       .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
       .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
 
+    // Normalize instructions to a proper string array
+    const instructionsArr = Array.isArray(instructions)
+      ? instructions.map(String)
+      : (instructions ? [String(instructions)] : []);
+
     // Step 1: Insert into posts
     const postResult = await client.query(
       `INSERT INTO posts (
@@ -61,7 +66,7 @@ export async function createPost({
         visibility   || 'public',
         Array.isArray(tags) ? tags : [],
         JSON.stringify(cleanIngredients),
-        Array.isArray(instructions) ? instructions : [],
+        instructionsArr,
         cuisine      || null,
         cooking_time != null ? Number(cooking_time) : null,
         servings     != null ? Number(servings)     : null,
@@ -140,6 +145,11 @@ export async function resubmitPost({
       .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
       .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
 
+    // Normalize instructions to a proper string array
+    const instructionsArr = Array.isArray(instructions)
+      ? instructions.map(String)
+      : (instructions ? [String(instructions)] : []);
+
     // Update post: clear rejection, set resubmitted, increment edit_attempts
     await client.query(
       `UPDATE posts SET
@@ -178,7 +188,7 @@ export async function resubmitPost({
         JSON.stringify(allergens     ?? []),
         JSON.stringify(dietary_tags  ?? []),
         JSON.stringify(cleanIngredients),
-        Array.isArray(instructions) ? instructions : [],
+        instructionsArr,
         JSON.stringify(substitutionsData),
         post_id,
       ]
@@ -263,7 +273,7 @@ export async function approvePost(post_id) {
           post.cooking_time != null ? String(post.cooking_time) : null,
           post.servings     != null ? Number(post.servings)     : null,
           JSON.stringify(post.ingredients   ?? []),
-          Array.isArray(post.instructions) ? post.instructions : null,
+          Array.isArray(post.instructions) ? post.instructions : [],
           JSON.stringify(post.meal_type     ?? []),
           JSON.stringify(post.course_type   ?? []),
           JSON.stringify(post.food_category ?? []),

@@ -753,12 +753,7 @@ const FeedScreen = () => {
                 {item.user.name}
               </Text>
               {item.user.isPremium && (
-                <View
-                  className="ml-1.5 px-1.5 py-0.5 rounded"
-                  style={{ backgroundColor: "#194132" }}
-                >
-                  <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                </View>
+                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
               )}
             </View>
             <View className="flex-row items-center mt-0.5">
@@ -1039,12 +1034,7 @@ const FeedScreen = () => {
             </View>
           )}
           {item.isPremium && (
-            <View
-              className="ml-1.5 px-1.5 py-0.5 rounded"
-              style={{ backgroundColor: "#194132" }}
-            >
-              <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-            </View>
+            <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
           )}
         </View>
         <Text className="text-sm text-gray-400 mt-0.5">
@@ -1401,12 +1391,7 @@ const FeedScreen = () => {
                               {item.user.name}
                             </Text>
                             {(item.user as any).isPremium && (
-                              <View
-                                className="ml-1.5 px-1.5 py-0.5 rounded"
-                                style={{ backgroundColor: "#194132" }}
-                              >
-                                <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                              </View>
+                              <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
                             )}
                           </View>
                           {item.tags && item.tags.length > 0 && (

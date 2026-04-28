@@ -37,6 +37,7 @@ const cooldownStore = new Map();
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`);
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`);
+    await query(`ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`);
     await query(`
       CREATE TABLE IF NOT EXISTS email_verification_codes (
         id BIGSERIAL PRIMARY KEY,
@@ -473,7 +474,8 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
       return res.status(400).json({ error: "Enter a valid email address." });
     }
     const result = await query(
-      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at,
+              COALESCE(subscription_tier, 'free') AS subscription_tier
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -591,9 +593,10 @@ router.patch("/change-password", authMiddleware, async (req, res) => {
 router.get("/me", authMiddleware, async (req, res) => {
   try {
     const result = await query(
-      `SELECT user_id, email, username, first_name, last_name, display_name, 
+      `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at,
+              COALESCE(subscription_tier, 'free') AS subscription_tier
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
@@ -871,6 +874,7 @@ router.post("/refresh", refreshRateLimitByIp, async (req, res) => {
 
     return res.json({ accessToken, refreshToken: nextRefreshToken });
   } catch (err) {
+    console.error("[POST /auth/refresh] Error:", err.message);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
