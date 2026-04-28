@@ -22,6 +22,7 @@ import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
 import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
 import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
 import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
+import InoAssistantScreen from "../screens/AI/InoAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
@@ -128,6 +129,11 @@ export const RootNavigator = () => {
               <Stack.Screen
                 name="CookingAssistant"
                 component={CookingAssistantScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="InoAssistant"
+                component={InoAssistantScreen}
                 options={{ headerShown: false }}
               />
             </Stack.Group>

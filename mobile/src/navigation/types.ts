@@ -106,6 +106,17 @@ export type RootStackParamList = {
     food_image?: string;
     matched_ingredients: string[];
     missing_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
+  };
+  InoAssistant: {
+    name: string;
+    food_image?: string;
+    currentStep: number;
+    instructions: string[];
+    matched_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
   };
   RecipesTab: undefined | { screen: string; id?: string };
 };
