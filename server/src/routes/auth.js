@@ -143,8 +143,12 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const {
       preferredLanguage, gender, address, displayName,
-      interests, dietaryRestrictions, foodPreferences, bio, profileImageUrl, dateOfBirth
+      interests, dietaryRestrictions, foodPreferences, dislikedFoods, allergens,
+      bio, profileImageUrl, dateOfBirth
     } = req.body;
+
+    // Support both dislikedFoods (new) and foodPreferences (account setup screens)
+    const resolvedDislikedFoods = dislikedFoods !== undefined ? dislikedFoods : foodPreferences;
 
     await query(
       `UPDATE users
@@ -154,10 +158,11 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
            display_name = COALESCE($5, display_name),
            interests = COALESCE($6::jsonb, interests),
            dietary_restrictions = COALESCE($7::jsonb, dietary_restrictions),
-           food_preferences = COALESCE($8::jsonb, food_preferences),
+           disliked_foods = COALESCE($8::jsonb, disliked_foods),
            bio = COALESCE($9, bio),
            profile_image_url = COALESCE($10, profile_image_url),
            date_of_birth = COALESCE($11, date_of_birth),
+           allergen_profile = COALESCE($12::jsonb, allergen_profile),
            profile_completed = true,
            updated_at = now()
        WHERE user_id = $1;`,
@@ -165,8 +170,9 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
         userId, preferredLanguage, gender, address, displayName,
         interests != null ? JSON.stringify(interests) : null,
         dietaryRestrictions != null ? JSON.stringify(dietaryRestrictions) : null,
-        foodPreferences != null ? JSON.stringify(foodPreferences) : null,
-        bio, profileImageUrl, dateOfBirth || null
+        resolvedDislikedFoods != null ? JSON.stringify(resolvedDislikedFoods) : null,
+        bio, profileImageUrl, dateOfBirth || null,
+        allergens != null ? JSON.stringify(allergens) : null,
       ]
     );
 
@@ -211,13 +217,21 @@ router.patch("/change-password", authMiddleware, async (req, res) => {
 router.get("/me", authMiddleware, async (req, res) => {
   try {
     const result = await query(
-      `SELECT user_id, email, username, first_name, last_name, display_name, 
-              preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
+      `SELECT user_id, email, username, first_name, last_name, display_name,
+              preferred_language, gender, address, interests, dietary_restrictions,
+              disliked_foods, allergen_profile,
               bio, profile_image_url, profile_completed, deletion_requested_at, created_at
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
-    return res.json({ user: result.rows[0] });
+    const u = result.rows[0];
+    return res.json({
+      user: {
+        ...u,
+        disliked_foods: u.disliked_foods ?? [],
+        allergens: u.allergen_profile ?? [],
+      },
+    });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
   }

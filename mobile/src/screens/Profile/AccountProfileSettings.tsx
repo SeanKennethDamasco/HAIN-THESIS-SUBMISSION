@@ -46,8 +46,8 @@ const AccountProfileSettings = () => {
   const preferences = [
     {
       icon: "nutrition-outline" as const,
-      title: "Food Preferences",
-      onPress: () => navigation.navigate("FoodPreference" as never),
+      title: "Food Restrictions",
+      onPress: () => navigation.navigate("FoodRestrictions" as never),
     },
     {
       icon: "leaf-outline" as const,

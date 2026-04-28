@@ -28,7 +28,9 @@ import UserProfileScreen from "../screens/Profile/UserProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
 import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
-import FoodPreference from "../screens/Profile/FoodPreference";
+import FoodRestrictions from "../screens/Profile/FoodRestrictions";
+import AllergensScreen from "../screens/Profile/AllergensScreen";
+import DislikedFoodsScreen from "../screens/Profile/DislikedFoodsScreen";
 import AccountProfileSettings from "../screens/Profile/AccountProfileSettings";
 import ChangePasswordScreen from "../screens/Profile/ChangePasswordScreen";
 import DeleteAccountScreen from "../screens/Profile/DeleteAccountScreen";
@@ -101,8 +103,20 @@ const ProfileStackNavigator = () => {
       />
 
       <ProfileStack.Screen
-        name="FoodPreference"
-        component={FoodPreference}
+        name="FoodRestrictions"
+        component={FoodRestrictions}
+        options={{ headerShown: false }}
+      />
+
+      <ProfileStack.Screen
+        name="AllergensScreen"
+        component={AllergensScreen}
+        options={{ headerShown: false }}
+      />
+
+      <ProfileStack.Screen
+        name="DislikedFoodsScreen"
+        component={DislikedFoodsScreen}
         options={{ headerShown: false }}
       />
 
