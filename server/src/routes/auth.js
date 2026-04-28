@@ -333,18 +333,18 @@ async function issueSessionTokens(user) {
   return { accessToken, refreshToken };
 }
 
-async function issueVerificationCode(userId, email) {
+async function issueVerificationCode(userId, email, db = { query }) {
   const code = generateVerificationCode();
   const codeHash = hashVerificationCode(code);
 
-  await query(
+  await db.query(
     `UPDATE email_verification_codes
      SET consumed_at = NOW()
      WHERE user_id = $1 AND consumed_at IS NULL`,
     [userId],
   );
 
-  await query(
+  await db.query(
     `INSERT INTO email_verification_codes (user_id, code_hash, expires_at)
      VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
     [userId, codeHash],
@@ -353,18 +353,18 @@ async function issueVerificationCode(userId, email) {
   return sendVerificationEmail(email, code);
 }
 
-async function issuePasswordResetCode(userId, email) {
+async function issuePasswordResetCode(userId, email, db = { query }) {
   const code = generateVerificationCode();
   const codeHash = hashVerificationCode(code);
 
-  await query(
+  await db.query(
     `UPDATE password_reset_codes
      SET consumed_at = NOW()
      WHERE user_id = $1 AND consumed_at IS NULL`,
     [userId],
   );
 
-  await query(
+  await db.query(
     `INSERT INTO password_reset_codes (user_id, code_hash, expires_at)
      VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
     [userId, codeHash],
@@ -406,6 +406,7 @@ function handleKnownAuthError(res, err) {
  * POST /auth/signup
  */
 router.post("/signup", signupRateLimitByIp, async (req, res) => {
+  const client = await pool.connect();
   try {
     const fullName = sanitizeMultiSpaceText(req.body.fullName);
     const email = normalizeEmail(req.body.email);
@@ -428,12 +429,14 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
       return res.status(409).json({ error: "Email is already registered." });
     }
 
+    await client.query("BEGIN");
+
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
     const username = await generateUsernameFromEmail(email);
     const { first_name, last_name } = splitFullName(fullName);
 
-    const result = await query(
+    const result = await client.query(
       `INSERT INTO users (email, password_hash, username, first_name, last_name, date_of_birth, subscription_tier)
        VALUES ($1, $2, $3, $4, $5, $6, 'free')
        RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at, is_verified, email_verified_at;`,
@@ -441,10 +444,13 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
     );
 
     const user = result.rows[0];
-    const verificationResult = await issueVerificationCode(user.user_id, user.email);
+    const verificationResult = await issueVerificationCode(user.user_id, user.email, client);
     if (!verificationResult?.delivered) {
+      await client.query("ROLLBACK");
       return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
     }
+
+    await client.query("COMMIT");
     const { accessToken, refreshToken } = await issueSessionTokens(user);
 
     return res.status(201).json({
@@ -454,10 +460,17 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
       message: "Verification code sent to your email.",
     });
   } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
     console.error("Signup error:", err);
     const handled = handleKnownAuthError(res, err);
     if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
