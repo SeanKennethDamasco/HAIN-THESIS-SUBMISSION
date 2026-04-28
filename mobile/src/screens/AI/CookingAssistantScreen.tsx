@@ -17,7 +17,7 @@ import { StyleSheet } from "react-native";
 
 // ── Mistral config ────────────────────────────────────────────────────────────
 const MISTRAL_API_KEY = "MISTRAL_API_KEY_REDACTED";
-const AGENT_ID = "ag_019dd1db554d751a9a1eed3c6750722c";
+const AGENT_ID = "ag_019c0289762d75b0a852b16e51d9433c";
 // ─────────────────────────────────────────────────────────────────────────────
 
 const BRAND_GREEN = "#194132";

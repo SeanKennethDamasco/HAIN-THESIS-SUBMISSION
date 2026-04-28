@@ -6,7 +6,7 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient, { API_BASE_URL } from "../api/client";
+import ApiClient, { API_BASE_URL, setSessionExpiredCallback } from "../api/client";
 
 function getApiErrorMessage(error: any, fallback: string) {
   if (error.response?.data?.error) {
@@ -255,4 +255,6 @@ export const useAuthStore = create<AuthState>((set) => ({
 
 // When the Axios interceptor clears the session (expired/invalid refresh token),
 // force a logout so the user is redirected to the login screen.
-useAuthStore.getState().forceLogout();
+setSessionExpiredCallback(() => {
+  useAuthStore.getState().forceLogout();
+});
