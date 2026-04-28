@@ -1,19 +1,44 @@
 import axios from "axios";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-
-// Toggle for local development
-const USE_LOCAL = true; // Set to false for production (Render)
-
-// API URLs
-// const LOCAL_URL = "http://localhost:4000"; // iOS Simulator
-// const LOCAL_URL = "http://10.0.2.2:4000"; // Android Emulator
-const LOCAL_URL = "http://192.168.254.106:4000"; // Physical device
-
-// const LOCAL_URL = "https://uncondensed-irksome-moses.ngrok-free.dev"; // ngork URL for local development
+import Constants from "expo-constants";
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  shouldRememberSession,
+  updateAccessToken,
+  updateRefreshToken,
+} from "./tokenStorage";
 
 const PRODUCTION_URL = "https://hain.onrender.com";
+const DEV_PORT = "4000";
+const CONFIGURED_API_URL = process.env.EXPO_PUBLIC_API_URL?.trim();
 
-const API_BASE_URL = USE_LOCAL ? LOCAL_URL : PRODUCTION_URL;
+function getExpoHostApiUrl(): string | null {
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    Constants.manifest2?.extra?.expoGo?.debuggerHost ||
+    null;
+
+  if (!hostUri) {
+    return null;
+  }
+
+  const host = hostUri.split(":")[0]?.trim();
+  if (!host) {
+    return null;
+  }
+
+  return `http://${host}:${DEV_PORT}`;
+}
+
+const DEV_API_URL = __DEV__ ? getExpoHostApiUrl() : null;
+const API_BASE_URL = CONFIGURED_API_URL || DEV_API_URL || PRODUCTION_URL;
+
+if (!CONFIGURED_API_URL) {
+  console.warn(
+    `[apiClient] EXPO_PUBLIC_API_URL is not set. Using ${API_BASE_URL}.`,
+  );
+}
 
 // Create axios instance
 export const apiClient = axios.create({
@@ -24,10 +49,60 @@ export const apiClient = axios.create({
   },
 });
 
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = await getRefreshToken();
+      if (!refreshToken) {
+        return null;
+      }
+
+      try {
+        const response = await axios.post<{
+          accessToken: string;
+          refreshToken: string;
+        }>(
+          `${API_BASE_URL}/auth/refresh`,
+          { refreshToken },
+          {
+            timeout: 60000,
+            headers: {
+              "Content-Type": "application/json",
+              "x-skip-auth": "true",
+            },
+          },
+        );
+
+        await Promise.all([
+          updateAccessToken(response.data.accessToken),
+          updateRefreshToken(response.data.refreshToken),
+          shouldRememberSession(),
+        ]);
+
+        return response.data.accessToken;
+      } catch (error) {
+        await clearSession();
+        throw error;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+
+  return refreshPromise;
+}
+
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   async (config) => {
-    const token = await AsyncStorage.getItem("authToken");
+    const skipAuth = config.headers?.["x-skip-auth"] === "true";
+    if (skipAuth) {
+      return config;
+    }
+
+    const token = await getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -42,13 +117,34 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
+    const originalRequest = error.config;
+    const status = error.response?.status;
+    const skipAuth = originalRequest?.headers?.["x-skip-auth"] === "true";
+    const isRefreshCall = originalRequest?.url?.includes("/auth/refresh");
+
+    if (status === 401 && originalRequest && !originalRequest._retry && !skipAuth && !isRefreshCall) {
+      originalRequest._retry = true;
+
+      try {
+        const nextAccessToken = await refreshAccessToken();
+        if (!nextAccessToken) {
+          await clearSession();
+          return Promise.reject(error);
+        }
+
+        originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
+        return apiClient(originalRequest);
+      } catch (refreshError) {
+        return Promise.reject(refreshError);
+      }
+    }
+
     if (error.response?.status === 401) {
-      // Handle unauthorized - clear token and redirect to login
-      await AsyncStorage.removeItem("authToken");
-      // You can emit an event or use a store action here
+      await clearSession();
     }
     return Promise.reject(error);
   },
 );
 
+export { API_BASE_URL };
 export default apiClient;

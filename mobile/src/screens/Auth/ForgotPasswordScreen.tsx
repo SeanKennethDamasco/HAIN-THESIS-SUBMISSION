@@ -11,12 +11,19 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { authApi } from "../../api/authApi";
+import { AuthStackParamList } from "../../navigation/types";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
 
+type ForgotPasswordNavigationProp = NativeStackNavigationProp<
+  AuthStackParamList,
+  "ForgotPassword"
+>;
+
 export default function ForgotPasswordScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<ForgotPasswordNavigationProp>();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -31,10 +38,19 @@ export default function ForgotPasswordScreen() {
     setIsLoading(true);
     try {
       const response = await authApi.forgotPassword(normalizedEmail);
-      Alert.alert("Check Your Email", response.message, [
+      if (__DEV__ && response.debug?.emailFound === false) {
+        Alert.alert("Debug", "No account was found for that email on the backend.");
+        return;
+      }
+
+      const alertMessage = __DEV__ && response.debug?.code
+        ? `${response.message}\n\nDebug reset code: ${response.debug.code}`
+        : response.message;
+
+      Alert.alert("Check Your Email", alertMessage, [
         {
           text: "Continue",
-          onPress: () => navigation.navigate("ResetPassword" as never, { email: normalizedEmail } as never),
+          onPress: () => navigation.navigate("ResetPassword", { email: normalizedEmail }),
         },
       ]);
     } catch (error: any) {

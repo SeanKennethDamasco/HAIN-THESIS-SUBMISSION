@@ -6,7 +6,7 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient from "../api/client";
+import ApiClient, { API_BASE_URL } from "../api/client";
 
 function getApiErrorMessage(error: any, fallback: string) {
   if (error.response?.data?.error) {
@@ -18,7 +18,7 @@ function getApiErrorMessage(error: any, fallback: string) {
   }
 
   if (error.message === "Network Error") {
-    return "Cannot reach the API server. Verify the backend is running and the phone/emulator can access it.";
+    return `Cannot reach the API server at ${API_BASE_URL}. Verify the backend is running and the device can access that address.`;
   }
 
   return fallback;
@@ -30,6 +30,7 @@ interface AuthState {
   isLoading: boolean;
   error: string | null;
   profileCompleted: boolean;
+  verificationDebugCode: string | null;
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
@@ -51,6 +52,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: false,
   error: null,
   profileCompleted: false,
+  verificationDebugCode: null,
 
   login: async (credentials) => {
     set({ isLoading: true, error: null });
@@ -60,6 +62,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        verificationDebugCode: response.debug?.code ?? null,
         isLoading: false,
       });
     } catch (error: any) {
@@ -79,6 +82,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        verificationDebugCode: response.debug?.code ?? null,
         isLoading: false,
       });
     } catch (error: any) {
@@ -98,6 +102,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        verificationDebugCode: null,
         isLoading: false,
       });
     } catch (error) {
@@ -106,6 +111,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        verificationDebugCode: null,
         isLoading: false,
       });
     }
@@ -120,6 +126,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           user: null,
           isAuthenticated: false,
           profileCompleted: false,
+          verificationDebugCode: null,
           isLoading: false,
         });
         return;
@@ -130,6 +137,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: data.user,
         isAuthenticated: true,
         profileCompleted: data.user.profile_completed ?? false,
+        verificationDebugCode: null,
         isLoading: false,
       });
     } catch {
@@ -137,6 +145,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: null,
         isAuthenticated: false,
         profileCompleted: false,
+        verificationDebugCode: null,
         isLoading: false,
       });
     }
@@ -201,6 +210,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
+        verificationDebugCode: null,
         isLoading: false,
       });
       return response.message;
