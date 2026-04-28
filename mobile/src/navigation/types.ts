@@ -6,6 +6,7 @@ export type AuthStackParamList = {
   Register: undefined;
   ForgotPassword: undefined;
   ResetPassword: { email: string };
+  VerifyEmail: undefined;
 };
 
 export type VerificationStackParamList = {

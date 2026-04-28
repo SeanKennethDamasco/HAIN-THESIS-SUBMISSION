@@ -11,7 +11,6 @@ import {
   isValidEmail,
   isValidPassword,
   normalizeEmail,
-  sanitizeMultiSpaceText,
   sanitizeProfilePayload,
   sanitizeText,
 } from "../utils/validation.js";
@@ -105,33 +104,21 @@ const cooldownStore = new Map();
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE`);
+  await run(`ALTER TABLE users ALTER COLUMN username DROP NOT NULL`);
+  await run(`ALTER TABLE users ALTER COLUMN first_name DROP NOT NULL`);
+  await run(`ALTER TABLE users ALTER COLUMN last_name DROP NOT NULL`);
+  await run(`
+    CREATE TABLE IF NOT EXISTS pending_signups (
+      email TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      date_of_birth DATE,
+      code_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
 })();
-
-/**
- * Helper: generate username from email (unique)
- */
-async function generateUsernameFromEmail(email) {
-  const base = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
-  let username = base || "user";
-  let suffix = 1;
-
-  while (true) {
-    const existing = await query(
-      "SELECT 1 FROM users WHERE username = $1 LIMIT 1",
-      [username],
-    );
-    if (existing.rowCount === 0) return username;
-    username = `${base}${suffix}`;
-    suffix++;
-  }
-}
-
-function splitFullName(fullName) {
-  const parts = fullName.trim().split(" ");
-  const first_name = parts[0];
-  const last_name = parts.length > 1 ? parts.slice(1).join(" ") : null;
-  return { first_name, last_name };
-}
 
 function getClientIp(req) {
   const forwardedFor = req.headers["x-forwarded-for"];
@@ -310,6 +297,18 @@ function generateRefreshToken() {
   return crypto.randomBytes(48).toString("hex");
 }
 
+function signPendingSignupToken(email) {
+  return jwt.sign(
+    { email, token_type: "pending_signup" },
+    JWT_SECRET,
+    { expiresIn: `${VERIFICATION_CODE_EXPIRES_IN_MINUTES}m` },
+  );
+}
+
+function verifyPendingSignupToken(token) {
+  return jwt.verify(token, JWT_SECRET);
+}
+
 function hashRefreshToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
@@ -402,6 +401,39 @@ async function issuePasswordResetCode(userId, email, db = { query }) {
   };
 }
 
+async function removeUnverifiedUserByEmail(email, db = { query }) {
+  const existing = await db.query(
+    `SELECT user_id, is_verified
+     FROM users
+     WHERE email = $1
+     LIMIT 1`,
+    [email],
+  );
+
+  if (existing.rowCount === 0) {
+    return { removed: false, verified: false };
+  }
+
+  const user = existing.rows[0];
+  if (user.is_verified) {
+    return { removed: false, verified: true };
+  }
+
+  await db.query(`DELETE FROM users WHERE user_id = $1`, [user.user_id]);
+  return { removed: true, verified: false };
+}
+
+function mapAuthUser(row) {
+  if (!row) {
+    return row;
+  }
+
+  return {
+    ...row,
+    username: row.username ?? row.email?.split("@")[0] ?? null,
+  };
+}
+
 function handleKnownAuthError(res, err) {
   const constraint = err?.constraint;
   const code = err?.code;
@@ -437,14 +469,13 @@ function handleKnownAuthError(res, err) {
 router.post("/signup", signupRateLimitByIp, async (req, res) => {
   const client = await pool.connect();
   try {
-    const fullName = sanitizeMultiSpaceText(req.body.fullName);
     const email = normalizeEmail(req.body.email);
     const password = String(req.body.password ?? "");
     const rawDateOfBirth = sanitizeText(req.body.dateOfBirth);
     const dateOfBirth = rawDateOfBirth || null;
 
-    if (!fullName || !email || !password) {
-      return res.status(400).json({ error: "fullName, email, and password are required." });
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required." });
     }
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: "Enter a valid email address." });
@@ -453,41 +484,46 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
       return res.status(400).json({ error: getPasswordValidationErrors(password)[0] });
     }
 
-    const existingEmail = await query("SELECT user_id FROM users WHERE email = $1", [email]);
-    if (existingEmail.rowCount > 0) {
+    await client.query("BEGIN");
+
+    const existingAccount = await removeUnverifiedUserByEmail(email, client);
+    if (existingAccount.verified) {
+      await client.query("ROLLBACK");
       return res.status(409).json({ error: "Email is already registered." });
     }
 
-    await client.query("BEGIN");
-
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
-    const username = await generateUsernameFromEmail(email);
-    const { first_name, last_name } = splitFullName(fullName);
+    const verificationCode = generateVerificationCode();
+    const verificationCodeHash = hashVerificationCode(verificationCode);
+    const verificationExpiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
 
-    const result = await client.query(
-      `INSERT INTO users (email, password_hash, username, first_name, last_name, date_of_birth, subscription_tier)
-       VALUES ($1, $2, $3, $4, $5, $6, 'free')
-       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at, is_verified, email_verified_at;`,
-      [email, passwordHash, username, first_name, last_name, dateOfBirth]
+    await client.query(
+      `INSERT INTO pending_signups (email, password_hash, date_of_birth, code_hash, expires_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (email)
+       DO UPDATE SET
+         password_hash = EXCLUDED.password_hash,
+         date_of_birth = EXCLUDED.date_of_birth,
+         code_hash = EXCLUDED.code_hash,
+         expires_at = EXCLUDED.expires_at,
+         updated_at = NOW()`,
+      [email, passwordHash, dateOfBirth, verificationCodeHash, verificationExpiresAt],
     );
 
-    const user = result.rows[0];
-    const verificationResult = await issueVerificationCode(user.user_id, user.email, client);
+    const verificationResult = await sendVerificationEmail(email, verificationCode);
     if (!verificationResult?.delivered) {
       await client.query("ROLLBACK");
       return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
     }
 
-    const { accessToken, refreshToken } = await issueSessionTokens(user, client);
     await client.query("COMMIT");
 
     return res.status(201).json({
-      accessToken,
-      refreshToken,
-      user,
       message: "Verification code sent to your email.",
-      verificationExpiresAt: verificationResult.expiresAt,
+      verificationExpiresAt: verificationExpiresAt.toISOString(),
+      pendingSignupToken: signPendingSignupToken(email),
+      email,
     });
   } catch (err) {
     try {
@@ -498,6 +534,170 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
     console.error("Signup error:", err);
     const handled = handleKnownAuthError(res, err);
     if (handled) return handled;
+    return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
+  }
+});
+
+router.post("/verify-signup-email", async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const code = sanitizeText(req.body.code);
+    const pendingSignupToken = sanitizeText(req.body.pendingSignupToken);
+
+    if (!pendingSignupToken) {
+      return res.status(400).json({ error: "Pending signup session is required." });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "Enter the 6-digit verification code." });
+    }
+
+    let payload;
+    try {
+      payload = verifyPendingSignupToken(pendingSignupToken);
+    } catch {
+      return res.status(401).json({ error: "Verification session expired. Sign up again to get a new code." });
+    }
+
+    const email = normalizeEmail(payload?.email);
+    if (!email) {
+      return res.status(401).json({ error: "Invalid verification session. Sign up again." });
+    }
+
+    await client.query("BEGIN");
+
+    const pendingResult = await client.query(
+      `SELECT email, password_hash, date_of_birth, code_hash, expires_at
+       FROM pending_signups
+       WHERE email = $1
+       FOR UPDATE`,
+      [email],
+    );
+
+    if (pendingResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "No pending signup found. Sign up again to request a new code." });
+    }
+
+    const pending = pendingResult.rows[0];
+    if (new Date(pending.expires_at).getTime() < Date.now()) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Verification code has expired. Request a new code." });
+    }
+
+    if (pending.code_hash !== hashVerificationCode(code)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Incorrect verification code." });
+    }
+
+    const existingAccount = await removeUnverifiedUserByEmail(email, client);
+    if (existingAccount.verified) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Email is already registered." });
+    }
+
+    const result = await client.query(
+      `INSERT INTO users (email, password_hash, date_of_birth, subscription_tier, is_verified, email_verified_at)
+       VALUES ($1, $2, $3, 'free', TRUE, NOW())
+       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at, is_verified, email_verified_at;`,
+      [email, pending.password_hash, pending.date_of_birth],
+    );
+
+    const user = mapAuthUser(result.rows[0]);
+    const { accessToken, refreshToken } = await issueSessionTokens(user, client);
+    await client.query(`DELETE FROM pending_signups WHERE email = $1`, [email]);
+    await client.query("COMMIT");
+
+    return res.json({
+      accessToken,
+      refreshToken,
+      user,
+      message: "Email verified successfully.",
+    });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
+    console.error("Verify signup email error:", err);
+    const handled = handleKnownAuthError(res, err);
+    if (handled) return handled;
+    return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
+  }
+});
+
+router.post("/resend-signup-verification", async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const pendingSignupToken = sanitizeText(req.body.pendingSignupToken);
+    if (!pendingSignupToken) {
+      return res.status(400).json({ error: "Pending signup session is required." });
+    }
+
+    let payload;
+    try {
+      payload = verifyPendingSignupToken(pendingSignupToken);
+    } catch {
+      return res.status(401).json({ error: "Verification session expired. Sign up again to get a new code." });
+    }
+
+    const email = normalizeEmail(payload?.email);
+    if (!email) {
+      return res.status(401).json({ error: "Invalid verification session. Sign up again." });
+    }
+
+    await client.query("BEGIN");
+
+    const pendingResult = await client.query(
+      `SELECT email
+       FROM pending_signups
+       WHERE email = $1
+       FOR UPDATE`,
+      [email],
+    );
+
+    if (pendingResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "No pending signup found. Sign up again to request a new code." });
+    }
+
+    const verificationCode = generateVerificationCode();
+    const verificationCodeHash = hashVerificationCode(verificationCode);
+    const verificationExpiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
+
+    await client.query(
+      `UPDATE pending_signups
+       SET code_hash = $2,
+           expires_at = $3,
+           updated_at = NOW()
+       WHERE email = $1`,
+      [email, verificationCodeHash, verificationExpiresAt],
+    );
+
+    const verificationResult = await sendVerificationEmail(email, verificationCode);
+    if (!verificationResult?.delivered) {
+      await client.query("ROLLBACK");
+      return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+    }
+
+    await client.query("COMMIT");
+    return res.json({
+      message: "Verification code sent to your email.",
+      verificationExpiresAt: verificationExpiresAt.toISOString(),
+      pendingSignupToken: signPendingSignupToken(email),
+      email,
+    });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
+    console.error("Resend signup verification error:", err);
     return res.status(500).json({ error: "Internal server error." });
   } finally {
     client.release();
@@ -546,22 +746,24 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
         return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
       }
 
-      const { accessToken, refreshToken } = await issueSessionTokens(user);
+      const normalizedUser = mapAuthUser(user);
+      const { accessToken, refreshToken } = await issueSessionTokens(normalizedUser);
       return res.json({
         accessToken,
         refreshToken,
-        user,
+        user: normalizedUser,
         message: "Verification code sent to your email.",
         verificationExpiresAt: verificationResult.expiresAt,
       });
     }
 
-    const { accessToken, refreshToken } = await issueSessionTokens(user);
+    const normalizedUser = mapAuthUser(user);
+    const { accessToken, refreshToken } = await issueSessionTokens(normalizedUser);
 
     return res.json({
       accessToken,
       refreshToken,
-      user,
+      user: normalizedUser,
     });
   } catch (err) {
     console.error("Login error:", err);
@@ -663,7 +865,7 @@ router.get("/me", authMiddleware, async (req, res) => {
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
-    return res.json({ user: result.rows[0] });
+    return res.json({ user: mapAuthUser(result.rows[0]) });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
   }
@@ -769,7 +971,7 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
         [req.user.user_id],
       );
       await client.query("COMMIT");
-      return res.json({ message: "Email already verified.", user: me.rows[0] });
+      return res.json({ message: "Email already verified.", user: mapAuthUser(me.rows[0]) });
     }
 
     const verification = await client.query(
@@ -822,7 +1024,7 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
     );
 
     await client.query("COMMIT");
-    return res.json({ message: "Email verified successfully.", user: me.rows[0] });
+    return res.json({ message: "Email verified successfully.", user: mapAuthUser(me.rows[0]) });
   } catch (err) {
     try {
       await client.query("ROLLBACK");

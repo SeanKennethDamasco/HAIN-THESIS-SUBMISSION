@@ -10,6 +10,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from "react-native";
+import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
@@ -36,7 +37,17 @@ function formatCountdown(targetIso: string | null) {
 }
 
 export default function VerifyEmailScreen() {
-  const { user, verifyEmail, resendVerification, logout, isLoading, verificationExpiresAt } = useAuthStore();
+  const navigation = useNavigation();
+  const {
+    user,
+    verifyEmail,
+    resendVerification,
+    logout,
+    isLoading,
+    verificationExpiresAt,
+    pendingVerificationEmail,
+    pendingSignupToken,
+  } = useAuthStore();
   const [code, setCode] = useState("");
   const [isResending, setIsResending] = useState(false);
   const [, setNow] = useState(Date.now());
@@ -78,6 +89,14 @@ export default function VerifyEmailScreen() {
     }
   };
 
+  const handleExit = async () => {
+    const hasPendingSignup = Boolean(pendingSignupToken);
+    await logout();
+    if (hasPendingSignup) {
+      navigation.navigate("Register" as never);
+    }
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-primary-800">
       <KeyboardAvoidingView
@@ -100,7 +119,7 @@ export default function VerifyEmailScreen() {
               <Text className="text-3xl font-bold text-gray-800 mb-2">Check Your Email</Text>
               <Text className="text-sm text-gray-500 text-center leading-6">
                 We sent a 6-digit verification code to{" "}
-                <Text className="font-semibold text-gray-700">{user?.email}</Text>.
+                <Text className="font-semibold text-gray-700">{pendingVerificationEmail || user?.email}</Text>.
               </Text>
               <View className="mt-4 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
                 <Text className="text-center text-sm font-semibold text-amber-800">
@@ -166,9 +185,12 @@ export default function VerifyEmailScreen() {
               )}
             </TouchableOpacity>
 
-            <TouchableOpacity className="items-center pb-10" onPress={logout}>
+            <TouchableOpacity className="items-center pb-10" onPress={handleExit}>
               <Text className="text-sm text-gray-500">
-                Use a different email? <Text className="font-semibold text-secondary-500">Log out</Text>
+                Use a different email?{" "}
+                <Text className="font-semibold text-secondary-500">
+                  {pendingSignupToken ? "Back to sign up" : "Log out"}
+                </Text>
               </Text>
             </TouchableOpacity>
           </View>

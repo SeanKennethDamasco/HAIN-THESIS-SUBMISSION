@@ -143,11 +143,10 @@ const ImprovedRegisterScreen = () => {
 
     try {
       await register({
-        fullName: normalizedEmail.split("@")[0],
-        name: normalizedEmail.split("@")[0],
         email: normalizedEmail,
         password,
       });
+      navigation.navigate("VerifyEmail" as never);
     } catch (error: any) {
       Alert.alert(
         "Registration Failed",

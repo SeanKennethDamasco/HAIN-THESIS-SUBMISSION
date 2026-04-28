@@ -7,6 +7,7 @@ import ImprovedLoginScreen from '../screens/Auth/ImprovedLoginScreen';
 import ImprovedRegisterScreen from '../screens/Auth/ImprovedRegisterScreen';
 import ForgotPasswordScreen from '../screens/Auth/ForgotPasswordScreen';
 import ResetPasswordScreen from '../screens/Auth/ResetPasswordScreen';
+import VerifyEmailScreen from '../screens/Auth/VerifyEmailScreen';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
@@ -20,6 +21,7 @@ export const AuthNavigator = () => {
     >
       <Stack.Screen name="Login" component={ImprovedLoginScreen} />
       <Stack.Screen name="Register" component={ImprovedRegisterScreen} />
+      <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
     </Stack.Navigator>

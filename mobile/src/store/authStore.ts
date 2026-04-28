@@ -16,6 +16,8 @@ interface AuthState {
   error: string | null;
   profileCompleted: boolean;
   verificationExpiresAt: string | null;
+  pendingSignupToken: string | null;
+  pendingVerificationEmail: string | null;
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
@@ -31,13 +33,15 @@ interface AuthState {
   clearError: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isLoading: false,
   error: null,
   profileCompleted: false,
   verificationExpiresAt: null,
+  pendingSignupToken: null,
+  pendingVerificationEmail: null,
 
   login: async (credentials) => {
     set({ isLoading: true, error: null });
@@ -64,10 +68,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const response = await authApi.register(data);
       set({
-        user: response.user,
-        isAuthenticated: true,
-        profileCompleted: response.user.profile_completed ?? false,
+        user: null,
+        isAuthenticated: false,
+        profileCompleted: false,
         verificationExpiresAt: response.verificationExpiresAt ?? null,
+        pendingSignupToken: response.pendingSignupToken,
+        pendingVerificationEmail: response.email,
         isLoading: false,
       });
     } catch (error: any) {
@@ -88,6 +94,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         isAuthenticated: false,
         profileCompleted: false,
         verificationExpiresAt: null,
+        pendingSignupToken: null,
+        pendingVerificationEmail: null,
         isLoading: false,
       });
     } catch (error) {
@@ -97,6 +105,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         isAuthenticated: false,
         profileCompleted: false,
         verificationExpiresAt: null,
+        pendingSignupToken: null,
+        pendingVerificationEmail: null,
         isLoading: false,
       });
     }
@@ -112,6 +122,8 @@ export const useAuthStore = create<AuthState>((set) => ({
           isAuthenticated: false,
           profileCompleted: false,
           verificationExpiresAt: null,
+          pendingSignupToken: null,
+          pendingVerificationEmail: null,
           isLoading: false,
         });
         return;
@@ -123,6 +135,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         isAuthenticated: true,
         profileCompleted: data.user.profile_completed ?? false,
         verificationExpiresAt: null,
+        pendingSignupToken: null,
+        pendingVerificationEmail: null,
         isLoading: false,
       });
     } catch {
@@ -131,6 +145,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         isAuthenticated: false,
         profileCompleted: false,
         verificationExpiresAt: null,
+        pendingSignupToken: null,
+        pendingVerificationEmail: null,
         isLoading: false,
       });
     }
@@ -190,15 +206,21 @@ export const useAuthStore = create<AuthState>((set) => ({
   verifyEmail: async (code) => {
     set({ isLoading: true, error: null });
     try {
-      const response = await authApi.verifyEmail(code);
+      const pendingSignupToken = get().pendingSignupToken;
+      const response = pendingSignupToken
+        ? await authApi.verifyPendingSignupEmail(code, pendingSignupToken)
+        : await authApi.verifyEmail(code);
+      const message = response.message || "Email verified successfully.";
       set({
         user: response.user,
         isAuthenticated: true,
         profileCompleted: response.user.profile_completed ?? false,
         verificationExpiresAt: null,
+        pendingSignupToken: null,
+        pendingVerificationEmail: null,
         isLoading: false,
       });
-      return response.message;
+      return message;
     } catch (error: any) {
       set({
         error: getApiErrorMessage(error, "Failed to verify email"),
@@ -211,10 +233,24 @@ export const useAuthStore = create<AuthState>((set) => ({
   resendVerification: async () => {
     set({ isLoading: true, error: null });
     try {
+      const pendingSignupToken = get().pendingSignupToken;
+      if (pendingSignupToken) {
+        const response = await authApi.resendPendingSignupVerification(pendingSignupToken);
+        set({
+          isLoading: false,
+          verificationExpiresAt: response.verificationExpiresAt ?? null,
+          pendingSignupToken: response.pendingSignupToken,
+          pendingVerificationEmail: response.email,
+        });
+        return response.message;
+      }
+
       const response = await authApi.resendVerification();
       set({
         isLoading: false,
         verificationExpiresAt: response.verificationExpiresAt ?? null,
+        pendingSignupToken: null,
+        pendingVerificationEmail: get().pendingVerificationEmail,
       });
       return response.message;
     } catch (error: any) {
@@ -235,6 +271,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         user: data.user,
         isAuthenticated: true,
         profileCompleted: data.user.profile_completed ?? false,
+        pendingSignupToken: null,
+        pendingVerificationEmail: null,
         isLoading: false,
       });
     } catch (error: any) {
