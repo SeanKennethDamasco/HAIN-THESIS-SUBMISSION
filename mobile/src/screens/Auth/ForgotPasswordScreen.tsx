@@ -11,12 +11,19 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { authApi } from "../../api/authApi";
+import { AuthStackParamList } from "../../navigation/types";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
 
+type ForgotPasswordNavigationProp = NativeStackNavigationProp<
+  AuthStackParamList,
+  "ForgotPassword"
+>;
+
 export default function ForgotPasswordScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<ForgotPasswordNavigationProp>();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -34,7 +41,7 @@ export default function ForgotPasswordScreen() {
       Alert.alert("Check Your Email", response.message, [
         {
           text: "Continue",
-          onPress: () => navigation.navigate("ResetPassword" as never, { email: normalizedEmail } as never),
+          onPress: () => navigation.navigate("ResetPassword", { email: normalizedEmail }),
         },
       ]);
     } catch (error: any) {

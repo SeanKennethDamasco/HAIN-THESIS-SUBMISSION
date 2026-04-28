@@ -643,12 +643,17 @@ router.post("/posts", authMiddleware, async (req, res) => {
       video_url:    video        || null,
       post_type:    safePostType,
       visibility:   safeVisibility,
-      tags:         tags         || [],
-      ingredients:  ingredients  || [],
-      instructions: instructions || null,
-      cuisine, cooking_time, servings,
-      meal_type, course_type, food_category,
-      allergens, dietary_tags, substitutions,
+      tags:         Array.isArray(tags) ? tags : [],
+      ingredients:  Array.isArray(ingredients) ? ingredients : [],
+      instructions: Array.isArray(instructions) && instructions.length > 0 ? instructions : null,
+      cuisine:      cuisine      || null,
+      cooking_time: cooking_time != null ? Number(cooking_time) : null,
+      servings:     servings     != null ? Number(servings)     : null,
+      meal_type:    meal_type    ?? [],
+      course_type:  course_type  ?? [],
+      food_category: food_category ?? [],
+      allergens:    allergens    ?? [],
+      dietary_tags: dietary_tags ?? [],
     });
 
     return res.status(201).json({

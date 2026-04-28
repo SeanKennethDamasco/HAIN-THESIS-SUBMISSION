@@ -87,7 +87,7 @@ export async function createPost({
 
   } catch (err) {
     await client.query("ROLLBACK");
-    console.error("[createPost] Transaction rolled back:", err.message);
+    console.error("[createPost] Transaction rolled back:", err.message, err.detail ?? "", err.hint ?? "");
     throw new Error(err.message);
   } finally {
     client.release();
