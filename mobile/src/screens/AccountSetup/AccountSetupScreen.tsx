@@ -59,6 +59,7 @@ const STEP_TITLES = [
   "Food Preferences",
   "Complete your profile",
 ];
+const ACTIONABLE_STEPS = TOTAL_STEPS - 1;
 
 const AccountSetupScreen = () => {
   const [step, setStep] = useState(0);
@@ -231,7 +232,29 @@ const AccountSetupScreen = () => {
 
       <View className="mb-5">
         <Text className="text-sm font-semibold text-gray-800 mb-2">
-          Birthdate
+          What do you want us to call you?
+        </Text>
+        <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
+          <Ionicons
+            name="person-outline"
+            size={20}
+            color="#9ca3af"
+            style={{ marginRight: 12 }}
+          />
+          <TextInput
+            className="flex-1 h-14 text-base text-gray-800"
+            placeholder="Enter a display name"
+            placeholderTextColor="#9ca3af"
+            value={displayName}
+            onChangeText={setDisplayName}
+            editable={!isLoading}
+          />
+        </View>
+      </View>
+
+      <View className="mb-5">
+        <Text className="text-sm font-semibold text-gray-800 mb-2">
+          Birthdate <Text className="text-red-500">*</Text>
         </Text>
         <TouchableOpacity
           className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4 h-14"
@@ -342,7 +365,9 @@ const AccountSetupScreen = () => {
       </View>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">Gender</Text>
+        <Text className="text-sm font-semibold text-gray-800 mb-2">
+          Gender <Text className="text-red-500">*</Text>
+        </Text>
         <View className="flex-row gap-3">
           {GENDERS.map((g) => {
             const isSelected = gender === g;
@@ -374,7 +399,7 @@ const AccountSetupScreen = () => {
   const renderInterests = () => (
     <View className="flex-1 px-5">
       <Text className="text-sm text-gray-500 mb-6">
-        Select topics you&apos;re interested in so we can recommend great
+        Select topics you&apos;re interested in <Text className="text-red-500">*</Text> so we can recommend great
         recipes.
       </Text>
       {INTERESTS.map((item) => {
@@ -410,7 +435,7 @@ const AccountSetupScreen = () => {
   const renderFoodPrefs = () => (
     <View className="flex-1 px-5">
       <Text className="text-sm text-gray-500 mb-6">
-        Do you have any dietary preferences or restrictions?
+        Do you have any dietary preferences or restrictions? <Text className="text-red-500">*</Text>
       </Text>
       {PREFERENCES.map((item) => {
         const isSelected = selectedPrefs.includes(item);
@@ -474,28 +499,6 @@ const AccountSetupScreen = () => {
       </TouchableOpacity>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
-          Display Name
-        </Text>
-        <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
-          <Ionicons
-            name="person-outline"
-            size={20}
-            color="#9ca3af"
-            style={{ marginRight: 12 }}
-          />
-          <TextInput
-            className="flex-1 h-14 text-base text-gray-800"
-            placeholder="Enter a display name"
-            placeholderTextColor="#9ca3af"
-            value={displayName}
-            onChangeText={setDisplayName}
-            editable={!isLoading}
-          />
-        </View>
-      </View>
-
-      <View className="mb-5">
         <Text className="text-sm font-semibold text-gray-800 mb-2">Bio</Text>
         <View className="bg-gray-50 rounded-xl border border-gray-200 px-4 pt-3">
           <TextInput
@@ -537,6 +540,7 @@ const AccountSetupScreen = () => {
     return "Next";
   };
 
+  const currentProgressStep = Math.max(step, 1);
   return (
     <SafeAreaView className="flex-1 bg-white">
       <KeyboardAvoidingView
@@ -546,42 +550,39 @@ const AccountSetupScreen = () => {
         {/* FIXED HEADER - hidden on welcome step */}
         {step > 0 && (
           <>
-            <View className="pb-2 px-5 flex-row items-center justify-between">
-              <View className="flex-row items-center">
-                <Image
-                  source={require("../../../assets/images/hain_logo.png")}
-                  className=" w-24 h-24"
-                  resizeMode="contain"
-                />
-              </View>
+            <View className="px-5 pb-3">
               <TouchableOpacity
-                className="flex-row items-center"
+                className="self-start flex-row items-center"
                 onPress={handlePrevious}
               >
                 <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-                <Text className="text-amber-500 text-1xl font-medium">
+                <Text className="text-base font-medium text-amber-500">
                   Previous
                 </Text>
               </TouchableOpacity>
             </View>
 
             {/* Title */}
-            <View className="px-5 mt-2 mb-1">
-              <Text className="text-xl font-bold text-gray-800">
+            <View className="mb-3 mt-2 px-5">
+              <Text className="mb-2 text-xs font-semibold uppercase tracking-[2px] text-primary-700">
+                Profile Setup
+              </Text>
+              <Text className="text-2xl font-bold text-gray-800">
                 {STEP_TITLES[step]}
+              </Text>
+              <Text className="mt-2 text-sm text-gray-500">
+                Step {step} of {ACTIONABLE_STEPS}
               </Text>
             </View>
 
-            {/* Segmented Progress Bar */}
-            <View className="flex-row px-5 mt-2 mb-4 gap-1">
-              {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
+            {/* Progress */}
+            <View className="mb-4 mt-2 px-5">
+              <View className="mb-2 h-2 overflow-hidden rounded-full bg-gray-200">
                 <View
-                  key={i}
-                  className={`flex-1 h-2 rounded-full ${
-                    i <= step ? "bg-primary-500" : "bg-gray-200"
-                  }`}
+                  className="h-full rounded-full bg-amber-500"
+                  style={{ width: `${(currentProgressStep / ACTIONABLE_STEPS) * 100}%` }}
                 />
-              ))}
+              </View>
             </View>
           </>
         )}

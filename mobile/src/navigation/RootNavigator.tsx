@@ -15,6 +15,7 @@ import Auth_Navigator from "./AuthNavigator";
 import Account_SetupNavigator from "./AccountSetupNavigator";
 import Main_Navigator from "./MainNavigator";
 import VerifyEmailScreen from "../screens/Auth/VerifyEmailScreen";
+import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
 // Import modal screens
 import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
@@ -33,10 +34,35 @@ export const RootNavigator = () => {
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
     null,
   );
+  const [hasTemporaryProfileCompletion, setHasTemporaryProfileCompletion] = useState<boolean | null>(null);
 
   useEffect(() => {
     checkOnboardingStatus();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadTemporaryProfileCompletion = async () => {
+      if (!isAuthenticated || !user?.user_id || profileCompleted) {
+        if (active) {
+          setHasTemporaryProfileCompletion(false);
+        }
+        return;
+      }
+
+      const hasBypass = await getProfileCompletionBypass(user.user_id);
+      if (active) {
+        setHasTemporaryProfileCompletion(hasBypass);
+      }
+    };
+
+    loadTemporaryProfileCompletion();
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, profileCompleted, user?.user_id]);
 
   const checkOnboardingStatus = async () => {
     try {
@@ -58,7 +84,11 @@ export const RootNavigator = () => {
   };
 
   // Show splash screen while loading
-  if (showSplash || hasSeenOnboarding === null) {
+  if (
+    showSplash ||
+    hasSeenOnboarding === null ||
+    (isAuthenticated && user?.is_verified && !profileCompleted && hasTemporaryProfileCompletion === null)
+  ) {
     return (
       <View style={{ flex: 1 }}>
         <SplashScreen onFinish={() => setShowSplash(false)} />
@@ -89,7 +119,7 @@ export const RootNavigator = () => {
           </>
         ) : user && !user.is_verified ? (
           <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
-        ) : !profileCompleted ? (
+        ) : !(profileCompleted || hasTemporaryProfileCompletion) ? (
           <Stack.Screen
             name="AccountSetup"
             component={Account_SetupNavigator}
