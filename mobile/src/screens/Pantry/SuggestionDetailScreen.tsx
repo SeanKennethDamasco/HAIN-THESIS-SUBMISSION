@@ -272,6 +272,8 @@ const SuggestionDetailScreen = () => {
                 food_image,
                 matched_ingredients,
                 missing_ingredients,
+                ingredients,
+                servings,
               },
             )
           }
