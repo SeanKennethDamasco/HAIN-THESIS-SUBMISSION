@@ -14,6 +14,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { AccountSetupStackParamList } from "../../navigation/types";
 import { useProfileSetupStore } from "../../store/profileSetupStore";
+import { GENDER_OPTIONS, sanitizeDateInput } from "../../utils/validation";
 
 type Nav = NativeStackNavigationProp<
   AccountSetupStackParamList,
@@ -23,20 +24,17 @@ type Nav = NativeStackNavigationProp<
 const TOTAL_STEPS = 6;
 const CURRENT_STEP = 3;
 
-const GENDERS = ["Male", "Female"];
-
 const TellAboutYourselfScreen = () => {
   const navigation = useNavigation<Nav>();
   const setAboutYou = useProfileSetupStore((s) => s.setAboutYou);
 
   const [birthdate, setBirthdate] = useState("");
-  const [address, setAddress] = useState("");
   const [gender, setGender] = useState("");
 
   const canProceed = birthdate.length > 0 && gender.length > 0;
 
   const handleNext = () => {
-    setAboutYou({ dateOfBirth: birthdate, address, gender });
+    setAboutYou({ dateOfBirth: birthdate, gender });
     navigation.navigate("YourInterests");
   };
 
@@ -114,30 +112,8 @@ const TellAboutYourselfScreen = () => {
                 placeholder="MM/DD/YYYY"
                 placeholderTextColor="#9ca3af"
                 value={birthdate}
-                onChangeText={setBirthdate}
+                onChangeText={(value) => setBirthdate(sanitizeDateInput(value))}
                 keyboardType="numbers-and-punctuation"
-              />
-            </View>
-          </View>
-
-          {/* Address Input */}
-          <View className="mb-5">
-            <Text className="text-sm font-semibold text-gray-800 mb-2">
-              Address
-            </Text>
-            <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
-              <Ionicons
-                name="location-outline"
-                size={20}
-                color="#9ca3af"
-                style={{ marginRight: 12 }}
-              />
-              <TextInput
-                className="flex-1 h-14 text-base text-gray-800"
-                placeholder="Enter your address"
-                placeholderTextColor="#9ca3af"
-                value={address}
-                onChangeText={setAddress}
               />
             </View>
           </View>
@@ -147,17 +123,20 @@ const TellAboutYourselfScreen = () => {
             <Text className="text-sm font-semibold text-gray-800 mb-2">
               Gender
             </Text>
-            <View className="flex-row gap-3">
-              {GENDERS.map((g) => {
+            <View className="flex-row flex-wrap gap-3">
+              {GENDER_OPTIONS.map((g, index) => {
                 const isSelected = gender === g;
+                const isLastOddItem =
+                  GENDER_OPTIONS.length % 2 === 1 && index === GENDER_OPTIONS.length - 1;
                 return (
                   <TouchableOpacity
                     key={g}
-                    className={`flex-1 py-4 rounded-xl border items-center ${
+                    className={`py-4 rounded-xl border items-center ${
                       isSelected
                         ? "border-primary-500 bg-primary-50"
                         : "border-gray-200 bg-gray-50"
                     }`}
+                    style={{ width: isLastOddItem ? "100%" : "48%" }}
                     onPress={() => setGender(g)}
                   >
                     <Text

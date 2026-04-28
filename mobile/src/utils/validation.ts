@@ -29,6 +29,10 @@ const PASSWORD_SPECIAL_REGEX = /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/;
 const EMOJI_REGEX = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/u;
 const CONTROL_CHARS_REGEX = /[\u0000-\u001F\u007F]/g;
 const STRICT_TEXT_REGEX = /^[A-Za-z0-9 .,'-]+$/;
+const DISPLAY_NAME_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'-]/g;
+const PROFILE_BIO_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'!?\-()]/g;
+const DATE_INPUT_ALLOWED_CHARS_REGEX = /[^\d/]/g;
+const GENDER_OPTIONS = ["Male", "Female", "Prefer not to say"] as const;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -53,7 +57,11 @@ export function sanitizeText(value: string): string {
 }
 
 export function sanitizeMultiSpaceText(value: string): string {
-  return sanitizeText(value).replace(/\s+/g, " ");
+  return sanitizeText(value);
+}
+
+export function sanitizeInputText(value: string): string {
+  return value.replace(CONTROL_CHARS_REGEX, "").trimStart();
 }
 
 export function containsEmoji(value: string): boolean {
@@ -123,3 +131,38 @@ export function isValidDisplayName(value: string): boolean {
   const sanitized = sanitizeMultiSpaceText(value);
   return sanitized.length > 0 && !containsEmoji(sanitized) && isSafeStrictText(sanitized);
 }
+
+export function sanitizeDisplayNameInput(value: string): string {
+  return sanitizeInputText(value).replace(DISPLAY_NAME_ALLOWED_CHARS_REGEX, "");
+}
+
+export function sanitizeProfileBioInput(value: string): string {
+  return sanitizeInputText(value).replace(PROFILE_BIO_ALLOWED_CHARS_REGEX, "");
+}
+
+export function sanitizeDateInput(value: string): string {
+  return sanitizeText(value).replace(DATE_INPUT_ALLOWED_CHARS_REGEX, "").slice(0, 10);
+}
+
+export function getDisplayNameValidationError(value: string): string | null {
+  const sanitized = sanitizeMultiSpaceText(value);
+
+  if (!sanitized) {
+    return "Display name is required.";
+  }
+  if (containsEmoji(sanitized)) {
+    return "Emojis are not accepted in the display name.";
+  }
+  if (!isSafeStrictText(sanitized)) {
+    return "Display name contains unsupported characters.";
+  }
+
+  return null;
+}
+
+export function isAllowedGender(value: string): boolean {
+  if (!value) return false;
+  return GENDER_OPTIONS.some((option) => option.toLowerCase() === value.toLowerCase());
+}
+
+export { GENDER_OPTIONS };

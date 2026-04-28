@@ -7,11 +7,12 @@ import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
   getPasswordValidationErrors,
+  isAllowedGender,
   isValidDisplayName,
   isValidEmail,
   isValidPassword,
+  isValidProfileBio,
   normalizeEmail,
-  sanitizeMultiSpaceText,
   sanitizeProfilePayload,
   sanitizeText,
 } from "../utils/validation.js";
@@ -25,6 +26,7 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
 const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
 const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 5);
+const VERIFICATION_CODE_EXPIRES_IN_MINUTES = 15;
 const rateLimitStore = new Map();
 const cooldownStore = new Map();
 
@@ -88,31 +90,45 @@ const cooldownStore = new Map();
   }
 })();
 
-/**
- * Helper: generate username from email (unique)
- */
-async function generateUsernameFromEmail(email) {
-  const base = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
-  let username = base || "user";
-  let suffix = 1;
+// Backfill additional auth columns independently so one missing column does not block the rest.
+(async () => {
+  const run = async (sql) => {
+    try {
+      await query(sql);
+    } catch (error) {
+      console.error("Auth migration error:", error.message);
+    }
+  };
 
-  while (true) {
-    const existing = await query(
-      "SELECT 1 FROM users WHERE username = $1 LIMIT 1",
-      [username],
-    );
-    if (existing.rowCount === 0) return username;
-    username = `${base}${suffix}`;
-    suffix++;
-  }
-}
-
-function splitFullName(fullName) {
-  const parts = fullName.trim().split(" ");
-  const first_name = parts[0];
-  const last_name = parts.length > 1 ? parts.slice(1).join(" ") : null;
-  return { first_name, last_name };
-}
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_completed BOOLEAN DEFAULT FALSE`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS interests JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS dietary_restrictions JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS food_preferences JSONB DEFAULT '[]'::jsonb`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_tier TEXT DEFAULT 'free'`);
+  await run(`ALTER TABLE users ALTER COLUMN username DROP NOT NULL`);
+  await run(`ALTER TABLE users ALTER COLUMN first_name DROP NOT NULL`);
+  await run(`ALTER TABLE users ALTER COLUMN last_name DROP NOT NULL`);
+  await run(`
+    CREATE TABLE IF NOT EXISTS pending_signups (
+      email TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      date_of_birth DATE,
+      code_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+})();
 
 function getClientIp(req) {
   const forwardedFor = req.headers["x-forwarded-for"];
@@ -291,20 +307,32 @@ function generateRefreshToken() {
   return crypto.randomBytes(48).toString("hex");
 }
 
+function signPendingSignupToken(email) {
+  return jwt.sign(
+    { email, token_type: "pending_signup" },
+    JWT_SECRET,
+    { expiresIn: `${VERIFICATION_CODE_EXPIRES_IN_MINUTES}m` },
+  );
+}
+
+function verifyPendingSignupToken(token) {
+  return jwt.verify(token, JWT_SECRET);
+}
+
 function hashRefreshToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-async function issueRefreshToken(userId) {
+async function issueRefreshToken(userId, db = { query }) {
   const refreshToken = generateRefreshToken();
 
-  await query(
+  await db.query(
     `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
      VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 day'))`,
     [userId, hashRefreshToken(refreshToken), REFRESH_TOKEN_EXPIRES_IN_DAYS],
   );
 
-  await query(
+  await db.query(
     `DELETE FROM refresh_tokens
      WHERE user_id = $1
        AND id NOT IN (
@@ -317,7 +345,7 @@ async function issueRefreshToken(userId) {
     [userId, MAX_ACTIVE_REFRESH_TOKENS_PER_USER],
   );
 
-  await query(
+  await db.query(
     `DELETE FROM refresh_tokens
      WHERE user_id = $1
        AND (revoked_at IS NOT NULL OR expires_at <= NOW())`,
@@ -327,50 +355,93 @@ async function issueRefreshToken(userId) {
   return refreshToken;
 }
 
-async function issueSessionTokens(user) {
+async function issueSessionTokens(user, db = { query }) {
   const accessToken = signAccessToken(user);
-  const refreshToken = await issueRefreshToken(user.user_id);
+  const refreshToken = await issueRefreshToken(user.user_id, db);
   return { accessToken, refreshToken };
 }
 
-async function issueVerificationCode(userId, email) {
+async function issueVerificationCode(userId, email, db = { query }) {
   const code = generateVerificationCode();
   const codeHash = hashVerificationCode(code);
+  const expiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
 
-  await query(
+  await db.query(
     `UPDATE email_verification_codes
      SET consumed_at = NOW()
      WHERE user_id = $1 AND consumed_at IS NULL`,
     [userId],
   );
 
-  await query(
+  await db.query(
     `INSERT INTO email_verification_codes (user_id, code_hash, expires_at)
-     VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
-    [userId, codeHash],
+     VALUES ($1, $2, $3)`,
+    [userId, codeHash, expiresAt],
   );
 
-  return sendVerificationEmail(email, code);
+  const deliveryResult = await sendVerificationEmail(email, code);
+  return {
+    ...deliveryResult,
+    expiresAt: expiresAt.toISOString(),
+  };
 }
 
-async function issuePasswordResetCode(userId, email) {
+async function issuePasswordResetCode(userId, email, db = { query }) {
   const code = generateVerificationCode();
   const codeHash = hashVerificationCode(code);
+  const expiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
 
-  await query(
+  await db.query(
     `UPDATE password_reset_codes
      SET consumed_at = NOW()
      WHERE user_id = $1 AND consumed_at IS NULL`,
     [userId],
   );
 
-  await query(
+  await db.query(
     `INSERT INTO password_reset_codes (user_id, code_hash, expires_at)
-     VALUES ($1, $2, NOW() + INTERVAL '15 minutes')`,
-    [userId, codeHash],
+     VALUES ($1, $2, $3)`,
+    [userId, codeHash, expiresAt],
   );
 
-  return sendPasswordResetEmail(email, code);
+  const deliveryResult = await sendPasswordResetEmail(email, code);
+  return {
+    ...deliveryResult,
+    expiresAt: expiresAt.toISOString(),
+  };
+}
+
+async function removeUnverifiedUserByEmail(email, db = { query }) {
+  const existing = await db.query(
+    `SELECT user_id, is_verified
+     FROM users
+     WHERE email = $1
+     LIMIT 1`,
+    [email],
+  );
+
+  if (existing.rowCount === 0) {
+    return { removed: false, verified: false };
+  }
+
+  const user = existing.rows[0];
+  if (user.is_verified) {
+    return { removed: false, verified: true };
+  }
+
+  await db.query(`DELETE FROM users WHERE user_id = $1`, [user.user_id]);
+  return { removed: true, verified: false };
+}
+
+function mapAuthUser(row) {
+  if (!row) {
+    return row;
+  }
+
+  return {
+    ...row,
+    username: row.username ?? row.email?.split("@")[0] ?? null,
+  };
 }
 
 function handleKnownAuthError(res, err) {
@@ -406,15 +477,15 @@ function handleKnownAuthError(res, err) {
  * POST /auth/signup
  */
 router.post("/signup", signupRateLimitByIp, async (req, res) => {
+  const client = await pool.connect();
   try {
-    const fullName = sanitizeMultiSpaceText(req.body.fullName);
     const email = normalizeEmail(req.body.email);
     const password = String(req.body.password ?? "");
     const rawDateOfBirth = sanitizeText(req.body.dateOfBirth);
     const dateOfBirth = rawDateOfBirth || null;
 
-    if (!fullName || !email || !password) {
-      return res.status(400).json({ error: "fullName, email, and password are required." });
+    if (!email || !password) {
+      return res.status(400).json({ error: "Email and password are required." });
     }
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: "Enter a valid email address." });
@@ -423,41 +494,223 @@ router.post("/signup", signupRateLimitByIp, async (req, res) => {
       return res.status(400).json({ error: getPasswordValidationErrors(password)[0] });
     }
 
-    const existingEmail = await query("SELECT user_id FROM users WHERE email = $1", [email]);
-    if (existingEmail.rowCount > 0) {
+    await client.query("BEGIN");
+
+    const existingAccount = await removeUnverifiedUserByEmail(email, client);
+    if (existingAccount.verified) {
+      await client.query("ROLLBACK");
       return res.status(409).json({ error: "Email is already registered." });
     }
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
-    const username = await generateUsernameFromEmail(email);
-    const { first_name, last_name } = splitFullName(fullName);
+    const verificationCode = generateVerificationCode();
+    const verificationCodeHash = hashVerificationCode(verificationCode);
+    const verificationExpiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
 
-    const result = await query(
-      `INSERT INTO users (email, password_hash, username, first_name, last_name, date_of_birth, subscription_tier)
-       VALUES ($1, $2, $3, $4, $5, $6, 'free')
-       RETURNING user_id, email, username, first_name, last_name, profile_completed, created_at, is_verified, email_verified_at;`,
-      [email, passwordHash, username, first_name, last_name, dateOfBirth]
+    await client.query(
+      `INSERT INTO pending_signups (email, password_hash, date_of_birth, code_hash, expires_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (email)
+       DO UPDATE SET
+         password_hash = EXCLUDED.password_hash,
+         date_of_birth = EXCLUDED.date_of_birth,
+         code_hash = EXCLUDED.code_hash,
+         expires_at = EXCLUDED.expires_at,
+         updated_at = NOW()`,
+      [email, passwordHash, dateOfBirth, verificationCodeHash, verificationExpiresAt],
     );
 
-    const user = result.rows[0];
-    const verificationResult = await issueVerificationCode(user.user_id, user.email);
+    const verificationResult = await sendVerificationEmail(email, verificationCode);
     if (!verificationResult?.delivered) {
+      await client.query("ROLLBACK");
       return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
     }
-    const { accessToken, refreshToken } = await issueSessionTokens(user);
+
+    await client.query("COMMIT");
 
     return res.status(201).json({
-      accessToken,
-      refreshToken,
-      user,
       message: "Verification code sent to your email.",
+      verificationExpiresAt: verificationExpiresAt.toISOString(),
+      pendingSignupToken: signPendingSignupToken(email),
+      email,
     });
   } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
     console.error("Signup error:", err);
     const handled = handleKnownAuthError(res, err);
     if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
+  }
+});
+
+router.post("/verify-signup-email", async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const code = sanitizeText(req.body.code);
+    const pendingSignupToken = sanitizeText(req.body.pendingSignupToken);
+
+    if (!pendingSignupToken) {
+      return res.status(400).json({ error: "Pending signup session is required." });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "Enter the 6-digit verification code." });
+    }
+
+    let payload;
+    try {
+      payload = verifyPendingSignupToken(pendingSignupToken);
+    } catch {
+      return res.status(401).json({ error: "Verification session expired. Sign up again to get a new code." });
+    }
+
+    const email = normalizeEmail(payload?.email);
+    if (!email) {
+      return res.status(401).json({ error: "Invalid verification session. Sign up again." });
+    }
+
+    await client.query("BEGIN");
+
+    const pendingResult = await client.query(
+      `SELECT email, password_hash, date_of_birth, code_hash, expires_at
+       FROM pending_signups
+       WHERE email = $1
+       FOR UPDATE`,
+      [email],
+    );
+
+    if (pendingResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "No pending signup found. Sign up again to request a new code." });
+    }
+
+    const pending = pendingResult.rows[0];
+    if (new Date(pending.expires_at).getTime() < Date.now()) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Verification code has expired. Request a new code." });
+    }
+
+    if (pending.code_hash !== hashVerificationCode(code)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Incorrect verification code." });
+    }
+
+    const existingAccount = await removeUnverifiedUserByEmail(email, client);
+    if (existingAccount.verified) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "Email is already registered." });
+    }
+
+    const result = await client.query(
+      `INSERT INTO users (email, password_hash, date_of_birth, subscription_tier, is_verified, email_verified_at)
+       VALUES ($1, $2, $3, 'free', TRUE, NOW())
+       RETURNING user_id, email, username, first_name, last_name, subscription_tier, profile_completed, created_at, is_verified, email_verified_at;`,
+      [email, pending.password_hash, pending.date_of_birth],
+    );
+
+    const user = mapAuthUser(result.rows[0]);
+    const { accessToken, refreshToken } = await issueSessionTokens(user, client);
+    await client.query(`DELETE FROM pending_signups WHERE email = $1`, [email]);
+    await client.query("COMMIT");
+
+    return res.json({
+      accessToken,
+      refreshToken,
+      user,
+      message: "Email verified successfully.",
+    });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
+    console.error("Verify signup email error:", err);
+    const handled = handleKnownAuthError(res, err);
+    if (handled) return handled;
+    return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
+  }
+});
+
+router.post("/resend-signup-verification", async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const pendingSignupToken = sanitizeText(req.body.pendingSignupToken);
+    if (!pendingSignupToken) {
+      return res.status(400).json({ error: "Pending signup session is required." });
+    }
+
+    let payload;
+    try {
+      payload = verifyPendingSignupToken(pendingSignupToken);
+    } catch {
+      return res.status(401).json({ error: "Verification session expired. Sign up again to get a new code." });
+    }
+
+    const email = normalizeEmail(payload?.email);
+    if (!email) {
+      return res.status(401).json({ error: "Invalid verification session. Sign up again." });
+    }
+
+    await client.query("BEGIN");
+
+    const pendingResult = await client.query(
+      `SELECT email
+       FROM pending_signups
+       WHERE email = $1
+       FOR UPDATE`,
+      [email],
+    );
+
+    if (pendingResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "No pending signup found. Sign up again to request a new code." });
+    }
+
+    const verificationCode = generateVerificationCode();
+    const verificationCodeHash = hashVerificationCode(verificationCode);
+    const verificationExpiresAt = new Date(Date.now() + VERIFICATION_CODE_EXPIRES_IN_MINUTES * 60 * 1000);
+
+    await client.query(
+      `UPDATE pending_signups
+       SET code_hash = $2,
+           expires_at = $3,
+           updated_at = NOW()
+       WHERE email = $1`,
+      [email, verificationCodeHash, verificationExpiresAt],
+    );
+
+    const verificationResult = await sendVerificationEmail(email, verificationCode);
+    if (!verificationResult?.delivered) {
+      await client.query("ROLLBACK");
+      return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
+    }
+
+    await client.query("COMMIT");
+    return res.json({
+      message: "Verification code sent to your email.",
+      verificationExpiresAt: verificationExpiresAt.toISOString(),
+      pendingSignupToken: signPendingSignupToken(email),
+      email,
+    });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
+    console.error("Resend signup verification error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -475,7 +728,7 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
       return res.status(400).json({ error: "Enter a valid email address." });
     }
     const result = await query(
-      `SELECT user_id, email, password_hash, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+      `SELECT user_id, email, password_hash, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -495,25 +748,32 @@ router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, async (req, res
       // Ignore — login should not fail because of this
     }
 
+    delete user.password_hash;
+
     if (!user.is_verified) {
       const verificationResult = await issueVerificationCode(user.user_id, user.email);
       if (!verificationResult?.delivered) {
         return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
       }
+
+      const normalizedUser = mapAuthUser(user);
+      const { accessToken, refreshToken } = await issueSessionTokens(normalizedUser);
+      return res.json({
+        accessToken,
+        refreshToken,
+        user: normalizedUser,
+        message: "Verification code sent to your email.",
+        verificationExpiresAt: verificationResult.expiresAt,
+      });
     }
 
-    delete user.password_hash;
-    const { accessToken, refreshToken } = await issueSessionTokens(user);
+    const normalizedUser = mapAuthUser(user);
+    const { accessToken, refreshToken } = await issueSessionTokens(normalizedUser);
 
     return res.json({
       accessToken,
       refreshToken,
-      user,
-      ...(!user.is_verified
-        ? {
-            message: "Verification code sent to your email.",
-          }
-        : {}),
+      user: normalizedUser,
     });
   } catch (err) {
     console.error("Login error:", err);
@@ -528,31 +788,37 @@ router.post("/complete-profile", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const {
-      preferredLanguage, gender, address, displayName,
+      preferredLanguage, gender, displayName,
       interests, dietaryRestrictions, foodPreferences, bio, profileImageUrl, dateOfBirth
     } = sanitizeProfilePayload(req.body);
 
     if (displayName && !isValidDisplayName(displayName)) {
       return res.status(400).json({ error: "Display name contains unsupported characters." });
     }
+    if (bio && !isValidProfileBio(bio)) {
+      return res.status(400).json({ error: "Bio contains unsupported characters." });
+    }
+    if (gender && !isAllowedGender(gender)) {
+      return res.status(400).json({ error: "Select a valid gender option." });
+    }
 
     await query(
       `UPDATE users
        SET preferred_language = COALESCE($2, preferred_language),
            gender = COALESCE($3, gender),
-           address = COALESCE($4, address),
-           display_name = COALESCE($5, display_name),
-           interests = COALESCE($6::jsonb, interests),
-           dietary_restrictions = COALESCE($7::jsonb, dietary_restrictions),
-           food_preferences = COALESCE($8::jsonb, food_preferences),
-           bio = COALESCE($9, bio),
-           profile_image_url = COALESCE($10, profile_image_url),
-           date_of_birth = COALESCE($11, date_of_birth),
+           address = address,
+           display_name = COALESCE($4, display_name),
+           interests = COALESCE($5::jsonb, interests),
+           dietary_restrictions = COALESCE($6::jsonb, dietary_restrictions),
+           food_preferences = COALESCE($7::jsonb, food_preferences),
+           bio = COALESCE($8, bio),
+           profile_image_url = COALESCE($9, profile_image_url),
+           date_of_birth = COALESCE($10, date_of_birth),
            profile_completed = true,
            updated_at = now()
        WHERE user_id = $1;`,
       [
-        userId, preferredLanguage, gender, address, displayName,
+        userId, preferredLanguage, gender, displayName,
         interests != null ? JSON.stringify(interests) : null,
         dietaryRestrictions != null ? JSON.stringify(dietaryRestrictions) : null,
         foodPreferences != null ? JSON.stringify(foodPreferences) : null,
@@ -611,11 +877,11 @@ router.get("/me", authMiddleware, async (req, res) => {
     const result = await query(
       `SELECT user_id, email, username, first_name, last_name, display_name, 
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
-    return res.json({ user: result.rows[0] });
+    return res.json({ user: mapAuthUser(result.rows[0]) });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
   }
@@ -692,6 +958,7 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
 });
 
 router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (req, res) => {
+  const client = await pool.connect();
   try {
     const code = sanitizeText(req.body.code);
 
@@ -699,27 +966,31 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
       return res.status(400).json({ error: "Enter the 6-digit verification code." });
     }
 
-    const userResult = await query(
+    await client.query("BEGIN");
+
+    const userResult = await client.query(
       `SELECT is_verified FROM users WHERE user_id = $1 LIMIT 1`,
       [req.user.user_id],
     );
 
     if (userResult.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({ error: "User not found." });
     }
 
     if (userResult.rows[0].is_verified) {
-      const me = await query(
+      const me = await client.query(
         `SELECT user_id, email, username, first_name, last_name, display_name,
                 preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-                bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+                bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
          FROM users WHERE user_id = $1`,
         [req.user.user_id],
       );
-      return res.json({ message: "Email already verified.", user: me.rows[0] });
+      await client.query("COMMIT");
+      return res.json({ message: "Email already verified.", user: mapAuthUser(me.rows[0]) });
     }
 
-    const verification = await query(
+    const verification = await client.query(
       `SELECT id, code_hash, expires_at
        FROM email_verification_codes
        WHERE user_id = $1 AND consumed_at IS NULL
@@ -729,26 +1000,29 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
     );
 
     if (verification.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "No verification code found. Request a new code." });
     }
 
     const record = verification.rows[0];
     if (new Date(record.expires_at).getTime() < Date.now()) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "Verification code has expired. Request a new code." });
     }
 
     if (record.code_hash !== hashVerificationCode(code)) {
+      await client.query("ROLLBACK");
       return res.status(400).json({ error: "Incorrect verification code." });
     }
 
-    await query(
+    await client.query(
       `UPDATE email_verification_codes
        SET consumed_at = NOW()
        WHERE id = $1`,
       [record.id],
     );
 
-    await query(
+    await client.query(
       `UPDATE users
        SET is_verified = TRUE,
            email_verified_at = NOW(),
@@ -757,17 +1031,26 @@ router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, async (
       [req.user.user_id],
     );
 
-    const me = await query(
+    const me = await client.query(
       `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
        FROM users WHERE user_id = $1`,
       [req.user.user_id],
     );
 
-    return res.json({ message: "Email verified successfully.", user: me.rows[0] });
+    await client.query("COMMIT");
+    return res.json({ message: "Email verified successfully.", user: mapAuthUser(me.rows[0]) });
   } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {
+      // Ignore rollback errors after an aborted transaction.
+    }
+    console.error("Verify email error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -796,7 +1079,10 @@ router.post(
     if (!verificationResult?.delivered) {
       return res.status(503).json({ error: "Email service is unavailable right now. Please try again later." });
     }
-    return res.json({ message: "Verification code sent to your email." });
+    return res.json({
+      message: "Verification code sent to your email.",
+      verificationExpiresAt: verificationResult.expiresAt,
+    });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
   }
