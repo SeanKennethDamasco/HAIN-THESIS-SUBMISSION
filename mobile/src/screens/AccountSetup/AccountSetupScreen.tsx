@@ -38,7 +38,7 @@ const INTERESTS = [
   "Baking & Desserts",
   "Quick & Easy Meals",
   "Advanced Cooking",
-  "Meal Prep",
+  "Meal Preparation",
 ];
 
 const PREFERENCES = [

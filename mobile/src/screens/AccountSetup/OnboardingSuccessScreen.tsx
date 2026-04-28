@@ -192,7 +192,7 @@ export default function OnboardingSuccessScreen() {
               opacity: cardOpacity,
               transform: [{ translateY: cardTranslateY }],
             }}
-            className="rounded-[32px] border border-[#E7D9B6] bg-[#FFF9EC] px-6 py-8 shadow-sm"
+            className="px-4 py-8"
           >
             <View className="items-center">
               <Animated.View
@@ -242,22 +242,6 @@ export default function OnboardingSuccessScreen() {
                   Your profile is ready. Recipes, meal plans, and recommendations
                   can now adjust to your preferences.
                 </Text>
-
-                <View className="mt-8 w-full rounded-3xl bg-[#F8F1DD] px-4 py-4">
-                  <View className="flex-row items-center">
-                    <View className="h-10 w-10 items-center justify-center rounded-full bg-[#E7F1EC]">
-                      <Ionicons name="sparkles-outline" size={20} color="#194132" />
-                    </View>
-                    <View className="ml-3 flex-1">
-                      <Text className="text-sm font-semibold text-[#194132]">
-                        Personalized experience unlocked
-                      </Text>
-                      <Text className="mt-1 text-sm leading-5 text-[#65706A]">
-                        Your feed and suggestions will now start using your setup.
-                      </Text>
-                    </View>
-                  </View>
-                </View>
               </Animated.View>
             </View>
 
@@ -266,7 +250,7 @@ export default function OnboardingSuccessScreen() {
               onPress={clearOnboardingSuccess}
               activeOpacity={0.9}
             >
-              <Text className="text-lg font-semibold text-white">Start Cooking</Text>
+              <Text className="text-lg font-semibold text-white">Welcome to Hain</Text>
             </TouchableOpacity>
           </Animated.View>
         </View>
