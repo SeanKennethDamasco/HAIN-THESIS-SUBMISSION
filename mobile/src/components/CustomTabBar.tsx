@@ -37,12 +37,12 @@ const getIcon = (
       label: "Feed",
     },
     RecipesTab: {
-      activeIcon: "restaurant",
+      activeIcon: "restaurant-menu",
       inactiveIcon: "restaurant-menu",
       label: "Pantry",
     },
     MealPlanTab: {
-      activeIcon: "assignment",
+      activeIcon: "event-note",
       inactiveIcon: "event-note",
       label: "Plan",
     },
