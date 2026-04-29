@@ -10,6 +10,8 @@ import {
   AppState,
   AppStateStatus,
   ScrollView,
+  Platform,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -32,30 +34,54 @@ function formatTimeAgo(dateString: string): string {
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
 
-type TabKey = "all" | "social" | "system" | "account";
+type TabKey = "all" | "social" | "system" | "meal" | "account";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "all",     label: "All" },
   { key: "social",  label: "Social" },
   { key: "system",  label: "System" },
+  { key: "meal",    label: "Meal" },
   { key: "account", label: "Account" },
 ];
 
+function normalizeType(type: string): string {
+  const map: Record<string, string> = {
+    post_like: "LIKE_POST",
+    post_comment: "COMMENT_POST",
+    comment_like: "COMMENT_LIKE",
+    follow_request: "FOLLOW_REQUEST",
+    follow_accept: "FOLLOW_SUCCESS",
+    report_reviewing: "REPORT_SENT",
+    post_hidden: "REPORT_ACTION",
+    system_announcement: "SYSTEM_INFO",
+    meal_plan_today: "MEAL_REMINDER",
+    meal_prep_reminder: "MEAL_REMINDER",
+    meal_schedule: "MEAL_REMINDER",
+    account_deletion_update: "DELETION_UPDATE",
+    subscription_due: "SUBSCRIPTION_DUE",
+    help_center_update: "HELP_REPLY",
+  };
+
+  return map[type] || type;
+}
+
 function getCategory(type: string): TabKey {
-  switch (type) {
-    case "post_like":
-    case "post_comment":
-    case "comment_like":
-    case "follow_request":
-    case "follow_accept":
+  switch (normalizeType(type)) {
+    case "LIKE_POST":
+    case "COMMENT_POST":
+    case "COMMENT_LIKE":
+    case "FOLLOW_REQUEST":
+    case "FOLLOW_SUCCESS":
       return "social";
-    case "report_reviewing":
-    case "post_hidden":
-    case "system_announcement":
+    case "REPORT_SENT":
+    case "REPORT_ACTION":
+    case "SYSTEM_INFO":
       return "system";
-    case "account_deletion_update":
-    case "subscription_due":
-    case "help_center_update":
+    case "MEAL_REMINDER":
+      return "meal";
+    case "DELETION_UPDATE":
+    case "SUBSCRIPTION_DUE":
+    case "HELP_REPLY":
       return "account";
     default:
       return "all";
@@ -71,24 +97,24 @@ type BadgeCfg = {
 };
 
 const SOCIAL_TYPES = [
-  "post_like",
-  "post_comment",
-  "comment_like",
-  "follow_request",
-  "follow_accept",
+  "LIKE_POST",
+  "COMMENT_POST",
+  "COMMENT_LIKE",
+  "FOLLOW_REQUEST",
+  "FOLLOW_SUCCESS",
 ];
 
 function getSubBadge(type: string): BadgeCfg | null {
-  switch (type) {
-    case "post_like":
+  switch (normalizeType(type)) {
+    case "LIKE_POST":
       return { name: "heart", color: "#e11d48", bg: "#ffe4e6" };
-    case "post_comment":
+    case "COMMENT_POST":
       return { name: "chatbubble", color: "#d97706", bg: "#fef3c7" };
-    case "comment_like":
+    case "COMMENT_LIKE":
       return { name: "heart-half", color: "#db2777", bg: "#fce7f3" };
-    case "follow_request":
+    case "FOLLOW_REQUEST":
       return { name: "person-add", color: "#2563eb", bg: "#dbeafe" };
-    case "follow_accept":
+    case "FOLLOW_SUCCESS":
       return { name: "checkmark-circle", color: "#16a34a", bg: "#dcfce7" };
     default:
       return null;
@@ -102,23 +128,22 @@ type IconCfg = {
 };
 
 function getSystemIcon(type: string): IconCfg {
-  switch (type) {
-    case "meal_plan_today":
-    case "meal_prep_reminder":
+  switch (normalizeType(type)) {
+    case "MEAL_REMINDER":
       return { name: "restaurant-outline", color: "#194132", bg: "#d1fae5" };
     case "chatbot_session":
       return { name: "hardware-chip-outline", color: "#7c3aed", bg: "#ede9fe" };
-    case "report_reviewing":
+    case "REPORT_SENT":
       return { name: "shield-checkmark-outline", color: "#2563eb", bg: "#dbeafe" };
-    case "post_hidden":
+    case "REPORT_ACTION":
       return { name: "eye-off-outline", color: "#dc2626", bg: "#fee2e2" };
-    case "system_announcement":
+    case "SYSTEM_INFO":
       return { name: "megaphone-outline", color: "#d97706", bg: "#fef3c7" };
-    case "account_deletion_update":
+    case "DELETION_UPDATE":
       return { name: "person-remove-outline", color: "#dc2626", bg: "#fee2e2" };
-    case "subscription_due":
+    case "SUBSCRIPTION_DUE":
       return { name: "card-outline", color: "#7c3aed", bg: "#ede9fe" };
-    case "help_center_update":
+    case "HELP_REPLY":
       return { name: "help-circle-outline", color: "#0891b2", bg: "#e0f2fe" };
     default:
       return { name: "notifications-outline", color: "#6b7280", bg: "#f3f4f6" };
@@ -134,7 +159,7 @@ const NotifAvatar = ({
   type: string;
   senderAvatar?: string | null;
 }) => {
-  const isPersonal = SOCIAL_TYPES.includes(type);
+  const isPersonal = SOCIAL_TYPES.includes(normalizeType(type));
 
   if (isPersonal) {
     const badge = getSubBadge(type);
@@ -191,6 +216,7 @@ const NotifAvatar = ({
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 const POLL_INTERVAL_MS = 30_000;
+const MESSAGE_PREVIEW_LINES = 3;
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();
@@ -198,6 +224,7 @@ const NotificationsScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("all");
+  const [hoveredNotificationId, setHoveredNotificationId] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
@@ -218,8 +245,7 @@ const NotificationsScreen = () => {
 
   useEffect(() => {
     loadNotifications();
-    feedApi.markAllNotificationsRead().catch(() => {});
-  }, []);
+  }, [loadNotifications]);
 
   useFocusEffect(
     useCallback(() => {
@@ -262,6 +288,27 @@ const NotificationsScreen = () => {
     feedApi.markNotificationRead(id).catch(() => {});
   }, []);
 
+  const deleteNotification = useCallback((notif: AppNotification) => {
+    Alert.alert(
+      "Delete Notification",
+      "Remove this notification?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+            feedApi.deleteNotification(notif.id).catch((error) => {
+              console.error("Delete notification error:", error);
+              loadNotifications(true);
+            });
+          },
+        },
+      ]
+    );
+  }, [loadNotifications]);
+
   const handleAcceptFollow = useCallback(async (notif: AppNotification) => {
     const senderId = notif.data?.sender_id;
     if (!senderId) return;
@@ -287,8 +334,62 @@ const NotificationsScreen = () => {
   const handleNotifPress = useCallback(
     (notif: AppNotification) => {
       markRead(notif.id);
+      const type = normalizeType(notif.type);
+      const data = notif.data || {};
+      const postType = data.post_type || "standard";
+
+      if (type === "COMMENT_POST" && data.post_id) {
+        if (postType === "recipe") {
+          (navigation as any).navigate("RecipeDetail", {
+            postId: data.post_id,
+            openComments: true,
+            commentId: data.comment_id,
+          });
+        } else {
+          (navigation as any).navigate("PostFeed", {
+            postId: data.post_id,
+            commentId: data.comment_id,
+            openComments: true,
+            singlePostOnly: true,
+          });
+        }
+        return;
+      }
+
+      if ((type === "LIKE_POST" || type === "REPORT_ACTION") && data.post_id) {
+        if (postType === "recipe") {
+          (navigation as any).navigate("RecipeDetail", { postId: data.post_id });
+        } else {
+          (navigation as any).navigate("PostFeed", { postId: data.post_id, singlePostOnly: true });
+        }
+        return;
+      }
+
+      if ((type === "FOLLOW_REQUEST" || type === "FOLLOW_SUCCESS") && (data.sender_id || notif.senderId)) {
+        (navigation as any).navigate("UserProfile", { userId: data.sender_id || notif.senderId });
+        return;
+      }
+
+      if (type === "MEAL_REMINDER") {
+        (navigation as any).getParent()?.navigate("MealPlanTab");
+        return;
+      }
+
+      if (type === "HELP_REPLY") {
+        (navigation as any).getParent()?.navigate("ProfileTab", { screen: "HelpSupport" });
+        return;
+      }
+
+      if (type === "SUBSCRIPTION_DUE") {
+        (navigation as any).getParent()?.navigate("ProfileTab", { screen: "Subscriptions" });
+        return;
+      }
+
+      if (type === "DELETION_UPDATE") {
+        (navigation as any).getParent()?.navigate("ProfileTab", { screen: "DeleteAccount" });
+      }
     },
-    [markRead],
+    [markRead, navigation],
   );
 
   // ── Derived ───────────────────────────────────────────────────────────────
@@ -304,9 +405,10 @@ const NotificationsScreen = () => {
   // ── Render helpers ────────────────────────────────────────────────────────
 
   const renderActionButtons = (notif: AppNotification) => {
-    const { type, isRead } = notif;
+    const { isRead } = notif;
+    const type = normalizeType(notif.type);
 
-    if (type === "follow_request" && !isRead) {
+    if (type === "FOLLOW_REQUEST" && !isRead) {
       return (
         <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
           <TouchableOpacity
@@ -333,7 +435,7 @@ const NotificationsScreen = () => {
       );
     }
 
-    if (type === "meal_plan_today" || type === "meal_schedule") {
+    if (type === "MEAL_REMINDER") {
       return (
         <TouchableOpacity
           style={{
@@ -342,7 +444,7 @@ const NotificationsScreen = () => {
             borderRadius: 10, backgroundColor: "#d1fae5",
           }}
           activeOpacity={0.8}
-          onPress={() => markRead(notif.id)}
+          onPress={() => handleNotifPress(notif)}
         >
           <Text style={{ fontSize: 14, fontWeight: "600", color: "#1B4332" }}>View Meal</Text>
         </TouchableOpacity>
@@ -365,7 +467,7 @@ const NotificationsScreen = () => {
       );
     }
 
-    if (type === "help_center_update") {
+    if (type === "HELP_REPLY") {
       return (
         <TouchableOpacity
           style={{
@@ -374,14 +476,14 @@ const NotificationsScreen = () => {
             borderRadius: 10, backgroundColor: "#e0f2fe",
           }}
           activeOpacity={0.8}
-          onPress={() => markRead(notif.id)}
+          onPress={() => handleNotifPress(notif)}
         >
           <Text style={{ fontSize: 14, fontWeight: "600", color: "#0891b2" }}>View Reply</Text>
         </TouchableOpacity>
       );
     }
 
-    if (type === "subscription_due") {
+    if (type === "SUBSCRIPTION_DUE") {
       return (
         <TouchableOpacity
           style={{
@@ -390,7 +492,7 @@ const NotificationsScreen = () => {
             borderRadius: 10, backgroundColor: "#ede9fe",
           }}
           activeOpacity={0.8}
-          onPress={() => markRead(notif.id)}
+          onPress={() => handleNotifPress(notif)}
         >
           <Text style={{ fontSize: 14, fontWeight: "600", color: "#7c3aed" }}>Manage</Text>
         </TouchableOpacity>
@@ -401,13 +503,16 @@ const NotificationsScreen = () => {
   };
 
   const renderItem = ({ item }: { item: AppNotification }) => {
-    const isFollowRequest = item.type === "follow_request";
+    const isFollowRequest = normalizeType(item.type) === "FOLLOW_REQUEST";
     const isTappable = !isFollowRequest;
+    const showActions = Platform.OS !== "web" || hoveredNotificationId === item.id;
 
     return (
       <TouchableOpacity
         onPress={() => isTappable && handleNotifPress(item)}
         activeOpacity={isTappable ? 0.7 : 1}
+        onHoverIn={Platform.OS === "web" ? () => setHoveredNotificationId(item.id) : undefined}
+        onHoverOut={Platform.OS === "web" ? () => setHoveredNotificationId((prev) => (prev === item.id ? null : prev)) : undefined}
         style={{
           paddingHorizontal: 20, paddingVertical: 14,
           borderBottomWidth: 1, borderBottomColor: "#f9fafb",
@@ -421,7 +526,11 @@ const NotificationsScreen = () => {
             <Text style={{ fontSize: 15, fontWeight: "600", color: "#1f2937", lineHeight: 21 }}>
               {item.title}
             </Text>
-            <Text style={{ fontSize: 15, color: "#6b7280", marginTop: 2, lineHeight: 22 }}>
+            <Text
+              style={{ fontSize: 15, color: "#6b7280", marginTop: 2, lineHeight: 22 }}
+              numberOfLines={MESSAGE_PREVIEW_LINES}
+              ellipsizeMode="tail"
+            >
               {item.message}
             </Text>
             <Text style={{ fontSize: 12, color: "#d1d5db", marginTop: 4 }}>
@@ -430,6 +539,24 @@ const NotificationsScreen = () => {
 
             {renderActionButtons(item)}
           </View>
+
+          {showActions && (
+            <TouchableOpacity
+              onPress={(event) => {
+                event.stopPropagation();
+                Alert.alert("Notification", "", [
+                  { text: item.isRead ? "Already read" : "Mark as read", onPress: () => !item.isRead && markRead(item.id) },
+                  { text: "Delete", style: "destructive", onPress: () => deleteNotification(item) },
+                  { text: "Cancel", style: "cancel" },
+                ]);
+              }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={{ marginLeft: 8, marginTop: 2, opacity: Platform.OS === "web" ? 1 : 1 }}
+            >
+              <Ionicons name="ellipsis-horizontal" size={18} color="#9ca3af" />
+            </TouchableOpacity>
+          )}
 
           {!item.isRead && (
             <View

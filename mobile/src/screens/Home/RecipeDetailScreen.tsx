@@ -1,9 +1,8 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
   ScrollView,
-  FlatList,
   TouchableOpacity,
   Image,
   ActivityIndicator,
@@ -24,7 +23,7 @@ import { FeedPost, ReportReason, feedApi } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
-import CommentModal from "../../components/CommentModal";
+import InlineCommentsBlock from "../../components/InlineCommentsBlock";
 import UserBadge from "../../components/UserBadge";
 
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
@@ -46,7 +45,7 @@ const RecipeDetailScreen = () => {
   const route = useRoute<RecipeDetailRouteProp>();
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
-  const { postId } = route.params;
+  const { postId, openComments: shouldOpenComments, commentId: highlightCommentId } = route.params;
 
   const { user: currentUser } = useAuthStore();
 
@@ -82,11 +81,11 @@ const RecipeDetailScreen = () => {
   const [editIngredients, setEditIngredients]     = useState<{ name: string; amount: string }[]>([]);
   const [editInstructions, setEditInstructions]   = useState<string[]>([]);
   const [editMedia, setEditMedia]                 = useState<{ uri: string; type: "image" | "video" } | "keep" | null>(null);
-  const [uploadingMedia, setUploadingMedia]       = useState(false);
+  const [, setUploadingMedia]                    = useState(false);
   const [savingEdit, setSavingEdit]               = useState(false);
 
-  // Comments
-  const [showComments, setShowComments]         = useState(false);
+  const scrollRef = useRef<ScrollView | null>(null);
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
 
   const loadPost = useCallback(async () => {
     try {
@@ -114,6 +113,18 @@ const RecipeDetailScreen = () => {
   }, [postId, navigation]);
 
   useEffect(() => { loadPost(); }, [loadPost]);
+  useEffect(() => {
+    setActiveHighlightCommentId(null);
+  }, [postId, shouldOpenComments]);
+
+  useEffect(() => {
+    if (!shouldOpenComments || !post) return;
+    setActiveHighlightCommentId(highlightCommentId ?? null);
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [post, shouldOpenComments, highlightCommentId]);
 
   const formatTimeAgo = (dateString: string) => {
     const diff = Math.floor((Date.now() - new Date(dateString).getTime()) / 60000);
@@ -190,7 +201,11 @@ const RecipeDetailScreen = () => {
       ),
     }));
     try {
-      wasBookmarked ? await feedApi.removeBookmark(post.id) : await feedApi.bookmarkPost(post.id);
+      if (wasBookmarked) {
+        await feedApi.removeBookmark(post.id);
+      } else {
+        await feedApi.bookmarkPost(post.id);
+      }
     } catch {
       setPost(prev => prev ? { ...prev, isBookmarked: wasBookmarked } : prev);
       useFeedStore.setState(state => ({
@@ -329,7 +344,7 @@ const RecipeDetailScreen = () => {
 
   // ── Open Comments ───────────────────────────────────────────────────────
   const openComments = () => {
-    setShowComments(true);
+    scrollRef.current?.scrollToEnd({ animated: true });
   };
 
   // ── Open Edit Modal ─────────────────────────────────────────────────────
@@ -450,8 +465,9 @@ const RecipeDetailScreen = () => {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: 32 }}
       >
         {/* ── AUTHOR ROW ── */}
         <View className="flex-row items-center px-6 pt-3 pb-1">
@@ -698,6 +714,21 @@ const RecipeDetailScreen = () => {
             <Ionicons name="share-outline" size={24} color="#9ca3af" />
           </TouchableOpacity>
         </View>
+
+        <InlineCommentsBlock
+          post={post}
+          currentUser={currentUser}
+          highlightCommentId={activeHighlightCommentId}
+          onCommentsCountChange={(postId, count) => {
+            setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
+            useFeedStore.setState((state) => ({
+              posts: state.posts.map((p) =>
+                p.id === postId ? { ...p, commentsCount: count } : p
+              ),
+            }));
+          }}
+          onSubmitDone={() => scrollRef.current?.scrollToEnd({ animated: true })}
+        />
       </ScrollView>
 
       {/* ── SHARE BOTTOM SHEET ── */}
@@ -1042,20 +1073,6 @@ const RecipeDetailScreen = () => {
       {/* ══════════════════════════════════════════════════════
           COMMENTS MODAL
           ══════════════════════════════════════════════════════ */}
-      <CommentModal
-        visible={showComments}
-        onClose={() => setShowComments(false)}
-        post={post}
-        currentUser={currentUser}
-        onCommentsCountChange={(postId, count) => {
-          setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
-          useFeedStore.setState((state) => ({
-            posts: state.posts.map((p) =>
-              p.id === postId ? { ...p, commentsCount: count } : p
-            ),
-          }));
-        }}
-      />
 
       {/* ══════════════════════════════════════════════════════
           EDIT POST MODAL

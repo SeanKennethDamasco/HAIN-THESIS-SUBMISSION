@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { adminMiddleware } from "../middleware/adminAuth.js";
+import { NotificationType, createNotification } from "../services/notificationService.js";
 
 const router = Router();
 
@@ -98,15 +99,13 @@ router.patch("/:id/reply", adminMiddleware, async (req, res) => {
     const ticket = ticketResult.rows[0];
 
     // Notify the user their ticket got a reply
-    query(
-      `INSERT INTO notifications (user_id, type, category, title, message, data)
-       VALUES ($1, 'help_center_update', 'account', 'Help Ticket Answered', $2, $3::jsonb)`,
-      [
-        ticket.user_id,
-        `Your support request "${ticket.subject}" has received a response from our team.`,
-        JSON.stringify({ ticket_id: ticket.ticket_id }),
-      ]
-    ).catch((err) => console.error("Help ticket notification error:", err));
+    createNotification({
+      userId: ticket.user_id,
+      type: NotificationType.HELP_REPLY,
+      title: "Update from Help Center",
+      message: `Update from Help Center: ${reply.trim()}`,
+      data: { ticket_id: ticket.ticket_id },
+    }).catch((err) => console.error("Help ticket notification error:", err));
 
     return res.json({ message: "Reply sent.", ticket_id: ticket.ticket_id });
   } catch (err) {

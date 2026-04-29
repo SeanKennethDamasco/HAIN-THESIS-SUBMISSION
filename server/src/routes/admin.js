@@ -4,6 +4,11 @@ import { query } from "../../db.js";
 import { adminMiddleware } from "../middleware/adminAuth.js";
 import { approvePost, rejectPost, needsRevisionPost } from "../services/postService.js";
 import { authMiddleware } from "../middleware/auth.js";
+import {
+  NotificationType,
+  broadcastSystemInfo,
+  createNotification,
+} from "../services/notificationService.js";
 
 dotenv.config();
 
@@ -295,7 +300,7 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
     const reportResult = await query(
       `UPDATE reports SET status = $1, admin_notes = COALESCE($2, admin_notes), updated_at = NOW()
        WHERE report_id = $3
-       RETURNING report_id, reporter_id, reported_post_id, status`,
+       RETURNING report_id, report_type, target_id, target_owner_user_id, reporter_user_id, status`,
       [status, admin_notes || null, req.params.id]
     );
 
@@ -306,38 +311,34 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
     const report = reportResult.rows[0];
 
     // Notify the reporter that their report is being reviewed
-    if (status === "under_review" && report.reporter_id) {
-      query(
-        `INSERT INTO notifications (user_id, type, category, title, message, data)
-         VALUES ($1, 'report_reviewing', 'system', 'Report Under Review', $2, $3::jsonb)`,
-        [
-          report.reporter_id,
-          "Your report is currently being reviewed by our team.",
-          JSON.stringify({ report_id: report.report_id }),
-        ]
-      ).catch((err) => console.error("report_reviewing notification error:", err));
+    if (status === "under_review" && report.reporter_user_id) {
+      createNotification({
+        userId: report.reporter_user_id,
+        type: NotificationType.REPORT_SENT,
+        title: "Reviewing your report",
+        message: "Your report is currently being reviewed by our team.",
+        data: { report_id: report.report_id, target_id: report.target_id },
+      }).catch((err) => console.error("report reviewing notification error:", err));
     }
 
     // If resolved: notify reporter + optionally hide the post and notify its owner
-    if (status === "resolved" && report.reported_post_id) {
+    if (status === "resolved" && report.report_type === "post" && report.target_id) {
       // Hide the post
       const postResult = await query(
         `UPDATE posts SET is_active = FALSE WHERE id = $1 RETURNING user_id, title`,
-        [report.reported_post_id]
+        [report.target_id]
       );
 
       if (postResult.rowCount > 0) {
         const post = postResult.rows[0];
         // Notify post owner
-        query(
-          `INSERT INTO notifications (user_id, type, category, title, message, data)
-           VALUES ($1, 'post_hidden', 'system', 'Post Removed', $2, $3::jsonb)`,
-          [
-            post.user_id,
-            `Your post "${post.title || "Untitled"}" has been removed for violating community guidelines.`,
-            JSON.stringify({ post_id: report.reported_post_id }),
-          ]
-        ).catch((err) => console.error("post_hidden notification error:", err));
+        createNotification({
+          userId: post.user_id,
+          type: NotificationType.REPORT_ACTION,
+          title: "Post Hidden",
+          message: `Your post "${post.title || "Untitled"}" has been hidden due to community guidelines.`,
+          data: { report_id: report.report_id, post_id: report.target_id },
+        }).catch((err) => console.error("post hidden notification error:", err));
       }
 
       // Notify reporter of resolution
@@ -352,6 +353,25 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
           ]
         ).catch((err) => console.error("report resolved notification error:", err));
       }
+      if (report.reporter_user_id) {
+        createNotification({
+          userId: report.reporter_user_id,
+          type: NotificationType.REPORT_SENT,
+          title: "Report Resolved",
+          message: "Thank you. The post you reported has been reviewed and removed.",
+          data: { report_id: report.report_id, post_id: report.target_id },
+        }).catch((err) => console.error("report resolved notification error:", err));
+      }
+    }
+
+    if (status === "resolved" && report.report_type !== "post" && report.target_owner_user_id) {
+      createNotification({
+        userId: report.target_owner_user_id,
+        type: NotificationType.REPORT_ACTION,
+        title: "Content Action",
+        message: "Your content has been hidden due to community guidelines.",
+        data: { report_id: report.report_id, target_id: report.target_id, report_type: report.report_type },
+      }).catch((err) => console.error("report action notification error:", err));
     }
 
     return res.json({ message: "Report status updated.", report_id: report.report_id, status });
@@ -396,14 +416,10 @@ router.post("/announcements", adminAuth, async (req, res) => {
       return res.status(400).json({ error: "Title and message are required." });
     }
 
-    // Insert a notification for every non-deleted user
-    await query(
-      `INSERT INTO notifications (user_id, type, category, title, message, data)
-       SELECT user_id, 'system_announcement', 'system', $1, $2, '{}'::jsonb
-       FROM users
-       WHERE deleted_at IS NULL`,
-      [title.trim(), message.trim()]
-    );
+    await broadcastSystemInfo({
+      title: `Update from HAIN Devs: ${title.trim()}`,
+      message: message.trim(),
+    });
 
     const countResult = await query(
       `SELECT COUNT(*) FROM users WHERE deleted_at IS NULL`

@@ -31,9 +31,9 @@ export type FeedStackParamList = {
   Notifications: undefined;
   CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };
-  PostFeed: { postId: string; query?: string };
+  PostFeed: { postId: string; query?: string; openComments?: boolean; commentId?: string; singlePostOnly?: boolean };
   OfficialRecipeDetail: { recipeId: string; title?: string };
-  RecipeDetail: { postId: string };
+  RecipeDetail: { postId: string; openComments?: boolean; commentId?: string };
 };
 
 // Main Tab Params

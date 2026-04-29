@@ -14,6 +14,7 @@ import {
   Alert,
   StyleSheet,
   Keyboard,
+  Animated,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
@@ -50,6 +51,7 @@ interface CommentModalProps {
   post: FeedPost | null;
   currentUser: any;
   onCommentsCountChange?: (postId: string, count: number) => void;
+  highlightCommentId?: string | null;
 }
 
 export default function CommentModal({
@@ -58,6 +60,7 @@ export default function CommentModal({
   post,
   currentUser,
   onCommentsCountChange,
+  highlightCommentId,
 }: CommentModalProps) {
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
@@ -80,8 +83,12 @@ export default function CommentModal({
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
 
   const inputRef = useRef<TextInput>(null);
+  const listRef = useRef<FlatList<PostComment> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightAnim = useRef(new Animated.Value(0)).current;
 
   const flatListExtraData = useMemo(
     () => ({ comments, replies, editingComment, expandedReplies }),
@@ -105,8 +112,59 @@ export default function CommentModal({
       setExpandedReplies(new Set());
       setReplies({});
       setNewComment("");
+      setHighlightedCommentId(null);
     }
   }, [visible, post]);
+
+  useEffect(() => {
+    if (!visible || !highlightCommentId) return;
+    setHighlightedCommentId(highlightCommentId);
+  }, [visible, highlightCommentId]);
+
+  useEffect(() => {
+    if (!highlightedCommentId) return;
+
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+
+    highlightAnim.setValue(0);
+    Animated.sequence([
+      Animated.timing(highlightAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.timing(highlightAnim, {
+        toValue: 0,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedCommentId(null);
+    }, 1300);
+
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+    };
+  }, [highlightedCommentId, highlightAnim]);
+
+  useEffect(() => {
+    if (!visible || loadingComments || !highlightedCommentId || comments.length === 0) return;
+    const index = comments.findIndex((comment) => comment.id === highlightedCommentId);
+    if (index < 0) return;
+
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.25 });
+    }, 100);
+
+    return () => clearTimeout(timer);
+  }, [visible, loadingComments, highlightedCommentId, comments]);
 
   const loadReplies = useCallback(async (commentId: string) => {
     if (!post) return;
@@ -277,9 +335,11 @@ export default function CommentModal({
       setComments(updateFn);
     }
     try {
-      wasLiked
-        ? await feedApi.unlikeComment(post.id, comment.id)
-        : await feedApi.likeComment(post.id, comment.id);
+      if (wasLiked) {
+        await feedApi.unlikeComment(post.id, comment.id);
+      } else {
+        await feedApi.likeComment(post.id, comment.id);
+      }
     } catch {
       // Revert
       const revertFn = (list: PostComment[]) =>
@@ -338,14 +398,24 @@ export default function CommentModal({
   // Render a single comment or reply row
   const renderCommentRow = (item: PostComment, isReply: boolean) => {
     const isEditing = editingComment?.id === item.id;
-    const isOwn = isOwnComment(item);
     const hasExpandedReplies = !isReply && expandedReplies.has(item.id) && (replies[item.id]?.length ?? 0) > 0;
+    const isHighlighted = highlightedCommentId === item.id;
+    const highlightScale = highlightAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 1.02],
+    });
+    const highlightOpacity = highlightAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.94, 1],
+    });
 
     const rowContent = (
-      <View
+      <Animated.View
         style={[
           styles.commentRow,
           isReply && styles.replyRow,
+          isHighlighted && styles.highlightRow,
+          isHighlighted && { transform: [{ scale: highlightScale }], opacity: highlightOpacity },
         ]}
       >
         {/* Avatar + thread line column */}
@@ -489,7 +559,7 @@ export default function CommentModal({
             </View>
           )}
         </View>
-      </View>
+      </Animated.View>
     );
 
     if (!isReply) {
@@ -554,6 +624,7 @@ export default function CommentModal({
                 </View>
               ) : (
                 <FlatList
+                  ref={listRef}
                   data={comments}
                   extraData={flatListExtraData}
                   renderItem={renderComment}
@@ -562,6 +633,12 @@ export default function CommentModal({
                   contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
+                  onScrollToIndexFailed={({ index, averageItemLength }) => {
+                    const delay = Math.max(50, Math.min(300, Math.floor(averageItemLength || 80)));
+                    setTimeout(() => {
+                      listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.25 });
+                    }, delay);
+                  }}
                   ListEmptyComponent={
                     <View style={styles.emptyState}>
                       <Ionicons name="chatbubble-outline" size={52} color="#e5e7eb" />
@@ -920,6 +997,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  highlightRow: {
+    backgroundColor: "#fef3c7",
+    borderRadius: 14,
   },
   replyRow: {
     paddingLeft: 0,

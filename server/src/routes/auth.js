@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { NotificationType, createNotification } from "../services/notificationService.js";
 import {
   getPasswordValidationErrors,
   isAllowedGender,
@@ -915,15 +916,13 @@ router.delete("/account", authMiddleware, async (req, res) => {
     await client.query("COMMIT");
 
     // Notify the user that their deletion request was received
-    query(
-      `INSERT INTO notifications (user_id, type, category, title, message, data)
-       VALUES ($1, 'account_deletion_update', 'account', 'Deletion Request Received', $2, $3::jsonb)`,
-      [
-        userId,
-        "Your account deletion request has been received. Your account will be permanently deleted in 30 days. You can cancel this request at any time.",
-        JSON.stringify({ scheduled_for: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() }),
-      ]
-    ).catch((err) => console.error("Account deletion notification error:", err));
+    createNotification({
+      userId,
+      type: NotificationType.DELETION_UPDATE,
+      title: "Deletion Request Received",
+      message: "Update on your account deletion request. Your account will be permanently deleted in 30 days unless you cancel this request.",
+      data: { scheduled_for: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() },
+    }).catch((err) => console.error("Account deletion notification error:", err));
 
     return res.json({ message: "Deletion request submitted successfully." });
   } catch (err) {
@@ -960,6 +959,14 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
     );
 
     await client.query("COMMIT");
+    createNotification({
+      userId,
+      type: NotificationType.DELETION_UPDATE,
+      title: "Deletion Request Cancelled",
+      message: "Update on your account deletion request. Your deletion request has been cancelled.",
+      data: { status: "cancelled" },
+    }).catch((err) => console.error("Cancel deletion notification error:", err));
+
     return res.json({ message: "Deletion cancelled successfully." });
   } catch (err) {
     await client.query("ROLLBACK");

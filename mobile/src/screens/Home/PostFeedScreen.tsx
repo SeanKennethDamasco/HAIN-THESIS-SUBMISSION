@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -20,6 +20,7 @@ import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import InlineCommentsBlock from "../../components/InlineCommentsBlock";
 import UserBadge from "../../components/UserBadge";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
@@ -28,7 +29,7 @@ type Nav = NativeStackNavigationProp<FeedStackParamList>;
 const PostFeedScreen = () => {
   const route      = useRoute<PostFeedRouteProp>();
   const navigation = useNavigation<Nav>();
-  const { postId } = route.params;
+  const { postId, commentId: highlightCommentId, openComments: shouldOpenComments, singlePostOnly } = route.params;
 
   const { user: currentUser } = useAuthStore();
   const { toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
@@ -36,12 +37,16 @@ const PostFeedScreen = () => {
   const [focalPost, setFocalPost]     = useState<FeedPost | null>(null);
   const [relatedPosts, setRelatedPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading]     = useState(true);
+  const listRef = useRef<FlatList<FeedPost> | null>(null);
 
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
 
   // Comments modal
   const [showComments, setShowComments]           = useState(false);
   const [selectedPost, setSelectedPost]           = useState<FeedPost | null>(null);
+  const [openedInitialComments, setOpenedInitialComments] = useState(false);
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
+  const [activeInlineCommentId, setActiveInlineCommentId] = useState<string | null>(null);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -56,16 +61,41 @@ const PostFeedScreen = () => {
       setIsLoading(true);
       const result = await feedApi.getRelatedPosts(postId);
       setFocalPost(result.focalPost);
-      setRelatedPosts(result.relatedPosts);
+      setRelatedPosts(singlePostOnly ? [] : result.relatedPosts);
     } catch {
       Alert.alert("Error", "Could not load post.");
       navigation.goBack();
     } finally {
       setIsLoading(false);
     }
-  }, [postId, navigation]);
+  }, [postId, navigation, singlePostOnly]);
 
   useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => {
+    setOpenedInitialComments(false);
+    setActiveHighlightCommentId(null);
+    setActiveInlineCommentId(null);
+  }, [postId, shouldOpenComments]);
+
+  useEffect(() => {
+    if (!shouldOpenComments || openedInitialComments || !focalPost) return;
+    if (singlePostOnly) {
+      setActiveInlineCommentId(highlightCommentId ?? null);
+    } else {
+      setSelectedPost(focalPost);
+      setActiveHighlightCommentId(highlightCommentId ?? null);
+      setShowComments(true);
+    }
+    setOpenedInitialComments(true);
+  }, [focalPost, openedInitialComments, shouldOpenComments, highlightCommentId, singlePostOnly]);
+
+  useEffect(() => {
+    if (!singlePostOnly || !shouldOpenComments || !focalPost) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [singlePostOnly, shouldOpenComments, focalPost]);
 
   const allPosts = focalPost ? [focalPost, ...relatedPosts] : [];
 
@@ -85,7 +115,11 @@ const PostFeedScreen = () => {
 
   const toggle = (set: Set<string>, id: string): Set<string> => {
     const next = new Set(set);
-    next.has(id) ? next.delete(id) : next.add(id);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
     return next;
   };
 
@@ -99,6 +133,10 @@ const PostFeedScreen = () => {
 
   // ── Comments ─────────────────────────────────────────────────────────────
   const openComments = (post: FeedPost) => {
+    if (singlePostOnly) {
+      listRef.current?.scrollToEnd({ animated: true });
+      return;
+    }
     setSelectedPost(post);
     setShowComments(true);
   };
@@ -174,7 +212,7 @@ const PostFeedScreen = () => {
             <View className="flex-row items-center">
               <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
               <UserBadge subscriptionTier={item.user.subscription_tier} />
-              {isFocal && (
+              {isFocal && !singlePostOnly && (
                 <View className="ml-2 px-2 py-0.5 rounded-full bg-primary-50">
                   <Text className="text-xs font-semibold text-primary-700">Selected</Text>
                 </View>
@@ -385,12 +423,31 @@ const PostFeedScreen = () => {
       </View>
 
       <FlatList
+        ref={listRef}
         data={allPosts}
         renderItem={renderPostCard}
         keyExtractor={(item, i) => `${item.id}-${i}`}
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: singlePostOnly ? 24 : 110 }}
         showsVerticalScrollIndicator={false}
-        ListFooterComponent={<ListFooter />}
+        ListFooterComponent={
+          singlePostOnly ? (
+            <InlineCommentsBlock
+              post={focalPost}
+              currentUser={currentUser}
+              highlightCommentId={activeInlineCommentId}
+              onCommentsCountChange={(postId, count) => {
+                updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
+                useFeedStore.setState((state) => ({
+                  posts: state.posts.map((p) =>
+                    p.id === postId ? { ...p, commentsCount: count } : p
+                  ),
+                }));
+              }}
+            />
+          ) : (
+            <ListFooter />
+          )
+        }
         removeClippedSubviews={true}
         maxToRenderPerBatch={5}
         windowSize={5}
@@ -398,11 +455,16 @@ const PostFeedScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
+      {!singlePostOnly && (
       <CommentModal
         visible={showComments}
-        onClose={() => setShowComments(false)}
+        onClose={() => {
+          setShowComments(false);
+          setActiveHighlightCommentId(null);
+        }}
         post={selectedPost}
         currentUser={currentUser}
+        highlightCommentId={activeHighlightCommentId}
         onCommentsCountChange={(postId, count) => {
           updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
           useFeedStore.setState((state) => ({
@@ -412,6 +474,7 @@ const PostFeedScreen = () => {
           }));
         }}
       />
+      )}
 
       {/* ── Share Bottom Sheet ── */}
       <ShareBottomSheet

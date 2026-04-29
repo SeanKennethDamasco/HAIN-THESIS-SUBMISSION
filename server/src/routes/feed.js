@@ -2,6 +2,11 @@ import express from "express";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { createPost, resubmitPost } from "../services/postService.js";
+import {
+  NotificationType,
+  createNotification,
+  ensureMealReminderNotifications,
+} from "../services/notificationService.js";
 
 const router = express.Router();
 
@@ -221,6 +226,247 @@ const syncTopLevelCommentsCount = async (client, postId) => {
       read_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
+  `);
+  await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category VARCHAR(50)`);
+  await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS sender_id UUID`);
+  await run(`ALTER TABLE notifications DROP CONSTRAINT IF EXISTS chk_notifications_type`);
+  await run(`
+    ALTER TABLE notifications
+    ADD CONSTRAINT chk_notifications_type CHECK (
+      type IN (
+        'like', 'comment', 'follow', 'mention', 'recipe_featured', 'expiry_alert', 'ai_suggestion', 'system', 'achievement',
+        'post_like', 'post_comment', 'comment_like', 'follow_request', 'follow_accept',
+        'report_reviewing', 'post_hidden', 'system_announcement', 'account_deletion_update', 'subscription_due',
+        'help_center_update', 'meal_plan_today', 'meal_prep_reminder', 'meal_schedule',
+        'REPORT_SENT', 'REPORT_ACTION', 'SYSTEM_INFO', 'LIKE_POST', 'COMMENT_POST', 'COMMENT_LIKE',
+        'FOLLOW_REQUEST', 'FOLLOW_SUCCESS', 'MEAL_REMINDER', 'SUBSCRIPTION_DUE', 'HELP_REPLY', 'DELETION_UPDATE'
+      )
+    )
+  `);
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
+  await run(`
+    CREATE OR REPLACE FUNCTION notify_post_like()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      post_owner_id UUID;
+      post_title TEXT;
+      sender_name TEXT;
+      post_type TEXT;
+    BEGIN
+      SELECT p.user_id, p.title, p.post_type INTO post_owner_id, post_title, post_type
+      FROM posts p
+      WHERE p.id = NEW.post_id;
+
+      IF post_owner_id IS NULL OR post_owner_id = NEW.user_id THEN
+        RETURN NEW;
+      END IF;
+
+      SELECT COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+      INTO sender_name
+      FROM users u
+      WHERE u.user_id = NEW.user_id;
+
+      INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+      SELECT
+        post_owner_id,
+        'LIKE_POST',
+        'social',
+        'New Like',
+        COALESCE(sender_name, 'Someone') || ' liked ' || COALESCE('"' || NULLIF(post_title, '') || '"', 'your post') || '.',
+        NEW.user_id,
+        jsonb_build_object(
+          'post_id', NEW.post_id,
+          'post_type', COALESCE(post_type, 'standard'),
+          'sender_id', NEW.user_id,
+          'sender_name', COALESCE(sender_name, 'Someone')
+        )
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = post_owner_id
+          AND n.type = 'LIKE_POST'
+          AND n.sender_id = NEW.user_id
+          AND n.data->>'post_id' = NEW.post_id::text
+      );
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_notify_post_like ON post_likes`);
+  await run(`
+    CREATE TRIGGER trg_notify_post_like
+    AFTER INSERT ON post_likes
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_post_like()
+  `);
+  await run(`
+    CREATE OR REPLACE FUNCTION notify_post_comment()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      post_owner_id UUID;
+      post_title TEXT;
+      sender_name TEXT;
+      normalized_comment TEXT;
+      comment_preview TEXT;
+      post_type TEXT;
+    BEGIN
+      IF NEW.parent_comment_id IS NOT NULL THEN
+        RETURN NEW;
+      END IF;
+
+      SELECT p.user_id, p.title, p.post_type INTO post_owner_id, post_title, post_type
+      FROM posts p
+      WHERE p.id = NEW.post_id;
+
+      IF post_owner_id IS NULL OR post_owner_id = NEW.user_id THEN
+        RETURN NEW;
+      END IF;
+
+      SELECT COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+      INTO sender_name
+      FROM users u
+      WHERE u.user_id = NEW.user_id;
+
+      normalized_comment := REGEXP_REPLACE(TRIM(NEW.content), '\\s+', ' ', 'g');
+      comment_preview := LEFT(normalized_comment, 120);
+      IF LENGTH(normalized_comment) > 120 THEN
+        comment_preview := comment_preview || '...';
+      END IF;
+
+      INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+      SELECT
+        post_owner_id,
+        'COMMENT_POST',
+        'social',
+        'New Comment',
+        COALESCE(sender_name, 'Someone') || ' commented: "' || comment_preview || '"',
+        NEW.user_id,
+        jsonb_build_object(
+          'post_id', NEW.post_id,
+          'post_type', COALESCE(post_type, 'standard'),
+          'comment_id', NEW.id,
+          'sender_id', NEW.user_id,
+          'sender_name', COALESCE(sender_name, 'Someone'),
+          'comment_preview', comment_preview
+        )
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = post_owner_id
+          AND n.type = 'COMMENT_POST'
+          AND n.data->>'comment_id' = NEW.id::text
+      );
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_notify_post_comment ON post_comments`);
+  await run(`
+    CREATE TRIGGER trg_notify_post_comment
+    AFTER INSERT ON post_comments
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_post_comment()
+  `);
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+    SELECT
+      p.user_id,
+      'LIKE_POST',
+      'social',
+      'New Like',
+      COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' liked ' || COALESCE('"' || NULLIF(p.title, '') || '"', 'your post') || '.',
+      pl.user_id,
+      jsonb_build_object(
+        'post_id', pl.post_id,
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'sender_id', pl.user_id,
+        'sender_name', COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+      ),
+      pl.created_at
+    FROM post_likes pl
+    JOIN posts p ON p.id = pl.post_id
+    LEFT JOIN users u ON u.user_id = pl.user_id
+    WHERE p.user_id <> pl.user_id
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = p.user_id
+          AND n.type = 'LIKE_POST'
+          AND n.sender_id = pl.user_id
+          AND n.data->>'post_id' = pl.post_id::text
+      )
+  `);
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+    SELECT
+      p.user_id,
+      'COMMENT_POST',
+      'social',
+      'New Comment',
+      COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' commented: "'
+        || CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+        || '"',
+      pc.user_id,
+      jsonb_build_object(
+        'post_id', pc.post_id,
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'comment_id', pc.id,
+        'sender_id', pc.user_id,
+        'sender_name', COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone'),
+        'comment_preview', CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+      ),
+      pc.created_at
+    FROM post_comments pc
+    JOIN posts p ON p.id = pc.post_id
+    LEFT JOIN users u ON u.user_id = pc.user_id
+    WHERE p.user_id <> pc.user_id
+      AND pc.parent_comment_id IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = p.user_id
+          AND n.type = 'COMMENT_POST'
+          AND n.data->>'comment_id' = pc.id::text
+      )
+  `);
+  await run(`
+    UPDATE notifications n
+    SET
+      message = COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' commented: "'
+        || CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+        || '"',
+      data = n.data || jsonb_build_object(
+        'comment_preview', CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+      )
+    FROM post_comments pc
+    LEFT JOIN users u ON u.user_id = pc.user_id
+    WHERE n.type = 'COMMENT_POST'
+      AND n.data->>'comment_id' = pc.id::text
+      AND COALESCE(pc.is_active, TRUE) = TRUE
+  `);
+  await run(`
+    UPDATE notifications n
+    SET data = n.data || jsonb_build_object('post_type', COALESCE(p.post_type, 'standard'))
+    FROM posts p
+    WHERE n.data->>'post_id' = p.id::text
+      AND n.type IN ('LIKE_POST', 'COMMENT_POST')
   `);
 
   // --- recipes: mark source (official vs user-generated) ---
@@ -1161,7 +1407,7 @@ router.post("/users/:id/report", authMiddleware, async (req, res) => {
       return res.status(404).json({ error: "User not found." });
     }
 
-    await query(
+    const reportResult = await query(
       `INSERT INTO reports (
         report_type,
         target_id,
@@ -1170,9 +1416,18 @@ router.post("/users/:id/report", authMiddleware, async (req, res) => {
         reason_category,
         reason_text,
         status
-      ) VALUES ('user', $1, $2, $3, $4, $5, 'pending')`,
+      ) VALUES ('user', $1, $2, $3, $4, $5, 'pending')
+       RETURNING report_id`,
       [reportedId, reportedId, reporterId, reason || null, reason_text || null]
     );
+
+    createNotification({
+      userId: reporterId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, reported_user_id: reportedId },
+    }).catch((notifErr) => console.error("User report notification error:", notifErr));
 
     return res.json({ message: "User reported." });
   } catch (err) {
@@ -1201,7 +1456,7 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
     // Only notify if the like was actually inserted (not a duplicate)
     if (insert.rowCount > 0) {
       const [postResult, senderResult] = await Promise.all([
-        query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
+        query(`SELECT user_id, title, post_type FROM posts WHERE id = $1`, [postId]),
         query(`SELECT first_name, last_name FROM users WHERE user_id = $1`, [userId]),
       ]);
 
@@ -1212,16 +1467,14 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
       if (postOwner && postOwner.user_id !== userId) {
         const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ");
         const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
-        await query(
-          `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
-           VALUES ($1, 'post_like', 'social', 'New Like', $2, $3, $4::jsonb)`,
-          [
-            postOwner.user_id,
-            `${senderName} liked ${postLabel}.`,
-            userId,
-            JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
-          ]
-        );
+        await createNotification({
+          userId: postOwner.user_id,
+          type: NotificationType.LIKE_POST,
+          title: "New Like",
+          message: `${senderName} liked ${postLabel}.`,
+          senderId: userId,
+        data: { post_id: postId, post_type: postOwner.post_type || "standard", sender_id: userId, sender_name: senderName },
+      });
       }
     }
 
@@ -1308,7 +1561,7 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
 
     const post = postResult.rows[0];
 
-    await query(
+    const reportResult = await query(
       `INSERT INTO reports (
         report_type,
         target_subtype,
@@ -1318,7 +1571,8 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
         reason_category,
         reason_text,
         status
-      ) VALUES ('post', $1, $2, $3, $4, $5, $6, 'pending')`,
+      ) VALUES ('post', $1, $2, $3, $4, $5, $6, 'pending')
+       RETURNING report_id`,
       [
         post.post_type || null,
         postId,
@@ -1328,6 +1582,14 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
         reason_text || null,
       ]
     );
+
+    createNotification({
+      userId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, post_id: postId },
+    }).catch((notifErr) => console.error("Report sent notification error:", notifErr));
 
     return res.json({ message: "Post reported." });
   } catch (err) {
@@ -1470,10 +1732,10 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 
     const [userResult, postResult] = await Promise.all([
       client.query(
-        `SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
+        `SELECT user_id, username, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
         [userId]
       ),
-      client.query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
+      client.query(`SELECT user_id, title, post_type FROM posts WHERE id = $1`, [postId]),
     ]);
 
     await client.query("COMMIT");
@@ -1483,18 +1745,29 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 
     // Notify post owner — fire-and-forget
     if (user && postOwner && postOwner.user_id !== userId) {
-      const senderName = [user.first_name, user.last_name].filter(Boolean).join(" ");
-      const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
-      query(
-        `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
-         VALUES ($1, 'post_comment', 'social', 'New Comment', $2, $3, $4::jsonb)`,
-        [
-          postOwner.user_id,
-          `${senderName} commented on ${postLabel}.`,
-          userId,
-          JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
-        ]
-      ).catch((notifErr) => console.error("Comment notification error:", notifErr));
+      const senderName =
+        user.display_name ||
+        [user.first_name, user.last_name].filter(Boolean).join(" ") ||
+        user.username ||
+        "Someone";
+      const normalizedComment = comment.content.replace(/\s+/g, " ").trim();
+      const commentPreview =
+        normalizedComment.length > 120 ? `${normalizedComment.slice(0, 120)}...` : normalizedComment;
+      createNotification({
+        userId: postOwner.user_id,
+        type: NotificationType.COMMENT_POST,
+        title: "New Comment",
+        message: `${senderName} commented: "${commentPreview}"`,
+        senderId: userId,
+        data: {
+          post_id: postId,
+          post_type: postOwner.post_type || "standard",
+          comment_id: comment.id,
+          sender_id: userId,
+          sender_name: senderName,
+          comment_preview: commentPreview,
+        },
+      }).catch((notifErr) => console.error("Comment notification error:", notifErr));
     }
 
     return res.status(201).json({
@@ -1564,16 +1837,15 @@ router.post("/posts/:postId/comments/:commentId/like", authMiddleware, async (re
         const sender = senderResult.rows[0];
         if (commentOwner && commentOwner.user_id !== userId && sender) {
           const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ");
-          await query(
-            `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
-             VALUES ($1, 'comment_like', 'social', 'Comment Liked', $2, $3, $4::jsonb)`,
-            [
-              commentOwner.user_id,
-              `${senderName} liked your comment.`,
-              userId,
-              JSON.stringify({ comment_id: commentId, sender_id: userId, sender_name: senderName }),
-            ]
-          );
+          await createNotification({
+            userId: commentOwner.user_id,
+            type: "COMMENT_LIKE",
+            title: "Comment Liked",
+            message: `${senderName} liked your comment.`,
+            senderId: userId,
+            category: "social",
+            data: { comment_id: commentId, sender_id: userId, sender_name: senderName },
+          });
         }
       } catch (notifErr) {
         console.error("Comment like notification error:", notifErr);
@@ -1881,7 +2153,7 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
 
     const comment = commentResult.rows[0];
 
-    await query(
+    const reportResult = await query(
       `INSERT INTO reports (
         report_type,
         target_id,
@@ -1890,7 +2162,8 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
         reason_category,
         reason_text,
         status
-      ) VALUES ('comment', $1, $2, $3, $4, $5, 'pending')`,
+      ) VALUES ('comment', $1, $2, $3, $4, $5, 'pending')
+       RETURNING report_id`,
       [
         commentId,
         comment.user_id,
@@ -1899,6 +2172,14 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
         reason_text || null,
       ]
     );
+
+    createNotification({
+      userId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, comment_id: commentId },
+    }).catch((notifErr) => console.error("Comment report notification error:", notifErr));
 
     return res.json({ message: "Comment reported." });
   } catch (err) {
@@ -2780,11 +3061,14 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     );
     console.log(`[FOLLOW] Inserted pending follow`);
 
-    await query(
-      `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
-       VALUES ($1, 'follow_request', 'social', 'New Follow Request', $2, $3, $4::jsonb)`,
-      [followingId, `${senderName} wants to follow you.`, followerId, JSON.stringify({ sender_id: followerId, sender_name: senderName })]
-    );
+    await createNotification({
+      userId: followingId,
+      type: NotificationType.FOLLOW_REQUEST,
+      title: "New Follow Request",
+      message: `${senderName} wants to follow you.`,
+      senderId: followerId,
+      data: { sender_id: followerId, sender_name: senderName },
+    });
     console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
 
     return res.json({ status: "pending" });
@@ -2812,7 +3096,7 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     await query(
       `UPDATE notifications
        SET is_read = TRUE, read_at = NOW()
-       WHERE user_id = $1 AND type = 'follow_request' AND data->>'sender_id' = $2`,
+       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST') AND data->>'sender_id' = $2`,
       [userId, followerId]
     );
 
@@ -2824,16 +3108,14 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     const acceptor = acceptorResult.rows[0];
     if (acceptor) {
       const acceptorName = [acceptor.first_name, acceptor.last_name].filter(Boolean).join(" ");
-      await query(
-        `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
-         VALUES ($1, 'follow_accept', 'social', 'Follow Request Accepted', $2, $3, $4::jsonb)`,
-        [
-          followerId,
-          `${acceptorName} accepted your follow request.`,
-          userId,
-          JSON.stringify({ sender_id: userId, sender_name: acceptorName }),
-        ]
-      );
+      await createNotification({
+        userId: followerId,
+        type: NotificationType.FOLLOW_SUCCESS,
+        title: "Follow Request Accepted",
+        message: `${acceptorName} accepted your follow request.`,
+        senderId: userId,
+        data: { sender_id: userId, sender_name: acceptorName },
+      });
     }
 
     return res.json({ message: "Follow request accepted." });
@@ -2859,7 +3141,7 @@ router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
 
     await query(
       `DELETE FROM notifications
-       WHERE user_id = $1 AND type = 'follow_request' AND data->>'sender_id' = $2`,
+       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST') AND data->>'sender_id' = $2`,
       [userId, followerId]
     );
 
@@ -2894,8 +3176,14 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
  * GET /feed/notifications
  */
 router.get("/notifications", authMiddleware, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
+
   try {
     const userId = req.user.user_id;
+    await ensureMealReminderNotifications(userId);
+
     const result = await query(
       `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at, n.sender_id,
               u.profile_image_url AS sender_avatar
@@ -2976,6 +3264,32 @@ router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
     return res.json({ message: "Notification marked as read." });
   } catch (err) {
     console.error("Mark read error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/notifications/:id
+ */
+router.delete("/notifications/:id", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const notifId = req.params.id;
+
+    const result = await query(
+      `DELETE FROM notifications
+       WHERE notification_id = $1 AND user_id = $2
+       RETURNING notification_id`,
+      [notifId, userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Notification not found." });
+    }
+
+    return res.json({ message: "Notification deleted." });
+  } catch (err) {
+    console.error("Delete notification error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });

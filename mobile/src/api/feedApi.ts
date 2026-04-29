@@ -102,7 +102,7 @@ export interface AppNotification {
   category: "social" | "system" | "account" | "meal" | null;
   title: string;
   message: string;
-  data: Record<string, string>;
+  data: Record<string, any>;
   isRead: boolean;
   readAt?: string;
   senderId?: string | null;
@@ -305,6 +305,10 @@ export const feedApi = {
 
   markNotificationRead: async (notifId: string): Promise<void> => {
     await ApiClient.patch(`/feed/notifications/${notifId}/read`);
+  },
+
+  deleteNotification: async (notifId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/notifications/${notifId}`);
   },
 
   markAllNotificationsRead: async (): Promise<void> => {
