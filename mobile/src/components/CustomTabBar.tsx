@@ -7,7 +7,7 @@ import {
   Platform,
 } from "react-native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { Ionicons } from "@expo/vector-icons";
+import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useFabStore } from "../store/fabStore";
 
@@ -17,16 +17,45 @@ const TAB_BAR_HEIGHT = 40;
 const CURVE_DEPTH = 24;
 const FAB_SIZE = 54;
 
-type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
+type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
-const getIcon = (routeName: string): { icon: IoniconName; label: string } => {
-  const map: Record<string, { icon: IoniconName; label: string }> = {
-    FeedTab: { icon: "newspaper-outline", label: "Feed" },
-    RecipesTab: { icon: "restaurant-outline", label: "Pantry" },
-    MealPlanTab: { icon: "clipboard-outline", label: "Plan" },
-    ProfileTab: { icon: "person-outline", label: "Profile" },
+const getIcon = (
+  routeName: string,
+  focused: boolean
+): { icon: MaterialIconName; label: string } => {
+  const map: Record<
+    string,
+    {
+      activeIcon: MaterialIconName;
+      inactiveIcon: MaterialIconName;
+      label: string;
+    }
+  > = {
+    FeedTab: {
+      activeIcon: "dynamic-feed",
+      inactiveIcon: "dynamic-feed",
+      label: "Feed",
+    },
+    RecipesTab: {
+      activeIcon: "restaurant",
+      inactiveIcon: "restaurant-menu",
+      label: "Pantry",
+    },
+    MealPlanTab: {
+      activeIcon: "assignment",
+      inactiveIcon: "event-note",
+      label: "Plan",
+    },
+    ProfileTab: {
+      activeIcon: "person",
+      inactiveIcon: "person-outline",
+      label: "Profile",
+    },
   };
-  return map[routeName] ?? { icon: "home-outline", label: "" };
+  const item = map[routeName];
+  return item
+    ? { icon: focused ? item.activeIcon : item.inactiveIcon, label: item.label }
+    : { icon: "home", label: "" };
 };
 
 const CustomTabBar = ({
@@ -73,7 +102,7 @@ const CustomTabBar = ({
   const renderTab = (route: (typeof tabRoutes)[0]) => {
     const focused =
       state.index === state.routes.findIndex((r) => r.name === route.name);
-    const { icon, label } = getIcon(route.name);
+    const { icon, label } = getIcon(route.name, focused);
     const color = focused ? "#CD6C37" : "#fff";
 
     return (
@@ -89,7 +118,7 @@ const CustomTabBar = ({
         }}
         activeOpacity={0.7}
       >
-        <Ionicons name={icon} size={26} color={color} />
+        <MaterialIcons name={icon} size={26} color={color} />
         <Text
           style={{
             color,
@@ -178,7 +207,7 @@ const CustomTabBar = ({
           }
         }}
       >
-        <Ionicons name="add" size={32} color="#fff" />
+        <MaterialIcons name="add" size={32} color="#fff" />
       </TouchableOpacity>
     </View>
   );
