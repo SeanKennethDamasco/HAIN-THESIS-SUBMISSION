@@ -144,6 +144,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     const post = get().posts.find((p) => p.id === postId);
     if (!post) return;
 
+    // Optimistic update
     set((state) => ({
       posts: state.posts.map((p) =>
         p.id === postId
@@ -157,12 +158,20 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     }));
 
     try {
-      if (post.isLiked) {
-        await feedApi.unlikePost(postId);
-      } else {
-        await feedApi.likePost(postId);
-      }
+      const result = post.isLiked
+        ? await feedApi.unlikePost(postId)
+        : await feedApi.likePost(postId);
+
+      // Overwrite with server-confirmed values
+      set((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === postId
+            ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount }
+            : p
+        ),
+      }));
     } catch {
+      // Revert optimistic update on failure
       set((state) => ({
         posts: state.posts.map((p) =>
           p.id === postId

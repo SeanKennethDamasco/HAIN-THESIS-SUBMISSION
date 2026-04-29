@@ -39,8 +39,14 @@ const CustomTabBar = ({
     activeRoute?.name === "ProfileTab" &&
     activeRoute?.state?.index !== undefined &&
     (activeRoute.state.index as number) > 0;
+  const activeNestedRouteName =
+    activeRoute?.state?.routes?.[(activeRoute.state.index as number) || 0]
+      ?.name;
+  const isNotificationsScreen =
+    activeRoute?.name === "FeedTab" &&
+    activeNestedRouteName === "Notifications";
 
-  if (isProfileSubScreen) return null;
+  if (isProfileSubScreen || isNotificationsScreen) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 

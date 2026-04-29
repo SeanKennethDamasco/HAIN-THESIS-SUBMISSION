@@ -36,7 +36,10 @@ const LoginScreen = () => {
     try {
       await login({ email, password });
     } catch (error: any) {
-      Alert.alert("Login Failed", error.message || "Invalid credentials");
+      Alert.alert(
+        "Login Failed",
+        error.response?.data?.error || error.message || "Invalid credentials",
+      );
     }
   };
 

@@ -1,6 +1,19 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { format, addDays, startOfWeek } from "date-fns";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ScrollView,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+} from "react-native";
+import {
+  format,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  startOfMonth,
+  startOfWeek,
+} from "date-fns";
 
 const WeekCalendar = ({
   selectedDate,
@@ -11,19 +24,52 @@ const WeekCalendar = ({
   onSelectDate: (date: Date) => void;
   markedDates?: string[];
 }) => {
-  const weekStart = startOfWeek(selectedDate, { weekStartsOn: 0 });
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const scrollRef = useRef<ScrollView>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const dayWidth = containerWidth > 0 ? containerWidth / 7 : 0;
+  const days = useMemo(
+    () =>
+      eachDayOfInterval({
+        start: startOfWeek(startOfMonth(selectedDate), { weekStartsOn: 0 }),
+        end: endOfWeek(endOfMonth(selectedDate), { weekStartsOn: 0 }),
+      }),
+    [selectedDate],
+  );
+  const visibleWeekStart = startOfWeek(selectedDate, { weekStartsOn: 0 });
+  const visibleWeekStartIndex = days.findIndex(
+    (day) => format(day, "yyyy-MM-dd") === format(visibleWeekStart, "yyyy-MM-dd"),
+  );
+
+  useEffect(() => {
+    if (dayWidth === 0 || visibleWeekStartIndex < 0) return;
+    scrollRef.current?.scrollTo({
+      x: Math.max(0, visibleWeekStartIndex * dayWidth),
+      animated: false,
+    });
+  }, [dayWidth, visibleWeekStartIndex]);
 
   return (
-    <View>
+    <View
+      onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
+    >
       <Text style={styles.monthLabel}>
         {format(selectedDate, "MMMM yyyy")}
       </Text>
-      <View style={styles.weekRow}>
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={dayWidth * 7}
+        disableIntervalMomentum
+        decelerationRate="fast"
+        contentContainerStyle={styles.monthRow}
+      >
         {days.map((day) => {
           const isSelected =
             format(day, "yyyy-MM-dd") === format(selectedDate, "yyyy-MM-dd");
           const isMarked = markedDates.includes(format(day, "yyyy-MM-dd"));
+          const isCurrentMonth =
+            format(day, "yyyy-MM") === format(selectedDate, "yyyy-MM");
 
           return (
             <TouchableOpacity
@@ -31,11 +77,18 @@ const WeekCalendar = ({
               style={[
                 styles.dayContainer,
                 isSelected && styles.selectedContainer,
+                dayWidth > 0 && { width: dayWidth },
+                !isCurrentMonth && styles.outsideMonthContainer,
               ]}
-              onPress={() => onSelectDate(day)}
+              onPress={() => isCurrentMonth && onSelectDate(day)}
+              disabled={!isCurrentMonth}
             >
               <Text
-                style={[styles.dayLabel, isSelected && styles.selectedText]}
+                style={[
+                  styles.dayLabel,
+                  isSelected && styles.selectedText,
+                  !isCurrentMonth && styles.outsideMonthText,
+                ]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.85}
@@ -46,6 +99,7 @@ const WeekCalendar = ({
                 style={[
                   styles.dateLabel,
                   isSelected && styles.selectedDateText,
+                  !isCurrentMonth && styles.outsideMonthDate,
                 ]}
               >
                 {format(day, "d")}
@@ -54,7 +108,7 @@ const WeekCalendar = ({
             </TouchableOpacity>
           );
         })}
-      </View>
+      </ScrollView>
     </View>
   );
 };
@@ -67,23 +121,25 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     color: "#1a1a1a",
   },
-  weekRow: {
+  monthRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    justifyContent: "flex-start",
-    width: "100%",
+    paddingBottom: 4,
   },
   dayContainer: {
-    width: `${100 / 7}%`,
-    minWidth: 0,
     alignItems: "center",
-    paddingVertical: 8,
+    minHeight: 74,
+    paddingTop: 8,
+    paddingBottom: 12,
     gap: 2,
     borderRadius: 10,
   },
   selectedContainer: {
     backgroundColor: "#1B4332",
     borderRadius: 10,
+  },
+  outsideMonthContainer: {
+    opacity: 0.35,
   },
   dayLabel: {
     fontSize: 11,
@@ -109,16 +165,23 @@ const styles = StyleSheet.create({
   selectedText: {
     color: "#ffffff",
   },
+  outsideMonthText: {
+    color: "#9ca3af",
+  },
   selectedDateText: {
     color: "#ffffff",
     backgroundColor: "#1B4332",
   },
+  outsideMonthDate: {
+    backgroundColor: "#f3f4f6",
+    color: "#9ca3af",
+  },
   dot: {
-    width: 5,
-    height: 5,
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    backgroundColor: "orange",
-    marginTop: 4,
+    backgroundColor: "#f59e0b",
+    marginTop: 5,
   },
 });
 

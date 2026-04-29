@@ -25,6 +25,7 @@ import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
 import type { PantryItem, MealSuggestion } from "../../api/pantryApi";
+import { feedApi, OfficialRecipe } from "../../api/feedApi";
 
 // Enable LayoutAnimation on Android
 if (
@@ -76,7 +77,7 @@ type TabType = "pantry" | "meals" | "shoplist";
 const TABS = [
   { key: "pantry" as TabType, label: "My Pantry" },
   { key: "meals" as TabType, label: "Meals" },
-  { key: "shoplist" as TabType, label: "Shop List" },
+  { key: "shoplist" as TabType, label: "Grocery" },
 ];
 
 // Helper: get variant image from category string
@@ -97,6 +98,9 @@ const PantryTabScreen = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const [activeTab, setActiveTab] = useState<TabType>("pantry");
   const [searchQuery, setSearchQuery] = useState("");
+  const [recipeSearchResults, setRecipeSearchResults] = useState<OfficialRecipe[]>([]);
+  const [isSearchingRecipes, setIsSearchingRecipes] = useState(false);
+  const searchDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Pantry store
   const {
@@ -132,6 +136,30 @@ const PantryTabScreen = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabIndex, tabWidth]);
 
+  // Search effect — debounced API search for official recipes on Meals tab
+  useEffect(() => {
+    if (searchDebounce.current) clearTimeout(searchDebounce.current);
+
+    if (activeTab !== "meals" || searchQuery.trim().length < 2) {
+      setRecipeSearchResults([]);
+      return;
+    }
+
+    searchDebounce.current = setTimeout(async () => {
+      setIsSearchingRecipes(true);
+      try {
+        const res = await feedApi.search(searchQuery.trim());
+        setRecipeSearchResults(res.officialRecipes || []);
+      } catch {
+        setRecipeSearchResults([]);
+      } finally {
+        setIsSearchingRecipes(false);
+      }
+    }, 400);
+
+    return () => { if (searchDebounce.current) clearTimeout(searchDebounce.current); };
+  }, [searchQuery, activeTab]);
+
   const switchTab = (tab: TabType) => {
     LayoutAnimation.configureNext(
       LayoutAnimation.create(250, "easeInEaseOut", "opacity"),
@@ -139,7 +167,7 @@ const PantryTabScreen = () => {
     setActiveTab(tab);
   };
 
-  // Shop list stays local
+  // Grocery list stays local
   const [shopListItems, setShopListItems] = useState<ShopListItem[]>([]);
 
   // Detail modal
@@ -198,7 +226,7 @@ const PantryTabScreen = () => {
     }
 
     if (activeTab === "shoplist") {
-      // Shop list stays local
+      // Grocery list stays local
       setShopListItems((prev) => [
         ...prev,
         { id: Date.now().toString(), name: newItemName.trim() },
@@ -254,6 +282,19 @@ const PantryTabScreen = () => {
     else if (item.quantity) parts.push(String(item.quantity));
     return parts.join(" | ");
   };
+
+  // ─── Filtered data ───
+  const filteredPantryItems = searchQuery.trim()
+    ? pantryItems.filter((item) =>
+        item.ingredient_name.toLowerCase().includes(searchQuery.toLowerCase()),
+      )
+    : pantryItems;
+
+  const filteredMealSuggestions = searchQuery.trim()
+    ? mealSuggestions.filter((m) =>
+        m.name.toLowerCase().includes(searchQuery.toLowerCase()),
+      )
+    : mealSuggestions;
 
   // ─── Render: Ingredient Grid Card (vertical 2-column) ───
   const renderIngredientGridCard = (item: PantryItem) => {
@@ -323,17 +364,17 @@ const PantryTabScreen = () => {
                 {pantryItems.length} items
               </Text>
             </View>
-            {pantryItems.length > 0 ? (
+            {filteredPantryItems.length > 0 ? (
               <View
                 className="flex-row flex-wrap"
                 style={{ justifyContent: "space-between" }}
               >
-                {pantryItems.map(renderIngredientGridCard)}
+                {filteredPantryItems.map(renderIngredientGridCard)}
               </View>
             ) : (
               <View className="bg-gray-50 rounded-xl p-6 items-center">
                 <Text className="text-sm text-gray-400">
-                  No ingredients added yet
+                  {searchQuery.trim() ? `No ingredients matching "${searchQuery}"` : "No ingredients added yet"}
                 </Text>
               </View>
             )}
@@ -377,8 +418,8 @@ const PantryTabScreen = () => {
           Based on your pantry ingredients
         </Text>
 
-        {mealSuggestions.length > 0 ? (
-          mealSuggestions.map((meal, index) => (
+        {filteredMealSuggestions.length > 0 ? (
+          filteredMealSuggestions.map((meal, index) => (
             <TouchableOpacity
               key={`${meal.name}-${index}`}
               activeOpacity={0.9}
@@ -521,7 +562,7 @@ const PantryTabScreen = () => {
               </View>
             </TouchableOpacity>
           ))
-        ) : !isLoadingSuggestions ? (
+        ) : !isLoadingSuggestions && !searchQuery.trim() ? (
           <View className="items-center justify-center py-16">
             <Ionicons name="sparkles-outline" size={64} color="#d1d5db" />
             <Text className="text-base text-gray-400 mt-4 text-center px-8">
@@ -529,11 +570,80 @@ const PantryTabScreen = () => {
             </Text>
           </View>
         ) : null}
+
+        {/* ── Official recipe search results ── */}
+        {searchQuery.trim().length >= 2 && (
+          <View className="mt-4">
+            <View className="flex-row items-center mb-3">
+              <Ionicons name="search-outline" size={14} color="#6b7280" style={{ marginRight: 6 }} />
+              <Text className="text-sm font-bold text-gray-700">
+                Recipe Search Results
+              </Text>
+              {isSearchingRecipes && (
+                <ActivityIndicator size="small" color="#194132" style={{ marginLeft: 8 }} />
+              )}
+            </View>
+
+            {!isSearchingRecipes && recipeSearchResults.length === 0 && (
+              <View className="bg-gray-50 rounded-xl p-6 items-center">
+                <Text className="text-sm text-gray-400 text-center">
+                  No recipes found for "{searchQuery}"
+                </Text>
+              </View>
+            )}
+
+            {recipeSearchResults.map((recipe) => (
+              <TouchableOpacity
+                key={recipe.id}
+                activeOpacity={0.9}
+                className="bg-white rounded-2xl border border-gray-200 mb-4 overflow-hidden"
+                style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 }}
+                onPress={() =>
+                  navigation.navigate("Main" as any, {
+                    screen: "FeedTab",
+                    params: { screen: "OfficialRecipeDetail", params: { recipeId: recipe.id, title: recipe.title } },
+                  })
+                }
+              >
+                {recipe.image ? (
+                  <Image source={{ uri: recipe.image }} className="w-full h-40" resizeMode="cover" />
+                ) : (
+                  <View className="w-full h-32 bg-gray-100 justify-center items-center">
+                    <Ionicons name="restaurant-outline" size={48} color="#194132" />
+                  </View>
+                )}
+                <View className="p-4">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-base font-bold text-gray-800 flex-1">{recipe.title}</Text>
+                    <View className="bg-green-50 rounded-full px-2 py-0.5 ml-2">
+                      <Text className="text-xs text-green-700 font-medium">Official</Text>
+                    </View>
+                  </View>
+                  {recipe.region ? (
+                    <Text className="text-xs text-gray-400 mt-0.5">{recipe.cuisine} · {recipe.region}</Text>
+                  ) : null}
+                  <View className="flex-row mt-2 gap-2">
+                    {recipe.cookingTime ? (
+                      <View className="bg-blue-50 rounded-full px-3 py-1">
+                        <Text className="text-xs text-blue-700 font-medium">{recipe.cookingTime}</Text>
+                      </View>
+                    ) : null}
+                    {recipe.servings ? (
+                      <View className="bg-gray-100 rounded-full px-3 py-1">
+                        <Text className="text-xs text-gray-600 font-medium">{recipe.servings} servings</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
     </ScrollView>
   );
 
-  // ─── Tab: Shop List ───
+  // ─── Tab: Grocery ───
   const renderShopList = () => (
     <ScrollView
       className="flex-1"
@@ -542,7 +652,7 @@ const PantryTabScreen = () => {
     >
       <View className="px-5 mt-4">
         <Text className="text-base font-bold text-gray-800 mb-3">
-          Shopping List
+          Grocery List
         </Text>
         {shopListItems.length > 0 ? (
           shopListItems.map((item) => (
@@ -568,7 +678,7 @@ const PantryTabScreen = () => {
           <View className="items-center justify-center py-16">
             <Ionicons name="cart-outline" size={64} color="#d1d5db" />
             <Text className="text-base text-gray-400 mt-4 text-center">
-              Your shopping list is empty
+              Your grocery list is empty
             </Text>
           </View>
         )}
@@ -774,7 +884,7 @@ const PantryTabScreen = () => {
               <Text className="text-lg font-bold text-gray-800">
                 Add{" "}
                 {activeTab === "shoplist"
-                  ? "to Shop List"
+                  ? "to Grocery"
                   : activeTab === "pantry"
                     ? "to Pantry"
                     : "Item"}
@@ -789,7 +899,7 @@ const PantryTabScreen = () => {
             >
               <Text className="text-sm text-gray-500 mb-5">
                 {activeTab === "shoplist"
-                  ? "Add an item to your shopping list."
+                  ? "Add an item to your grocery list."
                   : "Add an ingredient to your pantry."}
               </Text>
 

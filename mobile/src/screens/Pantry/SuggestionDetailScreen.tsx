@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { View, Text, Image, ScrollView, TouchableOpacity } from "react-native";
+import { View, Text, Image, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, NavigationProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
+import { usePantryStore } from "../../store/pantryStore";
 
 type RouteProps = RouteProp<RootStackParamList, "SuggestionDetail">;
 
@@ -23,6 +24,10 @@ const SuggestionDetailScreen = () => {
   } = params;
 
   const [servings, setServings] = useState(defaultServings || 4);
+  const [addedIngredients, setAddedIngredients] = useState<Set<string>>(new Set());
+  const [loadingIngredients, setLoadingIngredients] = useState<Set<string>>(new Set());
+
+  const { addItem } = usePantryStore();
 
   const scale = servings / (defaultServings || 4);
 
@@ -31,6 +36,19 @@ const SuggestionDetailScreen = () => {
     return missing_ingredients.some(
       (m) => m.toLowerCase().includes(lower) || lower.includes(m.toLowerCase()),
     );
+  };
+
+  const handleAddIngredient = async (ingName: string) => {
+    if (addedIngredients.has(ingName) || loadingIngredients.has(ingName)) return;
+    setLoadingIngredients((prev) => new Set(prev).add(ingName));
+    try {
+      await addItem({ name: ingName });
+      setAddedIngredients((prev) => new Set(prev).add(ingName));
+    } catch {
+      Alert.alert("Error", `Could not add ${ingName} to your pantry.`);
+    } finally {
+      setLoadingIngredients((prev) => { const next = new Set(prev); next.delete(ingName); return next; });
+    }
   };
 
   const formatAmount = (amount: number | string) => {
@@ -98,7 +116,7 @@ const SuggestionDetailScreen = () => {
             <View className="flex-row items-center gap-2">
               <Ionicons name="nutrition-outline" size={18} color="#E8763A" />
               <Text className="text-sm text-[#E8763A] font-medium">
-                {ingredients.length} Ing
+                {ingredients.length} Ingredients
               </Text>
             </View>
           </View>
@@ -145,7 +163,7 @@ const SuggestionDetailScreen = () => {
                     <Text className="text-sm font-medium text-gray-800">
                       {ing.name}
                     </Text>
-                    {missing && (
+                    {missing && !addedIngredients.has(ing.name) && (
                       <Text className="text-xs text-[#E8763A] mt-0.5">
                         Missing ingredient
                       </Text>
@@ -159,17 +177,21 @@ const SuggestionDetailScreen = () => {
                   </Text>
 
                   {/* Status button */}
-                  <View
-                    className={`w-8 h-8 rounded-full items-center justify-center ${
-                      missing ? "bg-[#E8763A]" : "bg-[#E8763A]"
-                    }`}
+                  <TouchableOpacity
+                    onPress={() => missing && handleAddIngredient(ing.name)}
+                    activeOpacity={missing && !addedIngredients.has(ing.name) && !loadingIngredients.has(ing.name) ? 0.7 : 1}
+                    className="w-8 h-8 rounded-full items-center justify-center bg-[#E8763A]"
                   >
-                    <Ionicons
-                      name={missing ? "add" : "checkmark"}
-                      size={16}
-                      color="white"
-                    />
-                  </View>
+                    {loadingIngredients.has(ing.name) ? (
+                      <ActivityIndicator size="small" color="white" />
+                    ) : (
+                      <Ionicons
+                        name={!missing || addedIngredients.has(ing.name) ? "checkmark" : "add"}
+                        size={16}
+                        color="white"
+                      />
+                    )}
+                  </TouchableOpacity>
                 </View>
               );
             })
@@ -209,13 +231,27 @@ const SuggestionDetailScreen = () => {
                   </View>
                   <View className="flex-1">
                     <Text className="text-sm text-gray-800">{ing}</Text>
-                    <Text className="text-xs text-[#E8763A]">
-                      Missing ingredient
-                    </Text>
+                    {!addedIngredients.has(ing) && (
+                      <Text className="text-xs text-[#E8763A]">
+                        Missing ingredient
+                      </Text>
+                    )}
                   </View>
-                  <View className="w-8 h-8 rounded-full bg-[#E8763A] items-center justify-center">
-                    <Ionicons name="add" size={16} color="white" />
-                  </View>
+                  <TouchableOpacity
+                    onPress={() => handleAddIngredient(ing)}
+                    activeOpacity={!addedIngredients.has(ing) && !loadingIngredients.has(ing) ? 0.7 : 1}
+                    className="w-8 h-8 rounded-full bg-[#E8763A] items-center justify-center"
+                  >
+                    {loadingIngredients.has(ing) ? (
+                      <ActivityIndicator size="small" color="white" />
+                    ) : (
+                      <Ionicons
+                        name={addedIngredients.has(ing) ? "checkmark" : "add"}
+                        size={16}
+                        color="white"
+                      />
+                    )}
+                  </TouchableOpacity>
                 </View>
               ))}
             </>
@@ -236,6 +272,8 @@ const SuggestionDetailScreen = () => {
                 food_image,
                 matched_ingredients,
                 missing_ingredients,
+                ingredients,
+                servings,
               },
             )
           }

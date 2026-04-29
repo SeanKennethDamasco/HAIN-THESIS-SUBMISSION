@@ -1,0 +1,94 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const ACCESS_TOKEN_KEY = "authAccessToken";
+const REFRESH_TOKEN_KEY = "authRefreshToken";
+const REMEMBER_ME_KEY = "authRememberMe";
+const LEGACY_TOKEN_KEY = "authToken";
+
+let memoryAccessToken: string | null = null;
+let memoryRefreshToken: string | null = null;
+let memoryRememberMe = false;
+
+export async function getAccessToken(): Promise<string | null> {
+  if (memoryAccessToken) {
+    return memoryAccessToken;
+  }
+
+  const stored = await AsyncStorage.getItem(ACCESS_TOKEN_KEY);
+  if (stored) {
+    memoryAccessToken = stored;
+  }
+  return stored;
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  if (memoryRefreshToken) {
+    return memoryRefreshToken;
+  }
+
+  const stored = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+  if (stored) {
+    memoryRefreshToken = stored;
+  }
+  return stored;
+}
+
+export async function shouldRememberSession(): Promise<boolean> {
+  if (memoryRememberMe) {
+    return true;
+  }
+
+  const stored = await AsyncStorage.getItem(REMEMBER_ME_KEY);
+  const remember = stored === "true";
+  memoryRememberMe = remember;
+  return remember;
+}
+
+export async function persistSession(
+  accessToken: string,
+  refreshToken: string,
+  rememberMe: boolean,
+): Promise<void> {
+  memoryAccessToken = accessToken;
+  memoryRefreshToken = refreshToken;
+  memoryRememberMe = rememberMe;
+
+  await AsyncStorage.removeItem(LEGACY_TOKEN_KEY);
+
+  if (rememberMe) {
+    await AsyncStorage.multiSet([
+      [ACCESS_TOKEN_KEY, accessToken],
+      [REFRESH_TOKEN_KEY, refreshToken],
+      [REMEMBER_ME_KEY, "true"],
+    ]);
+    return;
+  }
+
+  await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, REMEMBER_ME_KEY]);
+}
+
+export async function updateAccessToken(accessToken: string): Promise<void> {
+  memoryAccessToken = accessToken;
+  if (await shouldRememberSession()) {
+    await AsyncStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  }
+}
+
+export async function updateRefreshToken(refreshToken: string): Promise<void> {
+  memoryRefreshToken = refreshToken;
+  if (await shouldRememberSession()) {
+    await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
+}
+
+export async function clearSession(): Promise<void> {
+  memoryAccessToken = null;
+  memoryRefreshToken = null;
+  memoryRememberMe = false;
+  await AsyncStorage.multiRemove([
+    LEGACY_TOKEN_KEY,
+    ACCESS_TOKEN_KEY,
+    REFRESH_TOKEN_KEY,
+    REMEMBER_ME_KEY,
+  ]);
+}

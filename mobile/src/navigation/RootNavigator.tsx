@@ -14,6 +14,7 @@ import OnboardingScreen from "../screens/Onboarding/OnboardingScreen";
 import Auth_Navigator from "./AuthNavigator";
 import Account_SetupNavigator from "./AccountSetupNavigator";
 import Main_Navigator from "./MainNavigator";
+import VerifyEmailScreen from "../screens/Auth/VerifyEmailScreen";
 
 // Import modal screens
 import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
@@ -21,13 +22,14 @@ import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
 import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
 import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
 import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
+import InoAssistantScreen from "../screens/AI/InoAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const RootNavigator = () => {
-  const { isAuthenticated, profileCompleted } = useAuthStore();
+  const { isAuthenticated, profileCompleted, user } = useAuthStore();
   const [showSplash, setShowSplash] = useState(true);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
     null,
@@ -86,6 +88,8 @@ export const RootNavigator = () => {
             )}
             <Stack.Screen name="Auth" component={Auth_Navigator} />
           </>
+        ) : user && !user.is_verified ? (
+          <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
         ) : !profileCompleted ? (
           <Stack.Screen
             name="AccountSetup"
@@ -125,6 +129,11 @@ export const RootNavigator = () => {
               <Stack.Screen
                 name="CookingAssistant"
                 component={CookingAssistantScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="InoAssistant"
+                component={InoAssistantScreen}
                 options={{ headerShown: false }}
               />
             </Stack.Group>

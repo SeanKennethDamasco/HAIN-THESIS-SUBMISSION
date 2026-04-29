@@ -40,6 +40,7 @@ import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
+import CommentModal from "../../components/CommentModal";
 
 const FeedScreen = () => {
   const {
@@ -75,10 +76,6 @@ const FeedScreen = () => {
   // Comments modal state
   const [showComments, setShowComments] = useState(false);
   const [selectedPost, setSelectedPost] = useState<FeedPost | null>(null);
-  const [comments, setComments] = useState<PostComment[]>([]);
-  const [newComment, setNewComment] = useState("");
-  const [loadingComments, setLoadingComments] = useState(false);
-  const [submittingComment, setSubmittingComment] = useState(false);
 
   const navigation = useNavigation<NativeStackNavigationProp<FeedStackParamList>>();
 
@@ -211,12 +208,14 @@ const FeedScreen = () => {
   const [submittingDetailComment, setSubmittingDetailComment] = useState(false);
   const detailCommentInputRef = useRef<TextInput>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string }[] = [
-    { key: "spam", label: "Spam" },
-    { key: "inappropriate", label: "Inappropriate Content" },
-    { key: "harassment", label: "Harassment or Bullying" },
-    { key: "false_info", label: "False Information" },
-    { key: "other", label: "Other" },
+  const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
+    { key: "harassment_bullying", label: "Harassment & Bullying" },
+    { key: "inappropriate_language", label: "Inappropriate Language" },
+    { key: "misleading_descriptions", label: "Misleading Descriptions", sublabel: "e.g., False spice levels" },
+    { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
+    { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
+    { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
+    { key: "other", label: "Others" },
   ];
 
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -382,78 +381,9 @@ const FeedScreen = () => {
   };
 
   // Comments functions
-  const openComments = async (post: FeedPost) => {
+  const openComments = (post: FeedPost) => {
     setSelectedPost(post);
     setShowComments(true);
-    setLoadingComments(true);
-    try {
-      const fetchedComments = await feedApi.getComments(post.id);
-      setComments(fetchedComments || []);
-    } catch (error) {
-      console.error("Error fetching comments:", error);
-    } finally {
-      setLoadingComments(false);
-    }
-  };
-
-  const submitComment = async () => {
-    if (!newComment.trim() || !selectedPost || submittingComment) return;
-
-    Keyboard.dismiss();
-    setSubmittingComment(true);
-    try {
-      const comment = await feedApi.addComment(
-        selectedPost.id,
-        newComment.trim(),
-      );
-      setComments((prev) => [...prev, comment]);
-      setNewComment("");
-      useFeedStore.setState((state) => ({
-        posts: state.posts.map((p) =>
-          p.id === selectedPost.id
-            ? { ...p, commentsCount: p.commentsCount + 1 }
-            : p,
-        ),
-      }));
-    } catch (error) {
-      console.error("Error adding comment:", error);
-    } finally {
-      setSubmittingComment(false);
-    }
-  };
-
-  const toggleCommentLike = async (commentId: string) => {
-    const comment = comments.find((c) => c.id === commentId);
-    setComments((prev) =>
-      prev.map((c) =>
-        c.id === commentId
-          ? {
-              ...c,
-              isLiked: !c.isLiked,
-              likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1,
-            }
-          : c,
-      ),
-    );
-    try {
-      if (comment?.isLiked) {
-        await feedApi.unlikeComment(selectedPost!.id, commentId);
-      } else {
-        await feedApi.likeComment(selectedPost!.id, commentId);
-      }
-    } catch {
-      setComments((prev) =>
-        prev.map((c) =>
-          c.id === commentId
-            ? {
-                ...c,
-                isLiked: !c.isLiked,
-                likesCount: c.isLiked ? c.likesCount - 1 : c.likesCount + 1,
-              }
-            : c,
-        ),
-      );
-    }
   };
 
   const formatTimeAgo = (dateString: string): string => {
@@ -511,11 +441,16 @@ const FeedScreen = () => {
     setSubmittingReport(true);
     try {
       if (reportType === "post") {
-        await feedApi.reportPost(target.id, selectedReason as ReportReason);
+        await feedApi.reportPost(
+          target.id,
+          selectedReason as ReportReason,
+          selectedReason === "other" ? otherReasonText.trim() : undefined,
+        );
       } else if (reportType === "user") {
         await feedApi.reportUser(
           target.user.id,
           selectedReason as ReportReason,
+          selectedReason === "other" ? otherReasonText.trim() : undefined,
         );
       }
       setShowReportModal(false);
@@ -523,8 +458,9 @@ const FeedScreen = () => {
         "Report Submitted",
         "Thank you for your report. We will review it shortly.",
       );
-    } catch {
-      Alert.alert("Error", "Failed to submit report. Please try again.");
+    } catch (err: any) {
+      const msg = err?.response?.data?.error || "Failed to submit report. Please try again.";
+      Alert.alert("Error", msg);
     } finally {
       setSubmittingReport(false);
     }
@@ -767,13 +703,13 @@ const FeedScreen = () => {
     Keyboard.dismiss();
     setSubmittingDetailComment(true);
     try {
-      const comment = await feedApi.addComment(detailPost.id, detailNewComment.trim());
-      setDetailComments((prev) => [...prev, comment]);
+      const result = await feedApi.addComment(detailPost.id, detailNewComment.trim());
+      setDetailComments((prev) => [...prev, result.comment]);
       setDetailNewComment("");
-      setDetailPost((p) => p ? { ...p, commentsCount: p.commentsCount + 1 } : p);
+      setDetailPost((p) => p ? { ...p, commentsCount: result.commentsCount } : p);
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
-          p.id === detailPost.id ? { ...p, commentsCount: p.commentsCount + 1 } : p
+          p.id === detailPost.id ? { ...p, commentsCount: result.commentsCount } : p
         ),
       }));
     } catch {}
@@ -1143,55 +1079,6 @@ const FeedScreen = () => {
         </Text>
       </TouchableOpacity>
     </TouchableOpacity>
-  );
-
-  // ─── Render: Comment row ─────────────────────────────────────────────────
-  const renderComment = ({ item }: { item: PostComment }) => (
-    <View className="flex-row px-4 py-3">
-      <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
-        {item.user.avatar ? (
-          <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
-        ) : (
-          <Ionicons name="person" size={18} color="#9ca3af" />
-        )}
-      </View>
-      <View className="flex-1 ml-3">
-        <View className="flex-row items-center mb-1">
-          <Text className="font-semibold text-gray-800 text-sm">
-            {item.user.name}
-          </Text>
-          {item.user.isVerified && (
-            <View className="ml-1 w-3.5 h-3.5 rounded-full bg-primary-500 items-center justify-center">
-              <Ionicons name="checkmark" size={8} color="white" />
-            </View>
-          )}
-        </View>
-        <Text className="text-sm text-gray-700 leading-[22px]">
-          {item.content}
-        </Text>
-        <View className="flex-row items-center mt-2">
-          <Text className="text-xs text-gray-400">
-            {formatTimeAgo(item.createdAt)}
-          </Text>
-          <TouchableOpacity
-            className="flex-row items-center ml-4"
-            onPress={() => toggleCommentLike(item.id)}
-          >
-            <Ionicons
-              name={item.isLiked ? "heart" : "heart-outline"}
-              size={14}
-              color={item.isLiked ? "#ef4444" : "#9ca3af"}
-            />
-            <Text className="text-xs text-gray-400 ml-1">
-              {item.likesCount || 0}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity className="ml-4">
-            <Text className="text-xs text-gray-500 font-medium">Reply</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
   );
 
   // ─── Main Render ─────────────────────────────────────────────────────────
@@ -1757,104 +1644,19 @@ const FeedScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
-      <Modal visible={showComments} animationType="slide" transparent onRequestClose={() => setShowComments(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-          <View style={{ flex: 1, justifyContent: "flex-end" }}>
-            {/* Tap backdrop to dismiss */}
-            <TouchableOpacity
-              style={{ ...StyleSheet.absoluteFillObject }}
-              activeOpacity={1}
-              onPress={() => setShowComments(false)}
-            />
-            <View style={{
-              backgroundColor: "white",
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
-              height: "100%",
-              overflow: "hidden",
-            }}>
-              {/* Handle */}
-              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 4 }} />
-
-              {/* Header */}
-              <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
-                <TouchableOpacity onPress={() => setShowComments(false)} className="p-1 -ml-1 mr-3">
-                  <Ionicons name="arrow-back" size={22} color="#374151" />
-                </TouchableOpacity>
-                <View className="flex-1">
-                  <Text className="text-base font-bold text-gray-900">Comments</Text>
-                  {selectedPost && (
-                    <Text className="text-xs text-gray-400 mt-0.5" numberOfLines={1}>
-                      {selectedPost.title ? `${selectedPost.title} · ` : ""}{selectedPost.user.name}
-                    </Text>
-                  )}
-                </View>
-                {selectedPost && (
-                  <Text className="text-sm text-gray-400">{selectedPost.commentsCount}</Text>
-                )}
-              </View>
-
-              {/* Comments List */}
-              {loadingComments ? (
-                <View className="flex-1 items-center justify-center">
-                  <ActivityIndicator size="large" color="#194132" />
-                </View>
-              ) : (
-                <FlatList
-                  data={comments}
-                  extraData={comments}
-                  renderItem={renderComment}
-                  keyExtractor={(item) => item.id}
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
-                  showsVerticalScrollIndicator={false}
-                  ListEmptyComponent={
-                    <View className="flex-1 items-center justify-center py-20">
-                      <Ionicons name="chatbubble-outline" size={52} color="#e5e7eb" />
-                      <Text className="text-gray-400 mt-3 font-medium text-base">No comments yet</Text>
-                      <Text className="text-gray-300 text-sm mt-1">Be the first to comment</Text>
-                    </View>
-                  }
-                />
-              )}
-
-              {/* Comment Input */}
-              <View
-                className="flex-row items-center px-4 py-3 border-t border-gray-100 bg-white"
-                style={{ paddingBottom: Platform.OS === "ios" ? 24 : 12 }}
-              >
-                <View className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center overflow-hidden mr-3">
-                  {currentUser?.profile_image_url ? (
-                    <Image source={{ uri: currentUser.profile_image_url }} style={{ width: 36, height: 36 }} />
-                  ) : (
-                    <Ionicons name="person" size={18} color="#9ca3af" />
-                  )}
-                </View>
-                <TextInput
-                  className="flex-1 bg-gray-100 rounded-full px-4 py-2 text-sm text-gray-800"
-                  placeholder="Write a comment..."
-                  placeholderTextColor="#9ca3af"
-                  value={newComment}
-                  onChangeText={setNewComment}
-                  multiline
-                />
-                <TouchableOpacity
-                  onPress={submitComment}
-                  disabled={!newComment.trim() || submittingComment}
-                  className="w-9 h-9 rounded-full items-center justify-center ml-3"
-                  style={{ backgroundColor: newComment.trim() ? "#194132" : "#e5e7eb" }}
-                >
-                  {submittingComment ? (
-                    <ActivityIndicator size="small" color="white" />
-                  ) : (
-                    <Ionicons name="send" size={15} color={newComment.trim() ? "white" : "#9ca3af"} />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      <CommentModal
+        visible={showComments}
+        onClose={() => setShowComments(false)}
+        post={selectedPost}
+        currentUser={currentUser}
+        onCommentsCountChange={(postId, count) => {
+          useFeedStore.setState((state) => ({
+            posts: state.posts.map((p) =>
+              p.id === postId ? { ...p, commentsCount: count } : p
+            ),
+          }));
+        }}
+      />
 
       {/* ── Post Options Bottom Sheet ── */}
       <Modal
@@ -1950,6 +1752,21 @@ const FeedScreen = () => {
 
                 <TouchableOpacity
                   className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  onPress={() => openReportModal("user")}
+                >
+                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fff7ed" }}>
+                    <Image source={require("../../../assets/images/user-forbidden-alt-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  </View>
+                  <View>
+                    <Text className="font-semibold text-gray-800">Report User</Text>
+                    <Text className="text-xs text-gray-400 mt-0.5">
+                      Report {activeDropdown?.user.name} to our team
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  className="flex-row items-center px-5 py-4"
                   onPress={handleUnfollow}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
@@ -1959,23 +1776,6 @@ const FeedScreen = () => {
                     <Text className="font-semibold text-gray-800">Unfollow</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
                       Stop seeing {activeDropdown?.user.name}&apos;s posts
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  className="flex-row items-center px-5 py-4"
-                  onPress={() => {
-                    setShowBlockConfirm(true);
-                  }}
-                >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fff7ed" }}>
-                    <Image source={require("../../../assets/images/user-forbidden-alt-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-gray-800">Block User</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
-                      Block {activeDropdown?.user.name} from your feed
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -2316,89 +2116,103 @@ const FeedScreen = () => {
         onRequestClose={() => setShowReportModal(false)}
       >
         <View className="flex-1 bg-black/40 justify-end">
-          <View className="bg-white rounded-t-3xl pb-10">
+          <View className="bg-white rounded-t-3xl" style={{ height: "95%" }}>
             <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
-            <View className="flex-row items-center justify-between px-5 py-3 border-b border-gray-100">
+            {/* Header */}
+            <View className="flex-row items-center justify-between px-6 py-4 border-b border-gray-100">
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
-                <Ionicons name="arrow-back" size={22} color="#374151" />
+                <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
-              <Text className="text-base font-bold text-gray-900">
+              <Text className="text-lg font-bold text-gray-900">
                 {reportType === "post" ? "Report Post" : "Report User"}
               </Text>
-              <View style={{ width: 22 }} />
+              <View style={{ width: 24 }} />
             </View>
-            <Text className="text-sm text-gray-500 px-5 py-3">
+            <Text className="text-base text-gray-500 px-6 py-4">
               Why are you reporting this {reportType}?
             </Text>
-            {REPORT_REASONS.map((reason) => (
-              <TouchableOpacity
-                key={reason.key}
-                className="flex-row items-center justify-between px-5 py-3.5 border-b border-gray-50"
-                onPress={() => setSelectedReason(reason.key)}
-              >
-                <Text className="text-sm text-gray-800">{reason.label}</Text>
-                <View
-                  className={`w-5 h-5 rounded-full border-2 items-center justify-center ${
-                    selectedReason === reason.key
-                      ? "border-primary-500 bg-primary-500"
-                      : "border-gray-300"
-                  }`}
+            {/* Scrollable reasons */}
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+              {REPORT_REASONS.map((reason) => (
+                <TouchableOpacity
+                  key={reason.key}
+                  className="flex-row items-center justify-between px-6 border-b border-gray-50"
+                  style={{ paddingVertical: 18 }}
+                  onPress={() => setSelectedReason(reason.key)}
                 >
-                  {selectedReason === reason.key && (
-                    <Ionicons name="checkmark" size={12} color="white" />
-                  )}
+                  <View style={{ flex: 1, marginRight: 16 }}>
+                    <Text className="text-base text-gray-800">{reason.label}</Text>
+                    {reason.sublabel && (
+                      <Text className="text-sm text-gray-400 mt-1">{reason.sublabel}</Text>
+                    )}
+                  </View>
+                  <View
+                    className={`w-6 h-6 rounded-full border-2 items-center justify-center ${
+                      selectedReason === reason.key
+                        ? "border-primary-500 bg-primary-500"
+                        : "border-gray-300"
+                    }`}
+                  >
+                    {selectedReason === reason.key && (
+                      <Ionicons name="checkmark" size={14} color="white" />
+                    )}
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {selectedReason === "other" && (
+                <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 }}>
+                  <TextInput
+                    value={otherReasonText}
+                    onChangeText={setOtherReasonText}
+                    placeholder="Please describe the violation..."
+                    placeholderTextColor="#d1d5db"
+                    multiline
+                    textAlignVertical="top"
+                    maxLength={300}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: "#e5e7eb",
+                      borderRadius: 14,
+                      padding: 14,
+                      fontSize: 15,
+                      color: "#111827",
+                      minHeight: 100,
+                      lineHeight: 22,
+                    }}
+                  />
+                  <Text style={{ fontSize: 12, color: "#9ca3af", textAlign: "right", marginTop: 6 }}>
+                    {otherReasonText.length}/300
+                  </Text>
                 </View>
-              </TouchableOpacity>
-            ))}
-            {selectedReason === "other" && (
-              <View className="px-5 pt-3 pb-1">
-                <TextInput
-                  value={otherReasonText}
-                  onChangeText={setOtherReasonText}
-                  placeholder="Please describe the violation..."
-                  placeholderTextColor="#d1d5db"
-                  multiline
-                  textAlignVertical="top"
-                  maxLength={300}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: "#e5e7eb",
-                    borderRadius: 14,
-                    padding: 12,
-                    fontSize: 14,
-                    color: "#111827",
-                    minHeight: 80,
-                    lineHeight: 22,
-                  }}
-                />
-                <Text style={{ fontSize: 11, color: "#9ca3af", textAlign: "right", marginTop: 4 }}>
-                  {otherReasonText.length}/300
-                </Text>
-              </View>
-            )}
-            <TouchableOpacity
-              className={`mx-5 mt-4 py-3.5 rounded-2xl items-center ${
-                selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
-                  ? "bg-red-500"
-                  : "bg-gray-100"
-              }`}
-              onPress={submitReport}
-              disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
-            >
-              {submittingReport ? (
-                <ActivityIndicator size="small" color="white" />
-              ) : (
-                <Text
-                  className={`font-semibold ${
-                    selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
-                      ? "text-white"
-                      : "text-gray-400"
-                  }`}
-                >
-                  Submit Report
-                </Text>
               )}
-            </TouchableOpacity>
+              <View style={{ height: 16 }} />
+            </ScrollView>
+            {/* Submit button */}
+            <View style={{ paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+              <TouchableOpacity
+                className={`py-4 rounded-2xl items-center ${
+                  selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
+                    ? "bg-red-500"
+                    : "bg-gray-100"
+                }`}
+                onPress={submitReport}
+                disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
+              >
+                {submittingReport ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text
+                    className={`text-base font-semibold ${
+                      selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
+                        ? "text-white"
+                        : "text-gray-400"
+                    }`}
+                  >
+                    Submit Report
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

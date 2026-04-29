@@ -89,6 +89,21 @@ export const mealPlanApi = {
   },
 
   /**
+   * Replace an existing meal plan
+   */
+  updateMealPlan: async (
+    id: string,
+    entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
+    meta: { title: string; startDate: string; endDate: string; usePantry?: boolean },
+  ): Promise<MealPlan> => {
+    const response = await ApiClient.put<MealPlan>(`/meal-plan/${id}`, {
+      entries,
+      ...meta,
+    });
+    return response.data;
+  },
+
+  /**
    * Get meal plan by ID
    */
   getMealPlanById: async (id: string): Promise<MealPlan> => {
@@ -129,6 +144,19 @@ export const mealPlanApi = {
    */
   deleteMealPlan: async (id: string): Promise<void> => {
     await ApiClient.delete(`/meal-plan/${id}`);
+  },
+
+  /**
+   * Reuse an existing meal plan from a new start date
+   */
+  reuseMealPlan: async (
+    id: string,
+    newStartDate: string,
+  ): Promise<MealPlan> => {
+    const response = await ApiClient.post<MealPlan>(`/meal-plan/${id}/reuse`, {
+      new_start_date: newStartDate,
+    });
+    return response.data;
   },
 
   /**

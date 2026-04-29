@@ -4,6 +4,12 @@ import { NavigatorScreenParams } from "@react-navigation/native";
 export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
+  ForgotPassword: undefined;
+  ResetPassword: { email: string };
+};
+
+export type VerificationStackParamList = {
+  VerifyEmail: undefined;
 };
 
 // Account Setup Stack Params
@@ -54,6 +60,7 @@ export type ProfileStackParamList = {
   Profile: undefined;
   Settings: undefined;
   Update: undefined;
+  Interests: undefined;
   FoodRestrictions: undefined;
   AllergensScreen: undefined;
   DislikedFoodsScreen: undefined;
@@ -66,6 +73,8 @@ export type ProfileStackParamList = {
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   TermsAndPrivacy: undefined;
+  TermsOfServiceScreen: undefined;
+  PrivacyPolicyScreen: undefined;
 };
 
 export type SuggestionDetailParams = {
@@ -89,6 +98,7 @@ export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
   AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
   Main: NavigatorScreenParams<MainTabParamList>;
+  VerifyEmail: undefined;
   PantryItem: { itemId?: string };
   GroceryList: undefined;
   GroceryItem: { itemId?: string };
@@ -100,6 +110,17 @@ export type RootStackParamList = {
     food_image?: string;
     matched_ingredients: string[];
     missing_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
+  };
+  InoAssistant: {
+    name: string;
+    food_image?: string;
+    currentStep: number;
+    instructions: string[];
+    matched_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
   };
   RecipesTab: undefined | { screen: string; id?: string };
 };

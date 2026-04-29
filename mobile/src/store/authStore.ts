@@ -6,7 +6,23 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient from "../api/client";
+import ApiClient, { API_BASE_URL } from "../api/client";
+
+function getApiErrorMessage(error: any, fallback: string) {
+  if (error.response?.data?.error) {
+    return error.response.data.error;
+  }
+
+  if (error.code === "ECONNABORTED") {
+    return "Server request timed out. Check if the API is running.";
+  }
+
+  if (error.message === "Network Error") {
+    return `Cannot reach the API server at ${API_BASE_URL}. Verify the backend is running and the device can access that address.`;
+  }
+
+  return fallback;
+}
 
 interface AuthState {
   user: User | null;
@@ -22,6 +38,8 @@ interface AuthState {
   loadUser: () => Promise<void>;
   completeProfile: (data: CompleteProfileData) => Promise<void>;
   updateProfile: (data: CompleteProfileData) => Promise<void>;
+  verifyEmail: (code: string) => Promise<string>;
+  resendVerification: () => Promise<string>;
   deleteAccount: (reason?: string, feedback?: string) => Promise<void>;
   cancelDeletion: () => Promise<void>;
   clearError: () => void;
@@ -46,7 +64,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Login failed",
+        error: getApiErrorMessage(error, "Login failed"),
         isLoading: false,
       });
       throw error;
@@ -65,7 +83,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Registration failed",
+        error: getApiErrorMessage(error, "Registration failed"),
         isLoading: false,
       });
       throw error;
@@ -96,6 +114,17 @@ export const useAuthStore = create<AuthState>((set) => ({
   loadUser: async () => {
     set({ isLoading: true });
     try {
+      const restored = await authApi.restoreSession();
+      if (!restored) {
+        set({
+          user: null,
+          isAuthenticated: false,
+          profileCompleted: false,
+          isLoading: false,
+        });
+        return;
+      }
+
       const data = await authApi.me();
       set({
         user: data.user,
@@ -123,7 +152,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Failed to complete profile",
+        error: getApiErrorMessage(error, "Failed to complete profile"),
         isLoading: false,
       });
       throw error;
@@ -140,7 +169,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       });
     } catch (error: any) {
       set({
-        error: error.response?.data?.error || "Failed to update profile",
+        error: getApiErrorMessage(error, "Failed to update profile"),
         isLoading: false,
       });
       throw error;
@@ -151,12 +180,50 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       await ApiClient.delete("/auth/account", { data: { reason, feedback } });
-      set((state) => ({
-        user: state.user ? { ...state.user, deletion_requested_at: new Date().toISOString() } : null,
+      const data = await authApi.me();
+      set({
+        user: data.user,
+        isAuthenticated: true,
+        profileCompleted: data.user.profile_completed ?? false,
         isLoading: false,
-      }));
+      });
     } catch (error: any) {
-      set({ error: error.response?.data?.error || "Failed to delete account", isLoading: false });
+      set({ error: getApiErrorMessage(error, "Failed to delete account"), isLoading: false });
+      throw error;
+    }
+  },
+
+  verifyEmail: async (code) => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await authApi.verifyEmail(code);
+      set({
+        user: response.user,
+        isAuthenticated: true,
+        profileCompleted: response.user.profile_completed ?? false,
+        isLoading: false,
+      });
+      return response.message;
+    } catch (error: any) {
+      set({
+        error: getApiErrorMessage(error, "Failed to verify email"),
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  resendVerification: async () => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await authApi.resendVerification();
+      set({ isLoading: false });
+      return response.message;
+    } catch (error: any) {
+      set({
+        error: getApiErrorMessage(error, "Failed to resend verification"),
+        isLoading: false,
+      });
       throw error;
     }
   },
@@ -164,13 +231,16 @@ export const useAuthStore = create<AuthState>((set) => ({
   cancelDeletion: async () => {
     set({ isLoading: true, error: null });
     try {
-      await ApiClient.post("/auth/account/cancel-deletion");
-      set((state) => ({
-        user: state.user ? { ...state.user, deletion_requested_at: null } : null,
+      await ApiClient.post("/auth/cancel-deletion");
+      const data = await authApi.me();
+      set({
+        user: data.user,
+        isAuthenticated: true,
+        profileCompleted: data.user.profile_completed ?? false,
         isLoading: false,
-      }));
+      });
     } catch (error: any) {
-      set({ error: error.response?.data?.error || "Failed to cancel deletion", isLoading: false });
+      set({ error: getApiErrorMessage(error, "Failed to cancel deletion"), isLoading: false });
       throw error;
     }
   },

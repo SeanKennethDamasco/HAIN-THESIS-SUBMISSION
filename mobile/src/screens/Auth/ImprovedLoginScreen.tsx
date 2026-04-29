@@ -12,6 +12,10 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
+import {
+  isValidEmail,
+  normalizeEmail,
+} from "../../utils/validation";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -23,13 +27,20 @@ const ImprovedLoginScreen = () => {
   const [rememberMe, setRememberMe] = useState(false);
 
   const handleLogin = async () => {
-    if (!email || !password) {
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !password) {
       Alert.alert("Error", "Please fill in all fields");
       return;
     }
 
+    if (!isValidEmail(normalizedEmail)) {
+      Alert.alert("Error", "Enter a valid email address");
+      return;
+    }
+
     try {
-      await login({ email, password });
+      await login({ email: normalizedEmail, password, rememberMe });
     } catch (error: any) {
       Alert.alert(
         "Login Failed",
@@ -39,7 +50,11 @@ const ImprovedLoginScreen = () => {
   };
 
   const handleGoogleSignIn = () => {
-    Alert.alert("Coming Soon", "Google sign-in will be available soon!");
+    // Temporarily disabled while Google Cloud billing/setup is blocked.
+    Alert.alert(
+      "Google Sign-In On Hold",
+      "Google sign-in is temporarily unavailable while the Google Cloud setup is on standby.",
+    );
   };
 
   const handleFacebookSignIn = () => {
@@ -155,7 +170,7 @@ const ImprovedLoginScreen = () => {
                 <Text className="text-sm text-gray-500">Remember me?</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity>
+              <TouchableOpacity onPress={() => navigation.navigate("ForgotPassword" as never)}>
                 <Text className="text-sm text-secondary-500 font-medium">
                   Forgot password?
                 </Text>
@@ -187,7 +202,7 @@ const ImprovedLoginScreen = () => {
             {/* Social Login Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
               <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
+                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm opacity-60"
                 onPress={handleGoogleSignIn}
               >
                 <Ionicons name="logo-google" size={24} color="#DB4437" />

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { query } from "../../db.js";
+import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 
 const router = Router();
@@ -15,6 +15,19 @@ function toDateString(val) {
     return `${y}-${m}-${d}`;
   }
   return String(val).split("T")[0];
+}
+
+function isValidDateString(val) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+
+  const [year, month, day] = val.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
 }
 
 // Helper: build MealPlan response from a group row + items rows
@@ -71,6 +84,125 @@ function buildMealPlanResponse(group, items) {
     createdAt: group.created_at,
     updatedAt: group.created_at,
   };
+}
+
+export async function reuseMealPlan(planId, userId, newStartDate) {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const planResult = await client.query(
+      `SELECT *
+       FROM meal_plan_groups
+       WHERE group_id = $1 AND user_id = $2
+       FOR UPDATE`,
+      [planId, userId],
+    );
+
+    if (planResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    const sourcePlan = planResult.rows[0];
+
+    const newPlanResult = await client.query(
+      `INSERT INTO meal_plan_groups (user_id, title, start_date, end_date, use_pantry, is_active)
+       VALUES (
+         $1,
+         $2,
+         $3::date,
+         $3::date + ($4::date - $5::date),
+         $6,
+         $7
+       )
+       RETURNING *`,
+      [
+        sourcePlan.user_id,
+        sourcePlan.title,
+        newStartDate,
+        sourcePlan.end_date,
+        sourcePlan.start_date,
+        sourcePlan.use_pantry || false,
+        sourcePlan.is_active,
+      ],
+    );
+
+    const newPlan = newPlanResult.rows[0];
+
+    await client.query(
+      `INSERT INTO meal_plan_items (group_id, recipe_id, scheduled_date, meal_type, servings)
+       SELECT
+         $1,
+         recipe_id,
+         $2::date + (scheduled_date::date - $3::date),
+         meal_type,
+         servings
+       FROM meal_plan_items
+       WHERE group_id = $4`,
+      [newPlan.group_id, newStartDate, sourcePlan.start_date, sourcePlan.group_id],
+    );
+
+    await client.query("COMMIT");
+    return newPlan;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateMealPlan(planId, userId, payload) {
+  const { title, startDate, endDate, usePantry, entries } = payload;
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const planResult = await client.query(
+      `UPDATE meal_plan_groups
+       SET title = $1,
+           start_date = $2::date,
+           end_date = $3::date,
+           use_pantry = $4
+       WHERE group_id = $5 AND user_id = $6
+       RETURNING *`,
+      [title, startDate, endDate, usePantry || false, planId, userId],
+    );
+
+    if (planResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    await client.query(`DELETE FROM meal_plan_items WHERE group_id = $1`, [
+      planId,
+    ]);
+
+    for (const entry of entries) {
+      await client.query(
+        `INSERT INTO meal_plan_items (group_id, recipe_id, scheduled_date, meal_type, servings)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          planId,
+          entry.recipe_id,
+          entry.scheduled_date,
+          entry.meal_type,
+          entry.servings || 1,
+        ],
+      );
+    }
+
+    await client.query("COMMIT");
+    return planResult.rows[0];
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 // GET /meal-plan — list all meal plan groups for the user
@@ -145,6 +277,96 @@ router.get("/:id", async (req, res) => {
   } catch (err) {
     console.error("GET /meal-plan/:id error:", err);
     res.status(500).json({ error: "Failed to fetch meal plan." });
+  }
+});
+
+// POST /meal-plan/:id/reuse — duplicate a meal plan at a new start date
+router.post("/:id/reuse", async (req, res) => {
+  try {
+    const { new_start_date: newStartDate } = req.body;
+
+    if (!newStartDate) {
+      return res.status(400).json({ error: "new_start_date is required." });
+    }
+
+    if (!isValidDateString(newStartDate)) {
+      return res
+        .status(400)
+        .json({ error: "new_start_date must use YYYY-MM-DD format." });
+    }
+
+    const newPlan = await reuseMealPlan(
+      req.params.id,
+      req.user.user_id,
+      newStartDate,
+    );
+
+    if (!newPlan) {
+      return res.status(404).json({ error: "Meal plan not found." });
+    }
+
+    const itemsResult = await query(
+      `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
+              r.cuisine, r.region, r.ingredients, r.instructions
+       FROM meal_plan_items mpi
+       LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
+       WHERE mpi.group_id = $1
+       ORDER BY mpi.scheduled_date, mpi.meal_type`,
+      [newPlan.group_id],
+    );
+
+    res.status(201).json(buildMealPlanResponse(newPlan, itemsResult.rows));
+  } catch (err) {
+    console.error("POST /meal-plan/:id/reuse error:", err);
+    res.status(500).json({ error: "Failed to reuse meal plan." });
+  }
+});
+
+// PUT /meal-plan/:id — replace a meal plan group + items
+router.put("/:id", async (req, res) => {
+  try {
+    const { title, startDate, endDate, usePantry, entries } = req.body;
+
+    if (!title?.trim()) {
+      return res.status(400).json({ error: "title is required." });
+    }
+
+    if (!isValidDateString(startDate) || !isValidDateString(endDate)) {
+      return res
+        .status(400)
+        .json({ error: "startDate and endDate must use YYYY-MM-DD format." });
+    }
+
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return res.status(400).json({ error: "entries are required." });
+    }
+
+    const updatedPlan = await updateMealPlan(req.params.id, req.user.user_id, {
+      title: title.trim(),
+      startDate,
+      endDate,
+      usePantry,
+      entries,
+    });
+
+    if (!updatedPlan) {
+      return res.status(404).json({ error: "Meal plan not found." });
+    }
+
+    const itemsResult = await query(
+      `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
+              r.cuisine, r.region, r.ingredients, r.instructions
+       FROM meal_plan_items mpi
+       LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
+       WHERE mpi.group_id = $1
+       ORDER BY mpi.scheduled_date, mpi.meal_type`,
+      [updatedPlan.group_id],
+    );
+
+    res.json(buildMealPlanResponse(updatedPlan, itemsResult.rows));
+  } catch (err) {
+    console.error("PUT /meal-plan/:id error:", err);
+    res.status(500).json({ error: "Failed to update meal plan." });
   }
 });
 
