@@ -33,6 +33,79 @@ const syncTopLevelCommentsCount = async (client, postId) => {
   return result.rows[0]?.comments_count ?? 0;
 };
 
+const formatFollowTimestamp = (dateValue = new Date()) => {
+  const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Manila",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+};
+
+const backfillPendingFollowRequests = async () => {
+  const result = await query(
+    `
+    SELECT
+      uf.follower_id,
+      uf.following_id,
+      uf.created_at,
+      follower.first_name AS follower_first_name,
+      follower.last_name AS follower_last_name,
+      follower.username AS follower_username,
+      following.first_name AS following_first_name,
+      following.last_name AS following_last_name,
+      following.username AS following_username
+    FROM user_followers uf
+    JOIN users follower ON follower.user_id = uf.follower_id
+    JOIN users following ON following.user_id = uf.following_id
+    WHERE uf.status = 'pending'
+      AND follower.is_active = TRUE
+      AND follower.deleted_at IS NULL
+      AND following.is_active = TRUE
+      AND following.deleted_at IS NULL
+    ORDER BY uf.created_at ASC
+    `
+  );
+
+  let inserted = 0;
+
+  for (const row of result.rows) {
+    const followerName =
+      [row.follower_first_name, row.follower_last_name].filter(Boolean).join(" ") ||
+      row.follower_username ||
+      "A user";
+    const followingName =
+      [row.following_first_name, row.following_last_name].filter(Boolean).join(" ") ||
+      row.following_username ||
+      "You";
+
+    const notification = await createNotification({
+      userId: row.following_id,
+      type: NotificationType.FOLLOW_REQUEST,
+      title: "New Follow Request",
+      message: `${followerName} wants to follow you.`,
+      senderId: row.follower_id,
+      data: {
+        sender_id: row.follower_id,
+        sender_name: followerName,
+        follower_id: row.follower_id,
+        following_id: row.following_id,
+        current_follow_status: "pending",
+        request_created_at: row.created_at,
+        target_name: followingName,
+      },
+    });
+
+    if (notification) inserted += 1;
+  }
+
+  return inserted;
+};
+
 // Ensure all required tables and columns exist
 (async () => {
   // Run each migration independently so one failure doesn't block the rest
@@ -199,6 +272,7 @@ const syncTopLevelCommentsCount = async (client, postId) => {
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS follow_requests_required BOOLEAN DEFAULT FALSE`);
 
   // Ensure all optional columns allow NULL regardless of original table definition
   await run(`ALTER TABLE posts ALTER COLUMN title DROP NOT NULL`);
@@ -230,6 +304,12 @@ const syncTopLevelCommentsCount = async (client, postId) => {
   `);
   await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category VARCHAR(50)`);
   await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS sender_id UUID`);
+  try {
+    const backfilledCount = await backfillPendingFollowRequests();
+    console.log(`[FOLLOW] Backfilled ${backfilledCount} pending follow request notifications`);
+  } catch (e) {
+    console.error("Follow request backfill error:", e.message);
+  }
   await run(`ALTER TABLE notifications DROP CONSTRAINT IF EXISTS chk_notifications_type`);
   await run(`
     ALTER TABLE notifications
@@ -3306,6 +3386,18 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
       return res.status(400).json({ error: "Cannot follow yourself." });
     }
 
+    const targetUserResult = await query(
+      `SELECT COALESCE(follow_requests_required, FALSE) AS follow_requests_required
+       FROM users
+       WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
+      [followingId]
+    );
+    if (targetUserResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const requiresApproval = Boolean(targetUserResult.rows[0].follow_requests_required);
+
     // Idempotent — return existing status if already requested/accepted
     const existing = await query(
       `SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
@@ -3324,23 +3416,32 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     const sender = senderResult.rows[0];
     const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || sender.username;
 
+    const nextStatus = requiresApproval ? "pending" : "accepted";
+
     await query(
-      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, 'pending')`,
-      [followerId, followingId]
+      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, $3)`,
+      [followerId, followingId, nextStatus]
     );
-    console.log(`[FOLLOW] Inserted pending follow`);
+    console.log(`[FOLLOW] Inserted ${nextStatus} follow`);
 
-    await createNotification({
-      userId: followingId,
-      type: NotificationType.FOLLOW_REQUEST,
-      title: "New Follow Request",
-      message: `${senderName} wants to follow you.`,
-      senderId: followerId,
-      data: { sender_id: followerId, sender_name: senderName },
-    });
-    console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
+    if (requiresApproval) {
+      await createNotification({
+        userId: followingId,
+        type: NotificationType.FOLLOW_REQUEST,
+        title: "New Follow Request",
+        message: `${senderName} wants to follow you.`,
+        senderId: followerId,
+        data: {
+          sender_id: followerId,
+          sender_name: senderName,
+          follower_id: followerId,
+          current_follow_status: nextStatus,
+        },
+      });
+      console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
+    }
 
-    return res.json({ status: "pending" });
+    return res.json({ status: nextStatus });
   } catch (err) {
     console.error("Follow user error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -3356,17 +3457,38 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;   // recipient (the one accepting)
     const followerId = req.params.id;  // requester
 
-    await query(
-      `UPDATE user_followers SET status = 'accepted' WHERE follower_id = $1 AND following_id = $2`,
+    const followBackResult = await query(
+      `SELECT NOT EXISTS(
+         SELECT 1
+         FROM user_followers
+         WHERE follower_id = $1 AND following_id = $2 AND status = 'accepted'
+       ) AS follow_back_available`,
+      [userId, followerId]
+    );
+    const followBackAvailable = Boolean(followBackResult.rows[0]?.follow_back_available);
+
+    const followResult = await query(
+      `UPDATE user_followers
+       SET status = 'accepted'
+       WHERE follower_id = $1 AND following_id = $2
+       RETURNING status`,
       [followerId, userId]
     );
+
+    if (followResult.rowCount === 0) {
+      return res.status(404).json({ error: "Follow request not found." });
+    }
 
     // Mark the incoming follow_request notification as read
     await query(
       `UPDATE notifications
-       SET is_read = TRUE, read_at = NOW()
-       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST') AND data->>'sender_id' = $2`,
-      [userId, followerId]
+       SET is_read = TRUE,
+           read_at = NOW(),
+           data = COALESCE(data, '{}'::jsonb)
+                  || jsonb_build_object('current_follow_status', 'accepted', 'follow_back_available', $3)
+       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [userId, followerId, followBackAvailable]
     );
 
     // Notify the requester that their request was accepted
@@ -3377,17 +3499,26 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     const acceptor = acceptorResult.rows[0];
     if (acceptor) {
       const acceptorName = [acceptor.first_name, acceptor.last_name].filter(Boolean).join(" ");
+      const acceptedAt = formatFollowTimestamp(new Date());
       await createNotification({
         userId: followerId,
         type: NotificationType.FOLLOW_SUCCESS,
         title: "Follow Request Accepted",
-        message: `${acceptorName} accepted your follow request.`,
+        message: `${acceptorName} accepted your follow request. ${acceptedAt}`,
         senderId: userId,
-        data: { sender_id: userId, sender_name: acceptorName },
+        data: {
+          sender_id: userId,
+          sender_name: acceptorName,
+          follower_id: followerId,
+          current_follow_status: "accepted",
+        },
       });
     }
 
-    return res.json({ message: "Follow request accepted." });
+    return res.json({
+      message: "Follow request accepted.",
+      followBackAvailable,
+    });
   } catch (err) {
     console.error("Accept follow error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -3403,18 +3534,19 @@ router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;  // recipient
     const followerId = req.params.id; // requester
 
-    await query(
+    const result = await query(
       `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, userId]
     );
 
     await query(
       `DELETE FROM notifications
-       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST') AND data->>'sender_id' = $2`,
+       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
       [userId, followerId]
     );
 
-    return res.json({ message: "Follow request declined." });
+    return res.json({ message: "Follow request declined.", deleted: result.rowCount > 0 });
   } catch (err) {
     console.error("Decline follow error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -3432,6 +3564,14 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
     await query(
       `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, followingId]
+    );
+
+    await query(
+      `DELETE FROM notifications
+       WHERE user_id = $1
+         AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [followingId, followerId]
     );
 
     return res.json({ message: "User unfollowed." });
@@ -3572,7 +3712,9 @@ router.get("/users/:id/profile", authMiddleware, async (req, res) => {
     const targetId = req.params.id;
 
     const result = await query(
-      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url, COALESCE(subscription_tier, 'free') AS subscription_tier
+      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url,
+              COALESCE(subscription_tier, 'free') AS subscription_tier,
+              COALESCE(follow_requests_required, FALSE) AS follow_requests_required
        FROM users
        WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
       [targetId]
@@ -3594,6 +3736,7 @@ router.get("/users/:id/profile", authMiddleware, async (req, res) => {
       bio: u.bio || null,
       avatar: u.profile_image_url || null,
       subscription_tier: u.subscription_tier || 'free',
+      follow_requests_required: Boolean(u.follow_requests_required),
     });
   } catch (err) {
     console.error("Get user profile error:", err);

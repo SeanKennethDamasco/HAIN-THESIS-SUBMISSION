@@ -284,6 +284,8 @@ const NotificationsScreen = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [hoveredNotificationId, setHoveredNotificationId] = useState<string | null>(null);
+  const [followRequestStates, setFollowRequestStates] = useState<Record<string, "pending" | "follow_back" | "following" | "requested">>({});
+  const [followActionLoadingId, setFollowActionLoadingId] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
@@ -358,6 +360,11 @@ const NotificationsScreen = () => {
           style: "destructive",
           onPress: () => {
             setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+            setFollowRequestStates((prev) => {
+              const next = { ...prev };
+              delete next[notif.id];
+              return next;
+            });
             feedApi.deleteNotification(notif.id).catch((error) => {
               console.error("Delete notification error:", error);
               loadNotifications(true);
@@ -369,24 +376,83 @@ const NotificationsScreen = () => {
   }, [loadNotifications]);
 
   const handleAcceptFollow = useCallback(async (notif: AppNotification) => {
-    const senderId = notif.data?.sender_id;
+    const senderId = notif.data?.follower_id || notif.data?.sender_id;
     if (!senderId) return;
+    setFollowActionLoadingId(notif.id);
     try {
-      await feedApi.acceptFollowRequest(senderId);
-      setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)));
+      const result = await feedApi.acceptFollowRequest(senderId);
+      setNotifications((prev) => prev.map((n) =>
+        n.id === notif.id
+          ? {
+              ...n,
+              isRead: true,
+              data: {
+                ...(n.data || {}),
+                sender_id: senderId,
+                follower_id: senderId,
+                current_follow_status: "accepted",
+                follow_back_available: result.followBackAvailable,
+              },
+            }
+          : n
+      ));
+      setFollowRequestStates((prev) => ({
+        ...prev,
+        [notif.id]: result.followBackAvailable ? "follow_back" : "following",
+      }));
     } catch (error) {
       console.error("Accept follow error:", error);
+    } finally {
+      setFollowActionLoadingId(null);
     }
   }, []);
 
   const handleDeclineFollow = useCallback(async (notif: AppNotification) => {
-    const senderId = notif.data?.sender_id;
+    const senderId = notif.data?.follower_id || notif.data?.sender_id;
     if (!senderId) return;
+    setFollowActionLoadingId(notif.id);
     try {
       await feedApi.declineFollowRequest(senderId);
       setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+      setFollowRequestStates((prev) => {
+        const next = { ...prev };
+        delete next[notif.id];
+        return next;
+      });
     } catch (error) {
       console.error("Decline follow error:", error);
+    } finally {
+      setFollowActionLoadingId(null);
+    }
+  }, []);
+
+  const handleFollowBack = useCallback(async (notif: AppNotification) => {
+    const senderId = notif.data?.follower_id || notif.data?.sender_id;
+    if (!senderId) return;
+    setFollowActionLoadingId(notif.id);
+    try {
+      const result = await feedApi.followUser(senderId);
+      const nextState = result.status === "accepted" ? "following" : "requested";
+      setNotifications((prev) => prev.map((n) =>
+        n.id === notif.id
+          ? {
+              ...n,
+              data: {
+                ...(n.data || {}),
+                current_follow_status: result.status,
+                follow_back_available: false,
+              },
+            }
+          : n
+      ));
+      setFollowRequestStates((prev) => ({
+        ...prev,
+        [notif.id]: nextState,
+      }));
+    } catch (error) {
+      console.error("Follow back error:", error);
+    } finally {
+      setFollowActionLoadingId(null);
     }
   }, []);
 
@@ -445,8 +511,8 @@ const NotificationsScreen = () => {
         return;
       }
 
-      if ((type === "FOLLOW_REQUEST" || type === "FOLLOW_SUCCESS") && (data.sender_id || notif.senderId)) {
-        (navigation as any).navigate("UserProfile", { userId: data.sender_id || notif.senderId });
+      if ((type === "FOLLOW_REQUEST" || type === "FOLLOW_SUCCESS") && (data.follower_id || data.sender_id || notif.senderId)) {
+        (navigation as any).navigate("UserProfile", { userId: data.follower_id || data.sender_id || notif.senderId });
         return;
       }
 
@@ -488,31 +554,119 @@ const NotificationsScreen = () => {
     const { isRead } = notif;
     const type = normalizeType(notif.type);
 
-    if (type === "FOLLOW_REQUEST" && !isRead) {
-      return (
-        <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
+    if (type === "FOLLOW_REQUEST") {
+      const followState =
+        followRequestStates[notif.id] ??
+        (notif.data?.follow_back_available ? "follow_back" : "pending");
+
+      if (followState === "follow_back") {
+        return (
           <TouchableOpacity
             style={{
-              flex: 1, paddingVertical: 10, borderRadius: 12,
-              backgroundColor: "#1B4332", alignItems: "center",
+              marginTop: 12,
+              alignSelf: "flex-start",
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              backgroundColor: "#1B4332",
+              minWidth: 120,
+              alignItems: "center",
+              opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
-            onPress={() => handleAcceptFollow(notif)}
+            disabled={followActionLoadingId === notif.id}
+            onPress={(event) => {
+              event.stopPropagation();
+              handleFollowBack(notif);
+            }}
+          >
+            <Text style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>Follow Back</Text>
+          </TouchableOpacity>
+        );
+      }
+
+      if (followState === "following") {
+        return (
+          <TouchableOpacity
+            style={{
+              marginTop: 12,
+              alignSelf: "flex-start",
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              backgroundColor: "#e5e7eb",
+              minWidth: 120,
+              alignItems: "center",
+            }}
+            activeOpacity={0.8}
+            disabled
+            onPress={(event) => event.stopPropagation()}
+          >
+            <Text style={{ fontSize: 14, fontWeight: "600", color: "#4b5563" }}>Following</Text>
+          </TouchableOpacity>
+        );
+      }
+
+      if (followState === "requested") {
+        return (
+          <TouchableOpacity
+            style={{
+              marginTop: 12,
+              alignSelf: "flex-start",
+              paddingVertical: 8,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              backgroundColor: "#e5e7eb",
+              minWidth: 120,
+              alignItems: "center",
+            }}
+            activeOpacity={0.8}
+            disabled
+            onPress={(event) => event.stopPropagation()}
+          >
+            <Text style={{ fontSize: 14, fontWeight: "600", color: "#4b5563" }}>Requested</Text>
+          </TouchableOpacity>
+        );
+      }
+
+      if (!isRead) {
+        return (
+          <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
+            <TouchableOpacity
+              style={{
+                flex: 1, paddingVertical: 10, borderRadius: 12,
+                backgroundColor: "#1B4332", alignItems: "center",
+              opacity: followActionLoadingId === notif.id ? 0.7 : 1,
+            }}
+            activeOpacity={0.8}
+            disabled={followActionLoadingId === notif.id}
+            onPress={(event) => {
+              event.stopPropagation();
+              handleAcceptFollow(notif);
+            }}
           >
             <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Accept</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={{
-              flex: 1, paddingVertical: 10, borderRadius: 12,
-              backgroundColor: "#f3f4f6", alignItems: "center",
+            <TouchableOpacity
+              style={{
+                flex: 1, paddingVertical: 10, borderRadius: 12,
+                backgroundColor: "#f3f4f6", alignItems: "center",
+              opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
-            onPress={() => handleDeclineFollow(notif)}
+            disabled={followActionLoadingId === notif.id}
+            onPress={(event) => {
+              event.stopPropagation();
+              handleDeclineFollow(notif);
+            }}
           >
             <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Decline</Text>
           </TouchableOpacity>
-        </View>
-      );
+          </View>
+        );
+      }
+
+      return null;
     }
 
     if (type === "MEAL_REMINDER") {
@@ -583,16 +737,21 @@ const NotificationsScreen = () => {
   };
 
   const renderItem = ({ item }: { item: AppNotification }) => {
-    const isFollowRequest = normalizeType(item.type) === "FOLLOW_REQUEST";
-    const isTappable = !isFollowRequest;
+    const isTappable = true;
     const showActions = Platform.OS !== "web" || hoveredNotificationId === item.id;
+    const hoverHandlers =
+      Platform.OS === "web"
+        ? ({
+            onHoverIn: () => setHoveredNotificationId(item.id),
+            onHoverOut: () => setHoveredNotificationId((prev) => (prev === item.id ? null : prev)),
+          } as any)
+        : {};
 
     return (
       <TouchableOpacity
-        onPress={() => isTappable && handleNotifPress(item)}
+        onPress={() => handleNotifPress(item)}
         activeOpacity={isTappable ? 0.7 : 1}
-        onHoverIn={Platform.OS === "web" ? () => setHoveredNotificationId(item.id) : undefined}
-        onHoverOut={Platform.OS === "web" ? () => setHoveredNotificationId((prev) => (prev === item.id ? null : prev)) : undefined}
+        {...hoverHandlers}
         style={{
           paddingHorizontal: 20, paddingVertical: 14,
           borderBottomWidth: 1, borderBottomColor: "#f9fafb",

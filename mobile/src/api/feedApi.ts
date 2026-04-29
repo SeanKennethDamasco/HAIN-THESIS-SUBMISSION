@@ -286,12 +286,14 @@ export const feedApi = {
     await ApiClient.delete(`/feed/users/${userId}/follow`);
   },
 
-  acceptFollowRequest: async (followerId: string): Promise<void> => {
-    await ApiClient.post(`/feed/users/${followerId}/follow/accept`);
+  acceptFollowRequest: async (followerId: string): Promise<{ message: string; followBackAvailable: boolean }> => {
+    const response = await ApiClient.post<{ message: string; followBackAvailable: boolean }>(`/feed/users/${followerId}/follow/accept`);
+    return response.data;
   },
 
-  declineFollowRequest: async (followerId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/users/${followerId}/follow/decline`);
+  declineFollowRequest: async (followerId: string): Promise<{ message: string; deleted: boolean }> => {
+    const response = await ApiClient.delete<{ message: string; deleted: boolean }>(`/feed/users/${followerId}/follow/decline`);
+    return response.data;
   },
 
   getNotifications: async (): Promise<AppNotification[]> => {
