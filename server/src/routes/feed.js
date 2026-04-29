@@ -5,6 +5,28 @@ import { createPost, resubmitPost } from "../services/postService.js";
 
 const router = express.Router();
 
+const topLevelCommentsCountSql = (postAlias = "p") => `
+  (
+    SELECT COUNT(*)::int
+    FROM post_comments pc
+    WHERE pc.post_id = ${postAlias}.id
+      AND COALESCE(pc.is_active, TRUE) = TRUE
+      AND pc.parent_comment_id IS NULL
+  )
+`;
+
+const syncTopLevelCommentsCount = async (client, postId) => {
+  const result = await client.query(
+    `UPDATE posts p
+     SET comments_count = ${topLevelCommentsCountSql("p")}
+     WHERE p.id = $1
+     RETURNING comments_count`,
+    [postId]
+  );
+
+  return result.rows[0]?.comments_count ?? 0;
+};
+
 // Ensure all required tables and columns exist
 (async () => {
   // Run each migration independently so one failure doesn't block the rest
@@ -482,6 +504,10 @@ const router = express.Router();
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS replies_count INTEGER DEFAULT 0`);
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`);
+  await run(`
+    UPDATE posts p
+    SET comments_count = ${topLevelCommentsCountSql("p")}
+  `);
 
   // --- comment_reports ---
   await run(`
@@ -529,7 +555,7 @@ router.get("/", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         COALESCE(p.post_type, 'standard') AS post_type,
         p.cuisine, p.cooking_time, p.servings,
@@ -704,7 +730,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         p.created_at,
         p.updated_at,
         COALESCE(p.likes_count, 0)    AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         u.user_id,
@@ -805,7 +831,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         p.status, p.rejection_reason, p.admin_remarks, p.edit_attempts,
         p.cuisine, p.cooking_time, p.servings,
@@ -1440,12 +1466,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
     );
     const comment = insertResult.rows[0];
 
-    const countResult = await client.query(
-      `UPDATE posts SET comments_count = COALESCE(comments_count, 0) + 1
-       WHERE id = $1 RETURNING comments_count`,
-      [postId]
-    );
-    const commentsCount = countResult.rows[0]?.comments_count ?? 0;
+    const commentsCount = await syncTopLevelCommentsCount(client, postId);
 
     const [userResult, postResult] = await Promise.all([
       client.query(
@@ -1645,13 +1666,7 @@ router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, 
       );
       await client.query(`DELETE FROM post_comments WHERE id = $1`, [commentId]);
 
-      // Decrement post comments_count
-      const countResult = await client.query(
-        `UPDATE posts SET comments_count = GREATEST(0, COALESCE(comments_count, 0) - 1)
-         WHERE id = $1 RETURNING comments_count`,
-        [postId]
-      );
-      commentsCount = countResult.rows[0]?.comments_count ?? 0;
+      commentsCount = await syncTopLevelCommentsCount(client, postId);
     } else {
       // Reply — delete its likes and reports, then the reply itself
       await client.query(
@@ -1672,11 +1687,7 @@ router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, 
       );
       repliesCount = parentResult.rows[0]?.replies_count ?? 0;
 
-      const countResult = await client.query(
-        `SELECT COALESCE(comments_count, 0) AS comments_count FROM posts WHERE id = $1`,
-        [postId]
-      );
-      commentsCount = countResult.rows[0]?.comments_count ?? 0;
+      commentsCount = await syncTopLevelCommentsCount(client, postId);
     }
 
     await client.query("COMMIT");
@@ -1915,7 +1926,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         p.image_url,
         p.tags,
         p.likes_count,
-        p.comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         p.created_at,
         u.user_id,
         u.username,
@@ -2243,7 +2254,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         p.created_at,
         u.user_id,
@@ -2511,7 +2522,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         p.created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
@@ -2574,7 +2585,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         p.created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
@@ -2674,7 +2685,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         p.created_at,
         u.user_id,
@@ -3064,7 +3075,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0)           AS likes_count,
-        COALESCE(p.comments_count, 0)        AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,
         COALESCE(p.post_type, 'standard')    AS post_type,
         p.created_at,
