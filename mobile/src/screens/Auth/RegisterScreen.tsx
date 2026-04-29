@@ -15,6 +15,7 @@ import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorMessage";
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -25,13 +26,12 @@ const RegisterScreen = () => {
   const navigation = useNavigation<RegisterScreenNavigationProp>();
   const { register, isLoading } = useAuthStore();
 
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const handleRegister = async () => {
-    if (!name || !email || !password || !confirmPassword) {
+    if (!email || !password || !confirmPassword) {
       Alert.alert("Error", "Please fill in all fields");
       return;
     }
@@ -47,9 +47,10 @@ const RegisterScreen = () => {
     }
 
     try {
-      await register({ fullName: name, name, email, password });
+      await register({ email, password });
+      navigation.navigate("VerifyEmail");
     } catch (error: any) {
-      Alert.alert("Registration Failed", error.message || "Please try again");
+      Alert.alert("Registration Failed", getApiErrorMessage(error, "Please try again"));
     }
   };
 
@@ -67,15 +68,6 @@ const RegisterScreen = () => {
           <Text style={styles.subtitle}>Sign up to get started</Text>
 
           <View style={styles.form}>
-            <TextInput
-              style={styles.input}
-              placeholder="Full Name"
-              value={name}
-              onChangeText={setName}
-              autoCapitalize="words"
-              editable={!isLoading}
-            />
-
             <TextInput
               style={styles.input}
               placeholder="Email"

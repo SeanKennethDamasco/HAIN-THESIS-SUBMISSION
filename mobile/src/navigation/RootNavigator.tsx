@@ -15,6 +15,8 @@ import Auth_Navigator from "./AuthNavigator";
 import Account_SetupNavigator from "./AccountSetupNavigator";
 import Main_Navigator from "./MainNavigator";
 import VerifyEmailScreen from "../screens/Auth/VerifyEmailScreen";
+import OnboardingSuccessScreen from "../screens/AccountSetup/OnboardingSuccessScreen";
+import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
 // Import modal screens
 import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
@@ -24,20 +26,46 @@ import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
 import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import InoAssistantScreen from "../screens/AI/InoAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
+import CookTutorialScreen from "../screens/Recipes/CookTutorialScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const RootNavigator = () => {
-  const { isAuthenticated, profileCompleted, user } = useAuthStore();
+  const { isAuthenticated, profileCompleted, user, showOnboardingSuccess } = useAuthStore();
   const [showSplash, setShowSplash] = useState(true);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
     null,
   );
+  const [hasTemporaryProfileCompletion, setHasTemporaryProfileCompletion] = useState<boolean | null>(null);
 
   useEffect(() => {
     checkOnboardingStatus();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadTemporaryProfileCompletion = async () => {
+      if (!isAuthenticated || !user?.user_id || profileCompleted) {
+        if (active) {
+          setHasTemporaryProfileCompletion(false);
+        }
+        return;
+      }
+
+      const hasBypass = await getProfileCompletionBypass(user.user_id);
+      if (active) {
+        setHasTemporaryProfileCompletion(hasBypass);
+      }
+    };
+
+    loadTemporaryProfileCompletion();
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, profileCompleted, user?.user_id]);
 
   const checkOnboardingStatus = async () => {
     try {
@@ -59,7 +87,11 @@ export const RootNavigator = () => {
   };
 
   // Show splash screen while loading
-  if (showSplash || hasSeenOnboarding === null) {
+  if (
+    showSplash ||
+    hasSeenOnboarding === null ||
+    (isAuthenticated && user?.is_verified && !profileCompleted && hasTemporaryProfileCompletion === null)
+  ) {
     return (
       <View style={{ flex: 1 }}>
         <SplashScreen onFinish={() => setShowSplash(false)} />
@@ -90,10 +122,15 @@ export const RootNavigator = () => {
           </>
         ) : user && !user.is_verified ? (
           <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
-        ) : !profileCompleted ? (
+        ) : !(profileCompleted || hasTemporaryProfileCompletion) ? (
           <Stack.Screen
             name="AccountSetup"
             component={Account_SetupNavigator}
+          />
+        ) : showOnboardingSuccess ? (
+          <Stack.Screen
+            name="OnboardingSuccess"
+            component={OnboardingSuccessScreen}
           />
         ) : (
           <>
@@ -134,6 +171,11 @@ export const RootNavigator = () => {
               <Stack.Screen
                 name="InoAssistant"
                 component={InoAssistantScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="CookTutorial"
+                component={CookTutorialScreen}
                 options={{ headerShown: false }}
               />
             </Stack.Group>

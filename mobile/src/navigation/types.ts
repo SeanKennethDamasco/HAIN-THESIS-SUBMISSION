@@ -6,6 +6,7 @@ export type AuthStackParamList = {
   Register: undefined;
   ForgotPassword: undefined;
   ResetPassword: { email: string };
+  VerifyEmail: undefined;
 };
 
 export type VerificationStackParamList = {
@@ -97,6 +98,7 @@ export type RootStackParamList = {
   Onboarding: undefined;
   Auth: NavigatorScreenParams<AuthStackParamList>;
   AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
+  OnboardingSuccess: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
   VerifyEmail: undefined;
   PantryItem: { itemId?: string };
@@ -123,6 +125,16 @@ export type RootStackParamList = {
     servings?: number;
   };
   RecipesTab: undefined | { screen: string; id?: string };
+  CookTutorial: {
+    meal: {
+      name?: string;
+      image_url?: string;
+      full_recipe?: {
+        title?: string;
+        instructions?: string;
+      };
+    };
+  };
 };
 
 // Navigation Props Helper Types

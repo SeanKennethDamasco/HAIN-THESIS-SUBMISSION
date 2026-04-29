@@ -134,7 +134,12 @@ const CookTutorialScreen = () => {
 
         {/* Chatbot / Ino icon */}
         <TouchableOpacity
-          onPress={() => navigation.navigate("CookingAssistant")}
+          onPress={() => navigation.navigate("CookingAssistant", {
+            name: meal.full_recipe?.title ?? meal.name ?? "Recipe",
+            instructions: meal.full_recipe?.instructions ? [meal.full_recipe.instructions] : [],
+            matched_ingredients: [],
+            missing_ingredients: [],
+          })}
           style={{
             width: 36,
             height: 36,
