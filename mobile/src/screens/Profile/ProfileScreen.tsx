@@ -325,7 +325,11 @@ const ProfileScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0 ? (post.instructions as string[]) : []
+      post.instructions && post.instructions.length > 0
+        ? (post.instructions as string[])
+        : post.steps && post.steps.length > 0
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -351,7 +355,8 @@ const ProfileScreen = () => {
     try {
       const isRecipe =
         (target.ingredients && target.ingredients.length > 0) ||
-        (target.instructions && target.instructions.length > 0);
+        (target.instructions && target.instructions.length > 0) ||
+        (target.steps && target.steps.length > 0);
 
       let imageUpdate: string | null | undefined = undefined;
       let videoUpdate: string | null | undefined = undefined;
@@ -516,7 +521,8 @@ const ProfileScreen = () => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
     const isRecipePost      = !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
     const own = isOwnPost(item.user.id);
 
@@ -1016,7 +1022,7 @@ const ProfileScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Edit Post</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0
+                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
                     </Text>
@@ -1203,7 +1209,7 @@ const ProfileScreen = () => {
             <Text className="text-lg font-bold text-gray-900 text-center">Delete Post?</Text>
             <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
               This will permanently remove the post
-              {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0)
+              {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0)
                 ? " and its recipe"
                 : ""}. This cannot be undone.
             </Text>
@@ -1364,7 +1370,8 @@ const ProfileScreen = () => {
               {/* Recipe fields */}
               {activeDropdownRef.current &&
               ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 ||
-                (activeDropdownRef.current.instructions?.length ?? 0) > 0) ? (
+                (activeDropdownRef.current.instructions?.length ?? 0) > 0 ||
+                (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   <View className="px-5 pt-5 pb-4">
                     <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Food Title</Text>

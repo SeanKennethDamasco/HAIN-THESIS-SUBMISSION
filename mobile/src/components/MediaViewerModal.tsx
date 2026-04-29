@@ -185,7 +185,8 @@ const MediaViewerModal: React.FC<Props> = ({
   const hasVideo     = !!post.video && !post.image;
   const isRecipePost = !!(
     (post.ingredients?.length  ?? 0) > 0 ||
-    (post.instructions?.length ?? 0) > 0
+    (post.instructions?.length ?? 0) > 0 ||
+    (post.steps?.length ?? 0) > 0
   );
   const progress   = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
   const bottomBase = insets.bottom + 24;
@@ -426,10 +427,10 @@ const MediaViewerModal: React.FC<Props> = ({
                 )}
 
                 {/* Steps */}
-                {(post.instructions?.length ?? 0) > 0 && (
+                {((post.steps?.length ?? 0) > 0 || (post.instructions?.length ?? 0) > 0) && (
                   <View style={s.peekSection}>
                     <Text style={s.peekSectionLabel}>Steps</Text>
-                    {post.instructions!.map((step, i) => (
+                    {(post.steps ?? post.instructions ?? []).map((step, i) => (
                       <View key={i} style={s.stepRow}>
                         <View style={s.stepBadge}>
                           <Text style={s.stepNum}>{i + 1}</Text>

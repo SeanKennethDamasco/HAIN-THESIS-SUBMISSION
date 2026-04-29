@@ -41,6 +41,47 @@ const REPORT_REASONS: { key: ReportReason; label: string; desc: string }[] = [
   { key: "other",                   label: "Other",                      desc: "Something else not listed above"     },
 ];
 
+type NormalizedIngredient = { name: string; amount: string };
+
+const parseRecipeArray = (value: unknown): unknown[] => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return trimmed
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+};
+
+const normalizeIngredients = (value: unknown): NormalizedIngredient[] =>
+  parseRecipeArray(value)
+    .map((ing: any) => {
+      if (typeof ing === "string") {
+        return { name: ing.trim(), amount: "" };
+      }
+
+      const name = String(ing?.name ?? ing?.ingredient ?? "").trim();
+      const rawAmount = String(ing?.amount ?? ing?.qty ?? "").trim();
+      const unit = String(ing?.unit ?? "").trim();
+      const amount = [rawAmount, unit].filter(Boolean).join(" ").trim();
+
+      return { name, amount };
+    })
+    .filter((ing) => ing.name.length > 0);
+
+const normalizeInstructions = (value: unknown): string[] =>
+  parseRecipeArray(value)
+    .map((step: any) => (typeof step === "string" ? step.trim() : String(step?.text ?? step?.step ?? step ?? "").trim()))
+    .filter((step) => step.length > 0);
+
 const RecipeDetailScreen = () => {
   const route = useRoute<RecipeDetailRouteProp>();
   const navigation = useNavigation<Nav>();
@@ -125,6 +166,12 @@ const RecipeDetailScreen = () => {
     }, 250);
     return () => clearTimeout(timer);
   }, [post, shouldOpenComments, highlightCommentId]);
+
+  useEffect(() => {
+    if (!post) return;
+    setIngredientsOpen(false);
+    setStepsOpen(normalizeInstructions((post as any).instructions ?? (post as any).methods ?? (post as any).steps).length > 0);
+  }, [post]);
 
   const formatTimeAgo = (dateString: string) => {
     const diff = Math.floor((Date.now() - new Date(dateString).getTime()) / 60000);
@@ -358,7 +405,11 @@ const RecipeDetailScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0 ? (post.instructions as string[]) : []
+      post.instructions && post.instructions.length > 0
+        ? (post.instructions as string[])
+        : post.steps && post.steps.length > 0
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setShowEditModal(true);
@@ -382,7 +433,8 @@ const RecipeDetailScreen = () => {
     try {
       const isRecipe =
         (post.ingredients && post.ingredients.length > 0) ||
-        (post.instructions && post.instructions.length > 0);
+        (post.instructions && post.instructions.length > 0) ||
+        (post.steps && post.steps.length > 0);
 
       let imageUpdate: string | null | undefined = undefined;
       let videoUpdate: string | null | undefined = undefined;
@@ -438,8 +490,13 @@ const RecipeDetailScreen = () => {
 
   if (!post) return null;
 
-  const hasIngredients = !!(post.ingredients && post.ingredients.length > 0);
-  const hasInstructions = !!(post.instructions && post.instructions.length > 0);
+  const normalizedIngredients = normalizeIngredients((post as any).ingredients);
+  const normalizedInstructions = normalizeInstructions(
+    (post as any).instructions ?? (post as any).methods ?? (post as any).steps
+  );
+
+  const hasIngredients = normalizedIngredients.length > 0;
+  const hasInstructions = normalizedInstructions.length > 0;
 
   return (
     <View className="flex-1 bg-white">
@@ -594,81 +651,76 @@ const RecipeDetailScreen = () => {
           </View>
         ) : null}
 
-        {/* ── ACCORDIONS ── */}
-        <View className="px-6">
+        {/* ── RECIPE SECTIONS ── */}
+        <View className="px-6 mt-2">
           {hasIngredients && (
-            <View
-              className="mb-3 rounded-2xl overflow-hidden"
-              style={{ borderWidth: 1, borderColor: "#f3f4f6" }}
-            >
+            <View className="pb-2">
               <TouchableOpacity
-                className="flex-row items-center justify-between px-5 py-4"
-                onPress={() => setIngredientsOpen(!ingredientsOpen)}
-                activeOpacity={0.6}
+                className="flex-row items-center justify-between py-3"
+                onPress={() => setIngredientsOpen((prev) => !prev)}
+                activeOpacity={0.7}
               >
-                <Text className="text-base font-bold text-gray-900">
-                  Ingredients{" "}
-                  <Text className="font-normal text-gray-400">
-                    {post.ingredients!.length} items
-                  </Text>
-                </Text>
+                <View className="flex-row items-end flex-1 pr-3">
+                  <Text className="text-2xl font-bold text-gray-900">Ingredients</Text>
+                  {!!post.servings && (
+                    <Text className="ml-3 text-base text-gray-400">{post.servings} Servings</Text>
+                  )}
+                  {!post.servings && (
+                    <Text className="ml-3 text-base text-gray-400">{normalizedIngredients.length} items</Text>
+                  )}
+                </View>
                 <Ionicons
                   name={ingredientsOpen ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color="#9ca3af"
+                  size={22}
+                  color="#1f2937"
                 />
               </TouchableOpacity>
+
               {ingredientsOpen && (
-                <View className="px-5 pb-3">
-                  {post.ingredients!.map((ing, i) => {
-                    const name   = typeof ing === "string" ? ing : ing.name;
-                    const amount = typeof ing === "string" ? "" : ing.amount;
-                    return (
-                      <View key={i} className="flex-row items-center justify-between py-3.5 border-b border-gray-100">
-                        <Text className="text-base text-gray-900 flex-1">{name}</Text>
-                        {!!amount && (
-                          <Text className="text-sm font-medium ml-4" style={{ color: BRAND_GREEN }}>
-                            {amount}
-                          </Text>
-                        )}
-                      </View>
-                    );
-                  })}
+                <View className="pt-1">
+                  {normalizedIngredients.map((ing, i) => (
+                    <View
+                      key={i}
+                      className={`flex-row items-center py-4 ${i < normalizedIngredients.length - 1 ? "border-b border-gray-100" : ""}`}
+                    >
+                      <View className="w-2.5 h-2.5 rounded-full mr-4 shrink-0" style={{ backgroundColor: BRAND_GREEN }} />
+                      <Text className="text-base text-gray-900 flex-1">{ing.name}</Text>
+                      {!!ing.amount && (
+                        <Text className="text-sm text-gray-400 ml-3">{ing.amount}</Text>
+                      )}
+                    </View>
+                  ))}
                 </View>
               )}
             </View>
           )}
 
           {hasInstructions && (
-            <View
-              className="mb-6 rounded-2xl overflow-hidden"
-              style={{ borderWidth: 1, borderColor: "#f3f4f6" }}
-            >
+            <View className="pt-2">
               <TouchableOpacity
-                className="flex-row items-center justify-between px-5 py-4"
-                onPress={() => setStepsOpen(!stepsOpen)}
-                activeOpacity={0.6}
+                className="flex-row items-center justify-between py-3"
+                onPress={() => setStepsOpen((prev) => !prev)}
+                activeOpacity={0.7}
               >
-                <Text className="text-base font-bold text-gray-900">
-                  Step-by-Step Instructions
-                </Text>
+                <Text className="text-2xl font-bold text-gray-900">Step-by-Step Instructions</Text>
                 <Ionicons
                   name={stepsOpen ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color="#9ca3af"
+                  size={22}
+                  color="#1f2937"
                 />
               </TouchableOpacity>
+
               {stepsOpen && (
-                <View className="px-5 pb-3">
-                  {post.instructions!.map((step, i) => (
-                    <View key={i} className="flex-row items-start py-4 border-b border-gray-100">
+                <View className="pt-1">
+                  {normalizedInstructions.map((step, i) => (
+                    <View key={i} className="flex-row items-start py-4">
                       <View
                         className="items-center justify-center rounded-full mr-4 shrink-0"
-                        style={{ width: 32, height: 32, backgroundColor: BRAND_GREEN }}
+                        style={{ width: 40, height: 40, backgroundColor: BRAND_GREEN }}
                       >
-                        <Text style={{ color: "white", fontSize: 13, fontWeight: "700" }}>{i + 1}</Text>
+                        <Text style={{ color: "white", fontSize: 14, fontWeight: "700" }}>{i + 1}</Text>
                       </View>
-                      <Text className="text-base text-gray-900 flex-1 leading-7 pt-0.5">{step}</Text>
+                      <Text className="text-base text-gray-700 flex-1 leading-7 pt-0.5">{step}</Text>
                     </View>
                   ))}
                 </View>
@@ -1153,7 +1205,7 @@ const RecipeDetailScreen = () => {
               <View style={{ height: 1, backgroundColor: "#f3f4f6", marginHorizontal: 20, marginBottom: 4 }} />
 
               {/* Recipe fields */}
-              {post && ((post.ingredients?.length ?? 0) > 0 || (post.instructions?.length ?? 0) > 0) ? (
+              {post && ((post.ingredients?.length ?? 0) > 0 || (post.instructions?.length ?? 0) > 0 || (post.steps?.length ?? 0) > 0) ? (
                 <>
                   {/* Title */}
                   <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 16 }}>

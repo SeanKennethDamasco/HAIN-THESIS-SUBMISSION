@@ -1,4 +1,4 @@
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { API_BASE_URL } from "./client";
 import { getAccessToken } from "./tokenStorage";
 
@@ -17,6 +17,7 @@ async function uploadFile(
   timeoutMs: number = 60000,
 ): Promise<UploadResponse> {
   const token = await getAccessToken();
+  const uploadType = ((FileSystem as any).FileSystemUploadType?.MULTIPART ?? "multipart") as any;
 
   const result = await FileSystem.uploadAsync(
     `${API_BASE_URL}${endpoint}`,
@@ -24,7 +25,7 @@ async function uploadFile(
     {
       fieldName,
       httpMethod: "POST",
-      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      uploadType,
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     },
   );

@@ -16,6 +16,7 @@ import {
   Keyboard,
   Animated,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 import UserBadge from "./UserBadge";
@@ -89,6 +90,20 @@ export default function CommentModal({
   const listRef = useRef<FlatList<PostComment> | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightAnim = useRef(new Animated.Value(0)).current;
+  const insets = useSafeAreaInsets();
+
+  const updateLoadedCommentById = useCallback((commentId: string, updater: (comment: PostComment) => PostComment) => {
+    setComments((prev) => prev.map((comment) => (comment.id === commentId ? updater(comment) : comment)));
+    setReplies((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((parentId) => {
+        next[parentId] = (next[parentId] || []).map((comment) =>
+          comment.id === commentId ? updater(comment) : comment
+        );
+      });
+      return next;
+    });
+  }, []);
 
   const flatListExtraData = useMemo(
     () => ({ comments, replies, editingComment, expandedReplies }),
@@ -198,29 +213,24 @@ export default function CommentModal({
     setSubmittingComment(true);
     try {
       if (replyTo) {
-        // If replying to a reply, post under the top-level comment (flat threading)
-        const topLevelId = replyTo.parentCommentId ?? replyTo.id;
-        const result = await feedApi.addReply(post.id, topLevelId, newComment.trim());
+        const parentId = replyTo.id;
+        const result = await feedApi.addReply(post.id, parentId, newComment.trim());
         // If existing replies were already loaded, append; otherwise fetch all so we don't show a partial list
-        const existingReplies = replies[topLevelId];
+        const existingReplies = replies[parentId];
         if (existingReplies !== undefined) {
           setReplies((prev) => ({
             ...prev,
-            [topLevelId]: [...existingReplies, result.reply],
+            [parentId]: [...existingReplies, result.reply],
           }));
         } else {
           // Replies weren't loaded yet — fetch them all (new reply is already in DB)
-          const allReplies = await feedApi.getReplies(post.id, topLevelId);
-          setReplies((prev) => ({ ...prev, [topLevelId]: allReplies }));
+          const allReplies = await feedApi.getReplies(post.id, parentId);
+          setReplies((prev) => ({ ...prev, [parentId]: allReplies }));
         }
         // Ensure replies are expanded
-        setExpandedReplies((prev) => new Set([...prev, topLevelId]));
-        // Update repliesCount on parent comment
-        setComments((prev) =>
-          prev.map((c) =>
-            c.id === topLevelId ? { ...c, repliesCount: result.repliesCount } : c
-          )
-        );
+        setExpandedReplies((prev) => new Set([...prev, parentId]));
+        // Update repliesCount on the direct parent comment wherever it is loaded
+        updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: result.repliesCount }));
         setReplyTo(null);
       } else {
         const result = await feedApi.addComment(post.id, newComment.trim());
@@ -296,13 +306,10 @@ export default function CommentModal({
                   [comment.parentCommentId!]: (prev[comment.parentCommentId!] || []).filter((r) => r.id !== comment.id),
                 }));
                 // Update repliesCount on parent
-                setComments((prev) =>
-                  prev.map((c) =>
-                    c.id === comment.parentCommentId
-                      ? { ...c, repliesCount: result.repliesCount }
-                      : c
-                  )
-                );
+                updateLoadedCommentById(comment.parentCommentId, (parent) => ({
+                  ...parent,
+                  repliesCount: result.repliesCount,
+                }));
               } else {
                 setComments((prev) => prev.filter((c) => c.id !== comment.id));
                 setLocalCommentsCount(result.commentsCount);
@@ -396,9 +403,10 @@ export default function CommentModal({
     currentUser?.user_id === comment.user.id;
 
   // Render a single comment or reply row
-  const renderCommentRow = (item: PostComment, isReply: boolean) => {
+  const renderCommentRow = (item: PostComment, depth = 0) => {
+    const isReply = depth > 0;
     const isEditing = editingComment?.id === item.id;
-    const hasExpandedReplies = !isReply && expandedReplies.has(item.id) && (replies[item.id]?.length ?? 0) > 0;
+    const hasExpandedReplies = expandedReplies.has(item.id) && (replies[item.id]?.length ?? 0) > 0;
     const isHighlighted = highlightedCommentId === item.id;
     const highlightScale = highlightAnim.interpolate({
       inputRange: [0, 1],
@@ -414,11 +422,12 @@ export default function CommentModal({
         style={[
           styles.commentRow,
           isReply && styles.replyRow,
+          depth > 0 && { marginLeft: 14 * depth },
           isHighlighted && styles.highlightRow,
           isHighlighted && { transform: [{ scale: highlightScale }], opacity: highlightOpacity },
         ]}
       >
-        {/* Avatar + thread line column */}
+        {/* Avatar column */}
         <View style={styles.avatarColumn}>
           <View style={[styles.avatar, isReply && styles.replyAvatar]}>
             {item.user.avatar ? (
@@ -427,7 +436,6 @@ export default function CommentModal({
               <Ionicons name="person" size={isReply ? 18 : 22} color="#9ca3af" />
             )}
           </View>
-          {hasExpandedReplies && <View style={styles.threadLine} />}
         </View>
 
         {/* Content area */}
@@ -522,7 +530,7 @@ export default function CommentModal({
           )}
 
           {/* "View X replies" toggle (only top-level) */}
-          {!isReply && item.repliesCount > 0 && !isEditing && (
+          {item.repliesCount > 0 && !isEditing && (
             <TouchableOpacity
               style={styles.viewRepliesBtn}
               onPress={() => toggleReplies(item.id)}
@@ -549,13 +557,31 @@ export default function CommentModal({
           )}
 
           {/* Expanded replies */}
-          {!isReply && expandedReplies.has(item.id) && (
-            <View>
-              {(replies[item.id] || []).map((reply) => (
-                <View key={reply.id}>
-                  {renderCommentRow(reply, true)}
+          {expandedReplies.has(item.id) && (
+            <View style={{ position: "relative", zIndex: 1, elevation: 1, marginTop: 10, paddingLeft: 22 }}>
+              <View style={{ position: "absolute", left: 12, top: 0, bottom: 0, width: 2, backgroundColor: "#e5e7eb", borderRadius: 1 }} />
+              {(replies[item.id] || []).length > 3 ? (
+                <ScrollView
+                  nestedScrollEnabled
+                  style={{ maxHeight: 240, backgroundColor: "transparent" }}
+                  contentContainerStyle={{ paddingRight: 2, paddingBottom: 2 }}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {(replies[item.id] || []).map((reply) => (
+                    <View key={reply.id}>
+                      {renderCommentRow(reply, depth + 1)}
+                    </View>
+                  ))}
+                </ScrollView>
+              ) : (
+                <View>
+                  {(replies[item.id] || []).map((reply) => (
+                    <View key={reply.id}>
+                      {renderCommentRow(reply, depth + 1)}
+                    </View>
+                  ))}
                 </View>
-              ))}
+              )}
             </View>
           )}
         </View>
@@ -573,7 +599,7 @@ export default function CommentModal({
     return rowContent;
   };
 
-  const renderComment = ({ item }: { item: PostComment }) => renderCommentRow(item, false);
+  const renderComment = ({ item }: { item: PostComment }) => renderCommentRow(item, 0);
 
   return (
     <>
@@ -630,7 +656,7 @@ export default function CommentModal({
                   renderItem={renderComment}
                   keyExtractor={(item) => item.id}
                   style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
+                  contentContainerStyle={{ paddingTop: 4, paddingBottom: 48 + insets.bottom }}
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
                   onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -666,7 +692,7 @@ export default function CommentModal({
               <View
                 style={[
                   styles.inputBar,
-                  { paddingBottom: Platform.OS === "ios" ? 24 : 12 },
+                  { paddingBottom: (Platform.OS === "ios" ? 24 : 12) + insets.bottom },
                 ]}
               >
                 <View style={styles.inputAvatar}>
@@ -988,10 +1014,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   commentCard: {
-    backgroundColor: "#ffffff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#f3f4f6",
-    paddingBottom: 4,
+    backgroundColor: "transparent",
+    paddingBottom: 0,
   },
   commentRow: {
     flexDirection: "row",
@@ -1010,18 +1034,17 @@ const styles = StyleSheet.create({
   repliesContainer: {
     marginTop: 8,
     marginBottom: 4,
-    backgroundColor: "#f9fafb",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    overflow: "hidden",
+    backgroundColor: "transparent",
+    borderRadius: 0,
+    borderWidth: 0,
+    overflow: "visible",
   },
   replyCard: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: "transparent",
   },
   replyCardBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7eb",
+    borderBottomWidth: 0,
+    borderBottomColor: "transparent",
   },
   avatarColumn: {
     alignItems: "center",

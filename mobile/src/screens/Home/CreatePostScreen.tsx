@@ -127,7 +127,7 @@ const CreatePostScreen = () => {
     if (!isResubmitMode || !resubmitPost) return;
 
     const isRecipe = resubmitPost.postType === "recipe" ||
-      !!(resubmitPost.ingredients?.length || resubmitPost.instructions?.length);
+      !!(resubmitPost.ingredients?.length || resubmitPost.instructions?.length || resubmitPost.steps?.length);
 
     setPostMode(isRecipe ? "recipe" : "simple");
     setPostCaption(resubmitPost.description || "");
@@ -159,6 +159,8 @@ const CreatePostScreen = () => {
       }
       if (resubmitPost.instructions?.length) {
         setSteps(resubmitPost.instructions as string[]);
+      } else if (resubmitPost.steps?.length) {
+        setSteps(resubmitPost.steps as string[]);
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

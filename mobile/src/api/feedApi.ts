@@ -27,6 +27,7 @@ export interface FeedPost {
   tags: string[];
   ingredients?: Ingredient[];
   instructions?: string[];
+  steps?: string[];
   likesCount: number;
   commentsCount: number;
   visibility: "public" | "followers" | "private";

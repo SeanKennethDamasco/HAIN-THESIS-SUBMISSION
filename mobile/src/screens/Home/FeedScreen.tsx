@@ -473,14 +473,16 @@ const FeedScreen = () => {
     setEditTitle(post.title ?? "");
     setEditDescription(post.description ?? "");
     setEditIngredients(
-      post.ingredients && post.ingredients.length > 0
+      (post.ingredients && post.ingredients.length > 0)
         ? (post.ingredients as { name: string; amount: string }[])
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0
+      (post.instructions && post.instructions.length > 0)
         ? (post.instructions as string[])
-        : []
+        : (post.steps && post.steps.length > 0)
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -505,8 +507,9 @@ const FeedScreen = () => {
     setSavingEdit(true);
     try {
       const isRecipe =
-        (target.ingredients && target.ingredients.length > 0) ||
-        (target.instructions && target.instructions.length > 0);
+      (target.ingredients && target.ingredients.length > 0) ||
+      (target.instructions && target.instructions.length > 0) ||
+      (target.steps && target.steps.length > 0);
 
       // Resolve media changes
       let imageUpdate: string | null | undefined = undefined; // undefined = no change
@@ -723,7 +726,8 @@ const FeedScreen = () => {
     const isOwn               = isOwnPost(item.user.id);
     const isRecipePost        = !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
 
     // ── Shared: User Header ──────────────────────────────────────────────
@@ -1670,7 +1674,7 @@ const FeedScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Edit Post</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0
+                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
                     </Text>
@@ -1818,7 +1822,7 @@ const FeedScreen = () => {
             </View>
             <Text className="text-lg font-bold text-gray-900 text-center">Delete Post?</Text>
             <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
-              This will permanently remove the post{activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0) ? " and its recipe" : ""}. This cannot be undone.
+              This will permanently remove the post{activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0) ? " and its recipe" : ""}. This cannot be undone.
             </Text>
             <View className="flex-row gap-3 mt-6">
               <TouchableOpacity
@@ -1964,7 +1968,7 @@ const FeedScreen = () => {
               <View className="h-px bg-gray-100 mx-5 mb-1" />
 
               {/* Recipe post fields */}
-              {activeDropdownRef.current && ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 || (activeDropdownRef.current.instructions?.length ?? 0) > 0) ? (
+              {activeDropdownRef.current && ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 || (activeDropdownRef.current.instructions?.length ?? 0) > 0 || (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   {/* Title */}
                   <View className="px-5 pt-5 pb-4">
@@ -2297,44 +2301,58 @@ const FeedScreen = () => {
                 <Text className="px-5 pt-3 text-base text-gray-800 leading-7">{detailPost.description}</Text>
               )}
 
+              {(() => {
+                const recipeIngredients = Array.isArray(detailPost?.ingredients) ? detailPost!.ingredients : [];
+                const recipeSteps = Array.isArray(detailPost?.steps)
+                  ? detailPost!.steps
+                  : Array.isArray(detailPost?.instructions)
+                    ? detailPost!.instructions
+                    : [];
+
+                return (
+                  <>
+
               {/* Ingredients — fully expanded */}
-              {detailPost?.ingredients && detailPost.ingredients.length > 0 && (
-                <View className="px-5 mt-6">
-                  <Text className="text-base font-bold text-gray-900 mb-1">
-                    Ingredients{" "}
-                    <Text className="font-normal text-gray-400">({detailPost.ingredients.length})</Text>
-                  </Text>
-                  {detailPost.ingredients.map((ing, i) => {
-                    const name   = typeof ing === "string" ? ing : ing.name;
-                    const amount = typeof ing === "string" ? "" : ing.amount;
-                    return (
-                      <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50">
-                        <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
-                        <Text className="text-base text-gray-900 flex-1">{name}</Text>
-                        {!!amount && <Text className="text-sm text-gray-400 ml-2">{amount}</Text>}
+                    {recipeIngredients.length > 0 && (
+                      <View className="px-5 mt-6">
+                        <Text className="text-base font-bold text-gray-900 mb-1">
+                          Ingredients{" "}
+                          <Text className="font-normal text-gray-400">({recipeIngredients.length})</Text>
+                        </Text>
+                        {recipeIngredients.map((ing, i) => {
+                          const name   = typeof ing === "string" ? ing : ing.name;
+                          const amount = typeof ing === "string" ? "" : ing.amount;
+                          return (
+                            <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50">
+                              <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
+                              <Text className="text-base text-gray-900 flex-1">{name}</Text>
+                              {!!amount && <Text className="text-sm text-gray-400 ml-2">{amount}</Text>}
+                            </View>
+                          );
+                        })}
                       </View>
-                    );
-                  })}
-                </View>
-              )}
+                    )}
 
               {/* Steps — fully expanded */}
-              {detailPost?.instructions && detailPost.instructions.length > 0 && (
-                <View className="px-5 mt-6">
-                  <Text className="text-base font-bold text-gray-900 mb-1">Steps</Text>
-                  {detailPost.instructions.map((step, i) => (
-                    <View key={i} className="flex-row items-start py-4 border-b border-gray-50">
-                      <View
-                        className="items-center justify-center rounded-full mr-4 shrink-0"
-                        style={{ width: 28, height: 28, backgroundColor: "#e8f5f0" }}
-                      >
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: "#194132" }}>{i + 1}</Text>
+                    {recipeSteps.length > 0 && (
+                      <View className="px-5 mt-6">
+                        <Text className="text-base font-bold text-gray-900 mb-1">Steps</Text>
+                        {recipeSteps.map((step, i) => (
+                          <View key={i} className="flex-row items-start py-4 border-b border-gray-50">
+                            <View
+                              className="items-center justify-center rounded-full mr-4 shrink-0"
+                              style={{ width: 28, height: 28, backgroundColor: "#e8f5f0" }}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: "700", color: "#194132" }}>{i + 1}</Text>
+                            </View>
+                            <Text className="text-base text-gray-900 flex-1 leading-7 pt-0.5">{step}</Text>
+                          </View>
+                        ))}
                       </View>
-                      <Text className="text-base text-gray-900 flex-1 leading-7 pt-0.5">{step}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Comments */}
               <View className="px-5 mt-6">

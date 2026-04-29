@@ -438,10 +438,57 @@ const syncTopLevelCommentsCount = async (client, postId) => {
       )
   `);
   await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+    SELECT
+      parent.user_id,
+      'COMMENT_POST',
+      'social',
+      'New Reply',
+      COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' replied: "'
+        || CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+        || '"',
+      pc.user_id,
+      jsonb_build_object(
+        'post_id', pc.post_id,
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'comment_id', pc.id,
+        'parent_comment_id', pc.parent_comment_id,
+        'sender_id', pc.user_id,
+        'sender_name', COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone'),
+        'comment_preview', CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END,
+        'comment_kind', 'reply'
+      ),
+      pc.created_at
+    FROM post_comments pc
+    JOIN post_comments parent ON parent.id = pc.parent_comment_id
+    JOIN posts p ON p.id = pc.post_id
+    LEFT JOIN users u ON u.user_id = pc.user_id
+    WHERE pc.parent_comment_id IS NOT NULL
+      AND parent.user_id <> pc.user_id
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = parent.user_id
+          AND n.type = 'COMMENT_POST'
+          AND n.data->>'comment_id' = pc.id::text
+      )
+  `);
+  await run(`
     UPDATE notifications n
     SET
       message = COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
-        || ' commented: "'
+        || CASE
+          WHEN pc.parent_comment_id IS NULL THEN ' commented: "'
+          ELSE ' replied: "'
+        END
         || CASE
           WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
             THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
@@ -724,6 +771,35 @@ const syncTopLevelCommentsCount = async (client, postId) => {
       AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
   `);
 
+  // 4. Backfill posts from recipes when legacy recipe rows still carry the instruction/ingredient data.
+  //    This keeps old recipe posts expandable in the RecipeDetail screen even if the original post row is sparse.
+  await run(`
+    UPDATE posts p
+    SET
+      ingredients = CASE
+        WHEN COALESCE(jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)), 0) = 0
+          THEN COALESCE(r.ingredients, '[]'::jsonb)
+        ELSE p.ingredients
+      END,
+      instructions = CASE
+        WHEN COALESCE(array_length(p.instructions, 1), 0) = 0
+          THEN COALESCE(r.instructions, ARRAY[]::TEXT[])
+        ELSE p.instructions
+      END
+    FROM recipes r
+    WHERE r.user_post_id = p.id
+      AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+      AND p.is_active = TRUE
+      AND (
+        COALESCE(jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)), 0) = 0
+        OR COALESCE(array_length(p.instructions, 1), 0) = 0
+      )
+      AND (
+        COALESCE(jsonb_array_length(COALESCE(r.ingredients, '[]'::jsonb)), 0) > 0
+        OR COALESCE(array_length(r.instructions, 1), 0) > 0
+      )
+  `);
+
   // --- user_blocks ---
   await run(`
     CREATE TABLE IF NOT EXISTS user_blocks (
@@ -851,6 +927,7 @@ router.get("/", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       visibility: row.visibility,
@@ -1012,6 +1089,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
       tags:            row.tags         || [],
       ingredients:     row.ingredients  || [],
       instructions:    row.instructions || [],
+      steps:           row.instructions || [],
       cuisine:         row.cuisine,
       cookingTime:     row.cooking_time,
       servings:        row.servings,
@@ -1117,6 +1195,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
       tags:         row.tags || [],
       ingredients:  row.ingredients || [],
       instructions: row.instructions || [],
+      steps:        row.instructions || [],
       likesCount:   row.likes_count,
       commentsCount: row.comments_count,
       visibility:   row.visibility,
@@ -1313,6 +1392,7 @@ router.patch("/posts/:id", authMiddleware, async (req, res) => {
       tags:         updated.tags || [],
       ingredients:  updated.ingredients || [],
       instructions: updated.instructions || [],
+      steps:        updated.instructions || [],
       visibility:   updated.visibility,
       likesCount:   updated.likes_count ?? 0,
       commentsCount: updated.comments_count ?? 0,
@@ -2064,6 +2144,19 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
   try {
     await client.query("BEGIN");
 
+    const parentResult = await client.query(
+      `SELECT pc.user_id AS parent_user_id, p.post_type
+       FROM post_comments pc
+       JOIN posts p ON p.id = pc.post_id
+       WHERE pc.id = $1 AND pc.post_id = $2`,
+      [commentId, postId]
+    );
+
+    if (parentResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Parent comment not found." });
+    }
+
     const insertResult = await client.query(
       `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
        VALUES ($1, $2, $3, $4) RETURNING id, content, created_at`,
@@ -2086,6 +2179,29 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
     await client.query("COMMIT");
 
     const user = userResult.rows[0];
+    const parentComment = parentResult.rows[0];
+    const normalizedReply = reply.content.replace(/\s+/g, " ").trim();
+    const replyPreview = normalizedReply.length > 120 ? `${normalizedReply.slice(0, 120)}...` : normalizedReply;
+
+    if (parentComment.parent_user_id && parentComment.parent_user_id !== userId) {
+      createNotification({
+        userId: parentComment.parent_user_id,
+        type: NotificationType.COMMENT_POST,
+        title: "New Reply",
+        message: `${user?.display_name || [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || "Someone"} replied: "${replyPreview}"`,
+        senderId: userId,
+        data: {
+          post_id: postId,
+          post_type: parentComment.post_type || "standard",
+          comment_id: reply.id,
+          parent_comment_id: commentId,
+          sender_id: userId,
+          sender_name: user?.display_name || [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || "Someone",
+          comment_preview: replyPreview,
+          comment_kind: "reply",
+        },
+      }).catch((notifErr) => console.error("Reply notification error:", notifErr));
+    }
 
     return res.status(201).json({
       reply: {
@@ -2675,6 +2791,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: parseInt(row.likes_count),
       commentsCount: parseInt(row.comments_count),
       visibility: row.visibility,
@@ -2707,6 +2824,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       tags: row.dietary_tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       source: 'official',
       score: parseInt(row.score) || 0,
     }));
@@ -2800,8 +2918,8 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       SELECT
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
-        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(NULLIF(p.instructions, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2814,6 +2932,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.id = $2
         AND p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
@@ -2837,6 +2956,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: parseInt(row.likes_count),
       commentsCount: parseInt(row.comments_count),
       visibility: row.visibility,
@@ -2863,8 +2983,8 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       SELECT
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
-        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(NULLIF(p.instructions, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -2881,6 +3001,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         ) AS tag_overlap
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.id != $2
         AND p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
@@ -2997,6 +3118,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       visibility: row.visibility,
@@ -3434,6 +3556,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
       tags:         row.tags || [],
       ingredients:  row.ingredients || [],
       instructions: row.instructions || [],
+      steps:        row.instructions || [],
       likesCount:   row.likes_count,
       commentsCount: row.comments_count,
       visibility:   row.visibility,

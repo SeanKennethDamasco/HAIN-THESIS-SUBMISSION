@@ -368,7 +368,8 @@ const UserProfileScreen = () => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
     const isRecipePost = item.postType === "recipe" ||
       !!(item.ingredients && item.ingredients.length > 0) ||
-      !!(item.instructions && item.instructions.length > 0);
+      !!(item.instructions && item.instructions.length > 0) ||
+      !!(item.steps && item.steps.length > 0);
 
     const UserHeader = (
       <View className="flex-row items-center px-5 pt-5 pb-4">

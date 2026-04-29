@@ -184,7 +184,8 @@ const PostFeedScreen = () => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
     const isRecipePost      = !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
     const isOwn             = isOwnPost(item.user.id);
     const isFocal           = index === 0;
