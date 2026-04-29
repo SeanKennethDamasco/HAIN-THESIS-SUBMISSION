@@ -14,18 +14,16 @@ export interface LoginCredentials {
 }
 
 export interface RegisterData {
-  fullName: string;
   email: string;
   password: string;
-  name: string;
 }
 
 export interface User {
   user_id: string;
   email: string;
-  name: string;
-  username: string;
-  first_name: string;
+  name?: string;
+  username: string | null;
+  first_name: string | null;
   last_name: string | null;
   display_name: string | null;
   preferred_language: string | null;
@@ -49,6 +47,19 @@ export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   message?: string;
+  verificationExpiresAt?: string;
+}
+
+export interface VerificationMessageResponse {
+  message: string;
+  verificationExpiresAt?: string;
+}
+
+export interface PendingSignupResponse {
+  message: string;
+  verificationExpiresAt?: string;
+  pendingSignupToken: string;
+  email: string;
 }
 
 export interface CompleteProfileData {
@@ -86,11 +97,8 @@ export const authApi = {
   /**
    * Register new user
    */
-  register: async (data: RegisterData): Promise<AuthResponse> => {
-    const response = await ApiClient.post<AuthResponse>("/auth/signup", data);
-
-    await persistSession(response.data.accessToken, response.data.refreshToken, true);
-
+  register: async (data: RegisterData): Promise<PendingSignupResponse> => {
+    const response = await ApiClient.post<PendingSignupResponse>("/auth/signup", data);
     return response.data;
   },
 
@@ -183,8 +191,41 @@ export const authApi = {
     return response.data;
   },
 
-  resendVerification: async (): Promise<{ message: string }> => {
-    const response = await ApiClient.post<{ message: string }>("/auth/resend-verification");
+  verifyPendingSignupEmail: async (
+    code: string,
+    pendingSignupToken: string,
+  ): Promise<AuthResponse> => {
+    const response = await ApiClient.post<AuthResponse>(
+      "/auth/verify-signup-email",
+      { code, pendingSignupToken },
+      {
+        headers: {
+          "x-skip-auth": "true",
+        },
+      },
+    );
+
+    await persistSession(response.data.accessToken, response.data.refreshToken, true);
+    return response.data;
+  },
+
+  resendVerification: async (): Promise<VerificationMessageResponse> => {
+    const response = await ApiClient.post<VerificationMessageResponse>("/auth/resend-verification");
+    return response.data;
+  },
+
+  resendPendingSignupVerification: async (
+    pendingSignupToken: string,
+  ): Promise<PendingSignupResponse> => {
+    const response = await ApiClient.post<PendingSignupResponse>(
+      "/auth/resend-signup-verification",
+      { pendingSignupToken },
+      {
+        headers: {
+          "x-skip-auth": "true",
+        },
+      },
+    );
     return response.data;
   },
 

@@ -16,6 +16,7 @@ import {
   isValidEmail,
   normalizeEmail,
 } from "../../utils/validation";
+import { getApiErrorMessage } from "../../api/errorMessage";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -44,7 +45,7 @@ const ImprovedLoginScreen = () => {
     } catch (error: any) {
       Alert.alert(
         "Login Failed",
-        error.response?.data?.error || error.message || "Invalid credentials",
+        getApiErrorMessage(error, "Invalid credentials"),
       );
     }
   };

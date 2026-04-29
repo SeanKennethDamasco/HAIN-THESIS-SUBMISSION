@@ -12,6 +12,7 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorMessage";
 import {
   PASSWORD_POLICY,
   getPasswordValidationErrors,
@@ -142,15 +143,14 @@ const ImprovedRegisterScreen = () => {
 
     try {
       await register({
-        fullName: normalizedEmail.split("@")[0],
-        name: normalizedEmail.split("@")[0],
         email: normalizedEmail,
         password,
       });
+      navigation.navigate("VerifyEmail" as never);
     } catch (error: any) {
       Alert.alert(
         "Registration Failed",
-        error.response?.data?.error || error.message || "Please try again",
+        getApiErrorMessage(error, "Please try again"),
       );
     }
   };

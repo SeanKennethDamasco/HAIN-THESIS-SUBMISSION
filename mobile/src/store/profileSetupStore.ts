@@ -3,7 +3,6 @@ import { create } from 'zustand';
 interface ProfileSetupState {
   preferredLanguage: string[];
   dateOfBirth: string;
-  address: string;
   gender: string;
   interests: string[];
   foodPreferences: string[];
@@ -13,7 +12,7 @@ interface ProfileSetupState {
 
   // Actions
   setLanguage: (languages: string[]) => void;
-  setAboutYou: (data: { dateOfBirth: string; address: string; gender: string }) => void;
+  setAboutYou: (data: { dateOfBirth: string; gender: string }) => void;
   setInterests: (interests: string[]) => void;
   setFoodPreferences: (prefs: string[]) => void;
   setProfile: (data: { displayName: string; bio: string; profileImageUrl: string }) => void;
@@ -23,7 +22,6 @@ interface ProfileSetupState {
 const initialState = {
   preferredLanguage: [],
   dateOfBirth: '',
-  address: '',
   gender: '',
   interests: [],
   foodPreferences: [],
@@ -40,7 +38,6 @@ export const useProfileSetupStore = create<ProfileSetupState>((set) => ({
   setAboutYou: (data) =>
     set({
       dateOfBirth: data.dateOfBirth,
-      address: data.address,
       gender: data.gender,
     }),
 

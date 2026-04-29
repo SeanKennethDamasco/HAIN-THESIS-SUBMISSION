@@ -18,13 +18,11 @@ import * as ImagePicker from "expo-image-picker";
 import { useAuthStore } from "../../store/authStore";
 import { uploadApi } from "../../api/uploadApi";
 import {
-  containsEmoji,
-  isSafeStrictText,
-  sanitizeMultiSpaceText,
-  sanitizeText,
+  GENDER_OPTIONS,
+  getDisplayNameValidationError,
+  sanitizeDisplayNameInput,
+  sanitizeProfileBioInput,
 } from "../../utils/validation";
-
-const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
 
 export default function UpdateProfileScreen() {
   const navigation = useNavigation();
@@ -33,7 +31,6 @@ export default function UpdateProfileScreen() {
   const [displayName, setDisplayName] = useState(user?.display_name ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
   const [gender, setGender] = useState(user?.gender ?? "");
-  const [address, setAddress] = useState(user?.address ?? "");
   const [profileImageUri, setProfileImageUri] = useState<string | null>(
     user?.profile_image_url ?? null,
   );
@@ -55,7 +52,6 @@ export default function UpdateProfileScreen() {
       setDisplayName(user.display_name ?? "");
       setBio(user.bio ?? "");
       setGender(user.gender ?? "");
-      setAddress(user.address ?? "");
       setProfileImageUri(user.profile_image_url ?? null);
       setUploadedImageUrl(user.profile_image_url ?? null);
     }
@@ -97,20 +93,12 @@ export default function UpdateProfileScreen() {
   };
 
   const handleSave = async () => {
-    const sanitizedDisplayName = sanitizeMultiSpaceText(displayName);
-    const sanitizedBio = sanitizeText(bio);
-    const sanitizedAddress = sanitizeMultiSpaceText(address);
+    const sanitizedDisplayName = sanitizeDisplayNameInput(displayName);
+    const sanitizedBio = sanitizeProfileBioInput(bio);
+    const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
 
-    if (!sanitizedDisplayName) {
-      Alert.alert("Validation", "Display name is required.");
-      return;
-    }
-    if (containsEmoji(sanitizedDisplayName)) {
-      Alert.alert("Invalid Name", "Emojis are not accepted in the display name.");
-      return;
-    }
-    if (!isSafeStrictText(sanitizedDisplayName)) {
-      Alert.alert("Invalid Name", "Display name contains unsupported characters.");
+    if (displayNameError) {
+      Alert.alert("Validation", displayNameError);
       return;
     }
 
@@ -119,7 +107,6 @@ export default function UpdateProfileScreen() {
         displayName: sanitizedDisplayName,
         bio: sanitizedBio || undefined,
         gender: gender || undefined,
-        address: sanitizedAddress || undefined,
         profileImageUrl: uploadedImageUrl ?? undefined,
       });
       Alert.alert("Success", "Profile updated successfully.");
@@ -135,7 +122,6 @@ export default function UpdateProfileScreen() {
     displayName !== (user?.display_name ?? "") ||
     bio !== (user?.bio ?? "") ||
     gender !== (user?.gender ?? "") ||
-    address !== (user?.address ?? "") ||
     uploadedImageUrl !== (user?.profile_image_url ?? null);
 
   const genderLabel =
@@ -235,7 +221,7 @@ export default function UpdateProfileScreen() {
                   placeholder="Enter display name"
                   placeholderTextColor="#9ca3af"
                   value={displayName}
-                  onChangeText={setDisplayName}
+                  onChangeText={(value) => setDisplayName(sanitizeDisplayNameInput(value))}
                   editable={!isLoading}
                   maxLength={50}
                 />
@@ -251,7 +237,7 @@ export default function UpdateProfileScreen() {
                   placeholder="Tell others about yourself..."
                   placeholderTextColor="#9ca3af"
                   value={bio}
-                  onChangeText={setBio}
+                  onChangeText={(value) => setBio(sanitizeProfileBioInput(value))}
                   multiline
                   numberOfLines={4}
                   style={{ minHeight: 100, textAlignVertical: "top" }}
@@ -322,23 +308,6 @@ export default function UpdateProfileScreen() {
                   })}
                 </View>
               )}
-            </View>
-
-            {/* Address */}
-            <View>
-              <Text className="text-base font-semibold text-gray-700 mb-2">Address</Text>
-              <View className="flex-row items-center bg-white rounded-xl border border-gray-200 px-4 shadow-sm">
-                <Ionicons name="location-outline" size={20} color="#9ca3af" />
-                <TextInput
-                  className="flex-1 h-14 text-base text-gray-800 ml-3"
-                  placeholder="City, Country"
-                  placeholderTextColor="#9ca3af"
-                  value={address}
-                  onChangeText={setAddress}
-                  editable={!isLoading}
-                  maxLength={100}
-                />
-              </View>
             </View>
 
             {/* Read-only info */}

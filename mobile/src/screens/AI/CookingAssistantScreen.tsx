@@ -8,6 +8,9 @@ import {
   StatusBar,
   ScrollView,
   Modal,
+  Animated,
+  PanResponder,
+  Dimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
@@ -57,7 +60,7 @@ function formatTime(secs: number): string {
 const CookingAssistantScreen = () => {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProps>();
-  const { name, instructions, food_image, matched_ingredients } = params;
+  const { name, instructions, food_image, matched_ingredients, ingredients, servings } = params;
 
   const [currentStep, setCurrentStep] = useState(0);
   const [tipsCache, setTipsCache] = useState<Record<number, string>>({});
@@ -70,6 +73,51 @@ const CookingAssistantScreen = () => {
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerDone, setTimerDone] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // ── Draggable Ino FAB ────────────────────────────────────────────────────
+  const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
+  const FAB_SIZE = 64;
+  const pan = useRef(new Animated.ValueXY({ x: SCREEN_W - FAB_SIZE - 20, y: SCREEN_H * 0.55 })).current;
+  const isDragging = useRef(false);
+  const currentStepRef = useRef(currentStep);
+  useEffect(() => { currentStepRef.current = currentStep; }, [currentStep]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        isDragging.current = false;
+        pan.setOffset({ x: (pan.x as any)._value, y: (pan.y as any)._value });
+        pan.setValue({ x: 0, y: 0 });
+      },
+      onPanResponderMove: (_, g) => {
+        if (Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6) isDragging.current = true;
+        Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false })(_, g);
+      },
+      onPanResponderRelease: (_, g) => {
+        pan.flattenOffset();
+        if (!isDragging.current) {
+          // Tap — navigate to Ino
+          (navigation as any).navigate("InoAssistant", {
+            name,
+            food_image,
+            currentStep: currentStepRef.current,
+            instructions: instructions || [],
+            matched_ingredients: matched_ingredients || [],
+            ingredients: ingredients || [],
+            servings: servings ?? 4,
+          });
+          return;
+        }
+        // Snap to nearest horizontal edge
+        const currentX = (pan.x as any)._value;
+        const snapX = currentX + FAB_SIZE / 2 > SCREEN_W / 2 ? SCREEN_W - FAB_SIZE - 16 : 16;
+        Animated.spring(pan, { toValue: { x: snapX, y: (pan.y as any)._value }, useNativeDriver: false, friction: 6 }).start();
+      },
+    })
+  ).current;
+  // ─────────────────────────────────────────────────────────────────────────
   // ─────────────────────────────────────────────────────────────────────────
 
   const steps      = (instructions || []).map(parseStep);
@@ -192,9 +240,8 @@ const CookingAssistantScreen = () => {
             {name}
           </Text>
 
-          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "white", alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 }}>
-            <Ionicons name="hardware-chip-outline" size={20} color={BRAND_GREEN} />
-          </View>
+          {/* spacer to keep title centered */}
+          <View style={{ width: 36 }} />
         </View>
 
         <ScrollView
@@ -392,6 +439,33 @@ const CookingAssistantScreen = () => {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {/* ── Draggable Ino FAB ── */}
+        <Animated.View
+          {...panResponder.panHandlers}
+          style={{
+            position: "absolute",
+            transform: pan.getTranslateTransform(),
+            zIndex: 50,
+            width: FAB_SIZE,
+            height: FAB_SIZE,
+            borderRadius: FAB_SIZE / 2,
+            backgroundColor: "white",
+            alignItems: "center",
+            justifyContent: "center",
+            shadowColor: "#000",
+            shadowOpacity: 0.18,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 8,
+          }}
+        >
+          <Image
+            source={require("../../../assets/images/ino.png")}
+            style={{ width: 52, height: 52 }}
+            resizeMode="contain"
+          />
+        </Animated.View>
 
         {/* ── Done modal ── */}
         <Modal
