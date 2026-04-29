@@ -282,8 +282,9 @@ export const feedApi = {
     return response.data;
   },
 
-  unfollowUser: async (userId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/users/${userId}/follow`);
+  unfollowUser: async (userId: string): Promise<{ message: string; deleted?: boolean }> => {
+    const response = await ApiClient.delete<{ message: string; deleted?: boolean }>(`/feed/users/${userId}/follow`);
+    return response.data;
   },
 
   acceptFollowRequest: async (followerId: string): Promise<{ message: string; followBackAvailable: boolean }> => {

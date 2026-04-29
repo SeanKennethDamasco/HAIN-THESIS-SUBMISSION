@@ -209,7 +209,7 @@ const SearchScreen = () => {
   }, []);
 
   // ── Follow / Unfollow (calls real API, optimistic UI) ────────────────────
-  const handleFollow = useCallback(async (userId: string, currentlyFollowing: boolean) => {
+  const handleFollow = useCallback(async (userId: string, currentStatus: "none" | "pending" | "accepted") => {
     if (followInFlight.current.has(userId)) return;
     followInFlight.current.add(userId);
 
@@ -217,13 +217,13 @@ const SearchScreen = () => {
     setFollowMap((prev) => ({
       ...prev,
       [userId]: {
-        isFollowing: !currentlyFollowing,
-        status: !currentlyFollowing ? "accepted" : "none",
+        isFollowing: currentStatus === "accepted",
+        status: currentStatus === "accepted" ? "accepted" : "pending",
       },
     }));
 
     try {
-      if (currentlyFollowing) {
+      if (currentStatus === "accepted") {
         await feedApi.unfollowUser(userId);
         setFollowMap((prev) => ({
           ...prev,
@@ -244,7 +244,10 @@ const SearchScreen = () => {
       // Rollback optimistic update
       setFollowMap((prev) => ({
         ...prev,
-        [userId]: { isFollowing: currentlyFollowing, status: currentlyFollowing ? "accepted" : "none" },
+        [userId]: {
+          isFollowing: currentStatus === "accepted",
+          status: currentStatus,
+        },
       }));
       Alert.alert("Error", "Could not update follow status. Please try again.");
     } finally {
@@ -488,11 +491,14 @@ const SearchScreen = () => {
               style={[
                 styles.followBtn,
                 (isFollowing || isPending) && styles.followBtnActive,
+                isPending && { opacity: 0.85 },
               ]}
               activeOpacity={0.8}
+              disabled={isPending}
               onPress={(e) => {
+                if (isPending) return;
                 e.stopPropagation();
-                handleFollow(u.id, isFollowing || isPending);
+                handleFollow(u.id, fState.status as "none" | "pending" | "accepted");
               }}
             >
               <Text

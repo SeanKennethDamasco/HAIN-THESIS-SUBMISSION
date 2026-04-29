@@ -106,6 +106,33 @@ const backfillPendingFollowRequests = async () => {
   return inserted;
 };
 
+const instructionsAsTextArraySql = (columnRef) => `
+  COALESCE(
+    (
+      SELECT array_agg(value)
+      FROM jsonb_array_elements_text(
+        CASE
+          WHEN ${columnRef} IS NULL THEN '[]'::jsonb
+          WHEN jsonb_typeof(to_jsonb(${columnRef})) = 'array' THEN to_jsonb(${columnRef})
+          ELSE jsonb_build_array(to_jsonb(${columnRef}))
+        END
+      ) AS value
+    ),
+    ARRAY[]::TEXT[]
+  )
+`;
+
+const instructionsCountSql = (columnRef) => `
+  COALESCE(
+    CASE
+      WHEN ${columnRef} IS NULL THEN 0
+      WHEN jsonb_typeof(to_jsonb(${columnRef})) = 'array' THEN jsonb_array_length(to_jsonb(${columnRef}))
+      ELSE 1
+    END,
+    0
+  )
+`;
+
 // Ensure all required tables and columns exist
 (async () => {
   // Run each migration independently so one failure doesn't block the rest
@@ -273,6 +300,17 @@ const backfillPendingFollowRequests = async () => {
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS follow_requests_required BOOLEAN DEFAULT FALSE`);
+  await run(`
+    UPDATE users u
+    SET follow_requests_required = TRUE
+    WHERE COALESCE(u.follow_requests_required, FALSE) = FALSE
+      AND EXISTS (
+        SELECT 1
+        FROM user_followers uf
+        WHERE uf.following_id = u.user_id
+          AND uf.status = 'pending'
+      )
+  `);
 
   // Ensure all optional columns allow NULL regardless of original table definition
   await run(`ALTER TABLE posts ALTER COLUMN title DROP NOT NULL`);
@@ -889,7 +927,7 @@ const backfillPendingFollowRequests = async () => {
       p.cooking_time::TEXT,
       p.servings,
       COALESCE(p.ingredients, '[]'::jsonb),
-      COALESCE(p.instructions, ARRAY[]::TEXT[]),
+      ${instructionsAsTextArraySql("p.instructions")},
       COALESCE(p.meal_type,     '[]'::jsonb),
       COALESCE(p.course_type,   '[]'::jsonb),
       COALESCE(p.food_category, '[]'::jsonb),
@@ -920,7 +958,7 @@ const backfillPendingFollowRequests = async () => {
       cooking_time  = p.cooking_time::TEXT,
       servings      = p.servings,
       ingredients   = COALESCE(p.ingredients,   '[]'::jsonb),
-      instructions  = COALESCE(p.instructions,  ARRAY[]::TEXT[]),
+      instructions  = ${instructionsAsTextArraySql("p.instructions")},
       meal_type     = COALESCE(p.meal_type,     '[]'::jsonb),
       course_type   = COALESCE(p.course_type,   '[]'::jsonb),
       food_category = COALESCE(p.food_category, '[]'::jsonb),
@@ -945,9 +983,9 @@ const backfillPendingFollowRequests = async () => {
         ELSE p.ingredients
       END,
       instructions = CASE
-        WHEN COALESCE(array_length(p.instructions, 1), 0) = 0
+        WHEN ${instructionsCountSql("p.instructions")} = 0
           THEN COALESCE(r.instructions, ARRAY[]::TEXT[])
-        ELSE p.instructions
+        ELSE ${instructionsAsTextArraySql("p.instructions")}
       END
     FROM recipes r
     WHERE r.user_post_id = p.id
@@ -955,11 +993,11 @@ const backfillPendingFollowRequests = async () => {
       AND p.is_active = TRUE
       AND (
         COALESCE(jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)), 0) = 0
-        OR COALESCE(array_length(p.instructions, 1), 0) = 0
+        OR ${instructionsCountSql("p.instructions")} = 0
       )
       AND (
         COALESCE(jsonb_array_length(COALESCE(r.ingredients, '[]'::jsonb)), 0) > 0
-        OR COALESCE(array_length(r.instructions, 1), 0) > 0
+        OR ${instructionsCountSql("r.instructions")} > 0
       )
   `);
 
@@ -3146,7 +3184,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(NULLIF(p.instructions, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(NULLIF(${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -3211,7 +3249,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(NULLIF(p.instructions, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(NULLIF(${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -3398,16 +3436,6 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
 
     const requiresApproval = Boolean(targetUserResult.rows[0].follow_requests_required);
 
-    // Idempotent — return existing status if already requested/accepted
-    const existing = await query(
-      `SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
-      [followerId, followingId]
-    );
-    if (existing.rowCount > 0) {
-      console.log(`[FOLLOW] Stale row found with status=${existing.rows[0].status}, skipping insert`);
-      return res.json({ status: existing.rows[0].status });
-    }
-
     // Get sender's display name for the notification message
     const senderResult = await query(
       `SELECT first_name, last_name, username FROM users WHERE user_id = $1`,
@@ -3415,6 +3443,50 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     );
     const sender = senderResult.rows[0];
     const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || sender.username;
+
+    // Idempotent — return existing status if already requested/accepted
+    const existing = await query(
+      `SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
+      [followerId, followingId]
+    );
+    if (existing.rowCount > 0) {
+      const existingStatus = existing.rows[0].status;
+      if (existingStatus === "pending") {
+        const refreshedData = {
+          sender_id: followerId,
+          sender_name: senderName,
+          follower_id: followerId,
+          following_id: followingId,
+          current_follow_status: "pending",
+          request_refreshed_at: new Date().toISOString(),
+        };
+
+        await query(
+          `UPDATE notifications
+           SET title = $3,
+               message = $4,
+               is_read = FALSE,
+               read_at = NULL,
+               created_at = NOW(),
+               data = $5::jsonb
+           WHERE user_id = $1
+             AND type IN ('follow_request', 'FOLLOW_REQUEST')
+             AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+          [
+            followingId,
+            followerId,
+            "New Follow Request",
+            `${senderName} wants to follow you.`,
+            JSON.stringify(refreshedData),
+          ]
+        );
+
+        return res.json({ status: "pending", refreshed: true });
+      }
+
+      console.log(`[FOLLOW] Existing row found with status=${existingStatus}, skipping insert`);
+      return res.json({ status: existingStatus });
+    }
 
     const nextStatus = requiresApproval ? "pending" : "accepted";
 
@@ -3485,7 +3557,10 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
        SET is_read = TRUE,
            read_at = NOW(),
            data = COALESCE(data, '{}'::jsonb)
-                  || jsonb_build_object('current_follow_status', 'accepted', 'follow_back_available', $3)
+                  || jsonb_build_object(
+                       'current_follow_status', 'accepted',
+                       'follow_back_available', to_jsonb($3::boolean)
+                     )
        WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST')
          AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
       [userId, followerId, followBackAvailable]
@@ -3561,7 +3636,7 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
     const followerId = req.user.user_id;
     const followingId = req.params.id;
 
-    await query(
+    const result = await query(
       `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, followingId]
     );
@@ -3574,7 +3649,7 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
       [followingId, followerId]
     );
 
-    return res.json({ message: "User unfollowed." });
+    return res.json({ message: "User unfollowed.", deleted: result.rowCount > 0 });
   } catch (err) {
     console.error("Unfollow user error:", err);
     return res.status(500).json({ error: "Internal server error." });

@@ -128,14 +128,14 @@ const UserProfileScreen = () => {
     if (isFollowLoading) return;
     setIsFollowLoading(true);
     const prev = followStatus;
-    if (prev === "accepted" || prev === "pending") {
+    if (prev === "accepted") {
       setFollowStatus("none");
-      if (prev === "accepted") setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+      setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
       try {
         await feedApi.unfollowUser(userId);
       } catch {
         setFollowStatus(prev);
-        if (prev === "accepted") setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
+        setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
       }
     } else {
       setFollowStatus("pending");
@@ -575,8 +575,8 @@ const UserProfileScreen = () => {
       <View className="flex-row items-center px-6 mt-4 mb-4 gap-3">
         {/* Follow button */}
         <TouchableOpacity
-          onPress={handleFollowToggle}
-          disabled={isFollowLoading}
+          onPress={followStatus === "pending" ? undefined : handleFollowToggle}
+          disabled={isFollowLoading || followStatus === "pending"}
           activeOpacity={0.85}
           style={{
             flex: 1,
@@ -586,6 +586,7 @@ const UserProfileScreen = () => {
               followStatus === "none" ? "#194132" : "#e5e7eb",
             alignItems: "center",
             justifyContent: "center",
+            opacity: followStatus === "pending" ? 0.85 : 1,
           }}
         >
           {isFollowLoading ? (

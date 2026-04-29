@@ -623,12 +623,18 @@ const FeedScreen = () => {
     if (!target) return;
     setActiveDropdown(null);
     try {
-      await feedApi.unfollowUser(target.user.id);
+      const result = await feedApi.unfollowUser(target.user.id);
+      if (!result.deleted) {
+        throw new Error("Unfollow row not deleted");
+      }
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.user.id === target.user.id
             ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
             : p
+        ),
+        suggestedUsers: state.suggestedUsers.map((u) =>
+          u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
         ),
       }));
     } catch {
@@ -788,9 +794,10 @@ const FeedScreen = () => {
 
         {!isOwn && item.user.followStatus !== "accepted" && (
           <TouchableOpacity
-            onPress={() => toggleFollow(item.user.id)}
+            onPress={item.user.followStatus === "pending" ? undefined : () => toggleFollow(item.user.id)}
             activeOpacity={0.6}
             className="mr-3"
+            disabled={item.user.followStatus === "pending"}
           >
             <Text
               className={`text-sm font-semibold ${item.user.followStatus === "pending" ? "text-gray-400" : "text-primary-700"}`}

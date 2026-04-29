@@ -274,7 +274,7 @@ const NotifAvatar = ({
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
-const POLL_INTERVAL_MS = 30_000;
+const POLL_INTERVAL_MS = 5_000;
 const MESSAGE_PREVIEW_LINES = 3;
 
 const NotificationsScreen = () => {
@@ -645,7 +645,7 @@ const NotificationsScreen = () => {
               handleAcceptFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Accept</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Confirm</Text>
           </TouchableOpacity>
             <TouchableOpacity
               style={{
@@ -660,7 +660,7 @@ const NotificationsScreen = () => {
               handleDeclineFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Decline</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Delete</Text>
           </TouchableOpacity>
           </View>
         );
