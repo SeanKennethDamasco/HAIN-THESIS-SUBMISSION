@@ -60,6 +60,10 @@ function normalizeType(type: string): string {
     account_deletion_update: "DELETION_UPDATE",
     subscription_due: "SUBSCRIPTION_DUE",
     help_center_update: "HELP_REPLY",
+    post_under_review: "POST_UNDER_REVIEW",
+    post_accepted: "POST_ACCEPTED",
+    post_rejected: "POST_REJECTED",
+    post_needs_revision: "POST_NEEDS_REVISION",
   };
 
   return map[type] || type;
@@ -76,6 +80,10 @@ function getCategory(type: string): TabKey {
     case "REPORT_SENT":
     case "REPORT_ACTION":
     case "SYSTEM_INFO":
+    case "POST_UNDER_REVIEW":
+    case "POST_ACCEPTED":
+    case "POST_REJECTED":
+    case "POST_NEEDS_REVISION":
       return "system";
     case "MEAL_REMINDER":
       return "meal";
@@ -102,6 +110,13 @@ const SOCIAL_TYPES = [
   "COMMENT_LIKE",
   "FOLLOW_REQUEST",
   "FOLLOW_SUCCESS",
+];
+
+const MODERATION_TYPES = [
+  "POST_UNDER_REVIEW",
+  "POST_ACCEPTED",
+  "POST_REJECTED",
+  "POST_NEEDS_REVISION",
 ];
 
 function getSubBadge(type: string): BadgeCfg | null {
@@ -160,6 +175,50 @@ const NotifAvatar = ({
   senderAvatar?: string | null;
 }) => {
   const isPersonal = SOCIAL_TYPES.includes(normalizeType(type));
+  const isModeration = MODERATION_TYPES.includes(normalizeType(type));
+
+  if (isModeration) {
+    return (
+      <View style={{ marginRight: 12, marginTop: 2, flexShrink: 0 }}>
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            backgroundColor: "#ffffff",
+            borderWidth: 1,
+            borderColor: "#d1d5db",
+            alignItems: "center",
+            justifyContent: "center",
+            overflow: "hidden",
+          }}
+        >
+          <Image
+            source={require("../../../assets/images/hain_logo.png")}
+            style={{ width: 30, height: 30 }}
+            resizeMode="contain"
+          />
+        </View>
+        <View
+          style={{
+            position: "absolute",
+            bottom: -2,
+            left: -2,
+            width: 18,
+            height: 18,
+            borderRadius: 9,
+            backgroundColor: "#194132",
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 2,
+            borderColor: "#ffffff",
+          }}
+        >
+          <Ionicons name="shield-checkmark" size={10} color="#ffffff" />
+        </View>
+      </View>
+    );
+  }
 
   if (isPersonal) {
     const badge = getSubBadge(type);
@@ -337,6 +396,27 @@ const NotificationsScreen = () => {
       const type = normalizeType(notif.type);
       const data = notif.data || {};
       const postType = data.post_type || "standard";
+      const moderationParams = {
+        postStatus: data.current_status || "pending",
+        moderationType: type,
+        adminRemarks: data.admin_remarks ?? null,
+        directLoad: true,
+      };
+
+      if (MODERATION_TYPES.includes(type) && data.post_id) {
+        if (postType === "recipe") {
+          (navigation as any).navigate("RecipeDetail", {
+            postId: data.post_id,
+            ...moderationParams,
+          });
+        } else {
+          (navigation as any).navigate("PostFeed", {
+            postId: data.post_id,
+            ...moderationParams,
+          });
+        }
+        return;
+      }
 
       if (type === "COMMENT_POST" && data.post_id) {
         if (postType === "recipe") {

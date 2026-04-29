@@ -8,6 +8,7 @@ import {
   NotificationType,
   broadcastSystemInfo,
   createNotification,
+  createPostModerationNotification,
 } from "../services/notificationService.js";
 
 dotenv.config();
@@ -206,6 +207,13 @@ router.get("/posts", adminAuth, async (req, res) => {
 router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
   try {
     const result = await approvePost(req.params.id);
+    await createPostModerationNotification({
+      userId: result.user_id,
+      postId: result.post_id,
+      currentStatus: "approved",
+      postType: result.post_type || "standard",
+      submittedAt: result.reviewed_at || new Date().toISOString(),
+    }).catch((err) => console.error("post accepted notification error:", err));
     return res.json({ message: "Post approved.", ...result });
   } catch (err) {
     console.error("Admin approve error:", err);
@@ -222,6 +230,13 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
     }
 
     const result = await rejectPost(req.params.id, reason.trim());
+    await createPostModerationNotification({
+      userId: result.user_id,
+      postId: result.post_id,
+      currentStatus: "rejected",
+      postType: result.post_type || "standard",
+      adminRemarks: result.admin_remarks || reason.trim(),
+    }).catch((err) => console.error("post rejected notification error:", err));
     return res.json({ message: "Post rejected.", ...result });
   } catch (err) {
     console.error("Admin reject error:", err);
@@ -238,6 +253,13 @@ router.patch("/posts/:id/needs-revision", adminAuth, async (req, res) => {
     }
 
     const result = await needsRevisionPost(req.params.id, reason.trim());
+    await createPostModerationNotification({
+      userId: result.user_id,
+      postId: result.post_id,
+      currentStatus: "revision",
+      postType: result.post_type || "standard",
+      adminRemarks: result.admin_remarks || reason.trim(),
+    }).catch((err) => console.error("post revision notification error:", err));
     return res.json({
       message: "Post returned to user for revision. They have one chance to edit and resubmit.",
       ...result,

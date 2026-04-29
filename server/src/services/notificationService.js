@@ -4,6 +4,10 @@ export const NotificationType = Object.freeze({
   REPORT_SENT: "REPORT_SENT",
   REPORT_ACTION: "REPORT_ACTION",
   SYSTEM_INFO: "SYSTEM_INFO",
+  POST_UNDER_REVIEW: "POST_UNDER_REVIEW",
+  POST_ACCEPTED: "POST_ACCEPTED",
+  POST_REJECTED: "POST_REJECTED",
+  POST_NEEDS_REVISION: "POST_NEEDS_REVISION",
   LIKE_POST: "LIKE_POST",
   COMMENT_POST: "COMMENT_POST",
   FOLLOW_REQUEST: "FOLLOW_REQUEST",
@@ -24,6 +28,10 @@ export function notificationCategory(type) {
     case NotificationType.REPORT_SENT:
     case NotificationType.REPORT_ACTION:
     case NotificationType.SYSTEM_INFO:
+    case NotificationType.POST_UNDER_REVIEW:
+    case NotificationType.POST_ACCEPTED:
+    case NotificationType.POST_REJECTED:
+    case NotificationType.POST_NEEDS_REVISION:
       return "system";
     case NotificationType.MEAL_REMINDER:
       return "meal";
@@ -86,6 +94,137 @@ export async function createNotification({
       message || null,
       senderId,
       JSON.stringify(data || {}),
+    ],
+  );
+
+  return result.rows[0] || null;
+}
+
+function formatModerationTimestamp(dateValue) {
+  const date = dateValue ? new Date(dateValue) : new Date();
+
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Manila",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+function buildPostModerationPayload({
+  currentStatus,
+  adminRemarks,
+  submittedAt,
+}) {
+  const normalizedStatus = String(currentStatus || "").toLowerCase();
+  const timestamp = formatModerationTimestamp(submittedAt);
+
+  switch (normalizedStatus) {
+    case "pending":
+      return {
+        type: NotificationType.POST_UNDER_REVIEW,
+        title: "Post Under Review",
+        message: `Under Review: Wait for the admin to review your post. ${timestamp}`,
+      };
+    case "approved":
+      return {
+        type: NotificationType.POST_ACCEPTED,
+        title: "Post Accepted",
+        message: "Accepted: Your post was accepted! It is now visible to the community.",
+      };
+    case "rejected":
+      return {
+        type: NotificationType.POST_REJECTED,
+        title: "Post Rejected",
+        message: "Rejected: Your post was rejected due to community guidelines.",
+      };
+    case "revision":
+      return {
+        type: NotificationType.POST_NEEDS_REVISION,
+        title: "Post Needs Revision",
+        message: `Needs Revision: Your post needs revision. Admin remarks: ${adminRemarks?.trim() || "No remarks provided."}`,
+      };
+    default:
+      return null;
+  }
+}
+
+export async function createPostModerationNotification({
+  userId,
+  postId,
+  currentStatus,
+  adminRemarks = null,
+  postType = "standard",
+  submittedAt = null,
+}) {
+  const payload = buildPostModerationPayload({
+    currentStatus,
+    adminRemarks,
+    submittedAt,
+  });
+
+  if (!payload || !userId || !postId) return null;
+
+  const data = {
+    post_id: postId,
+    current_status: String(currentStatus || "").toLowerCase(),
+    post_type: postType || "standard",
+  };
+
+  if (adminRemarks) {
+    data.admin_remarks = adminRemarks;
+  }
+
+  if (submittedAt) {
+    data.submitted_at = submittedAt;
+  }
+
+  const existing = await query(
+    `SELECT notification_id
+     FROM notifications
+     WHERE user_id = $1
+       AND type = $2
+       AND data->>'post_id' = $3
+     LIMIT 1`,
+    [userId, payload.type, String(postId)],
+  );
+
+  if (existing.rowCount > 0) {
+    await query(
+      `UPDATE notifications
+       SET title = $2,
+           message = $3,
+           category = $4,
+           data = $5::jsonb,
+           is_read = FALSE,
+           read_at = NULL,
+           created_at = NOW()
+       WHERE notification_id = $1`,
+      [
+        existing.rows[0].notification_id,
+        payload.title,
+        payload.message,
+        notificationCategory(payload.type),
+        JSON.stringify(data),
+      ],
+    );
+    return { notification_id: existing.rows[0].notification_id, type: payload.type };
+  }
+
+  const result = await query(
+    `INSERT INTO notifications (user_id, type, category, title, message, data)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     RETURNING notification_id`,
+    [
+      userId,
+      payload.type,
+      notificationCategory(payload.type),
+      payload.title,
+      payload.message,
+      JSON.stringify(data),
     ],
   );
 

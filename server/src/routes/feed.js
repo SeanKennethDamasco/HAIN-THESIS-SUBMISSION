@@ -5,6 +5,7 @@ import { createPost, resubmitPost } from "../services/postService.js";
 import {
   NotificationType,
   createNotification,
+  createPostModerationNotification,
   ensureMealReminderNotifications,
 } from "../services/notificationService.js";
 
@@ -239,9 +240,91 @@ const syncTopLevelCommentsCount = async (client, postId) => {
         'report_reviewing', 'post_hidden', 'system_announcement', 'account_deletion_update', 'subscription_due',
         'help_center_update', 'meal_plan_today', 'meal_prep_reminder', 'meal_schedule',
         'REPORT_SENT', 'REPORT_ACTION', 'SYSTEM_INFO', 'LIKE_POST', 'COMMENT_POST', 'COMMENT_LIKE',
-        'FOLLOW_REQUEST', 'FOLLOW_SUCCESS', 'MEAL_REMINDER', 'SUBSCRIPTION_DUE', 'HELP_REPLY', 'DELETION_UPDATE'
+        'FOLLOW_REQUEST', 'FOLLOW_SUCCESS', 'MEAL_REMINDER', 'SUBSCRIPTION_DUE', 'HELP_REPLY', 'DELETION_UPDATE',
+        'POST_UNDER_REVIEW', 'POST_ACCEPTED', 'POST_REJECTED', 'POST_NEEDS_REVISION'
       )
     )
+  `);
+  await run(`
+    CREATE OR REPLACE FUNCTION notify_post_moderation()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      normalized_status TEXT;
+      notif_type TEXT;
+      notif_title TEXT;
+      notif_message TEXT;
+      notif_data JSONB;
+      timestamp_text TEXT;
+    BEGIN
+      normalized_status := LOWER(COALESCE(NEW.status, 'pending'));
+
+      IF TG_OP = 'UPDATE' THEN
+        IF LOWER(COALESCE(OLD.status, '')) = normalized_status
+           AND COALESCE(OLD.admin_remarks, '') = COALESCE(NEW.admin_remarks, '')
+           AND COALESCE(OLD.reviewed_at, 'epoch'::timestamptz) = COALESCE(NEW.reviewed_at, 'epoch'::timestamptz) THEN
+          RETURN NEW;
+        END IF;
+      END IF;
+
+      CASE normalized_status
+        WHEN 'pending' THEN
+          notif_type := 'POST_UNDER_REVIEW';
+          notif_title := 'Post Under Review';
+          timestamp_text := TO_CHAR(COALESCE(NEW.created_at, NOW()) AT TIME ZONE 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM');
+          notif_message := 'Under Review: Wait for the admin to review your post. ' || timestamp_text;
+        WHEN 'approved' THEN
+          notif_type := 'POST_ACCEPTED';
+          notif_title := 'Post Accepted';
+          notif_message := 'Accepted: Your post was accepted! It is now visible to the community.';
+        WHEN 'rejected' THEN
+          notif_type := 'POST_REJECTED';
+          notif_title := 'Post Rejected';
+          notif_message := 'Rejected: Your post was rejected due to community guidelines.';
+        WHEN 'revision' THEN
+          notif_type := 'POST_NEEDS_REVISION';
+          notif_title := 'Post Needs Revision';
+          notif_message := 'Needs Revision: Your post needs revision. Admin remarks: ' || COALESCE(NULLIF(TRIM(NEW.admin_remarks), ''), 'No remarks provided.');
+        ELSE
+          RETURN NEW;
+      END CASE;
+
+      notif_data := jsonb_build_object(
+        'post_id', NEW.id,
+        'current_status', normalized_status,
+        'post_type', COALESCE(NEW.post_type, 'standard')
+      );
+
+      IF COALESCE(NEW.admin_remarks, '') <> '' THEN
+        notif_data := notif_data || jsonb_build_object('admin_remarks', NEW.admin_remarks);
+      END IF;
+
+      INSERT INTO notifications (user_id, type, category, title, message, data, created_at)
+      SELECT
+        NEW.user_id,
+        notif_type,
+        'system',
+        notif_title,
+        notif_message,
+        notif_data,
+        COALESCE(NEW.reviewed_at, NEW.created_at, NOW())
+      WHERE NEW.user_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM notifications n
+          WHERE n.user_id = NEW.user_id
+            AND n.type = notif_type
+            AND n.data->>'post_id' = NEW.id::text
+        );
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_notify_post_moderation ON posts`);
+  await run(`
+    CREATE TRIGGER trg_notify_post_moderation
+    AFTER INSERT OR UPDATE OF status, admin_remarks, reviewed_at ON posts
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_post_moderation()
   `);
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
   await run(`
@@ -800,6 +883,54 @@ const syncTopLevelCommentsCount = async (client, postId) => {
       )
   `);
 
+  // Backfill moderation notifications for recent posts that may have missed route-level inserts
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, data, created_at)
+    SELECT
+      p.user_id,
+      CASE LOWER(COALESCE(p.status, 'pending'))
+        WHEN 'pending' THEN 'POST_UNDER_REVIEW'
+        WHEN 'approved' THEN 'POST_ACCEPTED'
+        WHEN 'rejected' THEN 'POST_REJECTED'
+        WHEN 'revision' THEN 'POST_NEEDS_REVISION'
+      END AS type,
+      'system',
+      CASE LOWER(COALESCE(p.status, 'pending'))
+        WHEN 'pending' THEN 'Post Under Review'
+        WHEN 'approved' THEN 'Post Accepted'
+        WHEN 'rejected' THEN 'Post Rejected'
+        WHEN 'revision' THEN 'Post Needs Revision'
+      END AS title,
+      CASE LOWER(COALESCE(p.status, 'pending'))
+        WHEN 'pending' THEN 'Under Review: Wait for the admin to review your post. ' || TO_CHAR(COALESCE(p.created_at, NOW()) AT TIME ZONE 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM')
+        WHEN 'approved' THEN 'Accepted: Your post was accepted! It is now visible to the community.'
+        WHEN 'rejected' THEN 'Rejected: Your post was rejected due to community guidelines.'
+        WHEN 'revision' THEN 'Needs Revision: Your post needs revision. Admin remarks: ' || COALESCE(NULLIF(TRIM(p.admin_remarks), ''), 'No remarks provided.')
+      END AS message,
+      jsonb_build_object(
+        'post_id', p.id,
+        'current_status', LOWER(COALESCE(p.status, 'pending')),
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'admin_remarks', p.admin_remarks
+      ),
+      COALESCE(p.reviewed_at, p.created_at, NOW())
+    FROM posts p
+    WHERE p.user_id IS NOT NULL
+      AND LOWER(COALESCE(p.status, 'pending')) IN ('pending', 'approved', 'rejected', 'revision')
+      AND COALESCE(p.created_at, NOW()) >= NOW() - INTERVAL '30 days'
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = p.user_id
+          AND n.type = CASE LOWER(COALESCE(p.status, 'pending'))
+            WHEN 'pending' THEN 'POST_UNDER_REVIEW'
+            WHEN 'approved' THEN 'POST_ACCEPTED'
+            WHEN 'rejected' THEN 'POST_REJECTED'
+            WHEN 'revision' THEN 'POST_NEEDS_REVISION'
+          END
+          AND n.data->>'post_id' = p.id::text
+      )
+  `);
+
   // --- user_blocks ---
   await run(`
     CREATE TABLE IF NOT EXISTS user_blocks (
@@ -985,7 +1116,7 @@ router.post("/posts", authMiddleware, async (req, res) => {
     const safeVisibility = ["public", "followers", "private"].includes(visibility) ? visibility : "public";
     const safePostType   = post_type === "recipe" ? "recipe" : "standard";
 
-    const { post_id } = await createPost({
+    const createdPost = await createPost({
       user_id:      userId,
       title:        title        || null,
       description:  description  || null,
@@ -1006,8 +1137,16 @@ router.post("/posts", authMiddleware, async (req, res) => {
       dietary_tags: dietary_tags ?? [],
     });
 
+    await createPostModerationNotification({
+      userId,
+      postId: createdPost.post_id,
+      currentStatus: "pending",
+      postType: safePostType,
+      submittedAt: createdPost.created_at,
+    }).catch((err) => console.error("post moderation notification error:", err));
+
     return res.status(201).json({
-      id: post_id,
+      id: createdPost.post_id,
       status: "pending",
       message: "Post submitted for review. It will appear in the feed once approved.",
     });
@@ -1250,7 +1389,7 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
       ingredients, instructions, substitutions,
     } = req.body;
 
-    await resubmitPost({
+    const result = await resubmitPost({
       post_id:      postId,
       user_id:      userId,
       title:        title        || null,
@@ -1264,6 +1403,14 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
       instructions: instructions || null,
       substitutions: substitutions || [],
     });
+
+    await createPostModerationNotification({
+      userId,
+      postId: result.post_id,
+      currentStatus: "pending",
+      postType: result.post_type || "standard",
+      submittedAt: new Date().toISOString(),
+    }).catch((err) => console.error("post moderation resubmit notification error:", err));
 
     return res.json({
       message: "Post resubmitted for review. This was your one edit chance.",

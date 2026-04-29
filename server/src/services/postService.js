@@ -55,7 +55,7 @@ export async function createPost({
         $11, $12, $13,
         $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb,
         $19::jsonb, 'pending', 0, NOW()
-      ) RETURNING id`,
+      ) RETURNING id, user_id, post_type, title, created_at`,
       [
         user_id,
         title        || null,
@@ -83,7 +83,14 @@ export async function createPost({
     const post_id = postResult.rows[0].id;
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id,
+      post_type: post_type || "standard",
+      title: title || description || null,
+      created_at: postResult.rows[0].created_at,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
@@ -195,7 +202,13 @@ export async function resubmitPost({
     );
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id,
+      post_type: post.post_type || "standard",
+      title: title || description || null,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
@@ -218,10 +231,10 @@ export async function approvePost(post_id) {
       `UPDATE posts
        SET status = 'approved', rejection_reason = NULL, reviewed_at = NOW()
        WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')
-       RETURNING id, post_type, title, description, image_url, cuisine,
+      RETURNING id, user_id, post_type, title, description, image_url, cuisine,
                  cooking_time, servings, ingredients, instructions,
                  meal_type, course_type, food_category, allergens, dietary_tags,
-                 substitutions`,
+                 substitutions, reviewed_at`,
       [post_id]
     );
 
@@ -285,7 +298,15 @@ export async function approvePost(post_id) {
     }
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id: post.user_id,
+      post_type: post.post_type || "standard",
+      title: post.title || post.description || null,
+      current_status: "approved",
+      reviewed_at: post.reviewed_at,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
@@ -305,7 +326,7 @@ export async function rejectPost(post_id, rejection_reason) {
     await client.query("BEGIN");
 
     const check = await client.query(
-      `SELECT id FROM posts WHERE id = $1 AND LOWER(status) = 'pending'`,
+      `SELECT id, user_id, post_type, title FROM posts WHERE id = $1 AND LOWER(status) = 'pending'`,
       [post_id]
     );
 
@@ -318,12 +339,21 @@ export async function rejectPost(post_id, rejection_reason) {
       `UPDATE posts
        SET status = 'rejected', rejection_reason = $1, admin_remarks = $1,
            edit_attempts = 1, reviewed_at = NOW()
-       WHERE id = $2`,
+       WHERE id = $2
+       RETURNING reviewed_at`,
       [rejection_reason || "Your post did not meet our community guidelines.", post_id]
     );
 
     await client.query("COMMIT");
-    return { success: true, post_id, final_status: "rejected" };
+    return {
+      success: true,
+      post_id,
+      user_id: check.rows[0].user_id,
+      post_type: check.rows[0].post_type || "standard",
+      title: check.rows[0].title || null,
+      current_status: "rejected",
+      admin_remarks: rejection_reason || "Your post did not meet our community guidelines.",
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
@@ -344,7 +374,7 @@ export async function needsRevisionPost(post_id, revision_reason) {
     await client.query("BEGIN");
 
     const check = await client.query(
-      `SELECT id, edit_attempts FROM posts
+      `SELECT id, edit_attempts, user_id, post_type, title FROM posts
        WHERE id = $1 AND LOWER(status) = 'pending'
          AND rejection_reason IS NULL AND admin_remarks IS NULL`,
       [post_id]
@@ -361,13 +391,21 @@ export async function needsRevisionPost(post_id, revision_reason) {
     const reason = revision_reason || "Please revise your post before resubmitting.";
     await client.query(
       `UPDATE posts
-       SET status = 'REVISION', rejection_reason = $1, admin_remarks = $1, reviewed_at = NOW()
+       SET status = 'revision', rejection_reason = $1, admin_remarks = $1, reviewed_at = NOW()
        WHERE id = $2`,
       [reason, post_id]
     );
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id: check.rows[0].user_id,
+      post_type: check.rows[0].post_type || "standard",
+      title: check.rows[0].title || null,
+      current_status: "revision",
+      admin_remarks: reason,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");

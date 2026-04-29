@@ -29,7 +29,16 @@ type Nav = NativeStackNavigationProp<FeedStackParamList>;
 const PostFeedScreen = () => {
   const route      = useRoute<PostFeedRouteProp>();
   const navigation = useNavigation<Nav>();
-  const { postId, commentId: highlightCommentId, openComments: shouldOpenComments, singlePostOnly } = route.params;
+  const {
+    postId,
+    commentId: highlightCommentId,
+    openComments: shouldOpenComments,
+    singlePostOnly,
+    directLoad,
+    moderationType,
+    postStatus,
+    adminRemarks,
+  } = route.params;
 
   const { user: currentUser } = useAuthStore();
   const { toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
@@ -59,16 +68,22 @@ const PostFeedScreen = () => {
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const result = await feedApi.getRelatedPosts(postId);
-      setFocalPost(result.focalPost);
-      setRelatedPosts(singlePostOnly ? [] : result.relatedPosts);
+      if (directLoad || moderationType) {
+        const post = await feedApi.getPostById(postId);
+        setFocalPost(post);
+        setRelatedPosts([]);
+      } else {
+        const result = await feedApi.getRelatedPosts(postId);
+        setFocalPost(result.focalPost);
+        setRelatedPosts(singlePostOnly ? [] : result.relatedPosts);
+      }
     } catch {
       Alert.alert("Error", "Could not load post.");
       navigation.goBack();
     } finally {
       setIsLoading(false);
     }
-  }, [postId, navigation, singlePostOnly]);
+  }, [postId, navigation, singlePostOnly, directLoad, moderationType]);
 
   useEffect(() => { loadData(); }, [loadData]);
   useEffect(() => {
@@ -124,6 +139,79 @@ const PostFeedScreen = () => {
   };
 
   const isOwnPost = (uid: string) => currentUser?.user_id === uid;
+  const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
+
+  const ModerationBanner = () => {
+    if (!bannerType || !focalPost) return null;
+
+    const config = (() => {
+      switch (bannerType) {
+        case "POST_UNDER_REVIEW":
+          return {
+            title: "Under Review",
+            message: "Wait for the admin to review this post.",
+            bg: "#fef3c7",
+            border: "#fbbf24",
+            text: "#92400e",
+          };
+        case "POST_ACCEPTED":
+          return {
+            title: "Accepted",
+            message: "Your post was accepted and is now visible to the community.",
+            bg: "#dcfce7",
+            border: "#16a34a",
+            text: "#166534",
+          };
+        case "POST_REJECTED":
+          return {
+            title: "Rejected",
+            message: "Your post was rejected due to community guidelines.",
+            bg: "#fee2e2",
+            border: "#ef4444",
+            text: "#991b1b",
+          };
+        case "POST_NEEDS_REVISION":
+          return {
+            title: "Needs Revision",
+            message: adminRemarks?.trim()
+              ? `Admin remarks: ${adminRemarks.trim()}`
+              : "Please revise this post and submit again.",
+            bg: "#ffedd5",
+            border: "#f97316",
+            text: "#9a3412",
+          };
+        default:
+          return null;
+      }
+    })();
+
+    if (!config) return null;
+
+    return (
+      <View className="px-4 pt-4">
+        <View
+          className="rounded-2xl px-4 py-3"
+          style={{
+            backgroundColor: config.bg,
+            borderWidth: 1,
+            borderColor: config.border,
+          }}
+        >
+          <Text className="font-bold text-base" style={{ color: config.text }}>
+            {config.title}
+          </Text>
+          <Text className="text-sm mt-1" style={{ color: config.text }}>
+            {config.message}
+          </Text>
+          {postStatus && (
+            <Text className="text-xs mt-1 opacity-80" style={{ color: config.text }}>
+              Status: {postStatus}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  };
 
   // ── Update local post lists ──────────────────────────────────────────────
   const updateLocalPost = (postId: string, updater: (p: FeedPost) => FeedPost) => {
@@ -422,6 +510,8 @@ const PostFeedScreen = () => {
           {focalPost?.title || "Post"}
         </Text>
       </View>
+
+      <ModerationBanner />
 
       <FlatList
         ref={listRef}

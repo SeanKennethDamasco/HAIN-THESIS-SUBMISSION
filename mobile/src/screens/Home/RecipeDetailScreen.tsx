@@ -86,7 +86,15 @@ const RecipeDetailScreen = () => {
   const route = useRoute<RecipeDetailRouteProp>();
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
-  const { postId, openComments: shouldOpenComments, commentId: highlightCommentId } = route.params;
+  const {
+    postId,
+    openComments: shouldOpenComments,
+    commentId: highlightCommentId,
+    directLoad,
+    moderationType,
+    postStatus,
+    adminRemarks,
+  } = route.params;
 
   const { user: currentUser } = useAuthStore();
 
@@ -135,13 +143,15 @@ const RecipeDetailScreen = () => {
       const storePost = useFeedStore.getState().posts.find((p) => p.id === postId);
       if (storePost) setPost(storePost);
 
-      const result = await feedApi.getRelatedPosts(postId);
-      setPost(result.focalPost);
+      const result = directLoad || moderationType
+        ? await feedApi.getPostById(postId)
+        : (await feedApi.getRelatedPosts(postId)).focalPost;
+      setPost(result);
       // Keep feedStore in sync with the fresh server state
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.id === postId
-            ? { ...p, isLiked: result.focalPost.isLiked, likesCount: result.focalPost.likesCount }
+            ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount }
             : p
         ),
       }));
@@ -151,7 +161,7 @@ const RecipeDetailScreen = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [postId, navigation]);
+  }, [postId, navigation, directLoad, moderationType]);
 
   useEffect(() => { loadPost(); }, [loadPost]);
   useEffect(() => {
@@ -188,6 +198,79 @@ const RecipeDetailScreen = () => {
   };
 
   const isOwnPost = post ? currentUser?.user_id === post.user.id : false;
+  const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
+
+  const ModerationBanner = () => {
+    if (!bannerType) return null;
+
+    const config = (() => {
+      switch (bannerType) {
+        case "POST_UNDER_REVIEW":
+          return {
+            title: "Under Review",
+            message: "Wait for the admin to review this post.",
+            bg: "#fef3c7",
+            border: "#fbbf24",
+            text: "#92400e",
+          };
+        case "POST_ACCEPTED":
+          return {
+            title: "Accepted",
+            message: "Your post was accepted and is now visible to the community.",
+            bg: "#dcfce7",
+            border: "#16a34a",
+            text: "#166534",
+          };
+        case "POST_REJECTED":
+          return {
+            title: "Rejected",
+            message: "Your post was rejected due to community guidelines.",
+            bg: "#fee2e2",
+            border: "#ef4444",
+            text: "#991b1b",
+          };
+        case "POST_NEEDS_REVISION":
+          return {
+            title: "Needs Revision",
+            message: adminRemarks?.trim()
+              ? `Admin remarks: ${adminRemarks.trim()}`
+              : "Please revise this post and submit again.",
+            bg: "#ffedd5",
+            border: "#f97316",
+            text: "#9a3412",
+          };
+        default:
+          return null;
+      }
+    })();
+
+    if (!config) return null;
+
+    return (
+      <View className="px-6 pt-2">
+        <View
+          className="rounded-2xl px-4 py-3"
+          style={{
+            backgroundColor: config.bg,
+            borderWidth: 1,
+            borderColor: config.border,
+          }}
+        >
+          <Text className="font-bold text-base" style={{ color: config.text }}>
+            {config.title}
+          </Text>
+          <Text className="text-sm mt-1" style={{ color: config.text }}>
+            {config.message}
+          </Text>
+          {postStatus && (
+            <Text className="text-xs mt-1 opacity-80" style={{ color: config.text }}>
+              Status: {postStatus}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  };
 
   // ── Like (optimistic → confirmed by server) ──────────────────────────────
   const handleLike = async () => {
@@ -527,6 +610,8 @@ const RecipeDetailScreen = () => {
         contentContainerStyle={{ paddingBottom: 32 }}
       >
         {/* ── AUTHOR ROW ── */}
+        <ModerationBanner />
+
         <View className="flex-row items-center px-6 pt-3 pb-1">
           <TouchableOpacity
             className="flex-row items-center flex-1"
