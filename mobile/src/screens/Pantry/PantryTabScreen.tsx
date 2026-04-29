@@ -587,7 +587,7 @@ const PantryTabScreen = () => {
             {!isSearchingRecipes && recipeSearchResults.length === 0 && (
               <View className="bg-gray-50 rounded-xl p-6 items-center">
                 <Text className="text-sm text-gray-400 text-center">
-                  No recipes found for "{searchQuery}"
+                  No recipes found for &quot;{searchQuery}&quot;
                 </Text>
               </View>
             )}
