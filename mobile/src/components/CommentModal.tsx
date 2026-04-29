@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
+import UserBadge from "./UserBadge";
 
 const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
   { key: "harassment_bullying", label: "Harassment & Bullying" },
@@ -365,14 +366,7 @@ export default function CommentModal({
           <View style={styles.nameRow}>
             <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
               <Text style={styles.nameText}>{item.user.name}</Text>
-              {item.user.isVerified && (
-                <View style={styles.verifiedBadge}>
-                  <Ionicons name="checkmark" size={9} color="white" />
-                </View>
-              )}
-              {item.user.isPremium && (
-                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-              )}
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
               {item.isEdited && (
                 <Text style={styles.editedLabel}> · edited</Text>
               )}
@@ -997,15 +991,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "600",
     color: "#111827",
-  },
-  verifiedBadge: {
-    marginLeft: 5,
-    width: 15,
-    height: 15,
-    borderRadius: 8,
-    backgroundColor: "#E8763A",
-    alignItems: "center",
-    justifyContent: "center",
   },
   editedLabel: {
     fontSize: 12,

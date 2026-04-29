@@ -25,6 +25,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
 
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -477,17 +478,7 @@ const RecipeDetailScreen = () => {
                 <Text className="text-base font-semibold text-primary-800">
                   {post.user.name}
                 </Text>
-                {post.user.isPremium && (
-                  <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-                )}
-                {post.user.isVerified && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={15}
-                    color={BRAND_GREEN}
-                    style={{ marginLeft: 4 }}
-                  />
-                )}
+                <UserBadge subscriptionTier={post.user.subscription_tier} />
               </View>
               <Text className="text-sm text-gray-400 mt-0.5">
                 {formatTimeAgo(post.createdAt)}

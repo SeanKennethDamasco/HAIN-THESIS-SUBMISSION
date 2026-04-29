@@ -25,6 +25,7 @@ import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -532,14 +533,7 @@ const ProfileScreen = () => {
         <View className="flex-1 ml-3 justify-center">
           <View className="flex-row items-center">
             <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
-            {item.user.isVerified && (
-              <View className="ml-1 w-4 h-4 rounded-full bg-primary-600 items-center justify-center">
-                <Ionicons name="checkmark" size={9} color="white" />
-              </View>
-            )}
-            {item.user.isPremium && (
-              <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-            )}
+            <UserBadge subscriptionTier={item.user.subscription_tier} />
           </View>
           <View className="flex-row items-center mt-0.5">
             <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
@@ -871,9 +865,7 @@ const ProfileScreen = () => {
         </View>
         <View className="flex-row items-center">
           <Text className="font-medium text-xl">{user?.display_name}</Text>
-          {user?.subscription_tier === "premium" && (
-            <Ionicons name="checkmark-circle" size={18} color="#194132" style={{ marginLeft: 6 }} />
-          )}
+          <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
         </View>
         {user?.bio ? <Text className="text-gray-500 mt-1">{user.bio}</Text> : null}
       </View>

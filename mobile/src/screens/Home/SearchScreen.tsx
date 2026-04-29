@@ -25,6 +25,7 @@ import {
   SearchPost,
   OfficialRecipe,
 } from "../../api/feedApi";
+import UserBadge from "../../components/UserBadge";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const BRAND      = "#1B4332";
@@ -400,7 +401,7 @@ const SearchScreen = () => {
           <View style={[styles.emptyIconWrap, { backgroundColor: "#f9fafb" }]}>
             <Ionicons name="search-outline" size={36} color="#d1d5db" />
           </View>
-          <Text style={styles.emptyTitle}>No results for "{query}"</Text>
+          <Text style={styles.emptyTitle}>{`No results for "${query}"`}</Text>
           <Text style={styles.emptySubtitle}>
             Try a different keyword or check for spelling mistakes.
           </Text>
@@ -465,12 +466,7 @@ const SearchScreen = () => {
                 style={styles.userName}
                 numberOfLines={1}
               />
-              {u.isVerified && (
-                <Ionicons name="checkmark-circle" size={14} color={BRAND} style={{ marginLeft: 4 }} />
-              )}
-              {u.isPremium && (
-                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-              )}
+              <UserBadge subscriptionTier={u.subscription_tier} />
             </View>
 
             {u.latestPost?.title ? (

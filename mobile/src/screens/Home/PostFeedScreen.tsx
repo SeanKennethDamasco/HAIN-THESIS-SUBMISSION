@@ -20,6 +20,7 @@ import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -172,9 +173,7 @@ const PostFeedScreen = () => {
           <View className="ml-3 justify-center flex-1">
             <View className="flex-row items-center">
               <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
-              {item.user.isPremium && (
-                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-              )}
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
               {isFocal && (
                 <View className="ml-2 px-2 py-0.5 rounded-full bg-primary-50">
                   <Text className="text-xs font-semibold text-primary-700">Selected</Text>

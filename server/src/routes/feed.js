@@ -600,6 +600,7 @@ router.get("/", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -759,6 +760,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         avatar:      row.profile_image_url ?? null,
         isVerified:  row.is_verified,
         isPremium:   row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: true,
         followStatus: 'accepted',
       },
@@ -869,6 +871,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         avatar:      row.profile_image_url,
         isVerified:  row.is_verified,
         isPremium:   row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -1400,6 +1403,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: false,
         followStatus: 'none',
       },
@@ -1490,6 +1494,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
           isPremium: user.subscription_tier === 'premium',
+          subscription_tier: user.subscription_tier || 'free',
           isFollowing: false,
           followStatus: "none",
         } : {
@@ -1498,6 +1503,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
           avatar: null,
           isVerified: false,
           isPremium: false,
+          subscription_tier: 'free',
           isFollowing: false,
           followStatus: "none",
         },
@@ -1749,6 +1755,7 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: false,
         followStatus: "none",
       },
@@ -1815,6 +1822,7 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
           isPremium: user.subscription_tier === 'premium',
+          subscription_tier: user.subscription_tier || 'free',
           isFollowing: false,
           followStatus: "none",
         } : {
@@ -1823,6 +1831,7 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
           avatar: null,
           isVerified: false,
           isPremium: false,
+          subscription_tier: 'free',
           isFollowing: false,
           followStatus: "none",
         },
@@ -1946,6 +1955,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.is_following,
       },
     }));
@@ -1996,6 +2006,7 @@ router.get("/users/following", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: true,
       isOnline: row.is_online === true,
     }));
@@ -2045,6 +2056,7 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: false,
       followStatus: 'none',
       isOnline: row.is_online === true,
@@ -2351,6 +2363,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: row.is_following,
       followStatus: row.follow_status || "none",
       score: parseInt(row.score) || 0,
@@ -2385,6 +2398,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === "accepted",
         followStatus: row.follow_status || "none",
       },
@@ -2467,6 +2481,7 @@ router.get("/users/search", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: row.is_following,
     }));
 
@@ -2542,6 +2557,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -2701,6 +2717,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url ?? null,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: false,
         followStatus: 'none',
       },
@@ -2961,7 +2978,7 @@ router.get("/users/:id/profile", authMiddleware, async (req, res) => {
     const targetId = req.params.id;
 
     const result = await query(
-      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url
+      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url, COALESCE(subscription_tier, 'free') AS subscription_tier
        FROM users
        WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
       [targetId]
@@ -2982,6 +2999,7 @@ router.get("/users/:id/profile", authMiddleware, async (req, res) => {
       name,
       bio: u.bio || null,
       avatar: u.profile_image_url || null,
+      subscription_tier: u.subscription_tier || 'free',
     });
   } catch (err) {
     console.error("Get user profile error:", err);
@@ -3104,6 +3122,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         avatar:      row.profile_image_url ?? null,
         isVerified:  row.is_verified,
         isPremium:   row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === "accepted",
         followStatus: row.follow_status || "none",
       },

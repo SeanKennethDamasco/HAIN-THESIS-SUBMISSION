@@ -41,6 +41,7 @@ import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
 
 const FeedScreen = () => {
@@ -752,9 +753,7 @@ const FeedScreen = () => {
               <Text className="text-base font-semibold text-primary-800">
                 {item.user.name}
               </Text>
-              {item.user.isPremium && (
-                <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-              )}
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
             </View>
             <View className="flex-row items-center mt-0.5">
               <Text className="text-sm text-gray-400">
@@ -1028,14 +1027,7 @@ const FeedScreen = () => {
           <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
             {item.name}
           </Text>
-          {item.isVerified && (
-            <View className="ml-1.5 w-4 h-4 rounded-full bg-primary-700 items-center justify-center">
-              <Ionicons name="checkmark" size={10} color="white" />
-            </View>
-          )}
-          {item.isPremium && (
-            <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-          )}
+          <UserBadge subscriptionTier={item.subscription_tier} />
         </View>
         <Text className="text-sm text-gray-400 mt-0.5">
           {item.isFollowing ? "Following" : "Suggested for you"}
@@ -1390,9 +1382,7 @@ const FeedScreen = () => {
                             <Text className="text-sm text-gray-400" numberOfLines={1}>
                               {item.user.name}
                             </Text>
-                            {(item.user as any).isPremium && (
-                              <Ionicons name="checkmark-circle" size={14} color="#194132" style={{ marginLeft: 4 }} />
-                            )}
+                            <UserBadge subscriptionTier={item.user.subscription_tier} />
                           </View>
                           {item.tags && item.tags.length > 0 && (
                             <Text className="text-xs text-gray-300 mt-0.5" numberOfLines={1}>

@@ -22,6 +22,7 @@ import { useAuthStore } from "../../store/authStore";
 import CommentModal from "../../components/CommentModal";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
+import UserBadge from "../../components/UserBadge";
 
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
@@ -45,6 +46,7 @@ const UserProfileScreen = () => {
     name: string;
     bio?: string;
     avatar?: string;
+    subscription_tier?: string | null;
   } | null>(null);
 
   const [stats, setStats] = useState({
@@ -378,7 +380,10 @@ const UserProfileScreen = () => {
           )}
         </View>
         <View className="flex-1 ml-3 justify-center">
-          <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
+          <View className="flex-row items-center">
+            <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
+            <UserBadge subscriptionTier={item.user.subscription_tier} />
+          </View>
           <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
         </View>
         <TouchableOpacity
@@ -540,7 +545,10 @@ const UserProfileScreen = () => {
             </Text>
           )}
         </View>
-        <Text className="font-semibold text-xl text-gray-900">{displayName}</Text>
+        <View className="flex-row items-center">
+          <Text className="font-semibold text-xl text-gray-900">{displayName}</Text>
+          <UserBadge subscriptionTier={guestProfile?.subscription_tier} size={18} />
+        </View>
         {displayBio ? (
           <Text className="text-gray-500 mt-1 text-sm text-center px-8">{displayBio}</Text>
         ) : null}
