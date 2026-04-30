@@ -5,11 +5,13 @@ import {
   TouchableOpacity,
   Dimensions,
   Platform,
+  Image,
 } from "react-native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useFabStore } from "../store/fabStore";
+import { useAuthStore } from "../store/authStore";
 
 const { width } = Dimensions.get("window");
 
@@ -32,8 +34,8 @@ const getIcon = (
     }
   > = {
     FeedTab: {
-      activeIcon: "dynamic-feed",
-      inactiveIcon: "dynamic-feed",
+      activeIcon: "newspaper",
+      inactiveIcon: "newspaper",
       label: "Feed",
     },
     RecipesTab: {
@@ -63,6 +65,7 @@ const CustomTabBar = ({
   descriptors,
   navigation,
 }: BottomTabBarProps) => {
+  const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
   const activeRoute = state.routes[state.index];
   const isProfileSubScreen =
     activeRoute?.name === "ProfileTab" &&
@@ -104,6 +107,7 @@ const CustomTabBar = ({
       state.index === state.routes.findIndex((r) => r.name === route.name);
     const { icon, label } = getIcon(route.name, focused);
     const color = focused ? "#CD6C37" : "#fff";
+    const isProfileTab = route.name === "ProfileTab";
 
     return (
       <TouchableOpacity
@@ -118,7 +122,26 @@ const CustomTabBar = ({
         }}
         activeOpacity={0.7}
       >
-        <MaterialIcons name={icon} size={26} color={color} />
+        {isProfileTab && profileImageUrl ? (
+          <View
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: 13,
+              overflow: "hidden",
+              borderWidth: focused ? 2 : 1,
+              borderColor: color,
+            }}
+          >
+            <Image
+              source={{ uri: profileImageUrl }}
+              style={{ width: "100%", height: "100%" }}
+              resizeMode="cover"
+            />
+          </View>
+        ) : (
+          <MaterialIcons name={icon} size={26} color={color} />
+        )}
         <Text
           style={{
             color,
