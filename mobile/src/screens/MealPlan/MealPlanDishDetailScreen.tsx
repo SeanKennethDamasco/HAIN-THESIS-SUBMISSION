@@ -1,5 +1,7 @@
 import React from "react";
 import {
+  Alert,
+  ActivityIndicator,
   View,
   Text,
   ScrollView,
@@ -8,15 +10,101 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation, NavigationProp } from "@react-navigation/native";
+import groceryApi from "../../api/groceryApi";
+import pantryApi from "../../api/pantryApi";
 import { Recipe } from "../../api/recipesApi";
-import { RootStackParamList } from "../../navigation/types";
 
 type Props = {
   recipe: Recipe;
   isSelected: boolean;
   onBack: () => void;
   onToggleSelect: () => void;
+  onCookNow: (payload: {
+    name: string;
+    instructions: string[];
+    food_image?: string | null;
+    matched_ingredients: string[];
+    missing_ingredients: string[];
+    ingredients: Recipe["ingredients"];
+    servings?: number;
+  }) => void;
+};
+
+const INGREDIENT_SYNONYM_GROUPS = [
+  ["chicken", "manok"],
+  ["egg", "eggs", "itlog"],
+  ["pork", "baboy"],
+  ["beef", "baka"],
+  ["fish", "isda"],
+  ["shrimp", "hipon"],
+  ["squid", "pusit"],
+  ["garlic", "bawang"],
+  ["onion", "sibuyas"],
+  ["tomato", "kamatis"],
+  ["rice", "kanin", "bigas"],
+  ["vinegar", "suka"],
+  ["soy sauce", "toyo"],
+  ["salt", "asin"],
+  ["pepper", "paminta"],
+  ["coconut milk", "gata"],
+];
+
+const normalizeIngredientText = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ");
+
+const tokenizeIngredientText = (value: string) =>
+  normalizeIngredientText(value)
+    .split(" ")
+    .map((token) => token.trim())
+    .filter(Boolean);
+
+const getIngredientVariants = (value: string) => {
+  const normalized = normalizeIngredientText(value);
+  const variants = new Set<string>([normalized]);
+
+  INGREDIENT_SYNONYM_GROUPS.forEach((group) => {
+    const normalizedGroup = group.map(normalizeIngredientText);
+    if (normalizedGroup.includes(normalized)) {
+      normalizedGroup.forEach((item) => variants.add(item));
+    }
+  });
+
+  return variants;
+};
+
+const ingredientMatchesPantry = (ingredientName: string, pantryNames: string[]) => {
+  const ingredientVariants = Array.from(getIngredientVariants(ingredientName));
+  const ingredientTokens = new Set(
+    ingredientVariants.flatMap((variant) => tokenizeIngredientText(variant)),
+  );
+
+  return pantryNames.some((pantryName) => {
+    const pantryVariants = Array.from(getIngredientVariants(pantryName));
+    const pantryTokens = new Set(
+      pantryVariants.flatMap((variant) => tokenizeIngredientText(variant)),
+    );
+
+    const hasDirectVariantMatch = ingredientVariants.some((ingredientVariant) =>
+      pantryVariants.some(
+        (pantryVariant) =>
+          pantryVariant === ingredientVariant ||
+          pantryVariant.includes(ingredientVariant) ||
+          ingredientVariant.includes(pantryVariant),
+      ),
+    );
+
+    if (hasDirectVariantMatch) return true;
+
+    for (const token of ingredientTokens) {
+      if (pantryTokens.has(token)) return true;
+    }
+
+    return false;
+  });
 };
 
 const getTotalTime = (recipe: Recipe) => {
@@ -56,8 +144,10 @@ export default function MealPlanDishDetailScreen({
   isSelected,
   onBack,
   onToggleSelect,
+  onCookNow,
 }: Props) {
-  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const [isAddingToGrocery, setIsAddingToGrocery] = React.useState(false);
+  const [pantryIngredientNames, setPantryIngredientNames] = React.useState<string[]>([]);
   const totalTime = getTotalTime(recipe);
   const tags = getPrimaryTags(recipe).slice(0, 5);
   const servings = recipe.servings ? `${recipe.servings} servings` : "2 servings";
@@ -66,6 +156,66 @@ export default function MealPlanDishDetailScreen({
     "A dish selected for your meal plan. Review the details below before adding it to your plan.";
   const ingredients = recipe.ingredients ?? [];
   const instructions = recipe.instructions ?? [];
+  const pantryMatchedIngredients = ingredients
+    .map((ingredient) => ingredient.name?.trim() ?? "")
+    .filter(Boolean)
+    .filter((ingredientName) =>
+      ingredientMatchesPantry(ingredientName, pantryIngredientNames),
+    );
+  const pantryMissingIngredients = ingredients
+    .map((ingredient) => ingredient.name?.trim() ?? "")
+    .filter(Boolean)
+    .filter(
+      (ingredientName) =>
+        !ingredientMatchesPantry(ingredientName, pantryIngredientNames),
+    );
+
+  React.useEffect(() => {
+    let isMounted = true;
+
+    const loadPantryItems = async () => {
+      try {
+        const pantryItems = await pantryApi.getPantryItems();
+        if (!isMounted) return;
+        setPantryIngredientNames(
+          pantryItems.map((item) => item.ingredient_name).filter(Boolean),
+        );
+      } catch {
+        if (!isMounted) return;
+        setPantryIngredientNames([]);
+      }
+    };
+
+    loadPantryItems();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleAddIngredientsToGrocery = async () => {
+    const validIngredients = ingredients
+      .map((ingredient) => ingredient.name?.trim())
+      .filter(Boolean) as string[];
+
+    if (validIngredients.length === 0) {
+      Alert.alert("No Ingredients", "This dish does not have ingredients to add.");
+      return;
+    }
+
+    try {
+      setIsAddingToGrocery(true);
+      await Promise.all(validIngredients.map((name) => groceryApi.addGroceryItem({ name })));
+      Alert.alert(
+        "Added to Grocery List",
+        `${validIngredients.length} ingredient${validIngredients.length === 1 ? "" : "s"} added.`,
+      );
+    } catch {
+      Alert.alert("Error", "Could not add ingredients to Grocery List. Please try again.");
+    } finally {
+      setIsAddingToGrocery(false);
+    }
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["bottom"]}>
@@ -160,20 +310,64 @@ export default function MealPlanDishDetailScreen({
           </Text>
           <View className="mb-5" style={{ gap: 10 }}>
             {ingredients.length > 0 ? (
-              ingredients.map((ingredient, index) => (
-                <View key={`${ingredient.name}-${index}`} className="flex-row items-start">
-                  <View className="w-2 h-2 rounded-full bg-[#1D9E75] mt-1.5 mr-3" />
-                  <Text className="flex-1 text-[14px] leading-5 text-gray-600">
-                    {formatIngredient(ingredient, index)}
-                  </Text>
-                </View>
-              ))
+              ingredients.map((ingredient, index) => {
+                const ingredientName = ingredient.name?.trim() ?? "";
+                const inPantry = ingredientName
+                  ? ingredientMatchesPantry(ingredientName, pantryIngredientNames)
+                  : false;
+
+                return (
+                  <View key={`${ingredient.name}-${index}`} className="flex-row items-start">
+                    <Ionicons
+                      name={inPantry ? "checkmark-circle" : "alert-circle"}
+                      size={18}
+                      color={inPantry ? "#1D9E75" : "#D97706"}
+                      style={{ marginTop: 1, marginRight: 10 }}
+                    />
+                    <View className="flex-1">
+                      <Text className="text-[14px] leading-5 text-gray-600">
+                        {formatIngredient(ingredient, index)}
+                      </Text>
+                      <Text
+                        className={`text-[11px] mt-1 ${
+                          inPantry ? "text-[#1D9E75]" : "text-[#D97706]"
+                        }`}
+                      >
+                        {inPantry ? "Already in your pantry" : "Not in your pantry yet"}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })
             ) : (
               <Text className="text-[14px] leading-5 text-gray-400">
                 No ingredient list available for this dish yet.
               </Text>
             )}
           </View>
+
+          <TouchableOpacity
+            onPress={handleAddIngredientsToGrocery}
+            disabled={isAddingToGrocery || ingredients.length === 0}
+            className={`rounded-2xl py-4 items-center justify-center mb-5 ${
+              isAddingToGrocery || ingredients.length === 0
+                ? "bg-[#194132]/15"
+                : "bg-[#194132]"
+            }`}
+            activeOpacity={0.85}
+          >
+            {isAddingToGrocery ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Text
+                className={`text-base font-bold ${
+                  ingredients.length === 0 ? "text-[#194132]/50" : "text-white"
+                }`}
+              >
+                Add to grocery
+              </Text>
+            )}
+          </TouchableOpacity>
 
           <View className="h-px bg-gray-200 mb-4" />
 
@@ -207,12 +401,12 @@ export default function MealPlanDishDetailScreen({
         <View className="flex-row" style={{ gap: 12 }}>
         <TouchableOpacity
           onPress={() =>
-            navigation.navigate("CookingAssistant", {
+            onCookNow({
               name: recipe.title,
               instructions,
               food_image: recipe.food_image,
-              matched_ingredients: [],
-              missing_ingredients: [],
+              matched_ingredients: pantryMatchedIngredients,
+              missing_ingredients: pantryMissingIngredients,
               ingredients,
               servings: recipe.servings,
             })

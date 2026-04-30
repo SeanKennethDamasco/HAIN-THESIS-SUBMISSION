@@ -71,6 +71,10 @@ const CustomTabBar = ({
     activeRoute?.name === "ProfileTab" &&
     activeRoute?.state?.index !== undefined &&
     (activeRoute.state.index as number) > 0;
+  const isMealPlanSubScreen =
+    activeRoute?.name === "MealPlanTab" &&
+    activeRoute?.state?.index !== undefined &&
+    (activeRoute.state.index as number) > 0;
   const activeNestedRouteName =
     activeRoute?.state?.routes?.[(activeRoute.state.index as number) || 0]
       ?.name;
@@ -78,7 +82,7 @@ const CustomTabBar = ({
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
 
-  if (isProfileSubScreen || isNotificationsScreen) return null;
+  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 
