@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   TextInput,
   Platform,
-  Switch,
+  ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -41,6 +41,7 @@ type Props = {
   useAI: boolean;
   setUseAI: (value: boolean) => void;
   handleNext: () => void;
+  isSubmitting?: boolean;
 };
 
 export default function MealPlanPlannerScreen(props: Props) {
@@ -73,6 +74,7 @@ export default function MealPlanPlannerScreen(props: Props) {
     useAI,
     setUseAI,
     handleNext,
+    isSubmitting = false,
   } = props;
 
   return (
@@ -243,47 +245,83 @@ export default function MealPlanPlannerScreen(props: Props) {
           </TouchableOpacity>
         )}
 
+        <Text className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
+          Plan Options
+        </Text>
         <View className="bg-gray-50 border border-gray-100 rounded-2xl overflow-hidden mb-4">
-          <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-100">
-            <View className="flex-row items-center flex-1 mr-3">
-              <View className="w-8 h-8 rounded-full bg-emerald-100 items-center justify-center mr-3">
-                <Ionicons name="basket-outline" size={16} color="#194132" />
-              </View>
-              <Text className="text-sm font-medium text-gray-800 flex-1">
+          <TouchableOpacity
+            className={`flex-row items-center px-4 py-4 border-b ${
+              usePantry ? "bg-emerald-50 border-emerald-100" : "border-gray-100"
+            }`}
+            onPress={() => setUsePantry(!usePantry)}
+            activeOpacity={0.85}
+          >
+            <View className="w-10 h-10 rounded-full bg-emerald-100 items-center justify-center mr-3">
+              <Ionicons name="basket-outline" size={18} color="#194132" />
+            </View>
+            <View className="flex-1 pr-3">
+              <Text className="text-sm font-semibold text-gray-800">
                 Plan meals based on pantry
               </Text>
-            </View>
-            <Switch
-              value={usePantry}
-              onValueChange={setUsePantry}
-              trackColor={{ false: "#d1d5db", true: "#194132" }}
-              thumbColor="#fff"
-            />
-          </View>
-          <View className="flex-row items-center justify-between px-4 py-4">
-            <View className="flex-row items-center flex-1 mr-3">
-              <View className="w-8 h-8 rounded-full bg-amber-100 items-center justify-center mr-3">
-                <Ionicons name="sparkles-outline" size={16} color="#d97706" />
-              </View>
-              <Text className="text-sm font-medium text-gray-800 flex-1">
-                Generate meal plan
+              <Text className="text-xs text-gray-500 mt-1 leading-5">
+                Prioritize dishes that match what you already have.
               </Text>
             </View>
-            <Switch
-              value={useAI}
-              onValueChange={setUseAI}
-              trackColor={{ false: "#d1d5db", true: "#d97706" }}
-              thumbColor="#fff"
-            />
-          </View>
+            <View
+              className={`w-7 h-7 rounded-full border items-center justify-center ${
+                usePantry ? "bg-[#194132] border-[#194132]" : "border-gray-300 bg-white"
+              }`}
+            >
+              {usePantry ? (
+                <Ionicons name="checkmark" size={14} color="#fff" />
+              ) : null}
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            className={`flex-row items-center px-4 py-4 ${
+              useAI ? "bg-amber-50" : "bg-transparent"
+            }`}
+            onPress={() => setUseAI(!useAI)}
+            activeOpacity={0.85}
+          >
+            <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
+              <Ionicons name="sparkles-outline" size={18} color="#d97706" />
+            </View>
+            <View className="flex-1 pr-3">
+              <Text className="text-sm font-semibold text-gray-800">
+                Generate meal plan
+              </Text>
+              <Text className="text-xs text-gray-500 mt-1 leading-5">
+                Let the app prepare a suggested plan for this schedule.
+              </Text>
+            </View>
+            <View
+              className={`w-7 h-7 rounded-full border items-center justify-center ${
+                useAI ? "bg-[#d97706] border-[#d97706]" : "border-gray-300 bg-white"
+              }`}
+            >
+              {useAI ? (
+                <Ionicons name="checkmark" size={14} color="#fff" />
+              ) : null}
+            </View>
+          </TouchableOpacity>
         </View>
       </ScrollView>
 
       <View className="px-6 pt-3 pb-6 bg-white border-t border-gray-100">
-        <TouchableOpacity className="bg-amber-500 rounded-2xl py-4 items-center" onPress={handleNext}>
-          <Text className="text-white text-base font-bold">
-            {useAI ? "Create Meal Plan" : editingPlanId ? "Edit Meals" : "Next"}
-          </Text>
+        <TouchableOpacity
+          className={`rounded-2xl py-4 items-center ${isSubmitting ? "bg-amber-300" : "bg-amber-500"}`}
+          onPress={handleNext}
+          disabled={isSubmitting}
+        >
+          {isSubmitting ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text className="text-white text-base font-bold">
+              {useAI ? "Create Meal Plan" : editingPlanId ? "Edit Meals" : "Next"}
+            </Text>
+          )}
         </TouchableOpacity>
       </View>
     </View>

@@ -39,6 +39,27 @@ export interface GenerateMealPlanRequest {
   usePantryItems?: boolean;
 }
 
+export interface GenerateMealPlanDraftRequest {
+  title: string;
+  startDate: string;
+  endDate: string;
+  mealTypes: string[];
+  usePantry: boolean;
+}
+
+export interface GeneratedMealPlanDraftEntry {
+  scheduled_date: string;
+  meal_type: string;
+  recipe_id: string;
+  recipe_title: string;
+  recipe_image?: string | null;
+  recipe_time?: number | null;
+}
+
+export interface GenerateMealPlanDraftResponse {
+  entries: GeneratedMealPlanDraftEntry[];
+}
+
 export interface GenerateMealPlanResponse {
   mealPlan: MealPlan;
   shoppingList?: ShoppingListItem[];
@@ -85,6 +106,16 @@ export const mealPlanApi = {
       entries,
       ...meta,
     });
+    return response.data;
+  },
+
+  generateMealPlanDraft: async (
+    request: GenerateMealPlanDraftRequest,
+  ): Promise<GenerateMealPlanDraftResponse> => {
+    const response = await ApiClient.post<GenerateMealPlanDraftResponse>(
+      "/meal-plan/generate",
+      request,
+    );
     return response.data;
   },
 

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -6,9 +6,11 @@ import { addDays, eachDayOfInterval, format } from "date-fns";
 import MealPlanPlannerScreen from "./MealPlanPlannerScreen";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import { Ionicons } from "@expo/vector-icons";
+import { mealPlanApi } from "../../api/mealPlanApi";
 
 export default function MealPlanPlannerRouteScreen() {
   const navigation = useNavigation<any>();
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const editingPlanId = useMealPlanDraftStore((s) => s.editingPlanId);
   const editingOriginalStartDate = useMealPlanDraftStore((s) => s.editingOriginalStartDate);
   const planTitle = useMealPlanDraftStore((s) => s.planTitle);
@@ -102,7 +104,48 @@ export default function MealPlanPlannerRouteScreen() {
 
     setMealAssignments(next);
   };
-  const handleNext = () => {
+  const generateAssignmentsWithApi = async () => {
+    const response = await mealPlanApi.generateMealPlanDraft({
+      title: planTitle.trim(),
+      startDate: format(startDate, "yyyy-MM-dd"),
+      endDate: format(endDate, "yyyy-MM-dd"),
+      mealTypes: selectedMealTypes,
+      usePantry,
+    });
+
+    const days = eachDayOfInterval({ start: startDate, end: endDate });
+    const next: typeof mealAssignments = {};
+
+    days.forEach((day) => {
+      const dateKey = format(day, "yyyy-MM-dd");
+      next[dateKey] = selectedMealTypes.map((type) => ({
+        label: type,
+        isDefault: DEFAULT_MEAL_TYPES.includes(type),
+        recipe: null,
+        recipeId: null,
+        recipeImage: null,
+        recipeTime: null,
+      }));
+    });
+
+    response.entries.forEach((entry) => {
+      const daySlots = next[entry.scheduled_date];
+      if (!daySlots) return;
+      const slotIndex = daySlots.findIndex((slot) => slot.label === entry.meal_type);
+      if (slotIndex === -1) return;
+
+      daySlots[slotIndex] = {
+        ...daySlots[slotIndex],
+        recipe: entry.recipe_title,
+        recipeId: entry.recipe_id,
+        recipeImage: entry.recipe_image || null,
+        recipeTime: entry.recipe_time ?? null,
+      };
+    });
+
+    setMealAssignments(next);
+  };
+  const handleNext = async () => {
     const trimmedTitle = planTitle.trim();
 
     if (!trimmedTitle) {
@@ -115,29 +158,48 @@ export default function MealPlanPlannerRouteScreen() {
       return;
     }
 
-    if (editingPlanId) {
-      reconcileAssignmentsForConfig();
+    try {
+      setIsSubmitting(true);
+
+      if (useAI) {
+        await generateAssignmentsWithApi();
+        navigation.navigate("MealPlanAssign");
+        return;
+      }
+
+      if (editingPlanId) {
+        reconcileAssignmentsForConfig();
+        navigation.navigate("MealPlanAssign");
+        return;
+      }
+
+      const days = eachDayOfInterval({ start: startDate, end: endDate });
+      const assignments: typeof mealAssignments = {};
+
+      days.forEach((day) => {
+        const dateKey = format(day, "yyyy-MM-dd");
+        assignments[dateKey] = selectedMealTypes.map((type) => ({
+          label: type,
+          isDefault: DEFAULT_MEAL_TYPES.includes(type),
+          recipe: null,
+          recipeId: null,
+          recipeImage: null,
+          recipeTime: null,
+        }));
+      });
+
+      setMealAssignments(assignments);
       navigation.navigate("MealPlanAssign");
-      return;
+    } catch (error: any) {
+      Alert.alert(
+        "Generation Failed",
+        error?.response?.data?.error ||
+          error?.message ||
+          "Could not generate a meal plan draft right now.",
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const days = eachDayOfInterval({ start: startDate, end: endDate });
-    const assignments: typeof mealAssignments = {};
-
-    days.forEach((day) => {
-      const dateKey = format(day, "yyyy-MM-dd");
-      assignments[dateKey] = selectedMealTypes.map((type) => ({
-        label: type,
-        isDefault: DEFAULT_MEAL_TYPES.includes(type),
-        recipe: null,
-        recipeId: null,
-        recipeImage: null,
-        recipeTime: null,
-      }));
-    });
-
-    setMealAssignments(assignments);
-    navigation.navigate("MealPlanAssign");
   };
 
   return (
@@ -175,6 +237,7 @@ export default function MealPlanPlannerRouteScreen() {
           useAI={useAI}
           setUseAI={setUseAI}
           handleNext={handleNext}
+          isSubmitting={isSubmitting}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>

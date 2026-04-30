@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  Alert,
   Modal,
   Text,
   TextInput,
@@ -7,10 +8,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { format } from "date-fns";
 import MealPlanAssignMealsScreen from "./MealPlanAssignMealsScreen";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import { useMealPlanRouteBridgeStore } from "../../store/mealPlanRouteBridgeStore";
 import { Ionicons } from "@expo/vector-icons";
+import { mealPlanApi } from "../../api/mealPlanApi";
 
 export default function MealPlanAssignRouteScreen() {
   const onBack = useMealPlanRouteBridgeStore((s) => s.assignBack);
@@ -22,9 +25,14 @@ export default function MealPlanAssignRouteScreen() {
   const setMealAssignments = useMealPlanDraftStore((s) => s.setMealAssignments);
   const startDate = useMealPlanDraftStore((s) => s.startDate);
   const endDate = useMealPlanDraftStore((s) => s.endDate);
+  const planTitle = useMealPlanDraftStore((s) => s.planTitle);
+  const selectedMealTypes = useMealPlanDraftStore((s) => s.selectedMealTypes);
+  const usePantry = useMealPlanDraftStore((s) => s.usePantry);
+  const useAI = useMealPlanDraftStore((s) => s.useAI);
   const [showAddMealTypeModal, setShowAddMealTypeModal] = useState(false);
   const [pendingDateKey, setPendingDateKey] = useState<string | null>(null);
   const [newMealTypeName, setNewMealTypeName] = useState("");
+  const [isRegenerating, setIsRegenerating] = useState(false);
 
   const getMealIcon = (label: string): React.ComponentProps<typeof Ionicons>["name"] => {
     const lower = label.toLowerCase();
@@ -120,6 +128,56 @@ export default function MealPlanAssignRouteScreen() {
     closeAddMealTypeModal();
   };
 
+  const handleRegenerate = async () => {
+    try {
+      setIsRegenerating(true);
+      const response = await mealPlanApi.generateMealPlanDraft({
+        title: planTitle.trim(),
+        startDate: format(startDate, "yyyy-MM-dd"),
+        endDate: format(endDate, "yyyy-MM-dd"),
+        mealTypes: selectedMealTypes,
+        usePantry,
+      });
+
+      const next: typeof mealAssignments = {};
+      Object.keys(mealAssignments).forEach((dateKey) => {
+        next[dateKey] = mealAssignments[dateKey].map((slot) => ({
+          ...slot,
+          recipe: null,
+          recipeId: null,
+          recipeImage: null,
+          recipeTime: null,
+        }));
+      });
+
+      response.entries.forEach((entry) => {
+        const daySlots = next[entry.scheduled_date];
+        if (!daySlots) return;
+        const slotIndex = daySlots.findIndex((slot) => slot.label === entry.meal_type);
+        if (slotIndex === -1) return;
+
+        daySlots[slotIndex] = {
+          ...daySlots[slotIndex],
+          recipe: entry.recipe_title,
+          recipeId: entry.recipe_id,
+          recipeImage: entry.recipe_image || null,
+          recipeTime: entry.recipe_time ?? null,
+        };
+      });
+
+      setMealAssignments(next);
+    } catch (error: any) {
+      Alert.alert(
+        "Generation Failed",
+        error?.response?.data?.error ||
+          error?.message ||
+          "Could not regenerate this meal plan draft right now.",
+      );
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
   return (
     <SafeAreaView className="flex-1 bg-white">
       <MealPlanAssignMealsScreen
@@ -135,6 +193,8 @@ export default function MealPlanAssignRouteScreen() {
         openMealSelection={openMealSelection ?? (() => {})}
         setMealAssignments={setMealAssignments}
         addMealSlotToDay={openAddMealTypeModal}
+        onRegenerate={useAI ? handleRegenerate : undefined}
+        isRegenerating={isRegenerating}
         handleSaveMealPlan={handleSaveMealPlan ?? (() => {})}
         isSaving={isSaving}
       />

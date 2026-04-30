@@ -32,6 +32,8 @@ type Props = {
   openMealSelection: (dateKey: string, slotIndex: number) => void;
   setMealAssignments: React.Dispatch<React.SetStateAction<Record<string, MealSlot[]>>>;
   addMealSlotToDay: (dateKey: string) => void;
+  onRegenerate?: () => void;
+  isRegenerating?: boolean;
   handleSaveMealPlan: () => void;
   isSaving: boolean;
 };
@@ -49,6 +51,8 @@ export default function MealPlanAssignMealsScreen({
   openMealSelection,
   setMealAssignments,
   addMealSlotToDay,
+  onRegenerate,
+  isRegenerating = false,
   handleSaveMealPlan,
   isSaving,
 }: Props) {
@@ -79,6 +83,24 @@ export default function MealPlanAssignMealsScreen({
           Tap a slot to pick a dish. Use the trash icon to remove a meal type from a day.
         </Text>
       </View>
+
+      {onRegenerate ? (
+        <View className="mx-6 mb-4">
+          <TouchableOpacity
+            className={`rounded-2xl py-3 items-center border ${
+              isRegenerating ? "bg-gray-100 border-gray-200" : "bg-white border-[#194132]"
+            }`}
+            onPress={onRegenerate}
+            disabled={isRegenerating}
+          >
+            {isRegenerating ? (
+              <ActivityIndicator color="#194132" />
+            ) : (
+              <Text className="text-sm font-bold text-[#194132]">Regenerate plan</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <ScrollView
         className="flex-1 px-6"

@@ -30,6 +30,265 @@ function isValidDateString(val) {
   );
 }
 
+const INGREDIENT_SYNONYM_GROUPS = [
+  ["chicken", "manok"],
+  ["egg", "eggs", "itlog"],
+  ["pork", "baboy"],
+  ["beef", "baka"],
+  ["fish", "isda"],
+  ["shrimp", "hipon"],
+  ["squid", "pusit"],
+  ["garlic", "bawang"],
+  ["onion", "sibuyas"],
+  ["tomato", "kamatis"],
+  ["rice", "kanin", "bigas"],
+  ["vinegar", "suka"],
+  ["soy sauce", "toyo"],
+  ["salt", "asin"],
+  ["pepper", "paminta"],
+  ["coconut milk", "gata"],
+  ["hotdog", "hot dog"],
+];
+
+function normalizeIngredientText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ");
+}
+
+function tokenizeIngredientText(value) {
+  return normalizeIngredientText(value)
+    .split(" ")
+    .map((token) => token.trim())
+    .filter(Boolean);
+}
+
+function getIngredientVariants(value) {
+  const normalized = normalizeIngredientText(value);
+  const variants = new Set([normalized]);
+
+  for (const group of INGREDIENT_SYNONYM_GROUPS) {
+    const normalizedGroup = group.map(normalizeIngredientText);
+    if (normalizedGroup.includes(normalized)) {
+      normalizedGroup.forEach((item) => variants.add(item));
+    }
+  }
+
+  return Array.from(variants);
+}
+
+function ingredientMatchesPantry(ingredientName, pantryNames) {
+  const ingredientVariants = getIngredientVariants(ingredientName);
+  const ingredientTokens = new Set(
+    ingredientVariants.flatMap((variant) => tokenizeIngredientText(variant)),
+  );
+
+  return pantryNames.some((pantryName) => {
+    const pantryVariants = getIngredientVariants(pantryName);
+    const pantryTokens = new Set(
+      pantryVariants.flatMap((variant) => tokenizeIngredientText(variant)),
+    );
+
+    const hasDirectVariantMatch = ingredientVariants.some((ingredientVariant) =>
+      pantryVariants.some(
+        (pantryVariant) =>
+          pantryVariant === ingredientVariant ||
+          pantryVariant.includes(ingredientVariant) ||
+          ingredientVariant.includes(pantryVariant),
+      ),
+    );
+
+    if (hasDirectVariantMatch) return true;
+
+    for (const token of ingredientTokens) {
+      if (pantryTokens.has(token)) return true;
+    }
+
+    return false;
+  });
+}
+
+function normalizeMealType(type) {
+  const lower = String(type || "").toLowerCase();
+  if (lower.includes("breakfast") || lower.includes("morning")) return "breakfast";
+  if (lower.includes("lunch") || lower.includes("noon")) return "lunch";
+  if (lower.includes("dinner") || lower.includes("evening")) return "dinner";
+  if (
+    lower.includes("snack") ||
+    lower.includes("dessert") ||
+    lower.includes("drink") ||
+    lower.includes("merienda")
+  ) {
+    return "snack";
+  }
+  return lower;
+}
+
+function recipeSupportsMealType(recipe, requestedMealType) {
+  const requested = normalizeMealType(requestedMealType);
+  const mealTags = Array.isArray(recipe.meal_type)
+    ? recipe.meal_type.map((tag) => normalizeMealType(tag))
+    : [];
+  const courseTags = Array.isArray(recipe.course_type)
+    ? recipe.course_type.map((tag) => normalizeMealType(tag))
+    : [];
+  const allTags = [...mealTags, ...courseTags];
+
+  if (allTags.includes(requested)) return true;
+
+  if (requested === "snack") {
+    return allTags.some((tag) =>
+      ["snack", "dessert", "drink", "merienda"].includes(tag),
+    );
+  }
+
+  return false;
+}
+
+function getRecipeIngredients(recipe) {
+  if (!Array.isArray(recipe.ingredients)) return [];
+
+  return recipe.ingredients
+    .map((ingredient) => {
+      if (typeof ingredient === "string") return ingredient;
+      if (ingredient && typeof ingredient === "object") {
+        return ingredient.name || ingredient.ingredient || "";
+      }
+      return "";
+    })
+    .map((name) => String(name || "").trim())
+    .filter(Boolean);
+}
+
+function getRecipeTotalMinutes(recipe) {
+  const cookingTime = String(recipe.cooking_time || "");
+  const match = cookingTime.match(/(\d+)/);
+  return match ? Number(match[1]) : 30;
+}
+
+function scoreRecipeForSlot({
+  recipe,
+  pantryNames,
+  requestedMealType,
+  globallyUsedRecipeIds,
+  dailyUsedRecipeIds,
+}) {
+  const ingredients = getRecipeIngredients(recipe);
+  const pantryMatchCount = pantryNames.length
+    ? ingredients.filter((ingredient) =>
+        ingredientMatchesPantry(ingredient, pantryNames),
+      ).length
+    : 0;
+  const missingCount = Math.max(ingredients.length - pantryMatchCount, 0);
+  const exactMealTypeMatch = recipeSupportsMealType(recipe, requestedMealType);
+  const totalMinutes = getRecipeTotalMinutes(recipe);
+
+  let score = 0;
+  score += exactMealTypeMatch ? 25 : 5;
+  score += pantryMatchCount * 8;
+  score -= missingCount * 2;
+  score -= Math.floor(totalMinutes / 15);
+
+  if (dailyUsedRecipeIds.has(recipe.recipe_id)) score -= 500;
+  if (globallyUsedRecipeIds.has(recipe.recipe_id)) score -= 120;
+
+  return {
+    score,
+    pantryMatchCount,
+  };
+}
+
+function pickCandidateForSlot(rankedCandidates) {
+  if (!rankedCandidates.length) return null;
+
+  const bestScore = rankedCandidates[0].score;
+  const topCandidates = rankedCandidates
+    .filter((candidate) => candidate.score >= bestScore - 12)
+    .slice(0, 5);
+
+  return topCandidates[Math.floor(Math.random() * topCandidates.length)];
+}
+
+async function generateMealPlanDraft({
+  userId,
+  startDate,
+  endDate,
+  mealTypes,
+  usePantry,
+}) {
+  const recipesResult = await query(
+    `SELECT recipe_id, title, food_image, cooking_time, ingredients, meal_type, course_type
+     FROM recipes
+     ORDER BY title ASC`,
+  );
+
+  const pantryNames = usePantry
+    ? (
+        await query(
+          `SELECT i.name_en
+           FROM user_pantry up
+           JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+           WHERE up.user_id = $1`,
+          [userId],
+        )
+      ).rows
+        .map((row) => row.name_en)
+        .filter(Boolean)
+    : [];
+
+  const recipes = recipesResult.rows;
+  const entries = [];
+  const globallyUsedRecipeIds = new Set();
+  const currentDate = new Date(`${startDate}T00:00:00`);
+  const lastDate = new Date(`${endDate}T00:00:00`);
+
+  while (currentDate <= lastDate) {
+    const dateKey = toDateString(currentDate);
+    const dailyUsedRecipeIds = new Set();
+
+    for (const mealType of mealTypes) {
+      const preferredCandidates = recipes.filter((recipe) =>
+        recipeSupportsMealType(recipe, mealType),
+      );
+      const candidatePool =
+        preferredCandidates.length > 0 ? preferredCandidates : recipes;
+
+      const rankedCandidates = candidatePool
+        .map((recipe) => ({
+          recipe,
+          ...scoreRecipeForSlot({
+            recipe,
+            pantryNames,
+            requestedMealType: mealType,
+            globallyUsedRecipeIds,
+            dailyUsedRecipeIds,
+          }),
+        }))
+        .sort((a, b) => b.score - a.score);
+
+      const picked = pickCandidateForSlot(rankedCandidates);
+      if (!picked) continue;
+
+      dailyUsedRecipeIds.add(picked.recipe.recipe_id);
+      globallyUsedRecipeIds.add(picked.recipe.recipe_id);
+      entries.push({
+        scheduled_date: dateKey,
+        meal_type: mealType,
+        recipe_id: picked.recipe.recipe_id,
+        recipe_title: picked.recipe.title,
+        recipe_image: picked.recipe.food_image || null,
+        recipe_time: getRecipeTotalMinutes(picked.recipe),
+      });
+    }
+
+    currentDate.setDate(currentDate.getDate() + 1);
+  }
+
+  return { entries };
+}
+
 // Helper: build MealPlan response from a group row + items rows
 function buildMealPlanResponse(group, items) {
   const dayMap = {};
@@ -204,6 +463,40 @@ export async function updateMealPlan(planId, userId, payload) {
     client.release();
   }
 }
+
+// POST /meal-plan/generate — build an editable draft from DB recipes
+router.post("/generate", async (req, res) => {
+  try {
+    const { title, startDate, endDate, mealTypes, usePantry = false } = req.body;
+
+    if (!title?.trim()) {
+      return res.status(400).json({ error: "title is required." });
+    }
+
+    if (!isValidDateString(startDate) || !isValidDateString(endDate)) {
+      return res
+        .status(400)
+        .json({ error: "startDate and endDate must use YYYY-MM-DD format." });
+    }
+
+    if (!Array.isArray(mealTypes) || mealTypes.length === 0) {
+      return res.status(400).json({ error: "mealTypes are required." });
+    }
+
+    const generated = await generateMealPlanDraft({
+      userId: req.user.user_id,
+      startDate,
+      endDate,
+      mealTypes: mealTypes.map((type) => String(type).trim()).filter(Boolean),
+      usePantry: Boolean(usePantry),
+    });
+
+    return res.json(generated);
+  } catch (err) {
+    console.error("POST /meal-plan/generate error:", err);
+    return res.status(500).json({ error: "Failed to generate meal plan draft." });
+  }
+});
 
 // GET /meal-plan — list all meal plan groups for the user
 router.get("/", async (req, res) => {
