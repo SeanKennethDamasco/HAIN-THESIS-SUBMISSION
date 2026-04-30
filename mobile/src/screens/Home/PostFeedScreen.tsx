@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -20,6 +20,8 @@ import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import InlineCommentsBlock from "../../components/InlineCommentsBlock";
+import UserBadge from "../../components/UserBadge";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -27,7 +29,16 @@ type Nav = NativeStackNavigationProp<FeedStackParamList>;
 const PostFeedScreen = () => {
   const route      = useRoute<PostFeedRouteProp>();
   const navigation = useNavigation<Nav>();
-  const { postId } = route.params;
+  const {
+    postId,
+    commentId: highlightCommentId,
+    openComments: shouldOpenComments,
+    singlePostOnly,
+    directLoad,
+    moderationType,
+    postStatus,
+    adminRemarks,
+  } = route.params;
 
   const { user: currentUser } = useAuthStore();
   const { toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
@@ -35,12 +46,16 @@ const PostFeedScreen = () => {
   const [focalPost, setFocalPost]     = useState<FeedPost | null>(null);
   const [relatedPosts, setRelatedPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading]     = useState(true);
+  const listRef = useRef<FlatList<FeedPost> | null>(null);
 
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
 
   // Comments modal
   const [showComments, setShowComments]           = useState(false);
   const [selectedPost, setSelectedPost]           = useState<FeedPost | null>(null);
+  const [openedInitialComments, setOpenedInitialComments] = useState(false);
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
+  const [activeInlineCommentId, setActiveInlineCommentId] = useState<string | null>(null);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -53,18 +68,49 @@ const PostFeedScreen = () => {
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const result = await feedApi.getRelatedPosts(postId);
-      setFocalPost(result.focalPost);
-      setRelatedPosts(result.relatedPosts);
+      if (directLoad || moderationType) {
+        const post = await feedApi.getPostById(postId);
+        setFocalPost(post);
+        setRelatedPosts([]);
+      } else {
+        const result = await feedApi.getRelatedPosts(postId);
+        setFocalPost(result.focalPost);
+        setRelatedPosts(singlePostOnly ? [] : result.relatedPosts);
+      }
     } catch {
       Alert.alert("Error", "Could not load post.");
       navigation.goBack();
     } finally {
       setIsLoading(false);
     }
-  }, [postId, navigation]);
+  }, [postId, navigation, singlePostOnly, directLoad, moderationType]);
 
   useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => {
+    setOpenedInitialComments(false);
+    setActiveHighlightCommentId(null);
+    setActiveInlineCommentId(null);
+  }, [postId, shouldOpenComments]);
+
+  useEffect(() => {
+    if (!shouldOpenComments || openedInitialComments || !focalPost) return;
+    if (singlePostOnly) {
+      setActiveInlineCommentId(highlightCommentId ?? null);
+    } else {
+      setSelectedPost(focalPost);
+      setActiveHighlightCommentId(highlightCommentId ?? null);
+      setShowComments(true);
+    }
+    setOpenedInitialComments(true);
+  }, [focalPost, openedInitialComments, shouldOpenComments, highlightCommentId, singlePostOnly]);
+
+  useEffect(() => {
+    if (!singlePostOnly || !shouldOpenComments || !focalPost) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [singlePostOnly, shouldOpenComments, focalPost]);
 
   const allPosts = focalPost ? [focalPost, ...relatedPosts] : [];
 
@@ -84,11 +130,88 @@ const PostFeedScreen = () => {
 
   const toggle = (set: Set<string>, id: string): Set<string> => {
     const next = new Set(set);
-    next.has(id) ? next.delete(id) : next.add(id);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
     return next;
   };
 
   const isOwnPost = (uid: string) => currentUser?.user_id === uid;
+  const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
+
+  const ModerationBanner = () => {
+    if (!bannerType || !focalPost) return null;
+
+    const config = (() => {
+      switch (bannerType) {
+        case "POST_UNDER_REVIEW":
+          return {
+            title: "Under Review",
+            message: "Wait for the admin to review this post.",
+            bg: "#fef3c7",
+            border: "#fbbf24",
+            text: "#92400e",
+          };
+        case "POST_ACCEPTED":
+          return {
+            title: "Accepted",
+            message: "Your post was accepted and is now visible to the community.",
+            bg: "#dcfce7",
+            border: "#16a34a",
+            text: "#166534",
+          };
+        case "POST_REJECTED":
+          return {
+            title: "Rejected",
+            message: "Your post was rejected due to community guidelines.",
+            bg: "#fee2e2",
+            border: "#ef4444",
+            text: "#991b1b",
+          };
+        case "POST_NEEDS_REVISION":
+          return {
+            title: "Needs Revision",
+            message: adminRemarks?.trim()
+              ? `Admin remarks: ${adminRemarks.trim()}`
+              : "Please revise this post and submit again.",
+            bg: "#ffedd5",
+            border: "#f97316",
+            text: "#9a3412",
+          };
+        default:
+          return null;
+      }
+    })();
+
+    if (!config) return null;
+
+    return (
+      <View className="px-4 pt-4">
+        <View
+          className="rounded-2xl px-4 py-3"
+          style={{
+            backgroundColor: config.bg,
+            borderWidth: 1,
+            borderColor: config.border,
+          }}
+        >
+          <Text className="font-bold text-base" style={{ color: config.text }}>
+            {config.title}
+          </Text>
+          <Text className="text-sm mt-1" style={{ color: config.text }}>
+            {config.message}
+          </Text>
+          {postStatus && (
+            <Text className="text-xs mt-1 opacity-80" style={{ color: config.text }}>
+              Status: {postStatus}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  };
 
   // ── Update local post lists ──────────────────────────────────────────────
   const updateLocalPost = (postId: string, updater: (p: FeedPost) => FeedPost) => {
@@ -98,6 +221,10 @@ const PostFeedScreen = () => {
 
   // ── Comments ─────────────────────────────────────────────────────────────
   const openComments = (post: FeedPost) => {
+    if (singlePostOnly) {
+      listRef.current?.scrollToEnd({ animated: true });
+      return;
+    }
     setSelectedPost(post);
     setShowComments(true);
   };
@@ -145,7 +272,8 @@ const PostFeedScreen = () => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
     const isRecipePost      = !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
     const isOwn             = isOwnPost(item.user.id);
     const isFocal           = index === 0;
@@ -172,12 +300,8 @@ const PostFeedScreen = () => {
           <View className="ml-3 justify-center flex-1">
             <View className="flex-row items-center">
               <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
-              {item.user.isPremium && (
-                <View className="ml-1.5 px-1.5 py-0.5 rounded" style={{ backgroundColor: "#194132" }}>
-                  <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                </View>
-              )}
-              {isFocal && (
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
+              {isFocal && !singlePostOnly && (
                 <View className="ml-2 px-2 py-0.5 rounded-full bg-primary-50">
                   <Text className="text-xs font-semibold text-primary-700">Selected</Text>
                 </View>
@@ -188,7 +312,12 @@ const PostFeedScreen = () => {
         </TouchableOpacity>
 
         {!isOwn && item.user.followStatus !== "accepted" && (
-          <TouchableOpacity onPress={() => toggleFollow(item.user.id)} activeOpacity={0.6} className="mr-3">
+          <TouchableOpacity
+            onPress={item.user.followStatus === "pending" ? undefined : () => toggleFollow(item.user.id)}
+            activeOpacity={0.6}
+            className="mr-3"
+            disabled={item.user.followStatus === "pending"}
+          >
             <Text className={`text-sm font-semibold ${item.user.followStatus === "pending" ? "text-gray-400" : "text-primary-700"}`}>
               {item.user.followStatus === "pending" ? "Requested" : "Follow"}
             </Text>
@@ -387,13 +516,34 @@ const PostFeedScreen = () => {
         </Text>
       </View>
 
+      <ModerationBanner />
+
       <FlatList
+        ref={listRef}
         data={allPosts}
         renderItem={renderPostCard}
         keyExtractor={(item, i) => `${item.id}-${i}`}
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: singlePostOnly ? 24 : 110 }}
         showsVerticalScrollIndicator={false}
-        ListFooterComponent={<ListFooter />}
+        ListFooterComponent={
+          singlePostOnly ? (
+            <InlineCommentsBlock
+              post={focalPost}
+              currentUser={currentUser}
+              highlightCommentId={activeInlineCommentId}
+              onCommentsCountChange={(postId, count) => {
+                updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
+                useFeedStore.setState((state) => ({
+                  posts: state.posts.map((p) =>
+                    p.id === postId ? { ...p, commentsCount: count } : p
+                  ),
+                }));
+              }}
+            />
+          ) : (
+            <ListFooter />
+          )
+        }
         removeClippedSubviews={true}
         maxToRenderPerBatch={5}
         windowSize={5}
@@ -401,11 +551,16 @@ const PostFeedScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
+      {!singlePostOnly && (
       <CommentModal
         visible={showComments}
-        onClose={() => setShowComments(false)}
+        onClose={() => {
+          setShowComments(false);
+          setActiveHighlightCommentId(null);
+        }}
         post={selectedPost}
         currentUser={currentUser}
+        highlightCommentId={activeHighlightCommentId}
         onCommentsCountChange={(postId, count) => {
           updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
           useFeedStore.setState((state) => ({
@@ -415,6 +570,7 @@ const PostFeedScreen = () => {
           }));
         }}
       />
+      )}
 
       {/* ── Share Bottom Sheet ── */}
       <ShareBottomSheet

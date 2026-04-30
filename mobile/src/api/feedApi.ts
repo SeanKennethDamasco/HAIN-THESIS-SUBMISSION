@@ -4,8 +4,7 @@ export interface FeedUser {
   id: string;
   name: string;
   avatar?: string;
-  isVerified: boolean;
-  isPremium?: boolean;
+  subscription_tier?: string | null;
   isFollowing: boolean;
   followStatus: "none" | "pending" | "accepted";
   isOnline?: boolean;
@@ -28,6 +27,7 @@ export interface FeedPost {
   tags: string[];
   ingredients?: Ingredient[];
   instructions?: string[];
+  steps?: string[];
   likesCount: number;
   commentsCount: number;
   visibility: "public" | "followers" | "private";
@@ -45,8 +45,10 @@ export interface FeedPost {
   allergens?: string[];
   dietaryTags?: string[];
   // Approval workflow (only present on own posts)
-  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected";
+  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected" | "revision";
   rejectionReason?: string | null;
+  adminRemarks?: string | null;
+  editAttempts?: number;
   canResubmit?: boolean;
 }
 
@@ -98,11 +100,14 @@ export interface CreatePostData {
 export interface AppNotification {
   id: string;
   type: string;
+  category: "social" | "system" | "account" | "meal" | null;
   title: string;
   message: string;
-  data: Record<string, string>;
+  data: Record<string, any>;
   isRead: boolean;
   readAt?: string;
+  senderId?: string | null;
+  senderAvatar?: string | null;
   createdAt: string;
 }
 
@@ -277,16 +282,19 @@ export const feedApi = {
     return response.data;
   },
 
-  unfollowUser: async (userId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/users/${userId}/follow`);
+  unfollowUser: async (userId: string): Promise<{ message: string; deleted?: boolean }> => {
+    const response = await ApiClient.delete<{ message: string; deleted?: boolean }>(`/feed/users/${userId}/follow`);
+    return response.data;
   },
 
-  acceptFollowRequest: async (followerId: string): Promise<void> => {
-    await ApiClient.post(`/feed/users/${followerId}/follow/accept`);
+  acceptFollowRequest: async (followerId: string): Promise<{ message: string; followBackAvailable: boolean }> => {
+    const response = await ApiClient.post<{ message: string; followBackAvailable: boolean }>(`/feed/users/${followerId}/follow/accept`);
+    return response.data;
   },
 
-  declineFollowRequest: async (followerId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/users/${followerId}/follow/decline`);
+  declineFollowRequest: async (followerId: string): Promise<{ message: string; deleted: boolean }> => {
+    const response = await ApiClient.delete<{ message: string; deleted: boolean }>(`/feed/users/${followerId}/follow/decline`);
+    return response.data;
   },
 
   getNotifications: async (): Promise<AppNotification[]> => {
@@ -301,6 +309,10 @@ export const feedApi = {
 
   markNotificationRead: async (notifId: string): Promise<void> => {
     await ApiClient.patch(`/feed/notifications/${notifId}/read`);
+  },
+
+  deleteNotification: async (notifId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/notifications/${notifId}`);
   },
 
   markAllNotificationsRead: async (): Promise<void> => {
@@ -374,7 +386,7 @@ export const feedApi = {
 
   getUserProfile: async (
     userId: string
-  ): Promise<{ id: string; name: string; bio?: string; avatar?: string }> => {
+  ): Promise<{ id: string; name: string; bio?: string; avatar?: string; subscription_tier?: string | null }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/profile`);
     return response.data;
   },
@@ -419,6 +431,36 @@ export const feedApi = {
     await ApiClient.patch(`/feed/posts/${postId}/visibility`, { visibility });
   },
 
+  resubmitPost: async (
+    postId: string,
+    data: CreatePostData
+  ): Promise<{ message: string; status: string }> => {
+    const payload = {
+      title:         data.title,
+      description:   data.description,
+      image:         data.image,
+      video:         data.video,
+      tags:          data.tags,
+      ingredients:   data.ingredients,
+      instructions:  data.instructions,
+      visibility:    data.visibility,
+      post_type:     data.postType,
+      cuisine:       data.cuisine,
+      cooking_time:  data.cookingTime,
+      servings:      data.servings,
+      meal_type:     data.mealType,
+      course_type:   data.course,
+      food_category: data.foodCategory,
+      allergens:     data.allergens,
+      dietary_tags:  data.dietaryTags,
+    };
+    const response = await ApiClient.patch<{ message: string; status: string }>(
+      `/feed/posts/${postId}/resubmit`,
+      payload
+    );
+    return response.data;
+  },
+
   blockUser: async (userId: string): Promise<void> => {
     await ApiClient.post(`/feed/users/${userId}/block`);
   },
@@ -429,6 +471,34 @@ export const feedApi = {
 
   reportUser: async (userId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
     await ApiClient.post(`/feed/users/${userId}/report`, { reason, reason_text: reasonText || null });
+  },
+};
+
+export interface HelpTicket {
+  ticket_id: string;
+  subject: string;
+  description: string;
+  category: string;
+  status: "open" | "answered" | "closed";
+  admin_reply: string | null;
+  replied_at: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export const helpApi = {
+  createTicket: async (data: { subject: string; description: string; category?: string }): Promise<HelpTicket> => {
+    const response = await ApiClient.post<HelpTicket>("/help", data);
+    return response.data;
+  },
+
+  getMyTickets: async (): Promise<HelpTicket[]> => {
+    const response = await ApiClient.get<HelpTicket[]>("/help");
+    return response.data;
+  },
+
+  closeTicket: async (ticketId: string): Promise<void> => {
+    await ApiClient.patch(`/help/${ticketId}/close`);
   },
 };
 

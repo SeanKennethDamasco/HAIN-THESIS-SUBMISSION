@@ -41,6 +41,8 @@ import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
+import { useNotificationPolling } from "../../hooks/useNotificationPolling";
 
 const FeedScreen = () => {
   const {
@@ -88,6 +90,11 @@ const FeedScreen = () => {
   const pendingBannerOpacity = useRef(new Animated.Value(0)).current;
   const pendingBannerTranslateY = useRef(new Animated.Value(-16)).current;
   const pendingBannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Fetch feed once on initial mount only
+  useEffect(() => {
+    loadData();
+  }, []);
 
   useEffect(() => {
     if (!postJustSubmitted) return;
@@ -245,20 +252,6 @@ const FeedScreen = () => {
     [toastAnim],
   );
 
-  const fetchUnreadCount = useCallback(async () => {
-    try {
-      const count = await feedApi.getUnreadNotificationCount();
-      setUnreadCount(count);
-      if (count > 0) {
-        showToast(
-          count === 1
-            ? "You have 1 new notification"
-            : `You have ${count} new notifications`,
-        );
-      }
-    } catch {}
-  }, [showToast]);
-
   // ── Recent searches persistence ────────────────────────────────────────
   const RECENT_KEY = "hain_recent_searches";
 
@@ -269,13 +262,22 @@ const FeedScreen = () => {
     } catch {}
   }, []);
 
+  // Use the dedicated polling hook — handles focus, AppState, and cleanup
+  useNotificationPolling((count) => {
+    setUnreadCount(count);
+    if (count > 0) {
+      showToast(
+        count === 1
+          ? "You have 1 new notification"
+          : `You have ${count} new notifications`,
+      );
+    }
+  });
+
   useFocusEffect(
     useCallback(() => {
-      // true = refresh silently (keeps existing posts visible while fetching)
-      loadData(true);
-      fetchUnreadCount();
       loadRecentSearches();
-    }, [loadData, fetchUnreadCount, loadRecentSearches])
+    }, [loadRecentSearches])
   );
 
   // Listen for FAB trigger — navigate to CreatePost screen
@@ -471,14 +473,16 @@ const FeedScreen = () => {
     setEditTitle(post.title ?? "");
     setEditDescription(post.description ?? "");
     setEditIngredients(
-      post.ingredients && post.ingredients.length > 0
+      (post.ingredients && post.ingredients.length > 0)
         ? (post.ingredients as { name: string; amount: string }[])
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0
+      (post.instructions && post.instructions.length > 0)
         ? (post.instructions as string[])
-        : []
+        : (post.steps && post.steps.length > 0)
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -503,8 +507,9 @@ const FeedScreen = () => {
     setSavingEdit(true);
     try {
       const isRecipe =
-        (target.ingredients && target.ingredients.length > 0) ||
-        (target.instructions && target.instructions.length > 0);
+      (target.ingredients && target.ingredients.length > 0) ||
+      (target.instructions && target.instructions.length > 0) ||
+      (target.steps && target.steps.length > 0);
 
       // Resolve media changes
       let imageUpdate: string | null | undefined = undefined; // undefined = no change
@@ -618,12 +623,18 @@ const FeedScreen = () => {
     if (!target) return;
     setActiveDropdown(null);
     try {
-      await feedApi.unfollowUser(target.user.id);
+      const result = await feedApi.unfollowUser(target.user.id);
+      if (!result.deleted) {
+        throw new Error("Unfollow row not deleted");
+      }
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.user.id === target.user.id
             ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
             : p
+        ),
+        suggestedUsers: state.suggestedUsers.map((u) =>
+          u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
         ),
       }));
     } catch {
@@ -645,18 +656,19 @@ const FeedScreen = () => {
     finally { setLoadingDetailComments(false); }
   };
 
-  const handleDetailLike = () => {
+  const handleDetailLike = async () => {
     if (!detailPost) return;
-    const wasLiked = detailPost.isLiked;
-    setDetailPost((p) => p ? { ...p, isLiked: !wasLiked, likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1 } : p);
-    toggleLike(detailPost.id);
+    await toggleLike(detailPost.id);
+    // Sync detailPost from store after toggle so count stays consistent
+    const updated = useFeedStore.getState().posts.find((p) => p.id === detailPost.id);
+    if (updated) setDetailPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
   };
 
-  const handleDetailBookmark = () => {
+  const handleDetailBookmark = async () => {
     if (!detailPost) return;
-    const wasBookmarked = detailPost.isBookmarked;
-    setDetailPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
-    toggleBookmark(detailPost.id);
+    await toggleBookmark(detailPost.id);
+    const updated = useFeedStore.getState().posts.find((p) => p.id === detailPost.id);
+    if (updated) setDetailPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
   };
 
   const handleOpenShare = (post: FeedPost) => {
@@ -669,20 +681,18 @@ const FeedScreen = () => {
     setShowMediaViewer(true);
   };
 
-  const handleMediaLike = () => {
+  const handleMediaLike = async () => {
     if (!mediaViewerPost) return;
-    const wasLiked = mediaViewerPost.isLiked;
-    setMediaViewerPost((p) =>
-      p ? { ...p, isLiked: !wasLiked, likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1 } : p
-    );
-    toggleLike(mediaViewerPost.id);
+    await toggleLike(mediaViewerPost.id);
+    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
+    if (updated) setMediaViewerPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
   };
 
-  const handleMediaBookmark = () => {
+  const handleMediaBookmark = async () => {
     if (!mediaViewerPost) return;
-    const wasBookmarked = mediaViewerPost.isBookmarked;
-    setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
-    toggleBookmark(mediaViewerPost.id);
+    await toggleBookmark(mediaViewerPost.id);
+    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
+    if (updated) setMediaViewerPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
   };
 
   const handleMediaComment = () => {
@@ -722,7 +732,8 @@ const FeedScreen = () => {
     const isOwn               = isOwnPost(item.user.id);
     const isRecipePost        = !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
 
     // ── Shared: User Header ──────────────────────────────────────────────
@@ -752,14 +763,7 @@ const FeedScreen = () => {
               <Text className="text-base font-semibold text-primary-800">
                 {item.user.name}
               </Text>
-              {item.user.isPremium && (
-                <View
-                  className="ml-1.5 px-1.5 py-0.5 rounded"
-                  style={{ backgroundColor: "#194132" }}
-                >
-                  <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                </View>
-              )}
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
             </View>
             <View className="flex-row items-center mt-0.5">
               <Text className="text-sm text-gray-400">
@@ -790,9 +794,10 @@ const FeedScreen = () => {
 
         {!isOwn && item.user.followStatus !== "accepted" && (
           <TouchableOpacity
-            onPress={() => toggleFollow(item.user.id)}
+            onPress={item.user.followStatus === "pending" ? undefined : () => toggleFollow(item.user.id)}
             activeOpacity={0.6}
             className="mr-3"
+            disabled={item.user.followStatus === "pending"}
           >
             <Text
               className={`text-sm font-semibold ${item.user.followStatus === "pending" ? "text-gray-400" : "text-primary-700"}`}
@@ -1033,19 +1038,7 @@ const FeedScreen = () => {
           <Text className="font-semibold text-gray-900 text-base" numberOfLines={1}>
             {item.name}
           </Text>
-          {item.isVerified && (
-            <View className="ml-1.5 w-4 h-4 rounded-full bg-primary-700 items-center justify-center">
-              <Ionicons name="checkmark" size={10} color="white" />
-            </View>
-          )}
-          {item.isPremium && (
-            <View
-              className="ml-1.5 px-1.5 py-0.5 rounded"
-              style={{ backgroundColor: "#194132" }}
-            >
-              <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-            </View>
-          )}
+          <UserBadge subscriptionTier={item.subscription_tier} />
         </View>
         <Text className="text-sm text-gray-400 mt-0.5">
           {item.isFollowing ? "Following" : "Suggested for you"}
@@ -1159,7 +1152,7 @@ const FeedScreen = () => {
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity
-            onPress={() => setShowSearchResults(true)}
+            onPress={() => navigation.navigate("Search")}
             activeOpacity={0.7}
           >
             <View
@@ -1400,14 +1393,7 @@ const FeedScreen = () => {
                             <Text className="text-sm text-gray-400" numberOfLines={1}>
                               {item.user.name}
                             </Text>
-                            {(item.user as any).isPremium && (
-                              <View
-                                className="ml-1.5 px-1.5 py-0.5 rounded"
-                                style={{ backgroundColor: "#194132" }}
-                              >
-                                <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                              </View>
-                            )}
+                            <UserBadge subscriptionTier={item.user.subscription_tier} />
                           </View>
                           {item.tags && item.tags.length > 0 && (
                             <Text className="text-xs text-gray-300 mt-0.5" numberOfLines={1}>
@@ -1695,7 +1681,7 @@ const FeedScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Edit Post</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0
+                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
                     </Text>
@@ -1843,7 +1829,7 @@ const FeedScreen = () => {
             </View>
             <Text className="text-lg font-bold text-gray-900 text-center">Delete Post?</Text>
             <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
-              This will permanently remove the post{activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0) ? " and its recipe" : ""}. This cannot be undone.
+              This will permanently remove the post{activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0) ? " and its recipe" : ""}. This cannot be undone.
             </Text>
             <View className="flex-row gap-3 mt-6">
               <TouchableOpacity
@@ -1989,7 +1975,7 @@ const FeedScreen = () => {
               <View className="h-px bg-gray-100 mx-5 mb-1" />
 
               {/* Recipe post fields */}
-              {activeDropdownRef.current && ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 || (activeDropdownRef.current.instructions?.length ?? 0) > 0) ? (
+              {activeDropdownRef.current && ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 || (activeDropdownRef.current.instructions?.length ?? 0) > 0 || (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   {/* Title */}
                   <View className="px-5 pt-5 pb-4">
@@ -2322,44 +2308,58 @@ const FeedScreen = () => {
                 <Text className="px-5 pt-3 text-base text-gray-800 leading-7">{detailPost.description}</Text>
               )}
 
+              {(() => {
+                const recipeIngredients = Array.isArray(detailPost?.ingredients) ? detailPost!.ingredients : [];
+                const recipeSteps = Array.isArray(detailPost?.steps)
+                  ? detailPost!.steps
+                  : Array.isArray(detailPost?.instructions)
+                    ? detailPost!.instructions
+                    : [];
+
+                return (
+                  <>
+
               {/* Ingredients — fully expanded */}
-              {detailPost?.ingredients && detailPost.ingredients.length > 0 && (
-                <View className="px-5 mt-6">
-                  <Text className="text-base font-bold text-gray-900 mb-1">
-                    Ingredients{" "}
-                    <Text className="font-normal text-gray-400">({detailPost.ingredients.length})</Text>
-                  </Text>
-                  {detailPost.ingredients.map((ing, i) => {
-                    const name   = typeof ing === "string" ? ing : ing.name;
-                    const amount = typeof ing === "string" ? "" : ing.amount;
-                    return (
-                      <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50">
-                        <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
-                        <Text className="text-base text-gray-900 flex-1">{name}</Text>
-                        {!!amount && <Text className="text-sm text-gray-400 ml-2">{amount}</Text>}
+                    {recipeIngredients.length > 0 && (
+                      <View className="px-5 mt-6">
+                        <Text className="text-base font-bold text-gray-900 mb-1">
+                          Ingredients{" "}
+                          <Text className="font-normal text-gray-400">({recipeIngredients.length})</Text>
+                        </Text>
+                        {recipeIngredients.map((ing, i) => {
+                          const name   = typeof ing === "string" ? ing : ing.name;
+                          const amount = typeof ing === "string" ? "" : ing.amount;
+                          return (
+                            <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50">
+                              <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
+                              <Text className="text-base text-gray-900 flex-1">{name}</Text>
+                              {!!amount && <Text className="text-sm text-gray-400 ml-2">{amount}</Text>}
+                            </View>
+                          );
+                        })}
                       </View>
-                    );
-                  })}
-                </View>
-              )}
+                    )}
 
               {/* Steps — fully expanded */}
-              {detailPost?.instructions && detailPost.instructions.length > 0 && (
-                <View className="px-5 mt-6">
-                  <Text className="text-base font-bold text-gray-900 mb-1">Steps</Text>
-                  {detailPost.instructions.map((step, i) => (
-                    <View key={i} className="flex-row items-start py-4 border-b border-gray-50">
-                      <View
-                        className="items-center justify-center rounded-full mr-4 shrink-0"
-                        style={{ width: 28, height: 28, backgroundColor: "#e8f5f0" }}
-                      >
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: "#194132" }}>{i + 1}</Text>
+                    {recipeSteps.length > 0 && (
+                      <View className="px-5 mt-6">
+                        <Text className="text-base font-bold text-gray-900 mb-1">Steps</Text>
+                        {recipeSteps.map((step, i) => (
+                          <View key={i} className="flex-row items-start py-4 border-b border-gray-50">
+                            <View
+                              className="items-center justify-center rounded-full mr-4 shrink-0"
+                              style={{ width: 28, height: 28, backgroundColor: "#e8f5f0" }}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: "700", color: "#194132" }}>{i + 1}</Text>
+                            </View>
+                            <Text className="text-base text-gray-900 flex-1 leading-7 pt-0.5">{step}</Text>
+                          </View>
+                        ))}
                       </View>
-                      <Text className="text-base text-gray-900 flex-1 leading-7 pt-0.5">{step}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Comments */}
               <View className="px-5 mt-6">

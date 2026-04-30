@@ -9,7 +9,7 @@ dotenv.config({ path: path.resolve(__dirname, ".env") });
 const { Pool } = pg;
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: (() => { try { const u = new URL(process.env.DATABASE_URL); u.searchParams.delete("sslmode"); return u.toString(); } catch { return process.env.DATABASE_URL; } })(),
   // Connection pool optimization
   max: 10,                    // Maximum connections in pool
   idleTimeoutMillis: 30000,   // Close idle connections after 30s

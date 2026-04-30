@@ -1,9 +1,8 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
   ScrollView,
-  FlatList,
   TouchableOpacity,
   Image,
   ActivityIndicator,
@@ -24,7 +23,8 @@ import { FeedPost, ReportReason, feedApi } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
-import CommentModal from "../../components/CommentModal";
+import InlineCommentsBlock from "../../components/InlineCommentsBlock";
+import UserBadge from "../../components/UserBadge";
 
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -41,11 +41,60 @@ const REPORT_REASONS: { key: ReportReason; label: string; desc: string }[] = [
   { key: "other",                   label: "Other",                      desc: "Something else not listed above"     },
 ];
 
+type NormalizedIngredient = { name: string; amount: string };
+
+const parseRecipeArray = (value: unknown): unknown[] => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return trimmed
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+};
+
+const normalizeIngredients = (value: unknown): NormalizedIngredient[] =>
+  parseRecipeArray(value)
+    .map((ing: any) => {
+      if (typeof ing === "string") {
+        return { name: ing.trim(), amount: "" };
+      }
+
+      const name = String(ing?.name ?? ing?.ingredient ?? "").trim();
+      const rawAmount = String(ing?.amount ?? ing?.qty ?? "").trim();
+      const unit = String(ing?.unit ?? "").trim();
+      const amount = [rawAmount, unit].filter(Boolean).join(" ").trim();
+
+      return { name, amount };
+    })
+    .filter((ing) => ing.name.length > 0);
+
+const normalizeInstructions = (value: unknown): string[] =>
+  parseRecipeArray(value)
+    .map((step: any) => (typeof step === "string" ? step.trim() : String(step?.text ?? step?.step ?? step ?? "").trim()))
+    .filter((step) => step.length > 0);
+
 const RecipeDetailScreen = () => {
   const route = useRoute<RecipeDetailRouteProp>();
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
-  const { postId } = route.params;
+  const {
+    postId,
+    openComments: shouldOpenComments,
+    commentId: highlightCommentId,
+    directLoad,
+    moderationType,
+    postStatus,
+    adminRemarks,
+  } = route.params;
 
   const { user: currentUser } = useAuthStore();
 
@@ -81,11 +130,11 @@ const RecipeDetailScreen = () => {
   const [editIngredients, setEditIngredients]     = useState<{ name: string; amount: string }[]>([]);
   const [editInstructions, setEditInstructions]   = useState<string[]>([]);
   const [editMedia, setEditMedia]                 = useState<{ uri: string; type: "image" | "video" } | "keep" | null>(null);
-  const [uploadingMedia, setUploadingMedia]       = useState(false);
+  const [, setUploadingMedia]                    = useState(false);
   const [savingEdit, setSavingEdit]               = useState(false);
 
-  // Comments
-  const [showComments, setShowComments]         = useState(false);
+  const scrollRef = useRef<ScrollView | null>(null);
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
 
   const loadPost = useCallback(async () => {
     try {
@@ -94,13 +143,15 @@ const RecipeDetailScreen = () => {
       const storePost = useFeedStore.getState().posts.find((p) => p.id === postId);
       if (storePost) setPost(storePost);
 
-      const result = await feedApi.getRelatedPosts(postId);
-      setPost(result.focalPost);
+      const result = directLoad || moderationType
+        ? await feedApi.getPostById(postId)
+        : (await feedApi.getRelatedPosts(postId)).focalPost;
+      setPost(result);
       // Keep feedStore in sync with the fresh server state
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.id === postId
-            ? { ...p, isLiked: result.focalPost.isLiked, likesCount: result.focalPost.likesCount }
+            ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount }
             : p
         ),
       }));
@@ -110,9 +161,27 @@ const RecipeDetailScreen = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [postId, navigation]);
+  }, [postId, navigation, directLoad, moderationType]);
 
   useEffect(() => { loadPost(); }, [loadPost]);
+  useEffect(() => {
+    setActiveHighlightCommentId(null);
+  }, [postId, shouldOpenComments]);
+
+  useEffect(() => {
+    if (!shouldOpenComments || !post) return;
+    setActiveHighlightCommentId(highlightCommentId ?? null);
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [post, shouldOpenComments, highlightCommentId]);
+
+  useEffect(() => {
+    if (!post) return;
+    setIngredientsOpen(false);
+    setStepsOpen(normalizeInstructions((post as any).instructions ?? (post as any).methods ?? (post as any).steps).length > 0);
+  }, [post]);
 
   const formatTimeAgo = (dateString: string) => {
     const diff = Math.floor((Date.now() - new Date(dateString).getTime()) / 60000);
@@ -129,6 +198,79 @@ const RecipeDetailScreen = () => {
   };
 
   const isOwnPost = post ? currentUser?.user_id === post.user.id : false;
+  const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
+
+  const ModerationBanner = () => {
+    if (!bannerType) return null;
+
+    const config = (() => {
+      switch (bannerType) {
+        case "POST_UNDER_REVIEW":
+          return {
+            title: "Under Review",
+            message: "Wait for the admin to review this post.",
+            bg: "#fef3c7",
+            border: "#fbbf24",
+            text: "#92400e",
+          };
+        case "POST_ACCEPTED":
+          return {
+            title: "Accepted",
+            message: "Your post was accepted and is now visible to the community.",
+            bg: "#dcfce7",
+            border: "#16a34a",
+            text: "#166534",
+          };
+        case "POST_REJECTED":
+          return {
+            title: "Rejected",
+            message: "Your post was rejected due to community guidelines.",
+            bg: "#fee2e2",
+            border: "#ef4444",
+            text: "#991b1b",
+          };
+        case "POST_NEEDS_REVISION":
+          return {
+            title: "Needs Revision",
+            message: adminRemarks?.trim()
+              ? `Admin remarks: ${adminRemarks.trim()}`
+              : "Please revise this post and submit again.",
+            bg: "#ffedd5",
+            border: "#f97316",
+            text: "#9a3412",
+          };
+        default:
+          return null;
+      }
+    })();
+
+    if (!config) return null;
+
+    return (
+      <View className="px-6 pt-2">
+        <View
+          className="rounded-2xl px-4 py-3"
+          style={{
+            backgroundColor: config.bg,
+            borderWidth: 1,
+            borderColor: config.border,
+          }}
+        >
+          <Text className="font-bold text-base" style={{ color: config.text }}>
+            {config.title}
+          </Text>
+          <Text className="text-sm mt-1" style={{ color: config.text }}>
+            {config.message}
+          </Text>
+          {postStatus && (
+            <Text className="text-xs mt-1 opacity-80" style={{ color: config.text }}>
+              Status: {postStatus}
+            </Text>
+          )}
+        </View>
+      </View>
+    );
+  };
 
   // ── Like (optimistic → confirmed by server) ──────────────────────────────
   const handleLike = async () => {
@@ -189,7 +331,11 @@ const RecipeDetailScreen = () => {
       ),
     }));
     try {
-      wasBookmarked ? await feedApi.removeBookmark(post.id) : await feedApi.bookmarkPost(post.id);
+      if (wasBookmarked) {
+        await feedApi.removeBookmark(post.id);
+      } else {
+        await feedApi.bookmarkPost(post.id);
+      }
     } catch {
       setPost(prev => prev ? { ...prev, isBookmarked: wasBookmarked } : prev);
       useFeedStore.setState(state => ({
@@ -328,7 +474,7 @@ const RecipeDetailScreen = () => {
 
   // ── Open Comments ───────────────────────────────────────────────────────
   const openComments = () => {
-    setShowComments(true);
+    scrollRef.current?.scrollToEnd({ animated: true });
   };
 
   // ── Open Edit Modal ─────────────────────────────────────────────────────
@@ -342,7 +488,11 @@ const RecipeDetailScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0 ? (post.instructions as string[]) : []
+      post.instructions && post.instructions.length > 0
+        ? (post.instructions as string[])
+        : post.steps && post.steps.length > 0
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setShowEditModal(true);
@@ -366,7 +516,8 @@ const RecipeDetailScreen = () => {
     try {
       const isRecipe =
         (post.ingredients && post.ingredients.length > 0) ||
-        (post.instructions && post.instructions.length > 0);
+        (post.instructions && post.instructions.length > 0) ||
+        (post.steps && post.steps.length > 0);
 
       let imageUpdate: string | null | undefined = undefined;
       let videoUpdate: string | null | undefined = undefined;
@@ -422,8 +573,13 @@ const RecipeDetailScreen = () => {
 
   if (!post) return null;
 
-  const hasIngredients = !!(post.ingredients && post.ingredients.length > 0);
-  const hasInstructions = !!(post.instructions && post.instructions.length > 0);
+  const normalizedIngredients = normalizeIngredients((post as any).ingredients);
+  const normalizedInstructions = normalizeInstructions(
+    (post as any).instructions ?? (post as any).methods ?? (post as any).steps
+  );
+
+  const hasIngredients = normalizedIngredients.length > 0;
+  const hasInstructions = normalizedInstructions.length > 0;
 
   return (
     <View className="flex-1 bg-white">
@@ -449,10 +605,13 @@ const RecipeDetailScreen = () => {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: 32 }}
       >
         {/* ── AUTHOR ROW ── */}
+        <ModerationBanner />
+
         <View className="flex-row items-center px-6 pt-3 pb-1">
           <TouchableOpacity
             className="flex-row items-center flex-1"
@@ -477,22 +636,7 @@ const RecipeDetailScreen = () => {
                 <Text className="text-base font-semibold text-primary-800">
                   {post.user.name}
                 </Text>
-                {post.user.isPremium && (
-                  <View
-                    className="ml-1.5 px-1.5 py-0.5 rounded"
-                    style={{ backgroundColor: BRAND_GREEN }}
-                  >
-                    <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                  </View>
-                )}
-                {post.user.isVerified && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={15}
-                    color={BRAND_GREEN}
-                    style={{ marginLeft: 4 }}
-                  />
-                )}
+                <UserBadge subscriptionTier={post.user.subscription_tier} />
               </View>
               <Text className="text-sm text-gray-400 mt-0.5">
                 {formatTimeAgo(post.createdAt)}
@@ -592,81 +736,76 @@ const RecipeDetailScreen = () => {
           </View>
         ) : null}
 
-        {/* ── ACCORDIONS ── */}
-        <View className="px-6">
+        {/* ── RECIPE SECTIONS ── */}
+        <View className="px-6 mt-2">
           {hasIngredients && (
-            <View
-              className="mb-3 rounded-2xl overflow-hidden"
-              style={{ borderWidth: 1, borderColor: "#f3f4f6" }}
-            >
+            <View className="pb-2">
               <TouchableOpacity
-                className="flex-row items-center justify-between px-5 py-4"
-                onPress={() => setIngredientsOpen(!ingredientsOpen)}
-                activeOpacity={0.6}
+                className="flex-row items-center justify-between py-3"
+                onPress={() => setIngredientsOpen((prev) => !prev)}
+                activeOpacity={0.7}
               >
-                <Text className="text-base font-bold text-gray-900">
-                  Ingredients{" "}
-                  <Text className="font-normal text-gray-400">
-                    {post.ingredients!.length} items
-                  </Text>
-                </Text>
+                <View className="flex-row items-end flex-1 pr-3">
+                  <Text className="text-2xl font-bold text-gray-900">Ingredients</Text>
+                  {!!post.servings && (
+                    <Text className="ml-3 text-base text-gray-400">{post.servings} Servings</Text>
+                  )}
+                  {!post.servings && (
+                    <Text className="ml-3 text-base text-gray-400">{normalizedIngredients.length} items</Text>
+                  )}
+                </View>
                 <Ionicons
                   name={ingredientsOpen ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color="#9ca3af"
+                  size={22}
+                  color="#1f2937"
                 />
               </TouchableOpacity>
+
               {ingredientsOpen && (
-                <View className="px-5 pb-3">
-                  {post.ingredients!.map((ing, i) => {
-                    const name   = typeof ing === "string" ? ing : ing.name;
-                    const amount = typeof ing === "string" ? "" : ing.amount;
-                    return (
-                      <View key={i} className="flex-row items-center justify-between py-3.5 border-b border-gray-100">
-                        <Text className="text-base text-gray-900 flex-1">{name}</Text>
-                        {!!amount && (
-                          <Text className="text-sm font-medium ml-4" style={{ color: BRAND_GREEN }}>
-                            {amount}
-                          </Text>
-                        )}
-                      </View>
-                    );
-                  })}
+                <View className="pt-1">
+                  {normalizedIngredients.map((ing, i) => (
+                    <View
+                      key={i}
+                      className={`flex-row items-center py-4 ${i < normalizedIngredients.length - 1 ? "border-b border-gray-100" : ""}`}
+                    >
+                      <View className="w-2.5 h-2.5 rounded-full mr-4 shrink-0" style={{ backgroundColor: BRAND_GREEN }} />
+                      <Text className="text-base text-gray-900 flex-1">{ing.name}</Text>
+                      {!!ing.amount && (
+                        <Text className="text-sm text-gray-400 ml-3">{ing.amount}</Text>
+                      )}
+                    </View>
+                  ))}
                 </View>
               )}
             </View>
           )}
 
           {hasInstructions && (
-            <View
-              className="mb-6 rounded-2xl overflow-hidden"
-              style={{ borderWidth: 1, borderColor: "#f3f4f6" }}
-            >
+            <View className="pt-2">
               <TouchableOpacity
-                className="flex-row items-center justify-between px-5 py-4"
-                onPress={() => setStepsOpen(!stepsOpen)}
-                activeOpacity={0.6}
+                className="flex-row items-center justify-between py-3"
+                onPress={() => setStepsOpen((prev) => !prev)}
+                activeOpacity={0.7}
               >
-                <Text className="text-base font-bold text-gray-900">
-                  Step-by-Step Instructions
-                </Text>
+                <Text className="text-2xl font-bold text-gray-900">Step-by-Step Instructions</Text>
                 <Ionicons
                   name={stepsOpen ? "chevron-up" : "chevron-down"}
-                  size={18}
-                  color="#9ca3af"
+                  size={22}
+                  color="#1f2937"
                 />
               </TouchableOpacity>
+
               {stepsOpen && (
-                <View className="px-5 pb-3">
-                  {post.instructions!.map((step, i) => (
-                    <View key={i} className="flex-row items-start py-4 border-b border-gray-100">
+                <View className="pt-1">
+                  {normalizedInstructions.map((step, i) => (
+                    <View key={i} className="flex-row items-start py-4">
                       <View
                         className="items-center justify-center rounded-full mr-4 shrink-0"
-                        style={{ width: 32, height: 32, backgroundColor: BRAND_GREEN }}
+                        style={{ width: 40, height: 40, backgroundColor: BRAND_GREEN }}
                       >
-                        <Text style={{ color: "white", fontSize: 13, fontWeight: "700" }}>{i + 1}</Text>
+                        <Text style={{ color: "white", fontSize: 14, fontWeight: "700" }}>{i + 1}</Text>
                       </View>
-                      <Text className="text-base text-gray-900 flex-1 leading-7 pt-0.5">{step}</Text>
+                      <Text className="text-base text-gray-700 flex-1 leading-7 pt-0.5">{step}</Text>
                     </View>
                   ))}
                 </View>
@@ -712,6 +851,21 @@ const RecipeDetailScreen = () => {
             <Ionicons name="share-outline" size={24} color="#9ca3af" />
           </TouchableOpacity>
         </View>
+
+        <InlineCommentsBlock
+          post={post}
+          currentUser={currentUser}
+          highlightCommentId={activeHighlightCommentId}
+          onCommentsCountChange={(postId, count) => {
+            setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
+            useFeedStore.setState((state) => ({
+              posts: state.posts.map((p) =>
+                p.id === postId ? { ...p, commentsCount: count } : p
+              ),
+            }));
+          }}
+          onSubmitDone={() => scrollRef.current?.scrollToEnd({ animated: true })}
+        />
       </ScrollView>
 
       {/* ── SHARE BOTTOM SHEET ── */}
@@ -1056,20 +1210,6 @@ const RecipeDetailScreen = () => {
       {/* ══════════════════════════════════════════════════════
           COMMENTS MODAL
           ══════════════════════════════════════════════════════ */}
-      <CommentModal
-        visible={showComments}
-        onClose={() => setShowComments(false)}
-        post={post}
-        currentUser={currentUser}
-        onCommentsCountChange={(postId, count) => {
-          setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
-          useFeedStore.setState((state) => ({
-            posts: state.posts.map((p) =>
-              p.id === postId ? { ...p, commentsCount: count } : p
-            ),
-          }));
-        }}
-      />
 
       {/* ══════════════════════════════════════════════════════
           EDIT POST MODAL
@@ -1150,7 +1290,7 @@ const RecipeDetailScreen = () => {
               <View style={{ height: 1, backgroundColor: "#f3f4f6", marginHorizontal: 20, marginBottom: 4 }} />
 
               {/* Recipe fields */}
-              {post && ((post.ingredients?.length ?? 0) > 0 || (post.instructions?.length ?? 0) > 0) ? (
+              {post && ((post.ingredients?.length ?? 0) > 0 || (post.instructions?.length ?? 0) > 0 || (post.steps?.length ?? 0) > 0) ? (
                 <>
                   {/* Title */}
                   <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 16 }}>

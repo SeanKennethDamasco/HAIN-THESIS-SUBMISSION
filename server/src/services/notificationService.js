@@ -1,0 +1,286 @@
+import { query } from "../../db.js";
+
+export const NotificationType = Object.freeze({
+  REPORT_SENT: "REPORT_SENT",
+  REPORT_ACTION: "REPORT_ACTION",
+  SYSTEM_INFO: "SYSTEM_INFO",
+  POST_UNDER_REVIEW: "POST_UNDER_REVIEW",
+  POST_ACCEPTED: "POST_ACCEPTED",
+  POST_REJECTED: "POST_REJECTED",
+  POST_NEEDS_REVISION: "POST_NEEDS_REVISION",
+  LIKE_POST: "LIKE_POST",
+  COMMENT_POST: "COMMENT_POST",
+  FOLLOW_REQUEST: "FOLLOW_REQUEST",
+  FOLLOW_SUCCESS: "FOLLOW_SUCCESS",
+  MEAL_REMINDER: "MEAL_REMINDER",
+  SUBSCRIPTION_DUE: "SUBSCRIPTION_DUE",
+  HELP_REPLY: "HELP_REPLY",
+  DELETION_UPDATE: "DELETION_UPDATE",
+});
+
+export function notificationCategory(type) {
+  switch (type) {
+    case NotificationType.LIKE_POST:
+    case NotificationType.COMMENT_POST:
+    case NotificationType.FOLLOW_REQUEST:
+    case NotificationType.FOLLOW_SUCCESS:
+      return "social";
+    case NotificationType.REPORT_SENT:
+    case NotificationType.REPORT_ACTION:
+    case NotificationType.SYSTEM_INFO:
+    case NotificationType.POST_UNDER_REVIEW:
+    case NotificationType.POST_ACCEPTED:
+    case NotificationType.POST_REJECTED:
+    case NotificationType.POST_NEEDS_REVISION:
+      return "system";
+    case NotificationType.MEAL_REMINDER:
+      return "meal";
+    case NotificationType.SUBSCRIPTION_DUE:
+    case NotificationType.HELP_REPLY:
+    case NotificationType.DELETION_UPDATE:
+      return "account";
+    default:
+      return "system";
+  }
+}
+
+export async function createNotification({
+  userId,
+  type,
+  title,
+  message,
+  data = {},
+  senderId = null,
+  category = notificationCategory(type),
+}) {
+  if (!userId || !type) return null;
+
+  const dedupeClauses = [];
+  const dedupeParams = [userId, type];
+
+  if (senderId) {
+    dedupeParams.push(senderId);
+    dedupeClauses.push(`sender_id = $${dedupeParams.length}`);
+  }
+
+  for (const key of ["post_id", "comment_id", "meal_item_id", "ticket_id", "report_id"]) {
+    if (data?.[key]) {
+      dedupeParams.push(String(data[key]));
+      dedupeClauses.push(`data->>'${key}' = $${dedupeParams.length}`);
+    }
+  }
+
+  if (dedupeClauses.length > 0) {
+    const existing = await query(
+      `SELECT notification_id
+       FROM notifications
+       WHERE user_id = $1 AND type = $2 AND ${dedupeClauses.join(" AND ")}
+       LIMIT 1`,
+      dedupeParams,
+    );
+
+    if (existing.rowCount > 0) return existing.rows[0];
+  }
+
+  const result = await query(
+    `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+     RETURNING notification_id`,
+    [
+      userId,
+      type,
+      category,
+      title || null,
+      message || null,
+      senderId,
+      JSON.stringify(data || {}),
+    ],
+  );
+
+  return result.rows[0] || null;
+}
+
+function formatModerationTimestamp(dateValue) {
+  const date = dateValue ? new Date(dateValue) : new Date();
+
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Manila",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+function buildPostModerationPayload({
+  currentStatus,
+  adminRemarks,
+  submittedAt,
+}) {
+  const normalizedStatus = String(currentStatus || "").toLowerCase();
+  const timestamp = formatModerationTimestamp(submittedAt);
+
+  switch (normalizedStatus) {
+    case "pending":
+      return {
+        type: NotificationType.POST_UNDER_REVIEW,
+        title: "Post Under Review",
+        message: `Under Review: Wait for the admin to review your post. ${timestamp}`,
+      };
+    case "approved":
+      return {
+        type: NotificationType.POST_ACCEPTED,
+        title: "Post Accepted",
+        message: "Accepted: Your post was accepted! It is now visible to the community.",
+      };
+    case "rejected":
+      return {
+        type: NotificationType.POST_REJECTED,
+        title: "Post Rejected",
+        message: "Rejected: Your post was rejected due to community guidelines.",
+      };
+    case "revision":
+      return {
+        type: NotificationType.POST_NEEDS_REVISION,
+        title: "Post Needs Revision",
+        message: `Needs Revision: Your post needs revision. Admin remarks: ${adminRemarks?.trim() || "No remarks provided."}`,
+      };
+    default:
+      return null;
+  }
+}
+
+export async function createPostModerationNotification({
+  userId,
+  postId,
+  currentStatus,
+  adminRemarks = null,
+  postType = "standard",
+  submittedAt = null,
+}) {
+  const payload = buildPostModerationPayload({
+    currentStatus,
+    adminRemarks,
+    submittedAt,
+  });
+
+  if (!payload || !userId || !postId) return null;
+
+  const data = {
+    post_id: postId,
+    current_status: String(currentStatus || "").toLowerCase(),
+    post_type: postType || "standard",
+  };
+
+  if (adminRemarks) {
+    data.admin_remarks = adminRemarks;
+  }
+
+  if (submittedAt) {
+    data.submitted_at = submittedAt;
+  }
+
+  const existing = await query(
+    `SELECT notification_id
+     FROM notifications
+     WHERE user_id = $1
+       AND type = $2
+       AND data->>'post_id' = $3
+     LIMIT 1`,
+    [userId, payload.type, String(postId)],
+  );
+
+  if (existing.rowCount > 0) {
+    await query(
+      `UPDATE notifications
+       SET title = $2,
+           message = $3,
+           category = $4,
+           data = $5::jsonb,
+           is_read = FALSE,
+           read_at = NULL,
+           created_at = NOW()
+       WHERE notification_id = $1`,
+      [
+        existing.rows[0].notification_id,
+        payload.title,
+        payload.message,
+        notificationCategory(payload.type),
+        JSON.stringify(data),
+      ],
+    );
+    return { notification_id: existing.rows[0].notification_id, type: payload.type };
+  }
+
+  const result = await query(
+    `INSERT INTO notifications (user_id, type, category, title, message, data)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     RETURNING notification_id`,
+    [
+      userId,
+      payload.type,
+      notificationCategory(payload.type),
+      payload.title,
+      payload.message,
+      JSON.stringify(data),
+    ],
+  );
+
+  return result.rows[0] || null;
+}
+
+export async function broadcastSystemInfo({ title, message, data = {} }) {
+  const result = await query(
+    `INSERT INTO notifications (user_id, type, category, title, message, data)
+     SELECT user_id, $1, 'system', $2, $3, $4::jsonb
+     FROM users
+     WHERE deleted_at IS NULL`,
+    [
+      NotificationType.SYSTEM_INFO,
+      title || "Update from HAIN Devs",
+      message,
+      JSON.stringify(data || {}),
+    ],
+  );
+
+  return result.rowCount || 0;
+}
+
+export async function ensureMealReminderNotifications(userId) {
+  try {
+    await query(
+      `INSERT INTO notifications (user_id, type, category, title, message, data)
+       SELECT
+         mpg.user_id,
+         $2::varchar,
+         'meal',
+         'Meal Schedule Reminder',
+         'Time to cook your scheduled ' || COALESCE(r.title, mpi.meal_type, 'meal') || '!',
+         jsonb_build_object(
+           'meal_item_id', mpi.meal_item_id,
+           'group_id', mpg.group_id,
+           'recipe_id', mpi.recipe_id,
+           'scheduled_date', mpi.scheduled_date,
+           'meal_type', mpi.meal_type
+         )
+       FROM meal_plan_items mpi
+       JOIN meal_plan_groups mpg ON mpg.group_id = mpi.group_id
+       LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
+       WHERE mpg.user_id = $1
+         AND COALESCE(mpg.is_active, TRUE) = TRUE
+         AND COALESCE(mpi.is_completed, FALSE) = FALSE
+         AND mpi.scheduled_date::date = CURRENT_DATE
+         AND NOT EXISTS (
+           SELECT 1 FROM notifications n
+           WHERE n.user_id = mpg.user_id
+             AND n.type = $2::varchar
+             AND n.data->>'meal_item_id' = mpi.meal_item_id::text
+         )`,
+      [userId, NotificationType.MEAL_REMINDER],
+    );
+  } catch (err) {
+    console.error("Meal reminder notification sync error:", err.message);
+  }
+}
