@@ -25,6 +25,7 @@ import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -105,8 +106,24 @@ const ProfileScreen = () => {
       await Promise.all([
         loadUser(),
         feedApi.getProfileStats().then(setStats),
-        feedApi.getMyPosts().then(setPosts),
-        feedApi.getBookmarkedPosts().then(setSavedPosts),
+        feedApi.getMyPosts().then((fresh) =>
+          setPosts((cur) => {
+            const curMap = new Map(cur.map((p) => [p.id, p]));
+            return fresh.map((p) => {
+              const live = curMap.get(p.id);
+              return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+            });
+          })
+        ),
+        feedApi.getBookmarkedPosts().then((fresh) =>
+          setSavedPosts((cur) => {
+            const curMap = new Map(cur.map((p) => [p.id, p]));
+            return fresh.map((p) => {
+              const live = curMap.get(p.id);
+              return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+            });
+          })
+        ),
       ]);
     } catch (error) {
       console.error("Error fetching profile data:", error);
@@ -116,10 +133,25 @@ const ProfileScreen = () => {
     }
   }, [loadUser]);
 
+  // Fetch profile data once on initial mount
+  useEffect(() => {
+    fetchProfileData();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useFocusEffect(
     useCallback(() => {
-      fetchProfileData();
-    }, [fetchProfileData])
+      // Sync like/bookmark state from feedStore on every focus so the heart
+      // buttons reflect actions done in the feed without a full re-fetch
+      const feedStorePosts = useFeedStore.getState().posts;
+      if (feedStorePosts.length > 0) {
+        setPosts((prev) =>
+          prev.map((p) => {
+            const live = feedStorePosts.find((fp) => fp.id === p.id);
+            return live ? { ...p, isLiked: live.isLiked, likesCount: live.likesCount, isBookmarked: live.isBookmarked } : p;
+          })
+        );
+      }
+    }, [])
   );
 
   const onRefresh = useCallback(() => {
@@ -158,9 +190,13 @@ const ProfileScreen = () => {
     setSavedPosts(updater);
   };
 
+  const likingInProgress = React.useRef(new Set<string>()).current;
+
   const toggleLike = async (postId: string) => {
+    if (likingInProgress.has(postId)) return;
     const target = [...posts, ...savedPosts].find((p) => p.id === postId);
     if (!target) return;
+    likingInProgress.add(postId);
     const wasLiked = target.isLiked;
     const optimisticCount = wasLiked ? target.likesCount - 1 : target.likesCount + 1;
 
@@ -204,6 +240,8 @@ const ProfileScreen = () => {
           p.id === postId ? { ...p, isLiked: wasLiked, likesCount: target.likesCount } : p
         ),
       }));
+    } finally {
+      likingInProgress.delete(postId);
     }
   };
 
@@ -287,7 +325,11 @@ const ProfileScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0 ? (post.instructions as string[]) : []
+      post.instructions && post.instructions.length > 0
+        ? (post.instructions as string[])
+        : post.steps && post.steps.length > 0
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -313,7 +355,8 @@ const ProfileScreen = () => {
     try {
       const isRecipe =
         (target.ingredients && target.ingredients.length > 0) ||
-        (target.instructions && target.instructions.length > 0);
+        (target.instructions && target.instructions.length > 0) ||
+        (target.steps && target.steps.length > 0);
 
       let imageUpdate: string | null | undefined = undefined;
       let videoUpdate: string | null | undefined = undefined;
@@ -478,7 +521,8 @@ const ProfileScreen = () => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
     const isRecipePost      = !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
     const own = isOwnPost(item.user.id);
 
@@ -495,16 +539,7 @@ const ProfileScreen = () => {
         <View className="flex-1 ml-3 justify-center">
           <View className="flex-row items-center">
             <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
-            {item.user.isVerified && (
-              <View className="ml-1 w-4 h-4 rounded-full bg-primary-600 items-center justify-center">
-                <Ionicons name="checkmark" size={9} color="white" />
-              </View>
-            )}
-            {item.user.isPremium && (
-              <View className="ml-1.5 px-1.5 py-0.5 rounded" style={{ backgroundColor: "#194132" }}>
-                <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-              </View>
-            )}
+            <UserBadge subscriptionTier={item.user.subscription_tier} />
           </View>
           <View className="flex-row items-center mt-0.5">
             <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
@@ -562,65 +597,66 @@ const ProfileScreen = () => {
     // ── Status Banner (pending / rejected / permanently_rejected) ────────────
     const postStatus = item.status?.toLowerCase();
     const isApproved = !postStatus || postStatus === "approved";
+    // needs revision = admin set status to REVISION with a reason, user still has edit chance
+    const needsRevision =
+      postStatus === "revision" &&
+      !!(item.rejectionReason ?? (item as any).adminRemarks) &&
+      (item.editAttempts ?? (item.canResubmit ? 0 : 1)) < 1;
 
     const StatusBanner = !isApproved ? (
       <View style={{ marginHorizontal: 20, marginTop: 12, marginBottom: 16, borderRadius: 14, overflow: "hidden" }}>
-        {/* ── Pending / Resubmitted ── */}
+        {/* ── Needs Revision: admin returned post for one edit chance ── */}
+        {needsRevision && (
+          <View style={{ backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fed7aa", borderRadius: 14, padding: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
+              <Ionicons name="create-outline" size={16} color="#ea580c" />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "#9a3412", marginLeft: 6 }}>
+                Needs Revision
+              </Text>
+            </View>
+            {!!item.rejectionReason && (
+              <Text style={{ fontSize: 12, color: "#c2410c", lineHeight: 18, marginBottom: 10 }}>
+                {item.rejectionReason}
+              </Text>
+            )}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* ── Under Review: pending (initial or after resubmit) ── */}
         {(postStatus === "pending" || postStatus === "resubmitted") && (
           <View style={{ backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", borderRadius: 14, padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
               <Ionicons name="time-outline" size={16} color="#d97706" />
               <Text style={{ fontSize: 13, fontWeight: "700", color: "#92400e", marginLeft: 6 }}>
-                {postStatus === "resubmitted" ? "Resubmitted · Under Review" : "Under Review"}
+                Under Review
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#b45309", lineHeight: 18 }}>
-              {postStatus === "resubmitted"
-                ? "Your edited post has been resubmitted and is waiting for admin approval."
-                : "Your post is waiting for admin approval before it appears in the feed."}
+              Your post is waiting for admin approval before it appears in the feed.
             </Text>
           </View>
         )}
 
-        {/* ── Rejected (can still edit) ── */}
-        {postStatus === "rejected" && (
+        {/* ── Rejected: permanent ── */}
+        {(postStatus === "rejected" || postStatus === "permanently_rejected") && (
           <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 14, padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
-              <Ionicons name="close-circle" size={16} color="#dc2626" />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Post Rejected
-              </Text>
-            </View>
-            {!!item.rejectionReason && (
-              <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18, marginBottom: 10 }}>
-                {item.rejectionReason}
-              </Text>
-            )}
-            {item.canResubmit && (
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
-                onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
-              >
-                <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-
-        {/* ── Permanently Rejected ── */}
-        {postStatus === "permanently_rejected" && (
-          <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fca5a5", borderRadius: 14, padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
               <Ionicons name="ban-outline" size={16} color="#dc2626" />
               <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Not Approved
+                Post Rejected
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18 }}>
               {item.rejectionReason
                 ? item.rejectionReason
-                : "This post did not meet our community guidelines and cannot be reposted."}
+                : "This post did not meet our community guidelines."}
             </Text>
           </View>
         )}
@@ -833,7 +869,10 @@ const ProfileScreen = () => {
             </Text>
           )}
         </View>
-        <Text className="font-medium text-xl">{user?.display_name}</Text>
+        <View className="flex-row items-center">
+          <Text className="font-medium text-xl">{user?.display_name}</Text>
+          <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
+        </View>
         {user?.bio ? <Text className="text-gray-500 mt-1">{user.bio}</Text> : null}
       </View>
 
@@ -922,22 +961,25 @@ const ProfileScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
-      <CommentModal
-        visible={showComments}
-        onClose={() => setShowComments(false)}
-        post={selectedPost}
-        currentUser={user}
-        onCommentsCountChange={(postId, count) => {
-          updateBothLists((prev) =>
-            prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
-          );
-          useFeedStore.setState((state) => ({
-            posts: state.posts.map((p) =>
-              p.id === postId ? { ...p, commentsCount: count } : p
-            ),
-          }));
-        }}
-      />
+      {selectedPost && (
+        <CommentModal
+          key={selectedPost.id}
+          visible={showComments}
+          onClose={() => setShowComments(false)}
+          post={selectedPost}
+          currentUser={user}
+          onCommentsCountChange={(postId, count) => {
+            updateBothLists((prev) =>
+              prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
+            );
+            useFeedStore.setState((state) => ({
+              posts: state.posts.map((p) =>
+                p.id === postId ? { ...p, commentsCount: count } : p
+              ),
+            }));
+          }}
+        />
+      )}
 
       {/* ── Post Options Bottom Sheet ── */}
       <Modal
@@ -980,7 +1022,7 @@ const ProfileScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Edit Post</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0
+                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
                     </Text>
@@ -1167,7 +1209,7 @@ const ProfileScreen = () => {
             <Text className="text-lg font-bold text-gray-900 text-center">Delete Post?</Text>
             <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
               This will permanently remove the post
-              {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0)
+              {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0)
                 ? " and its recipe"
                 : ""}. This cannot be undone.
             </Text>
@@ -1328,7 +1370,8 @@ const ProfileScreen = () => {
               {/* Recipe fields */}
               {activeDropdownRef.current &&
               ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 ||
-                (activeDropdownRef.current.instructions?.length ?? 0) > 0) ? (
+                (activeDropdownRef.current.instructions?.length ?? 0) > 0 ||
+                (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   <View className="px-5 pt-5 pb-4">
                     <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Food Title</Text>

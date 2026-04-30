@@ -55,30 +55,22 @@ export async function persistSession(
 
   await AsyncStorage.removeItem(LEGACY_TOKEN_KEY);
 
-  if (rememberMe) {
-    await AsyncStorage.multiSet([
-      [ACCESS_TOKEN_KEY, accessToken],
-      [REFRESH_TOKEN_KEY, refreshToken],
-      [REMEMBER_ME_KEY, "true"],
-    ]);
-    return;
-  }
-
-  await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, REMEMBER_ME_KEY]);
+  // Always save tokens to AsyncStorage so they survive app restarts and Metro reloads
+  await AsyncStorage.multiSet([
+    [ACCESS_TOKEN_KEY, accessToken],
+    [REFRESH_TOKEN_KEY, refreshToken],
+    [REMEMBER_ME_KEY, rememberMe ? "true" : "false"],
+  ]);
 }
 
 export async function updateAccessToken(accessToken: string): Promise<void> {
   memoryAccessToken = accessToken;
-  if (await shouldRememberSession()) {
-    await AsyncStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-  }
+  await AsyncStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
 }
 
 export async function updateRefreshToken(refreshToken: string): Promise<void> {
   memoryRefreshToken = refreshToken;
-  if (await shouldRememberSession()) {
-    await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-  }
+  await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
 }
 
 export async function clearSession(): Promise<void> {

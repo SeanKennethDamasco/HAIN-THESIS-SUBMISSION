@@ -1,4 +1,5 @@
 import { NavigatorScreenParams } from "@react-navigation/native";
+import { FeedPost } from "../api/feedApi";
 
 // Auth Stack Params
 export type AuthStackParamList = {
@@ -26,12 +27,31 @@ export type AccountSetupStackParamList = {
 // Feed Stack Params
 export type FeedStackParamList = {
   Feed: undefined;
+  Search: undefined;
   Notifications: undefined;
-  CreatePost: undefined;
+  CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };
-  PostFeed: { postId: string; query?: string };
+  PostFeed: {
+    postId: string;
+    query?: string;
+    openComments?: boolean;
+    commentId?: string;
+    singlePostOnly?: boolean;
+    directLoad?: boolean;
+    moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+    postStatus?: "pending" | "approved" | "rejected" | "revision";
+    adminRemarks?: string | null;
+  };
   OfficialRecipeDetail: { recipeId: string; title?: string };
-  RecipeDetail: { postId: string };
+  RecipeDetail: {
+    postId: string;
+    openComments?: boolean;
+    commentId?: string;
+    directLoad?: boolean;
+    moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+    postStatus?: "pending" | "approved" | "rejected" | "revision";
+    adminRemarks?: string | null;
+  };
 };
 
 // Main Tab Params
@@ -59,6 +79,14 @@ export type RecipesStackParamList = {
 // Profile Stack Params
 export type ProfileStackParamList = {
   Profile: undefined;
+  RecipeDetail: {
+    postId: string;
+    directLoad?: boolean;
+    moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+    postStatus?: "pending" | "approved" | "rejected" | "revision";
+    adminRemarks?: string | null;
+  };
+  CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   Settings: undefined;
   Update: undefined;
   Interests: undefined;

@@ -692,7 +692,7 @@ router.get("/:id", async (req, res) => {
       `SELECT recipe_id, title, cuisine, region, food_image, cooking_time, servings,
               COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags,
               COALESCE(ingredients, '[]'::jsonb) AS ingredients,
-              COALESCE(instructions, '[]'::jsonb) AS instructions,
+              COALESCE(to_jsonb(instructions), '[]'::jsonb) AS instructions,
               COALESCE(source, 'official') AS source
        FROM recipes
        WHERE recipe_id = $1`,
