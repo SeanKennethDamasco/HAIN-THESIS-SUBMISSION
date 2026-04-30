@@ -228,6 +228,9 @@ const MealPlanScreen = () => {
   const [selectedPanelCollapsed, setSelectedPanelCollapsed] = useState(false);
   const [detailRecipe, setDetailRecipe] = useState<Recipe | null>(null);
   const [showSelectedRecipes, setShowSelectedRecipes] = useState(false);
+  const [selectionToastMessage, setSelectionToastMessage] = useState("");
+  const selectionToastAnim = useRef(new Animated.Value(0)).current;
+  const selectionToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Pan gesture for meal selection bottom panel drag handle
   const selectionPanGesture = Gesture.Pan().onEnd((e) => {
@@ -880,6 +883,11 @@ const MealPlanScreen = () => {
     setSelectedPanelCollapsed(false);
     setDetailRecipe(null);
     setShowSelectedRecipes(false);
+    selectionToastAnim.setValue(0);
+    if (selectionToastTimer.current) {
+      clearTimeout(selectionToastTimer.current);
+      selectionToastTimer.current = null;
+    }
     setShowMealSelection(true);
     // Use AI suggestions if the toggle is on, otherwise browse DB
     if (usePantry) {
@@ -890,12 +898,51 @@ const MealPlanScreen = () => {
   };
 
   const toggleRecipeSelection = (recipeId: string) => {
-    setSelectedRecipes((prev) =>
-      prev.includes(recipeId)
-        ? prev.filter((id) => id !== recipeId)
-        : [...prev, recipeId],
-    );
+    const recipe = recipes.find((r) => r.id === recipeId);
+    setSelectedRecipes((prev) => {
+      const exists = prev.includes(recipeId);
+      const next = exists ? prev.filter((id) => id !== recipeId) : [...prev, recipeId];
+
+      if (!exists) {
+        if (selectionToastTimer.current) {
+          clearTimeout(selectionToastTimer.current);
+        }
+        setSelectionToastMessage(
+          recipe?.title
+            ? `${recipe.title} added to selected dishes`
+            : "Dish added to selected dishes",
+        );
+        selectionToastAnim.setValue(0);
+        Animated.sequence([
+          Animated.timing(selectionToastAnim, {
+            toValue: 1,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+          Animated.delay(950),
+          Animated.timing(selectionToastAnim, {
+            toValue: 0,
+            duration: 220,
+            useNativeDriver: true,
+          }),
+        ]).start();
+        selectionToastTimer.current = setTimeout(() => {
+          setSelectionToastMessage("");
+          selectionToastTimer.current = null;
+        }, 1400);
+      }
+
+      return next;
+    });
   };
+
+  useEffect(() => {
+    return () => {
+      if (selectionToastTimer.current) {
+        clearTimeout(selectionToastTimer.current);
+      }
+    };
+  }, []);
 
   const confirmMealSelection = () => {
     if (!selectionTarget || selectedRecipes.length === 0) return;
@@ -1686,48 +1733,53 @@ const MealPlanScreen = () => {
             elevation: 3,
           }}
         >
-          <View
-            className="relative h-40 items-center justify-center"
-            style={{ backgroundColor: theme.background }}
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => setDetailRecipe(recipe)}
           >
-            {recipe.food_image ? (
-              <Image
-                source={{ uri: recipe.food_image }}
-                className="w-full h-full"
-                resizeMode="cover"
-              />
-            ) : (
-              <View className="items-center px-6">
-                <View
-                  className="w-14 h-14 rounded-full items-center justify-center"
-                  style={{ backgroundColor: "rgba(255,255,255,0.72)" }}
-                >
-                  <Ionicons
-                    name="restaurant-outline"
-                    size={28}
-                    color={theme.accent}
-                  />
-                </View>
-                <Text
-                  className="mt-3 text-xs font-medium text-center"
-                  style={{ color: theme.title }}
-                >
-                  {recipe.title}
-                </Text>
-              </View>
-            )}
-
-            {isSelected && (
-              <View className="absolute top-3 right-3 rounded-xl px-2.5 py-1 bg-[#1D9E75]">
-                <View className="flex-row items-center">
-                  <Ionicons name="checkmark" size={12} color="#fff" />
-                  <Text className="ml-1 text-[10px] font-bold text-white">
-                    Added
+            <View
+              className="relative h-40 items-center justify-center"
+              style={{ backgroundColor: theme.background }}
+            >
+              {recipe.food_image ? (
+                <Image
+                  source={{ uri: recipe.food_image }}
+                  className="w-full h-full"
+                  resizeMode="cover"
+                />
+              ) : (
+                <View className="items-center px-6">
+                  <View
+                    className="w-14 h-14 rounded-full items-center justify-center"
+                    style={{ backgroundColor: "rgba(255,255,255,0.72)" }}
+                  >
+                    <Ionicons
+                      name="restaurant-outline"
+                      size={28}
+                      color={theme.accent}
+                    />
+                  </View>
+                  <Text
+                    className="mt-3 text-xs font-medium text-center"
+                    style={{ color: theme.title }}
+                  >
+                    {recipe.title}
                   </Text>
                 </View>
-              </View>
-            )}
-          </View>
+              )}
+
+              {isSelected && (
+                <View className="absolute top-3 right-3 rounded-xl px-2.5 py-1 bg-[#1D9E75]">
+                  <View className="flex-row items-center">
+                    <Ionicons name="checkmark" size={12} color="#fff" />
+                    <Text className="ml-1 text-[10px] font-bold text-white">
+                      Added
+                    </Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          </TouchableOpacity>
 
           <View className="px-4 pt-4">
             <View className="flex-row items-start justify-between mb-2">
@@ -2533,6 +2585,49 @@ const MealPlanScreen = () => {
           />
         ) : (
           <>
+        {selectionToastMessage ? (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: Platform.OS === "ios" ? 12 : 8,
+              left: 16,
+              right: 16,
+              zIndex: 20,
+              opacity: selectionToastAnim,
+              transform: [
+                {
+                  translateY: selectionToastAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-10, 0],
+                  }),
+                },
+                {
+                  scale: selectionToastAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.98, 1],
+                  }),
+                },
+              ],
+            }}
+          >
+            <View
+              className="rounded-2xl px-4 py-3"
+              style={{
+                backgroundColor: "rgba(15, 110, 86, 0.96)",
+                shadowColor: "#0F6E56",
+                shadowOffset: { width: 0, height: 6 },
+                shadowOpacity: 0.18,
+                shadowRadius: 14,
+                elevation: 6,
+              }}
+            >
+              <Text className="text-sm font-semibold text-white text-center">
+                {selectionToastMessage}
+              </Text>
+            </View>
+          </Animated.View>
+        ) : null}
         {/* Header */}
         <View className="px-5 pt-1 pb-2 bg-white">
           {/* Header row */}
@@ -2566,6 +2661,7 @@ const MealPlanScreen = () => {
               </Text>
             </TouchableOpacity>
           </View>
+
 
           {/* Search bar — title, cuisine, region, ingredients, allergens, dietary tags,
               meal type, substitution, food category, course type, ner keywords */}
@@ -2662,7 +2758,7 @@ const MealPlanScreen = () => {
           <FlatList
             data={displayedRecipes}
             keyExtractor={(item) => item.id}
-            contentContainerStyle={{ paddingTop: 8, paddingBottom: 32 }}
+            contentContainerStyle={{ paddingTop: 8, paddingBottom: 120 }}
             renderItem={({ item }) => renderRecipeCard(item, true)}
             refreshing={recipesRefreshing}
             onRefresh={async () => {
@@ -2683,6 +2779,33 @@ const MealPlanScreen = () => {
               </View>
             }
           />
+        )}
+        {selectedRecipes.length > 0 && (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              right: 18,
+              bottom: Platform.OS === "ios" ? 28 : 20,
+            }}
+          >
+            <TouchableOpacity
+              onPress={confirmMealSelection}
+              className="rounded-full px-5 py-3 bg-[#194132]"
+              activeOpacity={0.9}
+              style={{
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: 8 },
+                shadowOpacity: 0.18,
+                shadowRadius: 16,
+                elevation: 8,
+              }}
+            >
+              <Text className="text-sm font-bold text-white">
+                Add to meal plan
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
           </>
         )}
