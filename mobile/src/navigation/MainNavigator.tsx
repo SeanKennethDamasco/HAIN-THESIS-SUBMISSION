@@ -18,6 +18,7 @@ import CreatePostScreen from "../screens/Home/CreatePostScreen";
 import PostFeedScreen from "../screens/Home/PostFeedScreen";
 import OfficialRecipeDetailScreen from "../screens/Home/OfficialRecipeDetailScreen";
 import RecipeDetailScreen from "../screens/Home/RecipeDetailScreen";
+import SearchScreen from "../screens/Home/SearchScreen";
 import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 // import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
 // import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
@@ -51,6 +52,7 @@ const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
 const FeedStackNavigator = () => (
   <FeedStack.Navigator>
     <FeedStack.Screen name="Feed" component={FeedScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="Search" component={SearchScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
@@ -92,6 +94,8 @@ const ProfileStackNavigator = () => {
         component={ProfileScreen}
         options={{ headerShown: false }}
       />
+      <ProfileStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
       <ProfileStack.Screen
         name="Settings"
         component={SettingsScreen}

@@ -34,6 +34,9 @@ interface FeedState {
   clearPostSubmittedBanner: () => void;
 }
 
+// Prevents double-tap from firing simultaneous like API calls for the same post
+const likingInProgress = new Set<string>();
+
 export const useFeedStore = create<FeedState>((set, get) => ({
   posts: [],
   suggestedUsers: [],
@@ -54,8 +57,33 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       // ordering, so we disable load-more after a refresh.
       const fetchSize = refresh ? PAGE_SIZE * 3 : PAGE_SIZE;
       const posts = await feedApi.getFeed(fetchSize, 0);
+      // Merge with current store state: prefer the store's isLiked/isBookmarked
+      // over the server snapshot, which may have been captured before the user's
+      // most recent like/bookmark action completed on the DB.
+      const current = get().posts;
+      const merged = posts.map((p) => {
+        const live = current.find((c) => c.id === p.id);
+        return live
+          ? {
+              ...p,
+              isLiked: live.isLiked,
+              isBookmarked: live.isBookmarked,
+              user: {
+                ...p.user,
+                isFollowing:
+                  live.user.followStatus === "pending"
+                    ? false
+                    : live.user.isFollowing,
+                followStatus:
+                  live.user.followStatus === "pending" || live.user.followStatus === "accepted"
+                    ? live.user.followStatus
+                    : p.user.followStatus,
+              },
+            }
+          : p;
+      });
       set({
-        posts,
+        posts: merged,
         offset: posts.length,
         hasMore: !refresh && posts.length === PAGE_SIZE,
         isLoading: false,
@@ -79,7 +107,24 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       const newPosts = await feedApi.getFeed(PAGE_SIZE, offset);
       set((state) => {
         const existingIds = new Set(state.posts.map((p) => p.id));
-        const uniqueNew = newPosts.filter((p) => !existingIds.has(p.id));
+        const uniqueNew = newPosts
+          .filter((p) => !existingIds.has(p.id))
+          .map((p) => {
+            const live = state.posts.find((c) => c.user.id === p.user.id);
+            return live
+              ? {
+                  ...p,
+                  user: {
+                    ...p.user,
+                    isFollowing: live.user.followStatus === "pending" ? false : live.user.isFollowing,
+                    followStatus:
+                      live.user.followStatus === "pending" || live.user.followStatus === "accepted"
+                        ? live.user.followStatus
+                        : p.user.followStatus,
+                  },
+                }
+              : p;
+          });
         return {
           posts: [...state.posts, ...uniqueNew],
           offset: state.offset + newPosts.length,
@@ -141,9 +186,11 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   },
 
   toggleLike: async (postId) => {
+    if (likingInProgress.has(postId)) return;
     const post = get().posts.find((p) => p.id === postId);
     if (!post) return;
 
+    likingInProgress.add(postId);
     // Optimistic update
     set((state) => ({
       posts: state.posts.map((p) =>
@@ -179,6 +226,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             : p
         ),
       }));
+    } finally {
+      likingInProgress.delete(postId);
     }
   },
 
@@ -215,24 +264,39 @@ export const useFeedStore = create<FeedState>((set, get) => ({
 
     const wasFollowing = targetUser.isFollowing;
     const wasPending = targetUser.followStatus === "pending";
+    if (wasPending) return;
 
-    const newStatus = wasFollowing || wasPending ? "none" : "pending";
+    const newStatus = wasFollowing ? "none" : "pending";
     set((state) => ({
       suggestedUsers: state.suggestedUsers.map((u) =>
         u.id === userId
-          ? { ...u, isFollowing: false, followStatus: newStatus as "none" | "pending" | "accepted" }
+          ? {
+              ...u,
+              isFollowing: false,
+              followStatus: newStatus as "none" | "pending" | "accepted",
+            }
           : u
       ),
       posts: state.posts.map((p) =>
         p.user.id === userId
-          ? { ...p, user: { ...p.user, isFollowing: false, followStatus: newStatus as "none" | "pending" | "accepted" } }
+          ? {
+              ...p,
+              user: {
+                ...p.user,
+                isFollowing: false,
+                followStatus: newStatus as "none" | "pending" | "accepted",
+              },
+            }
           : p
       ),
     }));
 
     try {
-      if (wasFollowing || wasPending) {
-        await feedApi.unfollowUser(userId);
+      if (wasFollowing) {
+        const result = await feedApi.unfollowUser(userId);
+        if (!result.deleted) {
+          throw new Error("Unfollow row not deleted");
+        }
       } else {
         const result = await feedApi.followUser(userId);
         if (result.status === "accepted") {

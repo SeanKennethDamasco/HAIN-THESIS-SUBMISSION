@@ -1,0 +1,935 @@
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  SectionList,
+  Image,
+  ActivityIndicator,
+  Keyboard,
+  StyleSheet,
+  Alert,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { FeedStackParamList } from "../../navigation/types";
+import { useAuthStore } from "../../store/authStore";
+import {
+  feedApi,
+  SearchResults,
+  SearchUser,
+  SearchPost,
+  OfficialRecipe,
+} from "../../api/feedApi";
+import UserBadge from "../../components/UserBadge";
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+const BRAND      = "#1B4332";
+const BRAND_LIGHT = "#e8f5f0";
+const ACCENT     = "#D97706";
+const RECENT_KEY = "hain_recent_searches";
+
+type Nav = NativeStackNavigationProp<FeedStackParamList>;
+
+// ─── Section / Item types ─────────────────────────────────────────────────────
+type SectionItem =
+  | { kind: "recent";   text: string }
+  | { kind: "user";     data: SearchUser }
+  | { kind: "recipe";   data: SearchPost }
+  | { kind: "official"; data: OfficialRecipe }
+  | { kind: "empty" };
+
+interface SearchSection {
+  title: string;
+  key: string;
+  data: SectionItem[];
+}
+
+// ─── Keyword highlight ────────────────────────────────────────────────────────
+function HighlightText({
+  text,
+  highlight,
+  style,
+  numberOfLines,
+}: {
+  text: string;
+  highlight: string;
+  style?: object | object[];
+  numberOfLines?: number;
+}) {
+  const safeText = text ?? "";
+  if (!highlight.trim()) {
+    return <Text style={style} numberOfLines={numberOfLines}>{safeText}</Text>;
+  }
+  const idx = safeText.toLowerCase().indexOf(highlight.trim().toLowerCase());
+  if (idx === -1) {
+    return <Text style={style} numberOfLines={numberOfLines}>{text}</Text>;
+  }
+  return (
+    <Text style={style} numberOfLines={numberOfLines}>
+      {safeText.slice(0, idx)}
+      <Text style={{ color: ACCENT, fontWeight: "700" }}>
+        {safeText.slice(idx, idx + highlight.trim().length)}
+      </Text>
+      {safeText.slice(idx + highlight.trim().length)}
+    </Text>
+  );
+}
+
+// ─── SearchScreen ─────────────────────────────────────────────────────────────
+const SearchScreen = () => {
+  const navigation     = useNavigation<Nav>();
+  const { user: me }   = useAuthStore();
+
+  const [query, setQuery]             = useState("");
+  const [results, setResults]         = useState<SearchResults | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  // Track optimistic follow state per user id
+  const [followMap, setFollowMap] = useState<Record<string, { isFollowing: boolean; status: string }>>({});
+  const followInFlight = useRef(new Set<string>());
+
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef      = useRef<TextInput>(null);
+
+  // ── 5. Load recent searches (declared with useCallback before any early return) ──
+  const loadRecentSearches = useCallback(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(RECENT_KEY);
+      if (raw) setRecentSearches(JSON.parse(raw));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadRecentSearches();
+    const t = setTimeout(() => inputRef.current?.focus(), 100);
+    return () => clearTimeout(t);
+  }, [loadRecentSearches]);
+
+  // ── Recent search persistence ─────────────────────────────────────────────
+  const saveRecentSearch = useCallback((q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setRecentSearches((prev) => {
+      const next = [trimmed, ...prev.filter((s) => s !== trimmed)].slice(0, 8);
+      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const removeRecentSearch = useCallback((q: string) => {
+    setRecentSearches((prev) => {
+      const next = prev.filter((s) => s !== q);
+      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const clearAllRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    AsyncStorage.removeItem(RECENT_KEY).catch(() => {});
+  }, []);
+
+  // ── Run full search → API ─────────────────────────────────────────────────
+  const runSearch = useCallback(async (q: string) => {
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
+      setResults(null);
+      setHasSearched(false);
+      setSearchError(null);
+      return;
+    }
+    setIsSearching(true);
+    setHasSearched(true);
+    setSearchError(null);
+    try {
+      const data = await feedApi.search(trimmed);
+      setResults(data);
+      // Seed follow map from fresh API data
+      setFollowMap((prev) => {
+        const next = { ...prev };
+        for (const u of data.users) {
+          if (!(u.id in next)) {
+            next[u.id] = { isFollowing: u.isFollowing, status: u.followStatus };
+          }
+        }
+        return next;
+      });
+      saveRecentSearch(trimmed);
+    } catch (err: any) {
+      setResults(null);
+      const msg =
+        err?.response?.data?.error ||
+        err?.message ||
+        "Unknown error";
+      setSearchError(msg);
+      console.log("[Search] API error:", msg, "| status:", err?.response?.status, "| URL:", err?.config?.url);
+    } finally {
+      setIsSearching(false);
+    }
+  }, [saveRecentSearch]);
+
+  // ── 1. 500ms debounce while typing ───────────────────────────────────────
+  const handleChangeText = useCallback((text: string) => {
+    setQuery(text);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    if (text.trim().length < 2) {
+      setResults(null);
+      setHasSearched(false);
+      return;
+    }
+    debounceTimer.current = setTimeout(() => runSearch(text), 500);
+  }, [runSearch]);
+
+  const handleSubmitSearch = useCallback(() => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    Keyboard.dismiss();
+    runSearch(query);
+  }, [query, runSearch]);
+
+  const handleRecentPress = useCallback((term: string) => {
+    setQuery(term);
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    runSearch(term);
+  }, [runSearch]);
+
+  const handleClearInput = useCallback(() => {
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    setQuery("");
+    setResults(null);
+    setHasSearched(false);
+    inputRef.current?.focus();
+  }, []);
+
+  // ── Follow / Unfollow (calls real API, optimistic UI) ────────────────────
+  const handleFollow = useCallback(async (userId: string, currentStatus: "none" | "pending" | "accepted") => {
+    if (followInFlight.current.has(userId)) return;
+    followInFlight.current.add(userId);
+
+    // Optimistic update
+    setFollowMap((prev) => ({
+      ...prev,
+      [userId]: {
+        isFollowing: currentStatus === "accepted",
+        status: currentStatus === "accepted" ? "accepted" : "pending",
+      },
+    }));
+
+    try {
+      if (currentStatus === "accepted") {
+        await feedApi.unfollowUser(userId);
+        setFollowMap((prev) => ({
+          ...prev,
+          [userId]: { isFollowing: false, status: "none" },
+        }));
+      } else {
+        const res = await feedApi.followUser(userId);
+        // status can be "accepted" (public account) or "pending" (private)
+        setFollowMap((prev) => ({
+          ...prev,
+          [userId]: {
+            isFollowing: res.status === "accepted",
+            status: res.status,
+          },
+        }));
+      }
+    } catch {
+      // Rollback optimistic update
+      setFollowMap((prev) => ({
+        ...prev,
+        [userId]: {
+          isFollowing: currentStatus === "accepted",
+          status: currentStatus,
+        },
+      }));
+      Alert.alert("Error", "Could not update follow status. Please try again.");
+    } finally {
+      followInFlight.current.delete(userId);
+    }
+  }, []);
+
+  // ── 3+4+6. Build SectionList sections ────────────────────────────────────
+  const sections = useMemo((): SearchSection[] => {
+    // Show recent when bar is empty / not searched
+    if (!hasSearched || !results) {
+      if (recentSearches.length === 0) return [{ title: "", key: "welcome", data: [{ kind: "empty" }] }];
+      return [{
+        title: "Recent Searches",
+        key: "recent",
+        data: recentSearches.map((text) => ({ kind: "recent" as const, text })),
+      }];
+    }
+
+    const hasUsers    = results.users.length > 0;
+    const hasPosts    = results.posts.length > 0;
+    const hasOfficial = results.officialRecipes.length > 0;
+
+    if (!hasUsers && !hasPosts && !hasOfficial) {
+      return [{ title: "", key: "empty", data: [{ kind: "empty" }] }];
+    }
+
+    const q = query.trim().toLowerCase();
+
+    // 3. Prefix-first then alphabetical
+    const prefixFirst = (a: string | null | undefined, b: string | null | undefined) => {
+      const as = (a ?? "").toLowerCase();
+      const bs = (b ?? "").toLowerCase();
+      const aP = as.startsWith(q);
+      const bP = bs.startsWith(q);
+      if (aP && !bP) return -1;
+      if (!aP && bP) return 1;
+      return as.localeCompare(bs);
+    };
+
+    // 6. People section
+    const peopleSection: SearchSection | null = hasUsers ? {
+      title: "People",
+      key: "people",
+      data: [...results.users]
+        .sort((a, b) => prefixFirst(a.name, b.name))
+        .map((u) => ({ kind: "user" as const, data: u })),
+    } : null;
+
+    // 4. Recipes: score → likes (popularity) → prefix/alpha
+    const userPostsSection: SearchSection | null = hasPosts ? {
+      title: "Recipes",
+      key: "recipes",
+      data: [...results.posts]
+        .sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          if (b.likesCount !== a.likesCount) return b.likesCount - a.likesCount;
+          return prefixFirst(a.title, b.title);
+        })
+        .map((p) => ({ kind: "recipe" as const, data: p })),
+    } : null;
+
+    const officialSection: SearchSection | null = hasOfficial ? {
+      title: "HAIN Library",
+      key: "official",
+      data: [...results.officialRecipes]
+        .sort((a, b) => prefixFirst(a.title, b.title))
+        .map((r) => ({ kind: "official" as const, data: r })),
+    } : null;
+
+    // 6. Entity order: People first if they score highest
+    const showPeopleFirst = results.userScore > results.postScore + results.officialScore;
+    const out: SearchSection[] = [];
+    if (showPeopleFirst) {
+      if (peopleSection)    out.push(peopleSection);
+      if (userPostsSection) out.push(userPostsSection);
+    } else {
+      if (userPostsSection) out.push(userPostsSection);
+      if (peopleSection)    out.push(peopleSection);
+    }
+    if (officialSection) out.push(officialSection);
+    return out;
+  }, [hasSearched, results, recentSearches, query]);
+
+  // ── Item renderer ─────────────────────────────────────────────────────────
+  const renderItem = useCallback(({ item }: { item: SectionItem }) => {
+
+    // ── Recent ──────────────────────────────────────────────────────────────
+    if (item.kind === "recent") {
+      return (
+        <TouchableOpacity
+          style={styles.recentRow}
+          activeOpacity={0.7}
+          onPress={() => handleRecentPress(item.text)}
+        >
+          <View style={styles.iconCircle}>
+            <Ionicons name="time-outline" size={18} color="#6b7280" />
+          </View>
+          <Text style={styles.recentText} numberOfLines={1}>{item.text}</Text>
+          <TouchableOpacity
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            onPress={() => removeRecentSearch(item.text)}
+          >
+            <Ionicons
+              name="arrow-up-outline"
+              size={18}
+              color="#9ca3af"
+              style={{ transform: [{ rotate: "45deg" }] }}
+            />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      );
+    }
+
+    // ── Empty state ──────────────────────────────────────────────────────────
+    if (item.kind === "empty") {
+      // Welcome state — search bar is empty, no recent searches
+      if (!hasSearched) {
+        return (
+          <View style={styles.emptyState}>
+            <View style={[styles.emptyIconWrap, { backgroundColor: BRAND_LIGHT }]}>
+              <Ionicons name="search" size={36} color={BRAND} />
+            </View>
+            <Text style={styles.emptyTitle}>What are you craving?</Text>
+            <Text style={styles.emptySubtitle}>
+              Search for recipes, dishes, or people by name or username.
+            </Text>
+            <Text style={styles.hintLabel}>Popular searches</Text>
+            <View style={styles.hintRow}>
+              {[
+                { label: "Adobo",    icon: "restaurant-outline" as const },
+                { label: "Sinigang", icon: "restaurant-outline" as const },
+                { label: "Kare-kare",icon: "restaurant-outline" as const },
+                { label: "Lechon",   icon: "restaurant-outline" as const },
+                { label: "People",   icon: "person-outline"     as const },
+              ].map(({ label, icon }) => (
+                <TouchableOpacity
+                  key={label}
+                  style={styles.hintChip}
+                  activeOpacity={0.7}
+                  onPress={() => handleRecentPress(label)}
+                >
+                  <Ionicons name={icon} size={13} color={BRAND} />
+                  <Text style={styles.hintChipText}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        );
+      }
+      // No results state — searched but nothing found
+      return (
+        <View style={styles.emptyState}>
+          <View style={[styles.emptyIconWrap, { backgroundColor: "#f9fafb" }]}>
+            <Ionicons name="search-outline" size={36} color="#d1d5db" />
+          </View>
+          <Text style={styles.emptyTitle}>{`No results for "${query}"`}</Text>
+          <Text style={styles.emptySubtitle}>
+            Try a different keyword or check for spelling mistakes.
+          </Text>
+          <Text style={styles.hintLabel}>Try searching for</Text>
+          <View style={styles.hintRow}>
+            {[
+              { label: "Adobo",    icon: "restaurant-outline" as const },
+              { label: "Sinigang", icon: "restaurant-outline" as const },
+              { label: "Kare-kare",icon: "restaurant-outline" as const },
+              { label: "Lechon",   icon: "restaurant-outline" as const },
+            ].map(({ label, icon }) => (
+              <TouchableOpacity
+                key={label}
+                style={styles.hintChip}
+                activeOpacity={0.7}
+                onPress={() => handleRecentPress(label)}
+              >
+                <Ionicons name={icon} size={13} color={BRAND} />
+                <Text style={styles.hintChipText}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      );
+    }
+
+    // ── 6. People card ───────────────────────────────────────────────────────
+    if (item.kind === "user") {
+      const u       = item.data;
+      const isMe    = u.id === me?.user_id;
+      const fState  = followMap[u.id] ?? { isFollowing: u.isFollowing, status: u.followStatus };
+      const isPending = fState.status === "pending";
+      const isFollowing = fState.isFollowing;
+
+      return (
+        <TouchableOpacity
+          style={styles.userCard}
+          activeOpacity={0.75}
+          onPress={() => {
+            if (isMe) {
+              (navigation as any).navigate("ProfileTab");
+            } else {
+              navigation.navigate("UserProfile", { userId: u.id });
+            }
+          }}
+        >
+          {/* Avatar */}
+          {u.avatar ? (
+            <Image source={{ uri: u.avatar }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.avatarFallback]}>
+              <Ionicons name="person" size={22} color="#9ca3af" />
+            </View>
+          )}
+
+          {/* Info — name + subtitle */}
+          <View style={styles.userInfo}>
+            <View style={styles.nameRow}>
+              <HighlightText
+                text={u.name}
+                highlight={query}
+                style={styles.userName}
+                numberOfLines={1}
+              />
+              <UserBadge subscriptionTier={u.subscription_tier} />
+            </View>
+
+            {u.latestPost?.title ? (
+              <Text style={styles.userSnippet} numberOfLines={1}>
+                <Text style={{ color: ACCENT, fontWeight: "600" }}>
+                  {u.latestPost.title}
+                </Text>
+              </Text>
+            ) : (
+              <Text style={styles.userSnippet}>
+                {isFollowing ? "Following" : "Suggested for you"}
+              </Text>
+            )}
+          </View>
+
+          {/* Follow button — far right */}
+          {!isMe && (
+            <TouchableOpacity
+              style={[
+                styles.followBtn,
+                (isFollowing || isPending) && styles.followBtnActive,
+                isPending && { opacity: 0.85 },
+              ]}
+              activeOpacity={0.8}
+              disabled={isPending}
+              onPress={(e) => {
+                if (isPending) return;
+                e.stopPropagation();
+                handleFollow(u.id, fState.status as "none" | "pending" | "accepted");
+              }}
+            >
+              <Text
+                style={[
+                  styles.followBtnText,
+                  (isFollowing || isPending) && styles.followBtnTextActive,
+                ]}
+              >
+                {isPending ? "Requested" : isFollowing ? "Following" : "Follow"}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </TouchableOpacity>
+      );
+    }
+
+    // ── 6. Recipe (user post) card ───────────────────────────────────────────
+    if (item.kind === "recipe") {
+      const p = item.data;
+      return (
+        <TouchableOpacity
+          style={styles.recipeCard}
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate("RecipeDetail", { postId: p.id })}
+        >
+          <View style={styles.thumb}>
+            {p.image ? (
+              <Image source={{ uri: p.image }} style={styles.thumbImg} resizeMode="cover" />
+            ) : (
+              <View style={[styles.thumbImg, styles.thumbFallback]}>
+                <Ionicons name="restaurant-outline" size={26} color="#9ca3af" />
+              </View>
+            )}
+          </View>
+          <View style={styles.recipeInfo}>
+            <HighlightText
+              text={p.title ?? ""}
+              highlight={query}
+              style={styles.recipeTitle}
+              numberOfLines={1}
+            />
+            <Text style={styles.recipeAuthor} numberOfLines={1}>
+              by {p.user.name}
+            </Text>
+            {/* 4. Popularity: likes + tags */}
+            <View style={styles.metaRow}>
+              <Ionicons name="heart" size={12} color="#ef4444" />
+              <Text style={styles.metaText}>{p.likesCount}</Text>
+              {p.commentsCount > 0 && (
+                <>
+                  <Ionicons name="chatbubble-outline" size={11} color="#9ca3af" style={{ marginLeft: 8 }} />
+                  <Text style={styles.metaText}>{p.commentsCount}</Text>
+                </>
+              )}
+              {p.tags && p.tags.length > 0 && (
+                <Text style={styles.tagText} numberOfLines={1}>
+                  {" · "}{p.tags.slice(0, 2).join(" · ")}
+                </Text>
+              )}
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+        </TouchableOpacity>
+      );
+    }
+
+    // ── Official HAIN Library card ───────────────────────────────────────────
+    if (item.kind === "official") {
+      const r = item.data;
+      return (
+        <TouchableOpacity
+          style={styles.recipeCard}
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate("OfficialRecipeDetail", { recipeId: r.id, title: r.title })}
+        >
+          <View style={[styles.thumb, { backgroundColor: BRAND_LIGHT }]}>
+            {r.image ? (
+              <Image source={{ uri: r.image }} style={styles.thumbImg} resizeMode="cover" />
+            ) : (
+              <View style={[styles.thumbImg, { backgroundColor: BRAND_LIGHT, alignItems: "center", justifyContent: "center" }]}>
+                <Ionicons name="leaf-outline" size={26} color={BRAND} />
+              </View>
+            )}
+          </View>
+          <View style={styles.recipeInfo}>
+            <View style={styles.officialRow}>
+              <HighlightText
+                text={r.title}
+                highlight={query}
+                style={[styles.recipeTitle, { flex: 1 }]}
+                numberOfLines={1}
+              />
+              <View style={styles.hainBadge}>
+                <Text style={styles.hainBadgeText}>HAIN</Text>
+              </View>
+            </View>
+            {(r.cuisine || r.region) && (
+              <Text style={styles.recipeAuthor} numberOfLines={1}>
+                {[r.cuisine, r.region].filter(Boolean).join(" · ")}
+              </Text>
+            )}
+            {r.cookingTime ? (
+              <View style={styles.metaRow}>
+                <Ionicons name="time-outline" size={12} color="#9ca3af" />
+                <Text style={styles.metaText}>{r.cookingTime}</Text>
+              </View>
+            ) : null}
+          </View>
+          <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+        </TouchableOpacity>
+      );
+    }
+
+    return null;
+  }, [query, navigation, me, followMap, handleFollow, handleRecentPress, removeRecentSearch]);
+
+  // ── Section header ────────────────────────────────────────────────────────
+  const renderSectionHeader = useCallback(({ section }: { section: SearchSection }) => {
+    if (!section.title || section.key === "empty") return null;
+    return (
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionLabel}>{section.title}</Text>
+        {section.key === "recent" && (
+          <TouchableOpacity onPress={clearAllRecentSearches}>
+            <Text style={styles.accentBtn}>Clear All</Text>
+          </TouchableOpacity>
+        )}
+        {(section.key === "people" || section.key === "recipes") && (
+          <TouchableOpacity>
+            <Text style={styles.accentBtn}>View All</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  }, [clearAllRecentSearches]);
+
+  const renderSeparator = useCallback(() => <View style={styles.separator} />, []);
+
+  // ─────────────────────────────────────────────────────────────────────────
+  return (
+    <SafeAreaView style={styles.container} edges={["top"]}>
+
+      {/* ── Search Bar ── */}
+      <View style={styles.searchBarRow}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="arrow-back" size={24} color="#374151" />
+        </TouchableOpacity>
+
+        <View style={styles.inputWrap}>
+          <Ionicons name="search" size={18} color="#9ca3af" />
+          <TextInput
+            ref={inputRef}
+            style={styles.textInput}
+            placeholder="Search recipes, people..."
+            placeholderTextColor="#9ca3af"
+            value={query}
+            onChangeText={handleChangeText}
+            onSubmitEditing={handleSubmitSearch}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {query.length > 0 && (
+            <TouchableOpacity onPress={handleClearInput}>
+              <Ionicons name="close-circle" size={20} color="#9ca3af" />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* ── Body ── */}
+      {isSearching ? (
+        <View style={styles.loadingWrap}>
+          <ActivityIndicator size="large" color={BRAND} />
+        </View>
+      ) : searchError ? (
+        <View style={styles.errorWrap}>
+          <Ionicons name="cloud-offline-outline" size={40} color="#f87171" />
+          <Text style={styles.errorTitle}>Could not reach the server</Text>
+          <Text style={styles.errorMsg}>{searchError}</Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => runSearch(query)}
+          >
+            <Text style={styles.retryBtnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <SectionList<SectionItem, SearchSection>
+          sections={sections}
+          keyExtractor={(item, index) => {
+            if (item.kind === "recent")   return `recent-${item.text}`;
+            if (item.kind === "empty")    return "empty";
+            if (item.kind === "user")     return `user-${item.data.id}`;
+            if (item.kind === "recipe")   return `recipe-${item.data.id}`;
+            if (item.kind === "official") return `official-${item.data.id}`;
+            return String(index);
+          }}
+          renderItem={renderItem}
+          renderSectionHeader={renderSectionHeader}
+          ItemSeparatorComponent={renderSeparator}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          stickySectionHeadersEnabled={false}
+        />
+      )}
+    </SafeAreaView>
+  );
+};
+
+// ─── Styles ───────────────────────────────────────────────────────────────────
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#fff" },
+
+  // Search bar
+  searchBarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f5f9",
+    gap: 8,
+  },
+  backBtn: { padding: 6 },
+  inputWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#f1f5f9",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  textInput: { flex: 1, fontSize: 15, color: "#1f2937" },
+
+  // Loading
+  loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
+  listContent: { paddingBottom: 40 },
+
+  // Section header
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 6,
+    backgroundColor: "#fff",
+  },
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#6b7280",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  accentBtn: { fontSize: 13, fontWeight: "600", color: ACCENT },
+
+  separator: { height: 1, backgroundColor: "#f9fafb", marginHorizontal: 16 },
+
+  // Recent row
+  recentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#f1f5f9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recentText: { flex: 1, fontSize: 15, color: "#374151" },
+
+  // People card
+  userCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  avatar: { width: 46, height: 46, borderRadius: 23 },
+  avatarFallback: {
+    backgroundColor: "#f1f5f9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  userInfo: { flex: 1 },
+  nameRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },
+  userName: { fontSize: 15, fontWeight: "700", color: "#1f2937", flexShrink: 1 },
+  userSnippet: { fontSize: 13, color: "#9ca3af", marginTop: 2 },
+  followBtn: {
+    backgroundColor: BRAND,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+  },
+  followBtnActive: { backgroundColor: "#f1f5f9" },
+  followBtnText: { color: "#fff", fontSize: 13, fontWeight: "600" },
+  followBtnTextActive: { color: "#374151" },
+
+  // Recipe card
+  recipeCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  thumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    overflow: "hidden",
+    backgroundColor: "#f1f5f9",
+  },
+  thumbImg: { width: 56, height: 56 },
+  thumbFallback: {
+    backgroundColor: "#f1f5f9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recipeInfo: { flex: 1 },
+  recipeTitle: { fontSize: 15, fontWeight: "600", color: "#1f2937" },
+  recipeAuthor: { fontSize: 13, color: "#9ca3af", marginTop: 2 },
+  metaRow: { flexDirection: "row", alignItems: "center", marginTop: 3, gap: 3 },
+  metaText: { fontSize: 12, color: "#9ca3af" },
+  tagText: { fontSize: 12, color: "#d1d5db", flexShrink: 1 },
+  officialRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  hainBadge: {
+    backgroundColor: BRAND_LIGHT,
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  hainBadgeText: { color: BRAND, fontSize: 9, fontWeight: "700" },
+
+  // Error state
+  errorWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    gap: 10,
+  },
+  errorTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#1f2937",
+    textAlign: "center",
+  },
+  errorMsg: {
+    fontSize: 13,
+    color: "#6b7280",
+    textAlign: "center",
+  },
+  retryBtn: {
+    marginTop: 8,
+    backgroundColor: BRAND,
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+  },
+  retryBtnText: {
+    color: "#fff",
+    fontWeight: "600",
+    fontSize: 14,
+  },
+
+  // Hint chips
+  hintLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#9ca3af",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginTop: 20,
+    marginBottom: 4,
+  },
+  hintRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 16,
+  },
+  hintChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: BRAND_LIGHT,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  hintChipText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: BRAND,
+  },
+
+  // Empty state
+  emptyState: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 64,
+    paddingHorizontal: 24,
+  },
+  emptyIconWrap: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: "#f1f5f9",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  emptyTitle: { fontSize: 17, fontWeight: "600", color: "#1f2937", textAlign: "center" },
+  emptySubtitle: { fontSize: 14, color: "#9ca3af", marginTop: 6, textAlign: "center" },
+});
+
+export default SearchScreen;

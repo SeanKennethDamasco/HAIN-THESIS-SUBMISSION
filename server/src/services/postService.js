@@ -36,6 +36,11 @@ export async function createPost({
       .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
       .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
 
+    // Normalize instructions to a proper string array
+    const instructionsArr = Array.isArray(instructions)
+      ? instructions.map(String)
+      : (instructions ? [String(instructions)] : []);
+
     // Step 1: Insert into posts
     const postResult = await client.query(
       `INSERT INTO posts (
@@ -46,11 +51,11 @@ export async function createPost({
         substitutions, status, edit_attempts, created_at
       ) VALUES (
         $1, $2, $3, $4, $5,
-        $6, $7, $8::TEXT[], $9::jsonb, $10::jsonb,
+        $6, $7, $8::TEXT[], $9::jsonb, $10::TEXT[],
         $11, $12, $13,
         $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb,
         $19::jsonb, 'pending', 0, NOW()
-      ) RETURNING id`,
+      ) RETURNING id, user_id, post_type, title, created_at`,
       [
         user_id,
         title        || null,
@@ -61,7 +66,7 @@ export async function createPost({
         visibility   || 'public',
         Array.isArray(tags) ? tags : [],
         JSON.stringify(cleanIngredients),
-        JSON.stringify(Array.isArray(instructions) ? instructions : []),
+        instructionsArr,
         cuisine      || null,
         cooking_time != null ? Number(cooking_time) : null,
         servings     != null ? Number(servings)     : null,
@@ -78,11 +83,18 @@ export async function createPost({
     const post_id = postResult.rows[0].id;
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id,
+      post_type: post_type || "standard",
+      title: title || description || null,
+      created_at: postResult.rows[0].created_at,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
-    console.error("[createPost] Transaction rolled back:", err.message);
+    console.error("[createPost] Transaction rolled back:", err.message, err.detail ?? "", err.hint ?? "");
     throw new Error(err.message);
   } finally {
     client.release();
@@ -117,7 +129,7 @@ export async function resubmitPost({
 
     // Verify post belongs to user and is in a rejectable state
     const check = await client.query(
-      `SELECT id, post_type, status, edit_attempts
+      `SELECT id, post_type, status, edit_attempts, rejection_reason, admin_remarks
        FROM posts WHERE id = $1 AND user_id = $2`,
       [post_id, user_id]
     );
@@ -128,11 +140,9 @@ export async function resubmitPost({
 
     const post = check.rows[0];
 
-    if (post.status?.toLowerCase() !== "rejected") {
-      throw new Error("Only rejected posts can be resubmitted.");
-    }
-    if (post.edit_attempts >= 1) {
-      throw new Error("You have already used your one edit chance for this post.");
+    const hasRevisionSignal = !!(post.rejection_reason || post.admin_remarks);
+    if (post.status?.toLowerCase() !== "revision" || !hasRevisionSignal || post.edit_attempts >= 1) {
+      throw new Error("This post cannot be resubmitted.");
     }
 
     // Separate substitutions from ingredients — store each in its own column
@@ -141,6 +151,11 @@ export async function resubmitPost({
     const substitutionsData = ingredientsArr
       .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
       .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
+
+    // Normalize instructions to a proper string array
+    const instructionsArr = Array.isArray(instructions)
+      ? instructions.map(String)
+      : (instructions ? [String(instructions)] : []);
 
     // Update post: clear rejection, set resubmitted, increment edit_attempts
     await client.query(
@@ -158,10 +173,11 @@ export async function resubmitPost({
         allergens    = $11::jsonb,
         dietary_tags = $12::jsonb,
         ingredients  = $13::jsonb,
-        instructions = $14::jsonb,
+        instructions = $14::TEXT[],
         substitutions    = $15::jsonb,
-        status           = 'resubmitted',
+        status           = 'pending',
         rejection_reason = NULL,
+        admin_remarks    = NULL,
         edit_attempts    = edit_attempts + 1,
         updated_at       = NOW()
       WHERE id = $16`,
@@ -179,14 +195,20 @@ export async function resubmitPost({
         JSON.stringify(allergens     ?? []),
         JSON.stringify(dietary_tags  ?? []),
         JSON.stringify(cleanIngredients),
-        JSON.stringify(Array.isArray(instructions) ? instructions : []),
+        instructionsArr,
         JSON.stringify(substitutionsData),
         post_id,
       ]
     );
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id,
+      post_type: post.post_type || "standard",
+      title: title || description || null,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
@@ -209,10 +231,10 @@ export async function approvePost(post_id) {
       `UPDATE posts
        SET status = 'approved', rejection_reason = NULL, reviewed_at = NOW()
        WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')
-       RETURNING id, post_type, title, description, image_url, cuisine,
+      RETURNING id, user_id, post_type, title, description, image_url, cuisine,
                  cooking_time, servings, ingredients, instructions,
                  meal_type, course_type, food_category, allergens, dietary_tags,
-                 substitutions`,
+                 substitutions, reviewed_at`,
       [post_id]
     );
 
@@ -264,7 +286,7 @@ export async function approvePost(post_id) {
           post.cooking_time != null ? String(post.cooking_time) : null,
           post.servings     != null ? Number(post.servings)     : null,
           JSON.stringify(post.ingredients   ?? []),
-          Array.isArray(post.instructions) ? post.instructions : null,
+          Array.isArray(post.instructions) ? post.instructions : [],
           JSON.stringify(post.meal_type     ?? []),
           JSON.stringify(post.course_type   ?? []),
           JSON.stringify(post.food_category ?? []),
@@ -276,7 +298,15 @@ export async function approvePost(post_id) {
     }
 
     await client.query("COMMIT");
-    return { success: true, post_id };
+    return {
+      success: true,
+      post_id,
+      user_id: post.user_id,
+      post_type: post.post_type || "standard",
+      title: post.title || post.description || null,
+      current_status: "approved",
+      reviewed_at: post.reviewed_at,
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
@@ -288,19 +318,15 @@ export async function approvePost(post_id) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TASK D — Admin Reject (synchronized, atomic)
-//   - First rejection  → status: 'rejected'         (user gets 1 edit chance)
-//   - Second rejection → status: 'permanently_rejected' (no more chances)
+// TASK D — Admin Reject (permanent, no edit chance)
 // ─────────────────────────────────────────────────────────────────────────────
 export async function rejectPost(post_id, rejection_reason) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
-    // Check current state to determine final status
     const check = await client.query(
-      `SELECT id, post_type, status, edit_attempts
-       FROM posts WHERE id = $1 AND LOWER(status) IN ('pending', 'resubmitted')`,
+      `SELECT id, user_id, post_type, title FROM posts WHERE id = $1 AND LOWER(status) = 'pending'`,
       [post_id]
     );
 
@@ -308,26 +334,82 @@ export async function rejectPost(post_id, rejection_reason) {
       throw new Error("Post not found or not in a reviewable state.");
     }
 
-    const post = check.rows[0];
-
-    // If user already used their edit chance (edit_attempts >= 1) → permanently reject
-    const finalStatus = post.edit_attempts >= 1
-      ? "permanently_rejected"
-      : "rejected";
-
+    // edit_attempts = 1 marks this as permanently rejected — user cannot resubmit
     await client.query(
       `UPDATE posts
-       SET status = $1, rejection_reason = $2, reviewed_at = NOW()
-       WHERE id = $3`,
-      [finalStatus, rejection_reason || "Your post did not meet our community guidelines.", post_id]
+       SET status = 'rejected', rejection_reason = $1, admin_remarks = $1,
+           edit_attempts = 1, reviewed_at = NOW()
+       WHERE id = $2
+       RETURNING reviewed_at`,
+      [rejection_reason || "Your post did not meet our community guidelines.", post_id]
     );
 
     await client.query("COMMIT");
-    return { success: true, post_id, final_status: finalStatus };
+    return {
+      success: true,
+      post_id,
+      user_id: check.rows[0].user_id,
+      post_type: check.rows[0].post_type || "standard",
+      title: check.rows[0].title || null,
+      current_status: "rejected",
+      admin_remarks: rejection_reason || "Your post did not meet our community guidelines.",
+    };
 
   } catch (err) {
     await client.query("ROLLBACK");
     console.error("[rejectPost] Transaction rolled back:", err.message);
+    throw new Error(err.message);
+  } finally {
+    client.release();
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TASK E — Admin Needs Revision (user gets one edit chance)
+//   Status stays 'pending' — rejection_reason signals the user to edit.
+// ─────────────────────────────────────────────────────────────────────────────
+export async function needsRevisionPost(post_id, revision_reason) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const check = await client.query(
+      `SELECT id, edit_attempts, user_id, post_type, title FROM posts
+       WHERE id = $1 AND LOWER(status) = 'pending'
+         AND rejection_reason IS NULL AND admin_remarks IS NULL`,
+      [post_id]
+    );
+
+    if (check.rowCount === 0) {
+      throw new Error("Post not found or not in a reviewable state.");
+    }
+
+    if (check.rows[0].edit_attempts >= 1) {
+      throw new Error("This post has already been given a revision chance.");
+    }
+
+    const reason = revision_reason || "Please revise your post before resubmitting.";
+    await client.query(
+      `UPDATE posts
+       SET status = 'revision', rejection_reason = $1, admin_remarks = $1, reviewed_at = NOW()
+       WHERE id = $2`,
+      [reason, post_id]
+    );
+
+    await client.query("COMMIT");
+    return {
+      success: true,
+      post_id,
+      user_id: check.rows[0].user_id,
+      post_type: check.rows[0].post_type || "standard",
+      title: check.rows[0].title || null,
+      current_status: "revision",
+      admin_remarks: reason,
+    };
+
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("[needsRevisionPost] Transaction rolled back:", err.message);
     throw new Error(err.message);
   } finally {
     client.release();
