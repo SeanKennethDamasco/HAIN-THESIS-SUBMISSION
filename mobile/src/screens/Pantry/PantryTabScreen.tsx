@@ -5,17 +5,22 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  FlatList,
   Image,
   Modal,
   Alert,
   KeyboardAvoidingView,
   Platform,
   Animated,
+  PanResponder,
+  StyleSheet,
   LayoutAnimation,
   UIManager,
   ActivityIndicator,
   RefreshControl,
+  Keyboard,
 } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -72,6 +77,41 @@ interface ShopListItem {
   name: string;
 }
 
+// ─── Grocery Folder Types ───
+type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
+
+type GroceryCategory = {
+  label: string;
+  icon: MCIcon;
+  iconBg: string;
+  iconColor: string;
+};
+
+const FOLDER_ICON_BG = "rgba(194,98,42,0.10)";
+const FOLDER_ICON_COLOR = "#c2622a";
+
+const GROCERY_CATEGORIES: GroceryCategory[] = [
+  { label: "Meat & Poultry",      icon: "food-steak",            iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Vegetables",          icon: "sprout",                iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Seafood",             icon: "fish",                  iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Bakery & Grains",     icon: "bread-slice",           iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Dairy",               icon: "cow",                   iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Meals & Recipes",     icon: "silverware-fork-knife", iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Condiments & Sauces", icon: "bottle-tonic",          iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Shop",                icon: "store",                 iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "No Category",         icon: "silverware-fork-knife", iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+];
+
+type GroceryFolder = {
+  id: string;
+  name: string;
+  itemCount: number;
+  category: string;
+  icon: MCIcon;
+  iconBg: string;
+  iconColor: string;
+};
+
 type TabType = "pantry" | "meals" | "shoplist";
 
 const TABS = [
@@ -93,6 +133,126 @@ const formatDate = (dateStr: string | null) => {
   const d = new Date(dateStr);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
+
+// ─── Swipeable Folder Card ───────────────────────────────────────────────────
+
+const DELETE_THRESHOLD = 0.5; // 50% swipe triggers auto-delete
+
+const SwipeableFolderCard: React.FC<{
+  item: GroceryFolder;
+  onPress: () => void;
+  onDelete: () => void;
+}> = ({ item, onPress, onDelete }) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const cardWidth = useRef(0);
+
+  const snapBack = () => {
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      friction: 8,
+      tension: 80,
+    }).start();
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, gs) =>
+        Math.abs(gs.dx) > 8 && Math.abs(gs.dx) > Math.abs(gs.dy),
+      onPanResponderMove: (_e, gs) => {
+        if (gs.dx < 0) {
+          translateX.setValue(Math.max(gs.dx, -cardWidth.current));
+        }
+      },
+      onPanResponderRelease: (_e, gs) => {
+        if (gs.dx < -(cardWidth.current * DELETE_THRESHOLD)) {
+          Animated.timing(translateX, {
+            toValue: -cardWidth.current,
+            duration: 180,
+            useNativeDriver: true,
+          }).start(onDelete);
+        } else {
+          snapBack();
+        }
+      },
+      onPanResponderTerminate: () => snapBack(),
+    }),
+  ).current;
+
+  return (
+    <View
+      style={{ marginBottom: 12, borderRadius: 16, overflow: "hidden" }}
+      onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}
+    >
+      {/* Delete background — revealed when card slides left */}
+      <View
+        style={{
+          ...StyleSheet.absoluteFillObject,
+          backgroundColor: "#ef4444",
+          borderRadius: 16,
+          alignItems: "flex-end",
+          justifyContent: "center",
+          paddingRight: 24,
+        }}
+      >
+        <Ionicons name="trash-outline" size={26} color="#ffffff" />
+      </View>
+
+      {/* Swipeable card */}
+      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
+        <TouchableOpacity
+          onPress={onPress}
+          activeOpacity={0.85}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: "#ffffff",
+            borderRadius: 16,
+            paddingHorizontal: 16,
+            paddingVertical: 16,
+            borderWidth: 1,
+            borderColor: "#f3f4f6",
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.07,
+            shadowRadius: 4,
+            elevation: 2,
+          }}
+        >
+          {/* Icon with subtle warm bg */}
+          <View
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              backgroundColor: item.iconBg,
+              alignItems: "center",
+              justifyContent: "center",
+              marginRight: 14,
+            }}
+          >
+            <MaterialCommunityIcons name={item.icon} size={38} color={item.iconColor} />
+          </View>
+
+          {/* Text */}
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15, fontWeight: "700", color: "#1f2937" }}>
+              {item.name}
+            </Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>
+              {item.category} · {item.itemCount} {item.itemCount === 1 ? "item" : "items"}
+            </Text>
+          </View>
+
+          {/* Chevron */}
+          <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 const PantryTabScreen = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
@@ -170,6 +330,14 @@ const PantryTabScreen = () => {
   // Grocery list stays local
   const [shopListItems, setShopListItems] = useState<ShopListItem[]>([]);
 
+  // Grocery folders
+  const [groceryFolders, setGroceryFolders] = useState<GroceryFolder[]>([]);
+  const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [folderNameError, setFolderNameError] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<GroceryCategory>(GROCERY_CATEGORIES[0]);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+
   // Detail modal
   const [selectedItem, setSelectedItem] = useState<PantryItem | null>(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -192,10 +360,16 @@ const PantryTabScreen = () => {
   const fabActiveTab = useFabStore((s) => s.activeTab);
   useEffect(() => {
     if (fabTrigger > 0 && fabActiveTab === "RecipesTab") {
-      setShowAddModal(true);
+      if (activeTab === "shoplist") {
+        setNewFolderName("");
+        setFolderNameError("");
+        setShowCreateFolderModal(true);
+      } else {
+        setShowAddModal(true);
+      }
       useFabStore.getState().reset();
     }
-  }, [fabTrigger, fabActiveTab]);
+  }, [fabTrigger, fabActiveTab, activeTab]);
 
   // Parse notes JSON
   const parseNotes = (item: PantryItem) => {
@@ -217,6 +391,43 @@ const PantryTabScreen = () => {
 
   const handleRemoveShopItem = (id: string) => {
     setShopListItems((prev) => prev.filter((i) => i.id !== id));
+  };
+
+  const handleFolderPress = (id: string) => {
+    console.log("folder pressed:", id);
+  };
+
+  const handleDeleteFolder = (id: string) => {
+    setGroceryFolders((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleCloseCreateFolder = () => {
+    Keyboard.dismiss();
+    setShowCreateFolderModal(false);
+    setNewFolderName("");
+    setFolderNameError("");
+    setSelectedCategory(GROCERY_CATEGORIES[0]);
+    setShowCategoryPicker(false);
+  };
+
+  const handleConfirmCreateFolder = () => {
+    const trimmed = newFolderName.trim();
+    if (!trimmed) {
+      setFolderNameError("Please enter a folder name");
+      return;
+    }
+    const newFolder: GroceryFolder = {
+      id: Date.now().toString(),
+      name: trimmed,
+      itemCount: 0,
+      category: selectedCategory.label,
+      icon: selectedCategory.icon,
+      iconBg: selectedCategory.iconBg,
+      iconColor: selectedCategory.iconColor,
+    };
+    setGroceryFolders((prev) => [...prev, newFolder]);
+    console.log("create folder:", trimmed, "category:", selectedCategory.label);
+    handleCloseCreateFolder();
   };
 
   const handleAddItem = async () => {
@@ -643,7 +854,13 @@ const PantryTabScreen = () => {
     </ScrollView>
   );
 
-  // ─── Tab: Grocery ───
+  // ─── Tab: Grocery (Folder List) ───
+  const filteredFolders = searchQuery.trim()
+    ? groceryFolders.filter((f) =>
+        f.name.toLowerCase().includes(searchQuery.toLowerCase()),
+      )
+    : groceryFolders;
+
   const renderShopList = () => (
     <ScrollView
       className="flex-1"
@@ -651,36 +868,29 @@ const PantryTabScreen = () => {
       contentContainerStyle={{ paddingBottom: 120 }}
     >
       <View className="px-5 mt-4">
-        <Text className="text-base font-bold text-gray-800 mb-3">
+        <Text className="text-base font-bold text-gray-800">
           Grocery List
         </Text>
-        {shopListItems.length > 0 ? (
-          shopListItems.map((item) => (
-            <View
-              key={item.id}
-              className="flex-row items-center bg-white rounded-xl border border-gray-200 p-4 mb-3"
-            >
-              <TouchableOpacity
-                className="w-6 h-6 rounded border-2 border-gray-300 mr-3 justify-center items-center"
-                onPress={() => handleRemoveShopItem(item.id)}
-              >
-                <Ionicons name="checkmark" size={14} color="transparent" />
-              </TouchableOpacity>
-              <Text className="flex-1 text-base text-gray-800">
-                {item.name}
-              </Text>
-              <TouchableOpacity onPress={() => handleRemoveShopItem(item.id)}>
-                <Ionicons name="trash-outline" size={18} color="#ef4444" />
-              </TouchableOpacity>
-            </View>
-          ))
-        ) : (
+        <Text className="text-sm text-gray-500 mb-4">
+          Manage your grocery folders
+        </Text>
+
+        {filteredFolders.length === 0 ? (
           <View className="items-center justify-center py-16">
-            <Ionicons name="cart-outline" size={64} color="#d1d5db" />
-            <Text className="text-base text-gray-400 mt-4 text-center">
-              Your grocery list is empty
+            <MaterialCommunityIcons name="cart-outline" size={64} color="#d1d5db" />
+            <Text className="text-base text-gray-400 mt-4 text-center px-8">
+              No grocery lists yet
             </Text>
           </View>
+        ) : (
+          filteredFolders.map((item) => (
+            <SwipeableFolderCard
+              key={item.id}
+              item={item}
+              onPress={() => handleFolderPress(item.id)}
+              onDelete={() => handleDeleteFolder(item.id)}
+            />
+          ))
         )}
       </View>
     </ScrollView>
@@ -861,6 +1071,187 @@ const PantryTabScreen = () => {
             )}
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      {/* ─── Create Folder Modal ─── */}
+      <Modal
+        visible={showCreateFolderModal}
+        transparent
+        animationType="slide"
+        onRequestClose={handleCloseCreateFolder}
+        statusBarTranslucent
+      >
+        {/* Backdrop */}
+        <TouchableOpacity
+          className="flex-1"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          activeOpacity={1}
+          onPress={handleCloseCreateFolder}
+        />
+
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}>
+          <View style={{ backgroundColor: "#ffffff", borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 36 }}
+            >
+              {/* Drag handle */}
+              <View className="items-center mb-5">
+                <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#d1d5db" }} />
+              </View>
+
+              {/* Title */}
+              <Text
+                className="text-center text-lg font-bold mb-6"
+                style={{ color: "#111827" }}
+              >
+                Create Folder
+              </Text>
+
+              {/* Folder Name label */}
+              <Text className="text-sm font-bold mb-1" style={{ color: "#1f2937" }}>
+                Folder Name
+              </Text>
+              <TextInput
+                style={{
+                  backgroundColor: "#f3f4f6",
+                  borderRadius: 12,
+                  paddingHorizontal: 16,
+                  height: 48,
+                  fontSize: 14,
+                  color: "#111827",
+                  borderWidth: folderNameError ? 1 : 0,
+                  borderColor: folderNameError ? "#ef4444" : "transparent",
+                }}
+                placeholder="e.g. Adobo Ingredients"
+                placeholderTextColor="#9ca3af"
+                value={newFolderName}
+                onChangeText={(v) => {
+                  setNewFolderName(v);
+                  if (folderNameError) setFolderNameError("");
+                }}
+                returnKeyType="next"
+                autoFocus
+              />
+              {folderNameError ? (
+                <Text style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}>
+                  {folderNameError}
+                </Text>
+              ) : null}
+
+              {/* Category label */}
+              <Text className="text-sm font-bold mt-5 mb-1" style={{ color: "#1f2937" }}>
+                Category
+              </Text>
+
+              {/* Category selector */}
+              <TouchableOpacity
+                onPress={() => {
+                  LayoutAnimation.configureNext(
+                    LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+                  );
+                  setShowCategoryPicker((v) => !v);
+                }}
+                activeOpacity={0.8}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: "#f3f4f6",
+                  borderRadius: 12,
+                  paddingHorizontal: 16,
+                  height: 48,
+                }}
+              >
+                <Text style={{ flex: 1, fontSize: 14, color: "#111827" }}>
+                  {selectedCategory.label}
+                </Text>
+                <Ionicons
+                  name={showCategoryPicker ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color="#9ca3af"
+                />
+              </TouchableOpacity>
+
+              {/* Inline category list — text only */}
+              {showCategoryPicker && (
+                <View
+                  style={{
+                    marginTop: 4,
+                    borderRadius: 12,
+                    overflow: "hidden",
+                    borderWidth: 1,
+                    borderColor: "#f3f4f6",
+                    backgroundColor: "#ffffff",
+                  }}
+                >
+                  {GROCERY_CATEGORIES.map((cat) => {
+                    const isSelected = cat.label === selectedCategory.label;
+                    return (
+                      <TouchableOpacity
+                        key={cat.label}
+                        onPress={() => {
+                          LayoutAnimation.configureNext(
+                            LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+                          );
+                          setSelectedCategory(cat);
+                          setShowCategoryPicker(false);
+                        }}
+                        activeOpacity={0.7}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          paddingHorizontal: 16,
+                          paddingVertical: 13,
+                          backgroundColor: isSelected ? "#f0faf5" : "#ffffff",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            flex: 1,
+                            fontSize: 14,
+                            color: isSelected ? "#194132" : "#374151",
+                            fontWeight: isSelected ? "600" : "400",
+                          }}
+                        >
+                          {cat.label}
+                        </Text>
+                        {isSelected && (
+                          <Ionicons name="checkmark-circle" size={18} color="#194132" />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Create button — centered pill, matches design width/height */}
+              <View style={{ alignItems: "center", marginTop: 28 }}>
+                <TouchableOpacity
+                  onPress={handleConfirmCreateFolder}
+                  activeOpacity={0.88}
+                  style={{
+                    backgroundColor: "#f97316",
+                    borderRadius: 50,
+                    height: 48,
+                    width: 160,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    shadowColor: "#f97316",
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: 0.3,
+                    shadowRadius: 6,
+                    elevation: 4,
+                  }}
+                >
+                  <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 16 }}>
+                    Create
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ─── Add Item Modal (Full Screen) ─── */}
