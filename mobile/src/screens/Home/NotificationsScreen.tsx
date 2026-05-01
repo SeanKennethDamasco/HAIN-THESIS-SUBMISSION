@@ -21,15 +21,21 @@ import { feedApi, AppNotification } from "../../api/feedApi";
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function formatTimeAgo(dateString: string): string {
-  const now = new Date();
   const date = new Date(dateString);
-  const diffInMinutes = Math.floor(
-    (now.getTime() - date.getTime()) / (1000 * 60),
-  );
+  const now = new Date();
+  const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / 60000);
   if (diffInMinutes < 1) return "Just now";
-  if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
-  if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
-  return `${Math.floor(diffInMinutes / 1440)}d ago`;
+  if (diffInMinutes < 60) return `${diffInMinutes} min${diffInMinutes === 1 ? "" : "s"} ago`;
+  const diffInHours = Math.floor(diffInMinutes / 60);
+  if (diffInHours < 24) return `${diffInHours} hr${diffInHours === 1 ? "" : "s"} ago`;
+  const diffInDays = Math.floor(diffInHours / 24);
+  if (diffInDays < 7) return `${diffInDays} day${diffInDays === 1 ? "" : "s"} ago`;
+
+  return new Intl.DateTimeFormat("en-PH", {
+    month: "short",
+    day: "numeric",
+    timeZone: "Asia/Manila",
+  }).format(date);
 }
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
@@ -48,6 +54,9 @@ function normalizeType(type: string): string {
   const map: Record<string, string> = {
     post_like: "LIKE_POST",
     post_comment: "COMMENT_POST",
+    comment: "COMMENT_POST",
+    reply: "COMMENT_REPLY",
+    comment_reply: "COMMENT_REPLY",
     comment_like: "COMMENT_LIKE",
     follow_request: "FOLLOW_REQUEST",
     follow_accept: "FOLLOW_SUCCESS",
@@ -73,6 +82,7 @@ function getCategory(type: string): TabKey {
   switch (normalizeType(type)) {
     case "LIKE_POST":
     case "COMMENT_POST":
+    case "COMMENT_REPLY":
     case "COMMENT_LIKE":
     case "FOLLOW_REQUEST":
     case "FOLLOW_SUCCESS":
@@ -107,6 +117,7 @@ type BadgeCfg = {
 const SOCIAL_TYPES = [
   "LIKE_POST",
   "COMMENT_POST",
+  "COMMENT_REPLY",
   "COMMENT_LIKE",
   "FOLLOW_REQUEST",
   "FOLLOW_SUCCESS",
@@ -124,9 +135,11 @@ function getSubBadge(type: string): BadgeCfg | null {
     case "LIKE_POST":
       return { name: "heart", color: "#e11d48", bg: "#ffe4e6" };
     case "COMMENT_POST":
-      return { name: "chatbubble", color: "#d97706", bg: "#fef3c7" };
+      return { name: "chatbubble", color: "#2563eb", bg: "#dbeafe" };
+    case "COMMENT_REPLY":
+      return { name: "chatbubble", color: "#2563eb", bg: "#dbeafe" };
     case "COMMENT_LIKE":
-      return { name: "heart-half", color: "#db2777", bg: "#fce7f3" };
+      return { name: "heart", color: "#e11d48", bg: "#ffe4e6" };
     case "FOLLOW_REQUEST":
       return { name: "person-add", color: "#2563eb", bg: "#dbeafe" };
     case "FOLLOW_SUCCESS":
@@ -457,7 +470,7 @@ const NotificationsScreen = () => {
   }, []);
 
   const handleNotifPress = useCallback(
-    (notif: AppNotification) => {
+    async (notif: AppNotification) => {
       markRead(notif.id);
       const type = normalizeType(notif.type);
       const data = notif.data || {};
@@ -484,18 +497,41 @@ const NotificationsScreen = () => {
         return;
       }
 
-      if (type === "COMMENT_POST" && data.post_id) {
+      if ((type === "COMMENT_POST" || type === "COMMENT_REPLY" || type === "COMMENT_LIKE") && data.post_id) {
+        let deletedCommentMessage: string | null = null;
+        let parentCommentId = data.parent_comment_id ?? null;
+        let commentAncestorIds: string[] = [];
+        if (data.comment_id) {
+          try {
+            const status = await feedApi.getCommentStatus(data.post_id, data.comment_id);
+            parentCommentId = status.parentCommentId ?? parentCommentId;
+            commentAncestorIds = status.ancestorIds || [];
+            if (!status.exists || !status.isActive) {
+              deletedCommentMessage = "This comment has been deleted.";
+            }
+          } catch {
+            deletedCommentMessage = "This comment has been deleted.";
+          }
+        }
+        const commentParams = {
+          openComments: true,
+          commentId: data.comment_id,
+          parentCommentId,
+          commentAncestorIds,
+          focusCommentInput: type === "COMMENT_REPLY" && !deletedCommentMessage,
+          hideTabBar: true,
+          fromNotification: true,
+          deletedCommentMessage,
+        };
         if (postType === "recipe") {
           (navigation as any).navigate("RecipeDetail", {
             postId: data.post_id,
-            openComments: true,
-            commentId: data.comment_id,
+            ...commentParams,
           });
         } else {
           (navigation as any).navigate("PostFeed", {
             postId: data.post_id,
-            commentId: data.comment_id,
-            openComments: true,
+            ...commentParams,
             singlePostOnly: true,
           });
         }

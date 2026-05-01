@@ -36,6 +36,12 @@ export type FeedStackParamList = {
     query?: string;
     openComments?: boolean;
     commentId?: string;
+    parentCommentId?: string | null;
+    commentAncestorIds?: string[];
+    focusCommentInput?: boolean;
+    hideTabBar?: boolean;
+    fromNotification?: boolean;
+    deletedCommentMessage?: string | null;
     singlePostOnly?: boolean;
     directLoad?: boolean;
     moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
@@ -47,6 +53,12 @@ export type FeedStackParamList = {
     postId: string;
     openComments?: boolean;
     commentId?: string;
+    parentCommentId?: string | null;
+    commentAncestorIds?: string[];
+    focusCommentInput?: boolean;
+    hideTabBar?: boolean;
+    fromNotification?: boolean;
+    deletedCommentMessage?: string | null;
     directLoad?: boolean;
     moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
     postStatus?: "pending" | "approved" | "rejected" | "revision";

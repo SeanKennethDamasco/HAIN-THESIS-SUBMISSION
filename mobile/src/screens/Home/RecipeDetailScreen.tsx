@@ -90,6 +90,10 @@ const RecipeDetailScreen = () => {
     postId,
     openComments: shouldOpenComments,
     commentId: highlightCommentId,
+    parentCommentId,
+    commentAncestorIds,
+    focusCommentInput,
+    deletedCommentMessage,
     directLoad,
     moderationType,
     postStatus,
@@ -565,8 +569,27 @@ const RecipeDetailScreen = () => {
 
   if (isLoading) {
     return (
-      <View className="flex-1 bg-white items-center justify-center">
-        <ActivityIndicator size="large" color={BRAND_GREEN} />
+      <View className="flex-1 bg-white">
+        <View className="flex-row items-center justify-between px-5 py-4">
+          <View className="w-9 h-9 rounded-full bg-gray-100" />
+          <View className="w-9 h-9 rounded-full bg-gray-100" />
+        </View>
+        <View className="px-6 pt-3">
+          <View className="flex-row items-center mb-5">
+            <View className="w-11 h-11 rounded-full bg-gray-100" />
+            <View className="ml-3 flex-1">
+              <View className="h-4 bg-gray-100 rounded-full w-2/5 mb-2" />
+              <View className="h-3 bg-gray-100 rounded-full w-1/4" />
+            </View>
+          </View>
+          <View className="h-7 bg-gray-100 rounded-full w-4/5 mb-4" />
+          <View className="h-4 bg-gray-100 rounded-full w-full mb-2" />
+          <View className="h-4 bg-gray-100 rounded-full w-5/6 mb-5" />
+          <View className="aspect-square bg-gray-100 rounded-3xl mb-6" />
+          <View className="h-6 bg-gray-100 rounded-full w-1/2 mb-4" />
+          <View className="h-12 bg-gray-100 rounded-2xl mb-3" />
+          <View className="h-12 bg-gray-100 rounded-2xl" />
+        </View>
       </View>
     );
   }
@@ -856,6 +879,10 @@ const RecipeDetailScreen = () => {
           post={post}
           currentUser={currentUser}
           highlightCommentId={activeHighlightCommentId}
+          parentCommentId={parentCommentId}
+          commentAncestorIds={commentAncestorIds}
+          focusCommentInput={focusCommentInput}
+          deletedCommentMessage={deletedCommentMessage}
           onCommentsCountChange={(postId, count) => {
             setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
             useFeedStore.setState((state) => ({

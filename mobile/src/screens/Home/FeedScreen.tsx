@@ -1148,7 +1148,7 @@ const FeedScreen = () => {
 
       {/* ── Top Bar ── */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
-        <Text className="text-3xl font-bold text-[#194132]">Newsfeed</Text>
+        <Text className="text-3xl font-bold text-[#194132]">Food Feed</Text>
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity

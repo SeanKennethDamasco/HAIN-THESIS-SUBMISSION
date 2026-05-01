@@ -111,6 +111,13 @@ export interface AppNotification {
   createdAt: string;
 }
 
+export interface CommentStatus {
+  exists: boolean;
+  isActive: boolean;
+  parentCommentId: string | null;
+  ancestorIds: string[];
+}
+
 export type ReportReason =
   | "harassment_bullying"
   | "inappropriate_language"
@@ -163,6 +170,10 @@ export interface RelatedPostsResult {
   focalPost: FeedPost;
   relatedPosts: FeedPost[];
 }
+
+let notificationsCache: AppNotification[] | null = null;
+let notificationsCacheAt = 0;
+const NOTIFICATIONS_CACHE_TTL_MS = 15_000;
 
 export const feedApi = {
   getRecipeOptions: async (): Promise<RecipeOptions> => {
@@ -260,8 +271,15 @@ export const feedApi = {
     return res.data;
   },
 
-  addReply: async (postId: string, commentId: string, content: string): Promise<{ reply: PostComment; repliesCount: number }> => {
-    const res = await ApiClient.post<{ reply: PostComment; repliesCount: number }>(`/feed/posts/${postId}/comments/${commentId}/replies`, { content });
+  getCommentStatus: async (postId: string, commentId: string): Promise<CommentStatus> => {
+    const res = await ApiClient.get<CommentStatus>(`/feed/posts/${postId}/comments/${commentId}/status`);
+    return res.data;
+  },
+
+  addReply: async (postId: string, commentId: string, content: string): Promise<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }> => {
+    const res = await ApiClient.post<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }>(`/feed/posts/${postId}/comments/${commentId}/replies`, {
+      content,
+    });
     return res.data;
   },
 
@@ -297,8 +315,25 @@ export const feedApi = {
     return response.data;
   },
 
-  getNotifications: async (): Promise<AppNotification[]> => {
+  prefetchNotifications: async (): Promise<AppNotification[]> => {
     const response = await ApiClient.get<AppNotification[]>("/feed/notifications");
+    notificationsCache = response.data;
+    notificationsCacheAt = Date.now();
+    return response.data;
+  },
+
+  getNotifications: async (options?: { preferCache?: boolean; refresh?: boolean }): Promise<AppNotification[]> => {
+    const preferCache = options?.preferCache ?? true;
+    const refresh = options?.refresh ?? false;
+    const hasFreshCache = notificationsCache && Date.now() - notificationsCacheAt < NOTIFICATIONS_CACHE_TTL_MS;
+
+    if (preferCache && hasFreshCache && !refresh) {
+      return notificationsCache as AppNotification[];
+    }
+
+    const response = await ApiClient.get<AppNotification[]>("/feed/notifications");
+    notificationsCache = response.data;
+    notificationsCacheAt = Date.now();
     return response.data;
   },
 
@@ -317,6 +352,10 @@ export const feedApi = {
 
   markAllNotificationsRead: async (): Promise<void> => {
     await ApiClient.patch(`/feed/notifications/read-all`);
+  },
+
+  registerPushToken: async (token: string, platform?: string): Promise<void> => {
+    await ApiClient.post("/feed/notifications/push-token", { token, platform });
   },
 
   getSuggestedUsers: async (): Promise<FeedUser[]> => {

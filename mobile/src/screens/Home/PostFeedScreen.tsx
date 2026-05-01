@@ -5,7 +5,6 @@ import {
   FlatList,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
   ScrollView,
   Alert,
 } from "react-native";
@@ -32,7 +31,11 @@ const PostFeedScreen = () => {
   const {
     postId,
     commentId: highlightCommentId,
+    parentCommentId,
+    commentAncestorIds,
     openComments: shouldOpenComments,
+    focusCommentInput,
+    deletedCommentMessage,
     singlePostOnly,
     directLoad,
     moderationType,
@@ -498,8 +501,24 @@ const PostFeedScreen = () => {
 
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-white items-center justify-center" edges={["top"]}>
-        <ActivityIndicator size="large" color="#194132" />
+      <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+        <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
+          <View className="w-9 h-9 rounded-full bg-gray-100" />
+          <View className="h-5 bg-gray-100 rounded-full ml-3 flex-1" />
+        </View>
+        <View className="px-5 py-5">
+          <View className="flex-row items-center mb-5">
+            <View className="w-11 h-11 rounded-full bg-gray-100" />
+            <View className="ml-3 flex-1">
+              <View className="h-4 bg-gray-100 rounded-full w-2/5 mb-2" />
+              <View className="h-3 bg-gray-100 rounded-full w-1/4" />
+            </View>
+          </View>
+          <View className="h-5 bg-gray-100 rounded-full w-3/4 mb-3" />
+          <View className="h-4 bg-gray-100 rounded-full w-full mb-2" />
+          <View className="h-4 bg-gray-100 rounded-full w-5/6 mb-5" />
+          <View className="h-72 bg-gray-100 rounded-3xl" />
+        </View>
       </SafeAreaView>
     );
   }
@@ -531,6 +550,10 @@ const PostFeedScreen = () => {
               post={focalPost}
               currentUser={currentUser}
               highlightCommentId={activeInlineCommentId}
+              parentCommentId={parentCommentId}
+              commentAncestorIds={commentAncestorIds}
+              focusCommentInput={focusCommentInput}
+              deletedCommentMessage={deletedCommentMessage}
               onCommentsCountChange={(postId, count) => {
                 updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
                 useFeedStore.setState((state) => ({
@@ -561,6 +584,10 @@ const PostFeedScreen = () => {
         post={selectedPost}
         currentUser={currentUser}
         highlightCommentId={activeHighlightCommentId}
+        parentCommentId={parentCommentId}
+        commentAncestorIds={commentAncestorIds}
+        focusCommentInput={focusCommentInput}
+        deletedCommentMessage={deletedCommentMessage}
         onCommentsCountChange={(postId, count) => {
           updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
           useFeedStore.setState((state) => ({

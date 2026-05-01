@@ -1,5 +1,7 @@
 import { query } from "../../db.js";
 
+const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+
 export const NotificationType = Object.freeze({
   REPORT_SENT: "REPORT_SENT",
   REPORT_ACTION: "REPORT_ACTION",
@@ -10,6 +12,8 @@ export const NotificationType = Object.freeze({
   POST_NEEDS_REVISION: "POST_NEEDS_REVISION",
   LIKE_POST: "LIKE_POST",
   COMMENT_POST: "COMMENT_POST",
+  COMMENT_REPLY: "COMMENT_REPLY",
+  COMMENT_LIKE: "COMMENT_LIKE",
   FOLLOW_REQUEST: "FOLLOW_REQUEST",
   FOLLOW_SUCCESS: "FOLLOW_SUCCESS",
   MEAL_REMINDER: "MEAL_REMINDER",
@@ -22,6 +26,8 @@ export function notificationCategory(type) {
   switch (type) {
     case NotificationType.LIKE_POST:
     case NotificationType.COMMENT_POST:
+    case NotificationType.COMMENT_REPLY:
+    case NotificationType.COMMENT_LIKE:
     case NotificationType.FOLLOW_REQUEST:
     case NotificationType.FOLLOW_SUCCESS:
       return "social";
@@ -79,12 +85,41 @@ export async function createNotification({
       dedupeParams,
     );
 
-    if (existing.rowCount > 0) return existing.rows[0];
+    if (existing.rowCount > 0) {
+      const existingNotification = existing.rows[0];
+      await query(
+        `UPDATE notifications
+         SET title = $2,
+             message = $3,
+             data = $4::jsonb,
+             sender_id = $5,
+             category = $6,
+             is_read = FALSE,
+             read_at = NULL,
+             created_at = timezone('Asia/Manila', now())
+         WHERE notification_id = $1`,
+        [
+          existingNotification.notification_id,
+          title || null,
+          message || null,
+          JSON.stringify(data || {}),
+          senderId,
+          category,
+        ],
+      );
+      await sendPushNotification({
+        userId,
+        title,
+        message,
+        data: { ...(data || {}), notification_id: existingNotification.notification_id, type },
+      });
+      return existingNotification;
+    }
   }
 
   const result = await query(
-    `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+    `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, timezone('Asia/Manila', now()))
      RETURNING notification_id`,
     [
       userId,
@@ -97,7 +132,60 @@ export async function createNotification({
     ],
   );
 
-  return result.rows[0] || null;
+  const notification = result.rows[0] || null;
+  if (notification) {
+    await sendPushNotification({
+      userId,
+      title,
+      message,
+      data: { ...(data || {}), notification_id: notification.notification_id, type },
+    });
+  }
+
+  return notification;
+}
+
+export async function sendPushNotification({ userId, title, message, data = {} }) {
+  if (!userId || !title || !message) return;
+
+  try {
+    const tokenResult = await query(
+      `SELECT expo_push_token
+       FROM user_push_tokens
+       WHERE user_id = $1 AND is_active = TRUE`,
+      [userId],
+    );
+
+    const messages = tokenResult.rows
+      .map((row) => row.expo_push_token)
+      .filter((token) => typeof token === "string" && token.startsWith("ExponentPushToken["))
+      .map((token) => ({
+        to: token,
+        sound: "default",
+        title,
+        body: message,
+        data,
+        priority: "high",
+      }));
+
+    if (messages.length === 0) return;
+
+    const response = await fetch(EXPO_PUSH_URL, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(messages),
+    });
+
+    if (!response.ok) {
+      console.error("Expo push send failed:", response.status, await response.text());
+    }
+  } catch (err) {
+    console.error("Push notification error:", err.message);
+  }
 }
 
 function formatModerationTimestamp(dateValue) {

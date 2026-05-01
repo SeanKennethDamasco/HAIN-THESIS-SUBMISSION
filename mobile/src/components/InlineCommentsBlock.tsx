@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   ScrollView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 
@@ -19,6 +20,10 @@ type Props = {
   post: FeedPost | null;
   currentUser: any;
   highlightCommentId?: string | null;
+  parentCommentId?: string | null;
+  commentAncestorIds?: string[];
+  focusCommentInput?: boolean;
+  deletedCommentMessage?: string | null;
   onCommentsCountChange?: (postId: string, count: number) => void;
   onSubmitDone?: () => void;
 };
@@ -50,6 +55,10 @@ export default function InlineCommentsBlock({
   post,
   currentUser,
   highlightCommentId,
+  parentCommentId,
+  commentAncestorIds,
+  focusCommentInput,
+  deletedCommentMessage,
   onCommentsCountChange,
   onSubmitDone,
 }: Props) {
@@ -75,6 +84,46 @@ export default function InlineCommentsBlock({
 
   const inputRef = useRef<TextInput>(null);
   const insets = useSafeAreaInsets();
+  const commentAncestorKey = JSON.stringify(commentAncestorIds || []);
+  const navigation = useNavigation<any>();
+
+  const mentionFor = (comment: PostComment) => `@${String(comment.user.name || "Someone").trim().replace(/\s+/g, "_")} `;
+  const normalizeDisplayName = (value: string) => String(value || "").trim().toLowerCase().replace(/[_\s]+/g, " ");
+
+  const mentionUserMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const allComments = [...comments, ...Object.values(replies).flat()];
+    allComments.forEach((comment) => {
+      map.set(normalizeDisplayName(comment.user.name), comment.user.id);
+    });
+    if (currentUser?.user_id || currentUser?.id) {
+      const currentName = currentUser?.display_name || currentUser?.name || "";
+      map.set(normalizeDisplayName(currentName), currentUser?.user_id || currentUser?.id);
+    }
+    return map;
+  }, [comments, replies, currentUser]);
+
+  const resolveMentionUserId = (mentionToken: string) => {
+    const displayName = mentionToken.replace(/^@/, "").replace(/_/g, " ");
+    return mentionUserMap.get(normalizeDisplayName(displayName)) || null;
+  };
+
+  const ensureReplyMention = (content: string, target: PostComment) => {
+    const mention = mentionFor(target).trim();
+    const trimmed = content.trim();
+    if (trimmed.startsWith(mention)) return trimmed;
+    const body = trimmed.replace(/^@\S+\s*/, "");
+    return body ? `${mention} ${body}`.trim() : mention;
+  };
+
+  const getThreadRootCommentId = (comment: PostComment) => comment.parentCommentId || comment.id;
+
+  const startReply = (comment: PostComment) => {
+    setReplyTo(comment);
+    const mention = mentionFor(comment);
+    setNewComment((prev) => (prev.trim().length > 0 ? prev : mention));
+    setTimeout(() => inputRef.current?.focus(), 120);
+  };
 
   useEffect(() => {
     if (!post) return;
@@ -91,8 +140,8 @@ export default function InlineCommentsBlock({
     setHighlightedCommentId(highlightCommentId);
     pulse.setValue(0);
     Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 220, useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0, duration: 1000, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 1, duration: 260, useNativeDriver: false }),
+      Animated.timing(pulse, { toValue: 0, duration: 1400, useNativeDriver: false }),
     ]).start(() => setHighlightedCommentId(null));
   }, [highlightCommentId, pulse]);
 
@@ -102,9 +151,39 @@ export default function InlineCommentsBlock({
     if (target && target.repliesCount > 0 && !expandedReplies.has(target.id) && !loadingReplies[target.id]) {
       toggleReplies(target.id);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post, highlightedCommentId, comments, expandedReplies, loadingReplies]);
 
-  const isOwnComment = (comment: PostComment) => currentUser?.user_id === comment.user.id;
+  useEffect(() => {
+    if (!post || !parentCommentId || !highlightCommentId) return;
+    if (!expandedReplies.has(parentCommentId) && !loadingReplies[parentCommentId]) {
+      loadReplies(parentCommentId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post, parentCommentId, highlightCommentId]);
+
+  useEffect(() => {
+    if (!post || !highlightCommentId || !commentAncestorIds?.length) return;
+    let cancelled = false;
+    const loadPath = async () => {
+      const parentsToExpand = commentAncestorIds.filter((id) => id !== highlightCommentId);
+      for (const id of parentsToExpand) {
+        if (cancelled) return;
+        await loadReplies(id);
+      }
+    };
+    loadPath();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [post, highlightCommentId, commentAncestorKey]);
+
+  useEffect(() => {
+    if (!focusCommentInput) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 350);
+    return () => clearTimeout(timer);
+  }, [focusCommentInput, highlightCommentId]);
 
   const updateCommentLikeState = (commentId: string, isLiked: boolean, likesCount: number) => {
     const updater = (comment: PostComment) => ({ ...comment, isLiked, likesCount });
@@ -140,6 +219,14 @@ export default function InlineCommentsBlock({
       const data = await feedApi.getReplies(post.id, commentId);
       setReplies((prev) => ({ ...prev, [commentId]: data || [] }));
       setExpandedReplies((prev) => new Set(prev).add(commentId));
+      if (highlightCommentId && (data || []).some((reply) => reply.id === highlightCommentId)) {
+        setHighlightedCommentId(highlightCommentId);
+        pulse.setValue(0);
+        Animated.sequence([
+          Animated.timing(pulse, { toValue: 1, duration: 260, useNativeDriver: false }),
+          Animated.timing(pulse, { toValue: 0, duration: 1400, useNativeDriver: false }),
+        ]).start(() => setHighlightedCommentId(null));
+      }
     } catch {
       Alert.alert("Error", "Could not load replies.");
     } finally {
@@ -178,32 +265,90 @@ export default function InlineCommentsBlock({
 
   const submitComment = async () => {
     if (!post || !newComment.trim() || submitting) return;
+    const content = newComment.trim();
+    const tempId = `temp-${Date.now()}`;
+    const replyingTo = replyTo;
+    const optimisticUser = {
+      id: currentUser?.user_id || currentUser?.id || "me",
+      name: currentUser?.display_name || "Someone",
+      avatar: currentUser?.profile_image_url || null,
+      isVerified: !!currentUser?.is_verified,
+      isPremium: currentUser?.subscription_tier === "premium",
+      subscription_tier: currentUser?.subscription_tier || "free",
+      isFollowing: false,
+      followStatus: "none" as const,
+    };
     setSubmitting(true);
     try {
-      if (replyTo) {
-        const parentId = replyTo.id;
-        const result = await feedApi.addReply(post.id, parentId, newComment.trim());
-        const existingReplies = replies[parentId];
-        if (existingReplies !== undefined) {
-          setReplies((prev) => ({
-            ...prev,
-            [parentId]: [...existingReplies, result.reply],
-          }));
-        } else {
-          const allReplies = await feedApi.getReplies(post.id, parentId);
-          setReplies((prev) => ({ ...prev, [parentId]: allReplies }));
-        }
-        setExpandedReplies((prev) => new Set(prev).add(parentId));
-        updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: result.repliesCount }));
+      if (replyingTo) {
+        const parentId = replyingTo.id;
+        const threadRootId = getThreadRootCommentId(replyingTo);
+        const serverParentId = parentId.startsWith("temp-") ? threadRootId : parentId;
+        const sendContent = ensureReplyMention(content, replyingTo);
+        const optimisticReply: PostComment = {
+          id: tempId,
+          postId: post.id,
+          parentCommentId: threadRootId,
+          content: sendContent,
+          likesCount: 0,
+          isLiked: false,
+          repliesCount: 0,
+          isEdited: false,
+          editedAt: null,
+          createdAt: new Date().toISOString(),
+          user: optimisticUser,
+        };
+        setReplies((prev) => ({ ...prev, [threadRootId]: [...(prev[threadRootId] || []), optimisticReply] }));
+        setExpandedReplies((prev) => new Set(prev).add(threadRootId));
+        updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: comment.repliesCount + 1 }));
+        setNewComment("");
         setReplyTo(null);
+        const result = await feedApi.addReply(post.id, serverParentId, sendContent);
+        setReplies((prev) => ({
+          ...prev,
+          [threadRootId]: (prev[threadRootId] || []).map((reply) => (reply.id === tempId ? result.reply : reply)),
+        }));
+        updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: result.repliesCount }));
+        if (parentId !== threadRootId) {
+          updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: (result.parentRepliesCount ?? comment.repliesCount + 1) }));
+        }
       } else {
-        const result = await feedApi.addComment(post.id, newComment.trim());
-        setComments((prev) => [...prev, result.comment]);
+        const optimisticComment: PostComment = {
+          id: tempId,
+          postId: post.id,
+          parentCommentId: null,
+          content,
+          likesCount: 0,
+          isLiked: false,
+          repliesCount: 0,
+          isEdited: false,
+          editedAt: null,
+          createdAt: new Date().toISOString(),
+          user: optimisticUser,
+        };
+        setComments((prev) => [...prev, optimisticComment]);
+        setNewComment("");
+        const result = await feedApi.addComment(post.id, content);
+        setComments((prev) => prev.map((comment) => (comment.id === tempId ? result.comment : comment)));
         onCommentsCountChange?.(post.id, result.commentsCount);
       }
-      setNewComment("");
       onSubmitDone?.();
     } catch (error: any) {
+      if (replyingTo) {
+        const parentId = replyingTo.id;
+        const threadRootId = getThreadRootCommentId(replyingTo);
+        setReplies((prev) => ({
+          ...prev,
+          [threadRootId]: (prev[threadRootId] || []).filter((reply) => reply.id !== tempId),
+        }));
+        updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: Math.max(0, comment.repliesCount - 1) }));
+        if (parentId !== threadRootId) {
+          updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: Math.max(0, comment.repliesCount - 1) }));
+        }
+      } else {
+        setComments((prev) => prev.filter((comment) => comment.id !== tempId));
+      }
+      setNewComment(content);
       Alert.alert("Error", error?.response?.data?.error || "Could not submit comment.");
     } finally {
       setSubmitting(false);
@@ -379,34 +524,62 @@ export default function InlineCommentsBlock({
     const isHighlighted = highlightedCommentId === item.id;
     const isReply = depth > 0;
     const hasReplies = item.repliesCount > 0;
-    const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.02] });
-    const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] });
+    const threadIndent = 0;
+    const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.01] });
+    const highlightBg = pulse.interpolate({ inputRange: [0, 1], outputRange: ["rgba(255,255,255,0)", "rgba(254,243,199,0.98)"] });
+
+    const renderMentionedContent = (content: string) => {
+      const match = content.match(/^(@[^\s]+)\s*(.*)$/);
+      if (!match) {
+        return <Text style={{ fontSize: isReply ? 13.5 : 14, color: "#374151", lineHeight: isReply ? 18 : 20 }}>{content}</Text>;
+      }
+
+      const mentionToken = match[1];
+      const rest = match[2] || "";
+      const displayMention = mentionToken.replace(/_/g, " ");
+      const targetUserId = resolveMentionUserId(mentionToken);
+
+      return (
+        <Text style={{ fontSize: isReply ? 13.5 : 14, color: "#374151", lineHeight: isReply ? 18 : 20 }}>
+          <Text
+            style={{ color: "#194132", fontWeight: "700" }}
+            onPress={targetUserId ? () => navigation.navigate("UserProfile", { userId: targetUserId }) : undefined}
+          >
+            {displayMention}
+          </Text>
+          {rest ? ` ${rest}` : ""}
+        </Text>
+      );
+    };
 
     return (
       <Animated.View
         style={{
-          marginBottom: isReply ? 10 : 14,
-          marginLeft: depth > 0 ? 12 * depth : 0,
-          paddingVertical: 4,
-          paddingHorizontal: 0,
-          backgroundColor: "transparent",
+          marginBottom: isReply ? 8 : 14,
+          paddingVertical: 2,
+          paddingHorizontal: isHighlighted ? 8 : 0,
+          borderRadius: 16,
+          backgroundColor: isHighlighted ? highlightBg : "transparent",
           transform: isHighlighted ? [{ scale }] : undefined,
-          opacity: isHighlighted ? opacity : 1,
+          minWidth: 0,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start", minWidth: 0 }}>
+          {isReply ? (
+            <View style={{ width: 0 }} />
+          ) : null}
           <View style={{ alignItems: "center", flexShrink: 0 }}>
             <View style={{ width: isReply ? 30 : 34, height: isReply ? 30 : 34, borderRadius: 17, overflow: "hidden", backgroundColor: "#e5e7eb" }}>
-            {item.user.avatar ? (
-              <Image source={{ uri: item.user.avatar }} style={{ width: isReply ? 30 : 34, height: isReply ? 30 : 34 }} />
-            ) : (
-              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="person" size={isReply ? 14 : 16} color="#9ca3af" />
-              </View>
-            )}
+              {item.user.avatar ? (
+                <Image source={{ uri: item.user.avatar }} style={{ width: isReply ? 30 : 34, height: isReply ? 30 : 34 }} />
+              ) : (
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name="person" size={isReply ? 14 : 16} color="#9ca3af" />
+                </View>
+              )}
             </View>
           </View>
-          <View style={{ flex: 1, marginLeft: 10 }}>
+          <View style={{ flex: 1, marginLeft: 10, minWidth: 0, flexShrink: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
               <Text style={{ fontSize: isReply ? 12.5 : 13.5, fontWeight: "700", color: "#111827", flex: 1 }}>
                 {item.user.name}
@@ -426,17 +599,15 @@ export default function InlineCommentsBlock({
                 <Ionicons name="ellipsis-horizontal" size={16} color="#9ca3af" />
               </TouchableOpacity>
             </View>
-            <View style={{ backgroundColor: "#f3f4f6", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginTop: 6, alignSelf: "flex-start", maxWidth: "100%" }}>
-              <Text style={{ fontSize: isReply ? 13.5 : 14, color: "#374151", lineHeight: isReply ? 18 : 20 }}>
-                {item.content}
-              </Text>
+            <View style={{ backgroundColor: "#f3f4f6", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginTop: 6, alignSelf: "flex-start", maxWidth: "100%", flexShrink: 1 }}>
+              {renderMentionedContent(item.content)}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, gap: 12 }}>
               <Text style={{ fontSize: 11.5, color: "#9ca3af" }}>{formatTimeAgo(item.createdAt)}</Text>
               <TouchableOpacity onPress={() => onReply?.()}>
                 <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#194132" }}>Reply</Text>
               </TouchableOpacity>
-              {hasReplies && (
+              {!isReply && hasReplies && (
                 <TouchableOpacity onPress={() => toggleReplies(item.id)}>
                   <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#6b7280" }}>
                     {expandedReplies.has(item.id)
@@ -449,27 +620,28 @@ export default function InlineCommentsBlock({
           </View>
         </View>
 
-        {expandedReplies.has(item.id) && (
-          <View style={{ marginTop: 10, paddingLeft: 22, position: "relative", zIndex: 1, elevation: 1 }}>
-            <View style={{ position: "absolute", left: 12, top: 0, bottom: 0, width: 2, backgroundColor: "#e5e7eb", borderRadius: 1 }} />
-            {(replies[item.id] || []).length > 3 ? (
-              <ScrollView
-                nestedScrollEnabled
-                style={{ maxHeight: 240, backgroundColor: "transparent" }}
-                contentContainerStyle={{ paddingRight: 2, paddingBottom: 2 }}
-                showsVerticalScrollIndicator={false}
-              >
-                {(replies[item.id] || []).map((reply) => (
-                  <CommentRow key={reply.id} item={reply} depth={depth + 1} onReply={() => setReplyTo(reply)} />
-                ))}
-              </ScrollView>
-            ) : (
-              <View>
-                {(replies[item.id] || []).map((reply) => (
-                  <CommentRow key={reply.id} item={reply} depth={depth + 1} onReply={() => setReplyTo(reply)} />
-                ))}
+        {!isReply && expandedReplies.has(item.id) && (
+          <View
+            style={{
+              marginTop: 8,
+              marginLeft: 14,
+              paddingLeft: 14,
+              borderLeftWidth: 1,
+              borderLeftColor: "#e5e7eb",
+              position: "relative",
+              zIndex: 1,
+              minWidth: 0,
+            }}
+          >
+            {(replies[item.id] || []).map((reply) => (
+              <View key={reply.id} style={{ marginTop: 2, minWidth: 0 }}>
+                <CommentRow
+                  item={reply}
+                  depth={depth + 1}
+                  onReply={() => startReply(reply)}
+                />
               </View>
-            )}
+            ))}
           </View>
         )}
 
@@ -492,6 +664,19 @@ export default function InlineCommentsBlock({
       </Text>
 
       <View style={{ paddingHorizontal: 20 }}>
+        {deletedCommentMessage ? (
+          <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: 18, paddingHorizontal: 16, marginBottom: 12, borderRadius: 18, backgroundColor: "#f8fafc", borderWidth: 1, borderColor: "#e5e7eb" }}>
+            <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "#e0f2fe", alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="chatbubble-ellipses-outline" size={20} color="#2563eb" />
+            </View>
+            <Text style={{ marginTop: 10, fontSize: 14, fontWeight: "700", color: "#374151", textAlign: "center" }}>
+              Comment unavailable
+            </Text>
+            <Text style={{ marginTop: 4, fontSize: 12.5, color: "#6b7280", textAlign: "center", lineHeight: 18 }}>
+              {deletedCommentMessage}
+            </Text>
+          </View>
+        ) : null}
         {loading ? (
           <ActivityIndicator size="small" color="#194132" />
         ) : comments.length === 0 ? (
@@ -502,7 +687,7 @@ export default function InlineCommentsBlock({
               key={comment.id}
               item={comment}
               depth={0}
-              onReply={() => setReplyTo(comment)}
+              onReply={() => startReply(comment)}
             />
           ))
         )}
