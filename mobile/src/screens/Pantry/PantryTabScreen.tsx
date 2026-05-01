@@ -87,15 +87,15 @@ type GroceryCategory = {
   iconColor: string;
 };
 
-const FOLDER_ICON_BG = "rgba(194,98,42,0.10)";
+const FOLDER_ICON_BG = "rgba(194, 98, 42, 0.12)";
 const FOLDER_ICON_COLOR = "#c2622a";
 
 const GROCERY_CATEGORIES: GroceryCategory[] = [
   { label: "Meat & Poultry",      icon: "food-steak",            iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
-  { label: "Vegetables",          icon: "sprout",                iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Vegetables",          icon: "tomato",                iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
   { label: "Seafood",             icon: "fish",                  iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
-  { label: "Bakery & Grains",     icon: "bread-slice",           iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
-  { label: "Dairy",               icon: "cow",                   iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Bakery & Grains",     icon: "baguette",              iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
+  { label: "Dairy",               icon: "cheese",                iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
   { label: "Meals & Recipes",     icon: "silverware-fork-knife", iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
   { label: "Condiments & Sauces", icon: "bottle-tonic",          iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
   { label: "Shop",                icon: "store",                 iconBg: FOLDER_ICON_BG, iconColor: FOLDER_ICON_COLOR },
@@ -180,26 +180,27 @@ const SwipeableFolderCard: React.FC<{
   ).current;
 
   return (
-    <View
-      style={{ marginBottom: 12, borderRadius: 16, overflow: "hidden" }}
-      onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}
-    >
-      {/* Delete background — revealed when card slides left */}
+    <View style={{ marginBottom: 12 }}>
+      {/* Clipping wrapper — red only shows when card slides left */}
       <View
-        style={{
-          ...StyleSheet.absoluteFillObject,
-          backgroundColor: "#ef4444",
-          borderRadius: 16,
-          alignItems: "flex-end",
-          justifyContent: "center",
-          paddingRight: 24,
-        }}
+        style={{ borderRadius: 16, overflow: "hidden" }}
+        onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}
       >
-        <Ionicons name="trash-outline" size={26} color="#ffffff" />
-      </View>
+        {/* Delete background — revealed when card slides left */}
+        <View
+          style={{
+            ...StyleSheet.absoluteFillObject,
+            backgroundColor: "#ef4444",
+            alignItems: "flex-end",
+            justifyContent: "center",
+            paddingRight: 24,
+          }}
+        >
+          <Ionicons name="trash-outline" size={26} color="#ffffff" />
+        </View>
 
-      {/* Swipeable card */}
-      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
+        {/* Swipeable card */}
+        <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
         <TouchableOpacity
           onPress={onPress}
           activeOpacity={0.85}
@@ -222,16 +223,16 @@ const SwipeableFolderCard: React.FC<{
           {/* Icon with subtle warm bg */}
           <View
             style={{
-              width: 52,
-              height: 52,
-              borderRadius: 26,
+              width: 56,
+              height: 56,
+              borderRadius: 28,
               backgroundColor: item.iconBg,
               alignItems: "center",
               justifyContent: "center",
               marginRight: 14,
             }}
           >
-            <MaterialCommunityIcons name={item.icon} size={38} color={item.iconColor} />
+            <MaterialCommunityIcons name={item.icon} size={30} color={item.iconColor} />
           </View>
 
           {/* Text */}
@@ -247,7 +248,8 @@ const SwipeableFolderCard: React.FC<{
           {/* Chevron */}
           <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
         </TouchableOpacity>
-      </Animated.View>
+        </Animated.View>
+      </View>
     </View>
   );
 };
@@ -321,6 +323,10 @@ const PantryTabScreen = () => {
   }, [searchQuery, activeTab]);
 
   const switchTab = (tab: TabType) => {
+    if (tab === "shoplist") {
+      navigation.getParent()?.navigate("GroceryList" as never);
+      return;
+    }
     LayoutAnimation.configureNext(
       LayoutAnimation.create(250, "easeInEaseOut", "opacity"),
     );
@@ -877,9 +883,9 @@ const PantryTabScreen = () => {
 
         {filteredFolders.length === 0 ? (
           <View className="items-center justify-center py-16">
-            <MaterialCommunityIcons name="cart-outline" size={64} color="#d1d5db" />
-            <Text className="text-base text-gray-400 mt-4 text-center px-8">
-              No grocery lists yet
+            <MaterialCommunityIcons name="cart-outline" size={80} color="#c8c8c8" style={{ marginBottom: 16 }} />
+            <Text className="text-base text-gray-400 text-center px-8">
+              Your grocery list is empty
             </Text>
           </View>
         ) : (
@@ -978,7 +984,7 @@ const PantryTabScreen = () => {
       {/* ─── Tab Content ─── */}
       {activeTab === "pantry" && renderMyPantry()}
       {activeTab === "meals" && renderMeals()}
-      {activeTab === "shoplist" && renderShopList()}
+
 
       {/* ─── Item Detail Modal ─── */}
       <Modal visible={showDetail} transparent animationType="fade">
@@ -1231,13 +1237,13 @@ const PantryTabScreen = () => {
                   onPress={handleConfirmCreateFolder}
                   activeOpacity={0.88}
                   style={{
-                    backgroundColor: "#f97316",
+                    backgroundColor: "#c2622a",
                     borderRadius: 50,
                     height: 48,
                     width: 160,
                     alignItems: "center",
                     justifyContent: "center",
-                    shadowColor: "#f97316",
+                    shadowColor: "#c2622a",
                     shadowOffset: { width: 0, height: 3 },
                     shadowOpacity: 0.3,
                     shadowRadius: 6,
