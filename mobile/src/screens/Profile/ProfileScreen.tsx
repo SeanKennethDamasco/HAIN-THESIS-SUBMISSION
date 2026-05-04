@@ -93,13 +93,18 @@ const ProfileScreen = () => {
   const [showMediaViewer, setShowMediaViewer] = useState(false);
   const [mediaViewerPost, setMediaViewerPost] = useState<FeedPost | null>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string }[] = [
-    { key: "harassment_bullying",    label: "Harassment & Bullying"    },
-    { key: "inappropriate_language", label: "Inappropriate Language"    },
-    { key: "offensive_content",      label: "Offensive Content"         },
-    { key: "false_information",      label: "False Information"         },
-    { key: "trolling",               label: "Trolling"                  },
-    { key: "other",                  label: "Other"                     },
+  const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
+    { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
+    { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
+    { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
+    { key: "health_safety_violations", label: "Health & Safety Violations", sublabel: "e.g., Advice causing food poisoning" },
+    { key: "false_information",      label: "False Information",           sublabel: "e.g., Fake ingredients or dangerous steps" },
+    { key: "misleading_descriptions", label: "Misleading Descriptions",    sublabel: "e.g., False spice levels or results" },
+    { key: "spam_scams",             label: "Spam & Scams",                sublabel: "e.g., Repetitive text or suspicious links" },
+    { key: "trolling",               label: "Trolling",                    sublabel: "e.g., Chronic arguing or provoking drama" },
+    { key: "off_topic_irrelevant",   label: "Off-Topic / Irrelevant",      sublabel: "e.g., Unrelated topics like politics" },
+    { key: "promotional_content",    label: "Promotional Content",         sublabel: "e.g., Unauthorized ads or selling" },
+    { key: "other",                  label: "Others" },
   ];
 
   // ── Data fetching ──────────────────────────────────────────────────────────
@@ -1523,7 +1528,12 @@ const ProfileScreen = () => {
                   style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
                   onPress={() => setSelectedReason(reason.key)}
                 >
-                  <Text style={{ fontSize: 15, color: "#111827" }}>{reason.label}</Text>
+                  <View style={{ flex: 1, marginRight: 16 }}>
+                    <Text style={{ fontSize: 15, color: "#111827" }}>{reason.label}</Text>
+                    {reason.sublabel ? (
+                      <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 3 }}>{reason.sublabel}</Text>
+                    ) : null}
+                  </View>
                   <View style={{
                     width: 22, height: 22, borderRadius: 11, borderWidth: 2,
                     borderColor: selectedReason === reason.key ? "#194132" : "#d1d5db",

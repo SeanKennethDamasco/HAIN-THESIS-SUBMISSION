@@ -27,12 +27,17 @@ import UserBadge from "../../components/UserBadge";
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
 const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-  { key: "harassment_bullying", label: "Harassment & Bullying" },
-  { key: "inappropriate_language", label: "Inappropriate Language" },
-  { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
-  { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
-  { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
-  { key: "other", label: "Others" },
+  { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
+  { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
+  { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
+  { key: "health_safety_violations", label: "Health & Safety Violations", sublabel: "e.g., Advice causing food poisoning" },
+  { key: "false_information",      label: "False Information",           sublabel: "e.g., Fake ingredients or dangerous steps" },
+  { key: "misleading_descriptions", label: "Misleading Descriptions",    sublabel: "e.g., False spice levels or results" },
+  { key: "spam_scams",             label: "Spam & Scams",                sublabel: "e.g., Repetitive text or suspicious links" },
+  { key: "trolling",               label: "Trolling",                    sublabel: "e.g., Chronic arguing or provoking drama" },
+  { key: "off_topic_irrelevant",   label: "Off-Topic / Irrelevant",      sublabel: "e.g., Unrelated topics like politics" },
+  { key: "promotional_content",    label: "Promotional Content",         sublabel: "e.g., Unauthorized ads or selling" },
+  { key: "other",                  label: "Others" },
 ];
 
 const UserProfileScreen = () => {
