@@ -35,7 +35,7 @@ import ReAnimated, {
   runOnJS,
 } from "react-native-reanimated";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import {
   format,
   isSameDay,
@@ -162,6 +162,7 @@ const MealPlanScreen = () => {
   const [finishedDayKeys, setFinishedDayKeys] = useState<Set<string>>(new Set());
   const [showFinishDayModal, setShowFinishDayModal] = useState(false);
   const [titleCollapsed, setTitleCollapsed] = useState(false);
+  const progressAnim = useRef(new Animated.Value(0)).current;
   const editingPlanId = useMealPlanDraftStore((s) => s.editingPlanId);
   const setEditingPlanId = useMealPlanDraftStore((s) => s.setEditingPlanId);
   const editingOriginalStartDate = useMealPlanDraftStore((s) => s.editingOriginalStartDate);
@@ -407,6 +408,21 @@ const MealPlanScreen = () => {
   ): Recipe[] => {
     if (!recipes) return [];
     return Array.isArray(recipes) ? recipes.filter(Boolean) : [recipes];
+  };
+
+  const getRecipeIdsForDay = (day: MealPlanDay | null | undefined) => {
+    if (!day) return [];
+    return [
+      ...normalizeRecipes(day.breakfast as Recipe[] | Recipe | null),
+      ...normalizeRecipes(day.lunch as Recipe[] | Recipe | null),
+      ...normalizeRecipes(day.dinner as Recipe[] | Recipe | null),
+      ...normalizeRecipes(day.snacks as Recipe[] | Recipe | null),
+      ...((day.customMeals ?? [])
+        .map((meal) => meal?.recipe)
+        .filter(Boolean) as Recipe[]),
+    ]
+      .map((recipe) => recipe.id)
+      .filter(Boolean) as string[];
   };
 
   const buildAssignmentsFromPlan = (plan: MealPlan) => {
@@ -1462,6 +1478,29 @@ const MealPlanScreen = () => {
     return groups;
   };
 
+  const selectedDayGroups = todayMeals ? buildMealGroups(todayMeals) : [];
+  const selectedDayTotal = selectedDayGroups.reduce(
+    (sum, group) => sum + group.recipes.length,
+    0,
+  );
+  const selectedDayCooked = selectedDayGroups.reduce(
+    (sum, group) =>
+      sum +
+      group.recipes.filter((recipe) => recipe.id && cookedMeals.has(recipe.id)).length,
+    0,
+  );
+  const selectedDayPct = selectedDayTotal > 0 ? selectedDayCooked / selectedDayTotal : 0;
+
+  useEffect(() => {
+    Animated.spring(progressAnim, {
+      toValue: selectedDayPct,
+      useNativeDriver: false,
+      damping: 18,
+      stiffness: 140,
+      mass: 0.8,
+    }).start();
+  }, [progressAnim, selectedDayPct]);
+
   const renderDayCard = (day: MealPlanDay, index: number) => {
     const date = parseISO(day.date);
     const dayName = format(date, "EEEE");
@@ -1616,7 +1655,16 @@ const MealPlanScreen = () => {
   };
 
   const confirmFinishDay = async () => {
-    if (!finishedDaysStorageKey) return;
+    if (!finishedDaysStorageKey || !cookedStorageKey) return;
+    const recipeIds = getRecipeIdsForDay(todayMeals);
+    const nextCooked = new Set(cookedMeals);
+    recipeIds.forEach((id) => nextCooked.add(id));
+    setCookedMeals(nextCooked);
+    await AsyncStorage.setItem(
+      cookedStorageKey,
+      JSON.stringify([...nextCooked]),
+    ).catch(() => {});
+
     const next = new Set(finishedDayKeys);
     next.add(selectedDateKey);
     setFinishedDayKeys(next);
@@ -1659,16 +1707,20 @@ const MealPlanScreen = () => {
 
   const renderProgressCard = () => {
     if (!todayMeals) return null;
-    const groups = buildMealGroups(todayMeals);
-    const total = groups.reduce((s, g) => s + g.recipes.length, 0);
+    const total = selectedDayTotal;
     if (total === 0) return null;
-    const cooked = groups.reduce(
-      (s, g) => s + g.recipes.filter((r) => r.id && cookedMeals.has(r.id)).length,
-      0
-    );
+    const cooked = selectedDayCooked;
     const allCooked = cooked === total;
-    const pct = total > 0 ? cooked / total : 0;
+    const pct = selectedDayPct;
     const uncookedCount = Math.max(total - cooked, 0);
+    const animatedWidth = progressAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: ["0%", "100%"],
+    });
+    const animatedPctScale = progressAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.92, 1],
+    });
 
     return (
       <View
@@ -1698,16 +1750,18 @@ const MealPlanScreen = () => {
             </Text>
           </View>
           <View className="bg-white/20 rounded-xl px-3 py-1.5 ml-3">
-            <Text className="text-white font-bold text-sm">
-              {Math.round(pct * 100)}%
-            </Text>
+            <Animated.View style={{ transform: [{ scale: animatedPctScale }] }}>
+              <Text className="text-white font-bold text-sm">
+                {Math.round(pct * 100)}%
+              </Text>
+            </Animated.View>
           </View>
         </View>
         {/* Progress bar */}
         <View className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.2)" }}>
-          <View
+          <Animated.View
             className="h-full rounded-full bg-white"
-            style={{ width: `${pct * 100}%` }}
+            style={{ width: animatedWidth }}
           />
         </View>
         {!isSelectedDayFinished && !allCooked && (
@@ -2826,7 +2880,7 @@ const MealPlanScreen = () => {
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
         <Text className="text-3xl font-bold text-[#194132]">Meal Plan</Text>
         <TouchableOpacity onPress={() => setMenuVisible(true)}>
-          <Ionicons name="menu-outline" size={26} color="#194132" />
+          <MaterialIcons name="menu" size={28} color="#194132" />
         </TouchableOpacity>
       </View>
 
@@ -2861,7 +2915,7 @@ const MealPlanScreen = () => {
                 navigation.navigate("MealPlanCalendar");
               }}
             >
-              <Ionicons name="calendar-outline" size={20} color="#194132" />
+              <MaterialIcons name="calendar-month" size={20} color="#194132" />
               <Text className="text-base text-gray-800 font-medium">Calendar</Text>
             </TouchableOpacity>
 
@@ -2873,7 +2927,7 @@ const MealPlanScreen = () => {
                 navigation.navigate("MealPlanPlans");
               }}
             >
-              <Ionicons name="restaurant-outline" size={20} color="#194132" />
+              <MaterialIcons name="restaurant-menu" size={20} color="#194132" />
               <Text className="text-base text-gray-800 font-medium">Meal Plan</Text>
             </TouchableOpacity>
 
@@ -2885,7 +2939,7 @@ const MealPlanScreen = () => {
                 navigation.getParent()?.navigate("GroceryList" as never);
               }}
             >
-              <Ionicons name="cart-outline" size={20} color="#194132" />
+              <MaterialIcons name="shopping-cart" size={20} color="#194132" />
               <Text className="text-base text-gray-800 font-medium">Grocery List</Text>
             </TouchableOpacity>
 
@@ -2897,7 +2951,7 @@ const MealPlanScreen = () => {
                 navigation.navigate("FoodLog");
               }}
             >
-              <Ionicons name="journal-outline" size={20} color="#194132" />
+              <MaterialIcons name="receipt-long" size={20} color="#194132" />
               <Text className="text-base text-gray-800 font-medium">Food Log</Text>
             </TouchableOpacity>
 
@@ -2909,7 +2963,7 @@ const MealPlanScreen = () => {
                 navigation.navigate("BrowseRecipe");
               }}
             >
-              <Ionicons name="search-outline" size={20} color="#194132" />
+              <MaterialIcons name="search" size={20} color="#194132" />
               <Text className="text-base text-gray-800 font-medium">Browse Recipe</Text>
             </TouchableOpacity>
           </View>

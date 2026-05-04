@@ -28,6 +28,28 @@ import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlan } from "../../api/mealPlanApi";
 import { Recipe } from "../../api/recipesApi";
 
+const openRecipeDetail = (navigation: any, recipe: Recipe) => {
+  navigation.navigate("SuggestionDetail", {
+    name: recipe.title,
+    description: recipe.description ?? "",
+    food_image: recipe.food_image,
+    cooking_time: String(
+      recipe.cooking_time ??
+        ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45),
+    ),
+    servings: recipe.servings ?? 2,
+    region: recipe.region ?? "",
+    matched_ingredients: [],
+    missing_ingredients: [],
+    ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
+      name: i.name,
+      amount: i.amount,
+      unit: i.unit,
+    })),
+    instructions: recipe.instructions ?? [],
+  });
+};
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type ViewMode = "daily" | "weekly" | "monthly";
@@ -90,7 +112,10 @@ const MealGroupBlock = ({
 }: {
   type: string;
   recipes: Recipe[];
-}) => (
+}) => {
+  const navigation = useNavigation<any>();
+
+  return (
   <View className="mb-3">
     <View className="flex-row items-center mb-2 gap-2">
       <View className="w-7 h-7 rounded-full bg-[#EEF8F5] items-center justify-center">
@@ -102,8 +127,10 @@ const MealGroupBlock = ({
       </View>
     </View>
     {recipes.map((r, i) => (
-      <View
+      <TouchableOpacity
         key={r.id ?? `${type}-${i}`}
+        activeOpacity={0.85}
+        onPress={() => openRecipeDetail(navigation, r)}
         className="flex-row items-center bg-white rounded-xl px-3 py-2.5 mb-1.5 border border-gray-100"
       >
         <View className="w-12 h-12 rounded-xl overflow-hidden bg-gray-100 mr-3">
@@ -135,10 +162,11 @@ const MealGroupBlock = ({
             </Text>
           </View>
         )}
-      </View>
+      </TouchableOpacity>
     ))}
   </View>
-);
+  );
+};
 
 const EmptyDay = ({ message = "No meals planned for this day." }: { message?: string }) => (
   <View className="bg-gray-50 rounded-2xl p-6 items-center">
