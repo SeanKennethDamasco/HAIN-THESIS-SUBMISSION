@@ -19,6 +19,8 @@ type Props = {
   isSelected: boolean;
   onBack: () => void;
   onToggleSelect: () => void;
+  selectButtonLabel?: string;
+  selectedButtonLabel?: string;
   onCookNow: (payload: {
     name: string;
     instructions: string[];
@@ -144,6 +146,8 @@ export default function MealPlanDishDetailScreen({
   isSelected,
   onBack,
   onToggleSelect,
+  selectButtonLabel = "Add to meal plan",
+  selectedButtonLabel = "Added to selection",
   onCookNow,
 }: Props) {
   const [isAddingToGrocery, setIsAddingToGrocery] = React.useState(false);
@@ -429,7 +433,7 @@ export default function MealPlanDishDetailScreen({
               isSelected ? "text-[#194132]" : "text-white"
             }`}
           >
-            {isSelected ? "Added to selection" : "Add to meal plan"}
+            {isSelected ? selectedButtonLabel : selectButtonLabel}
           </Text>
         </TouchableOpacity>
         </View>

@@ -191,6 +191,26 @@ export const mealPlanApi = {
   },
 
   /**
+   * Mark a meal item as completed or uncompleted.
+   * Calls PATCH /meal-plan/{planId}/items/{itemId}/complete
+   * (is_completed field on meal_plan_items table)
+   */
+  markMealCompleted: async (
+    planId: string,
+    scheduledDate: string,
+    mealType: string,
+    recipeId: string,
+    isCompleted: boolean,
+  ): Promise<void> => {
+    await ApiClient.patch(`/meal-plan/${planId}/items/complete`, {
+      scheduled_date: scheduledDate,
+      meal_type: mealType,
+      recipe_id: recipeId,
+      is_completed: isCompleted,
+    });
+  },
+
+  /**
    * Generate shopping list from meal plan
    */
   generateShoppingList: async (

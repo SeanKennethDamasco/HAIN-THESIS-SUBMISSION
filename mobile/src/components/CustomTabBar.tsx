@@ -71,15 +71,17 @@ const CustomTabBar = ({
     activeRoute?.name === "ProfileTab" &&
     activeRoute?.state?.index !== undefined &&
     (activeRoute.state.index as number) > 0;
-  const isMealPlanSubScreen =
-    activeRoute?.name === "MealPlanTab" &&
-    activeRoute?.state?.index !== undefined &&
-    (activeRoute.state.index as number) > 0;
   const activeNestedRouteName =
     activeRoute?.state?.routes?.[(activeRoute.state.index as number) || 0]
       ?.name;
-  const activeNestedRoute =
-    activeRoute?.state?.routes?.[(activeRoute.state.index as number) || 0];
+  const isMealPlanSubScreen =
+    activeRoute?.name === "MealPlanTab" &&
+    (activeNestedRouteName === "MealPlanPlanner" ||
+      activeNestedRouteName === "MealPlanAssign" ||
+      activeNestedRouteName === "MealPlanPlans" ||
+      activeNestedRouteName === "MealPlanPlanDetail" ||
+      activeNestedRouteName === "FoodLog" ||
+      activeNestedRouteName === "BrowseRecipe");
   const isNotificationsScreen =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
@@ -229,16 +231,7 @@ const CustomTabBar = ({
         }}
         activeOpacity={0.85}
         onPress={() => {
-          const activeRouteName = state.routes[state.index]?.name;
-          if (
-            activeRouteName === "RecipesTab" ||
-            activeRouteName === "FeedTab" ||
-            activeRouteName === "MealPlanTab"
-          ) {
-            useFabStore.getState().fire(activeRouteName);
-          } else {
-            navigation.navigate("AddTab");
-          }
+          (navigation as any).navigate("MealPlanTab", { screen: "MealPlanPlans" });
         }}
       >
         <MaterialIcons name="add" size={32} color="#fff" />

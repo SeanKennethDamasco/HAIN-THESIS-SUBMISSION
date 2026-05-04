@@ -689,14 +689,10 @@ const PantryTabScreen = () => {
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
       {/* ─── Header ─── */}
-      <View className="px-5 pt-2 pb-3">
-        {/* Top Row: Logo + Icons */}
+      <View className="px-6 pt-2 pb-1">
+        {/* Top Row: Title + Icons */}
         <View className="flex-row items-center justify-between mb-3">
-          <Image
-            source={require("../../../assets/images/hain_logo.png")}
-            className=" w-24 h-24"
-            resizeMode="contain"
-          />
+          <Text className="text-3xl font-bold text-[#194132]">Pantry</Text>
           <View className="flex-row items-center gap-4">
             <TouchableOpacity>
               <Ionicons
@@ -731,7 +727,7 @@ const PantryTabScreen = () => {
 
       {/* ─── Tab Switcher ─── */}
       <View
-        className="mx-5 rounded-2xl overflow-hidden mb-4"
+        className="mx-5 rounded-2xl overflow-hidden mb-4 mt-3"
         style={{ backgroundColor: "#9CB5A5" }}
         onLayout={(e) => setTabBarWidth(e.nativeEvent.layout.width)}
       >
