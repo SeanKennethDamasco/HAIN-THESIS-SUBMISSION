@@ -2576,7 +2576,7 @@ const MealPlanScreen = () => {
               className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
               onPress={() => {
                 setMenuVisible(false);
-                toggleCalendar();
+                navigation.navigate("MealPlanCalendar");
               }}
             >
               <Ionicons name="calendar-outline" size={20} color="#194132" />
