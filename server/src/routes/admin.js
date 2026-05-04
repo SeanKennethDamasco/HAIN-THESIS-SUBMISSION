@@ -9,6 +9,7 @@ import {
   broadcastSystemInfo,
   createNotification,
   createPostModerationNotification,
+  formatPhilippineTimestamp,
 } from "../services/notificationService.js";
 
 dotenv.config();
@@ -236,6 +237,7 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
       currentStatus: "rejected",
       postType: result.post_type || "standard",
       adminRemarks: result.admin_remarks || reason.trim(),
+      submittedAt: result.reviewed_at || new Date().toISOString(),
     }).catch((err) => console.error("post rejected notification error:", err));
     return res.json({ message: "Post rejected.", ...result });
   } catch (err) {
@@ -259,6 +261,7 @@ router.patch("/posts/:id/needs-revision", adminAuth, async (req, res) => {
       currentStatus: "revision",
       postType: result.post_type || "standard",
       adminRemarks: result.admin_remarks || reason.trim(),
+      submittedAt: result.reviewed_at || new Date().toISOString(),
     }).catch((err) => console.error("post revision notification error:", err));
     return res.json({
       message: "Post returned to user for revision. They have one chance to edit and resubmit.",
@@ -338,7 +341,7 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
         userId: report.reporter_user_id,
         type: NotificationType.REPORT_SENT,
         title: "Reviewing your report",
-        message: "Your report is currently being reviewed by our team.",
+        message: `Your report is currently being reviewed by our team. Reviewed at ${formatPhilippineTimestamp(new Date())}.`,
         data: { report_id: report.report_id, target_id: report.target_id },
       }).catch((err) => console.error("report reviewing notification error:", err));
     }
@@ -368,7 +371,7 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
           userId: report.reporter_user_id,
           type: NotificationType.REPORT_SENT,
           title: "Report Resolved",
-          message: "Thank you. The post you reported has been reviewed and removed.",
+          message: `Thank you. The post you reported has been reviewed and removed. Reviewed at ${formatPhilippineTimestamp(new Date())}.`,
           data: { report_id: report.report_id, post_id: report.target_id },
         }).catch((err) => console.error("report resolved notification error:", err));
       }
@@ -379,7 +382,7 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
         userId: report.target_owner_user_id,
         type: NotificationType.REPORT_ACTION,
         title: "Content Action",
-        message: "Your content has been hidden due to community guidelines.",
+        message: `Your content has been hidden due to community guidelines. Reviewed at ${formatPhilippineTimestamp(new Date())}.`,
         data: { report_id: report.report_id, target_id: report.target_id, report_type: report.report_type },
       }).catch((err) => console.error("report action notification error:", err));
     }

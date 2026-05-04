@@ -190,7 +190,7 @@ export async function sendPushNotification({ userId, title, message, data = {} }
   }
 }
 
-function formatModerationTimestamp(dateValue) {
+export function formatPhilippineTimestamp(dateValue) {
   const date = dateValue ? new Date(dateValue) : new Date();
 
   try {
@@ -210,7 +210,7 @@ function buildPostModerationPayload({
   submittedAt,
 }) {
   const normalizedStatus = String(currentStatus || "").toLowerCase();
-  const timestamp = formatModerationTimestamp(submittedAt);
+  const timestamp = formatPhilippineTimestamp(submittedAt);
 
   switch (normalizedStatus) {
     case "pending":
@@ -223,19 +223,19 @@ function buildPostModerationPayload({
       return {
         type: NotificationType.POST_ACCEPTED,
         title: "Post Accepted",
-        message: "Accepted: Your post was accepted! It is now visible to the community.",
+        message: `Accepted: Your post was accepted! It is now visible to the community. Reviewed at ${timestamp}.`,
       };
     case "rejected":
       return {
         type: NotificationType.POST_REJECTED,
         title: "Post Rejected",
-        message: "Rejected: Your post was rejected due to community guidelines.",
+        message: `Rejected: Your post was rejected due to community guidelines. Reviewed at ${timestamp}.`,
       };
     case "revision":
       return {
         type: NotificationType.POST_NEEDS_REVISION,
         title: "Post Needs Revision",
-        message: `Needs Revision: Your post needs revision. Admin remarks: ${adminRemarks?.trim() || "No remarks provided."}`,
+        message: `Needs Revision: Your post needs revision. Admin remarks: ${adminRemarks?.trim() || "No remarks provided."} Reviewed at ${timestamp}.`,
       };
     default:
       return null;

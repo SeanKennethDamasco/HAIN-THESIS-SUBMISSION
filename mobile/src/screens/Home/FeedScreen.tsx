@@ -63,7 +63,7 @@ const FeedScreen = () => {
     clearPostSubmittedBanner,
   } = useFeedStore();
 
-  const { user: currentUser } = useAuthStore();
+  const { user: currentUser, loadUser } = useAuthStore();
   const fabTrigger = useFabStore((state) => state.trigger);
   const fabActiveTab = useFabStore((state) => state.activeTab);
 
@@ -273,7 +273,10 @@ const FeedScreen = () => {
   useFocusEffect(
     useCallback(() => {
       loadRecentSearches();
-    }, [loadRecentSearches])
+      if (!currentUser) {
+        loadUser().catch(() => {});
+      }
+    }, [currentUser, loadRecentSearches, loadUser])
   );
 
   // Listen for FAB trigger — navigate to CreatePost screen
@@ -1229,28 +1232,47 @@ const FeedScreen = () => {
           opacity: createPostAnim,
         }}
       >
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate("CreatePost")}
-          style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}
-          className="flex-row items-center gap-3"
-        >
-          <View className="w-12 h-12 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => (navigation as any).getParent()?.navigate("ProfileTab")}
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: "#f1f5f9",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
             {currentUser?.profile_image_url ? (
               <Image
                 source={{ uri: currentUser.profile_image_url }}
-                className="w-full h-full"
+                style={{ width: "100%", height: "100%" }}
+                resizeMode="cover"
               />
             ) : (
-              <Ionicons name="person" size={24} color="#9ca3af" />
+              <Ionicons name="person" size={26} color="#9ca3af" />
             )}
-          </View>
-          <View
-            style={{ flex: 1, backgroundColor: "#f1f5f9", borderRadius: 24, paddingHorizontal: 20, paddingVertical: 16 }}
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => navigation.navigate("CreatePost")}
+            style={{ flex: 1 }}
           >
-            <Text className="text-base text-gray-400">What&apos;s today&apos;s meal?</Text>
-          </View>
-        </TouchableOpacity>
+            <View
+              style={{
+                backgroundColor: "#f1f5f9",
+                borderRadius: 24,
+                paddingHorizontal: 20,
+                paddingVertical: 16,
+              }}
+            >
+              <Text className="text-base text-gray-400">What&apos;s today&apos;s meal?</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
         <View className="h-px bg-gray-100" />
       </Animated.View>
 

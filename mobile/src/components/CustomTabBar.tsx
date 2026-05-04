@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -6,11 +6,12 @@ import {
   Dimensions,
   Platform,
   Image,
+  Modal,
+  Pressable,
 } from "react-native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
-import { useFabStore } from "../store/fabStore";
 import { useAuthStore } from "../store/authStore";
 
 const { width } = Dimensions.get("window");
@@ -18,6 +19,7 @@ const { width } = Dimensions.get("window");
 const TAB_BAR_HEIGHT = 40;
 const CURVE_DEPTH = 24;
 const FAB_SIZE = 54;
+const ACTION_SIZE = 64;
 
 type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -65,6 +67,7 @@ const CustomTabBar = ({
   descriptors,
   navigation,
 }: BottomTabBarProps) => {
+  const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
   const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
   const activeRoute = state.routes[state.index];
   const isProfileSubScreen =
@@ -171,71 +174,169 @@ const CustomTabBar = ({
   };
 
   return (
-    <View
-      style={{
-        position: "absolute",
-        bottom: 0,
-        left: 0,
-        right: 0,
-        height: totalHeight,
-      }}
-    >
-      {/* Background with FAB notch curve */}
-      <Svg
-        width={width}
-        height={totalHeight}
-        style={{ position: "absolute", top: 0, left: 0 }}
+    <>
+      <Modal
+        visible={isFabMenuOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setIsFabMenuOpen(false)}
       >
-        <Path d={path} fill="#194132" />
-      </Svg>
+        <View style={{ flex: 1 }}>
+          <Pressable
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)" }}
+            onPress={() => setIsFabMenuOpen(false)}
+          />
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: totalHeight + 10,
+              alignItems: "center",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "flex-end", marginLeft: -12 }}>
+              <ActionButton
+                icon="edit"
+                label="CREATE POST"
+                backgroundColor="#fff"
+                iconColor="#194132"
+                labelColor="#111827"
+                onPress={() => {
+                  setIsFabMenuOpen(false);
+                  (navigation as any).navigate("FeedTab", { screen: "CreatePost" });
+                }}
+              />
+              <View style={{ width: 44 }} />
+              <ActionButton
+                icon="auto-awesome"
+                label="AI CHEF"
+                backgroundColor="#fff"
+                iconColor="#194132"
+                labelColor="#111827"
+                onPress={() => {}}
+                disabled
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
 
-      {/* Tab icons row */}
       <View
         style={{
           position: "absolute",
+          bottom: 0,
           left: 0,
           right: 0,
-          top: 0,
-          bottom: 0,
-          flexDirection: "row",
-          alignItems: "stretch",
+          height: totalHeight,
         }}
       >
-        {/* Left two tabs */}
-        {tabRoutes.slice(0, 2).map(renderTab)}
+        <Svg
+          width={width}
+          height={totalHeight}
+          style={{ position: "absolute", top: 0, left: 0 }}
+        >
+          <Path d={path} fill="#194132" />
+        </Svg>
 
-        {/* Spacer for FAB */}
-        <View style={{ width: FAB_SIZE + 16 }} />
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            flexDirection: "row",
+            alignItems: "stretch",
+          }}
+        >
+          {tabRoutes.slice(0, 2).map(renderTab)}
+          <View style={{ width: FAB_SIZE + 16 }} />
+          {tabRoutes.slice(2).map(renderTab)}
+        </View>
 
-        {/* Right two tabs */}
-        {tabRoutes.slice(2).map(renderTab)}
+        <TouchableOpacity
+          style={{
+            position: "absolute",
+            width: FAB_SIZE,
+            height: FAB_SIZE,
+            borderRadius: FAB_SIZE / 2,
+            backgroundColor: "#CD6C37",
+            left: width / 2 - FAB_SIZE / 2,
+            top: -FAB_SIZE / 2 + 6,
+            justifyContent: "center",
+            alignItems: "center",
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 6,
+            elevation: 8,
+          }}
+          activeOpacity={0.85}
+          onPress={() => setIsFabMenuOpen((open) => !open)}
+        >
+          <MaterialIcons name={isFabMenuOpen ? "close" : "add"} size={32} color="#fff" />
+        </TouchableOpacity>
       </View>
+    </>
+  );
+};
 
-      {/* Center FAB */}
+const ActionButton = ({
+  icon,
+  label,
+  backgroundColor,
+  iconColor,
+  labelColor,
+  onPress,
+  disabled = false,
+}: {
+  icon: MaterialIconName;
+  label: string;
+  backgroundColor: string;
+  iconColor: string;
+  labelColor: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) => {
+  return (
+    <View style={{ alignItems: "center" }}>
       <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={disabled}
+        onPress={onPress}
         style={{
-          position: "absolute",
-          width: FAB_SIZE,
-          height: FAB_SIZE,
-          borderRadius: FAB_SIZE / 2,
-          backgroundColor: "#CD6C37",
-          left: width / 2 - FAB_SIZE / 2,
-          top: -FAB_SIZE / 2 + 6,
+          width: ACTION_SIZE,
+          height: ACTION_SIZE,
+          borderRadius: ACTION_SIZE / 2,
+          backgroundColor,
           justifyContent: "center",
           alignItems: "center",
           shadowColor: "#000",
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.3,
-          shadowRadius: 6,
-          elevation: 8,
-        }}
-        activeOpacity={0.85}
-        onPress={() => {
-          (navigation as any).navigate("FeedTab", { screen: "CreatePost" });
+          shadowOffset: { width: 0, height: 3 },
+          shadowOpacity: 0.22,
+          shadowRadius: 5,
+          elevation: 6,
+          opacity: disabled ? 0.72 : 1,
         }}
       >
-        <MaterialIcons name="add" size={32} color="#fff" />
+        <MaterialIcons name={icon} size={28} color={iconColor} />
       </TouchableOpacity>
+      <View
+        style={{
+          marginTop: 8,
+          paddingHorizontal: 12,
+          paddingVertical: 5,
+          borderRadius: 999,
+          backgroundColor: "rgba(255,255,255,0.9)",
+        }}
+      >
+        <Text style={{ fontSize: 10, fontWeight: "700", color: labelColor, letterSpacing: 0 }}>
+          {label}
+        </Text>
+      </View>
     </View>
   );
 };
