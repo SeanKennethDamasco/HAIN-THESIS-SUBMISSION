@@ -50,6 +50,7 @@ import { MealPlan, MealPlanDay } from "../../api/mealPlanApi";
 import { useFabStore } from "../../store/fabStore";
 import { Recipe } from "../../api/recipesApi";
 import ApiClient from "../../api/client";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import WeekCalendar from "@/components/WeekCalendar";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import MealPlanDishDetailScreen from "./MealPlanDishDetailScreen";
@@ -150,6 +151,7 @@ const MealPlanScreen = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isReusing, setIsReusing] = useState(false);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
+  const [cookedMeals, setCookedMeals] = useState<Set<string>>(new Set());
   const editingPlanId = useMealPlanDraftStore((s) => s.editingPlanId);
   const setEditingPlanId = useMealPlanDraftStore((s) => s.setEditingPlanId);
   const editingOriginalStartDate = useMealPlanDraftStore((s) => s.editingOriginalStartDate);
@@ -312,6 +314,32 @@ const MealPlanScreen = () => {
   const closePlanner = () => {
     setShowPlanner(false);
     resetDraft();
+  };
+
+  // ─── Cooked-meal tracking (AsyncStorage, per plan+date) ──────
+  const cookedStorageKey = currentMealPlan
+    ? `@hain_cooked_${currentMealPlan.id}_${format(selectedDate, "yyyy-MM-dd")}`
+    : null;
+
+  useEffect(() => {
+    if (!cookedStorageKey) { setCookedMeals(new Set()); return; }
+    AsyncStorage.getItem(cookedStorageKey)
+      .then((raw) => {
+        if (raw) setCookedMeals(new Set(JSON.parse(raw)));
+        else setCookedMeals(new Set());
+      })
+      .catch(() => setCookedMeals(new Set()));
+  }, [cookedStorageKey]);
+
+  const toggleCooked = async (recipeId: string) => {
+    if (!cookedStorageKey) return;
+    setCookedMeals((prev) => {
+      const next = new Set(prev);
+      if (next.has(recipeId)) next.delete(recipeId);
+      else next.add(recipeId);
+      AsyncStorage.setItem(cookedStorageKey, JSON.stringify([...next])).catch(() => {});
+      return next;
+    });
   };
 
   const normalizeRecipes = (
@@ -742,6 +770,21 @@ const MealPlanScreen = () => {
         recipeTime: null,
       };
       return { ...prev, [dateKey]: updated };
+    });
+  };
+
+  const copySlot = (dateKey: string, slotIdx: number) => {
+    setMealAssignments((prev) => {
+      const slots = [...prev[dateKey]];
+      const source = slots[slotIdx];
+      if (!source?.recipe) return prev;
+
+      slots.splice(slotIdx + 1, 0, {
+        ...source,
+        isDefault: false,
+      });
+
+      return { ...prev, [dateKey]: slots };
     });
   };
 
@@ -1185,43 +1228,45 @@ const MealPlanScreen = () => {
         : [mealTypeLabel];
     const dietaryChips: string[] = recipe.dietary_tags ?? recipe.tags ?? [];
 
+    const isCooked = recipe.id ? cookedMeals.has(recipe.id) : false;
+
     return (
-      <TouchableOpacity
-        activeOpacity={0.85}
+      <View
         className="bg-white rounded-2xl mb-3 overflow-hidden border border-gray-100"
         style={{
-          height: 90,
           shadowColor: "#000",
           shadowOffset: { width: 0, height: 1 },
           shadowOpacity: 0.08,
           shadowRadius: 4,
           elevation: 2,
+          opacity: isCooked ? 0.6 : 1,
         }}
-        onPress={() =>
-          navigation.navigate("SuggestionDetail", {
-            name: recipe.title,
-            description: recipe.description ?? "",
-            food_image: recipe.food_image,
-            cooking_time: String(
-              recipe.cooking_time ??
-                ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45),
-            ),
-            servings: recipe.servings ?? 2,
-            region: recipe.region ?? "",
-            matched_ingredients: [],
-            missing_ingredients: [],
-            ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
-              name: i.name,
-              amount: i.amount,
-              unit: i.unit,
-            })),
-            instructions: recipe.instructions ?? [],
-          })
-        }
       >
-        <View className="flex-row flex-1">
-          {/* Side Thumbnail */}
-          <View className="w-24" style={{ height: 90 }}>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() =>
+            navigation.navigate("SuggestionDetail", {
+              name: recipe.title,
+              description: recipe.description ?? "",
+              food_image: recipe.food_image,
+              cooking_time: String(
+                recipe.cooking_time ??
+                  ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45),
+              ),
+              servings: recipe.servings ?? 2,
+              region: recipe.region ?? "",
+              matched_ingredients: [],
+              missing_ingredients: [],
+              ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
+                name: i.name,
+                amount: i.amount,
+                unit: i.unit,
+              })),
+              instructions: recipe.instructions ?? [],
+            })
+          }
+        >
+          <View className="relative bg-gray-100" style={{ height: 188 }}>
             {recipe.food_image ? (
               <Image
                 source={{ uri: recipe.food_image }}
@@ -1229,64 +1274,93 @@ const MealPlanScreen = () => {
                 resizeMode="cover"
               />
             ) : (
-              <View className="w-full h-full bg-gray-100 items-center justify-center">
-                <Ionicons name="restaurant-outline" size={32} color="#d1d5db" />
+              <View className="w-full h-full items-center justify-center">
+                <Ionicons name="restaurant-outline" size={42} color="#d1d5db" />
+              </View>
+            )}
+
+            <View
+              className="absolute left-3 top-3 rounded-full px-2.5 py-1"
+              style={{ backgroundColor: "rgba(255,255,255,0.92)" }}
+            >
+              <Text className="text-[10px] font-bold uppercase tracking-wide text-[#194132]">
+                {mealTypeLabel}
+              </Text>
+            </View>
+
+            {isCooked && (
+              <View
+                className="absolute inset-0 items-center justify-center"
+                style={{ backgroundColor: "rgba(29,158,117,0.28)" }}
+              >
+                <View className="rounded-full bg-white/90 px-3 py-2 flex-row items-center">
+                  <Ionicons name="checkmark-circle" size={20} color="#1D9E75" />
+                  <Text className="ml-2 text-xs font-bold text-[#0F6E56]">
+                    Cooked
+                  </Text>
+                </View>
               </View>
             )}
           </View>
 
-          {/* Content */}
-          <View className="flex-1 px-3 pt-3" style={{ height: 90 }}>
-            {/* Title */}
-            <Text
-              className="text-sm font-bold text-gray-800"
-              numberOfLines={2}
-              style={{ lineHeight: 18 }}
-            >
-              {recipe.title}
-            </Text>
-
-            {/* Cooking time */}
-            <View className="flex-row items-center mt-1">
-              <Ionicons name="time-outline" size={11} color="#f59e0b" />
-              <Text className="text-[11px] text-gray-400 ml-1">
-                {cookingTime} {typeof cookingTime === "number" ? "mins" : ""}
+          <View className="px-4 pt-4 pb-3">
+            <View className="flex-row items-start justify-between">
+              <Text
+                className={`flex-1 pr-3 text-base font-bold ${isCooked ? "line-through text-gray-400" : "text-gray-800"}`}
+                numberOfLines={2}
+                style={{ lineHeight: 22 }}
+              >
+                {recipe.title}
               </Text>
+              <View className="flex-row items-center pt-0.5">
+                <Ionicons name="time-outline" size={13} color="#f59e0b" />
+                <Text className="text-xs text-gray-400 ml-1">
+                  {cookingTime} {typeof cookingTime === "number" ? "mins" : ""}
+                </Text>
+              </View>
             </View>
 
-            {/* Chips: meal_type + dietary_tags */}
+            {!!recipe.description?.trim() && (
+              <Text className="mt-2 text-sm leading-5 text-gray-500" numberOfLines={2}>
+                {recipe.description.trim()}
+              </Text>
+            )}
+
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              className="mt-1.5"
+              className="mt-3"
               contentContainerStyle={{ alignItems: "center", paddingRight: 8 }}
             >
               {mealTypeChips.map((tag, i) => (
-                <View
-                  key={`mt-${i}`}
-                  className="bg-amber-100 rounded-full px-2 mr-1"
-                  style={{ paddingVertical: 2 }}
-                >
-                  <Text className="text-[9px] font-semibold text-amber-700">
-                    {tag}
-                  </Text>
+                <View key={`mt-${i}`} className="bg-amber-100 rounded-full px-2.5 mr-1.5" style={{ paddingVertical: 4 }}>
+                  <Text className="text-[10px] font-semibold text-amber-700">{tag}</Text>
                 </View>
               ))}
               {dietaryChips.map((tag, i) => (
-                <View
-                  key={`dt-${i}`}
-                  className="bg-emerald-50 rounded-full px-2 mr-1"
-                  style={{ paddingVertical: 2 }}
-                >
-                  <Text className="text-[9px] font-semibold text-emerald-700">
-                    {tag}
-                  </Text>
+                <View key={`dt-${i}`} className="bg-emerald-50 rounded-full px-2.5 mr-1.5" style={{ paddingVertical: 4 }}>
+                  <Text className="text-[10px] font-semibold text-emerald-700">{tag}</Text>
                 </View>
               ))}
             </ScrollView>
           </View>
-        </View>
-      </TouchableOpacity>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => recipe.id && toggleCooked(recipe.id)}
+          className="flex-row items-center justify-center border-t border-gray-100 px-4 py-3"
+          hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+        >
+          <Ionicons
+            name={isCooked ? "checkmark-circle" : "checkmark-circle-outline"}
+            size={20}
+            color={isCooked ? "#1D9E75" : "#9ca3af"}
+          />
+          <Text className={`ml-2 text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500"}`}>
+            {isCooked ? "Marked as cooked" : "Mark as cooked"}
+          </Text>
+        </TouchableOpacity>
+      </View>
     );
   };
 
@@ -1491,6 +1565,61 @@ const MealPlanScreen = () => {
     </TouchableOpacity>
   );
 
+  const renderProgressCard = () => {
+    if (!todayMeals) return null;
+    const groups = buildMealGroups(todayMeals);
+    const total = groups.reduce((s, g) => s + g.recipes.length, 0);
+    if (total === 0) return null;
+    const cooked = groups.reduce(
+      (s, g) => s + g.recipes.filter((r) => r.id && cookedMeals.has(r.id)).length,
+      0
+    );
+    const allCooked = cooked === total;
+    const pct = total > 0 ? cooked / total : 0;
+
+    return (
+      <View
+        className="rounded-2xl p-4 mb-4"
+        style={{
+          backgroundColor: allCooked ? "#1D9E75" : "#194132",
+          shadowColor: "#194132",
+          shadowOffset: { width: 0, height: 4 },
+          shadowOpacity: 0.18,
+          shadowRadius: 10,
+          elevation: 4,
+        }}
+      >
+        <View className="flex-row items-start justify-between mb-2">
+          <View className="flex-1">
+            <Text className="text-white text-base font-bold">
+              {allCooked ? "All done for today!" : "You have something to cook"}
+            </Text>
+            <Text className="text-green-200 text-sm mt-0.5">
+              {cooked} of {total} dish{total !== 1 ? "es" : ""} cooked
+            </Text>
+          </View>
+          <View className="bg-white/20 rounded-xl px-3 py-1.5 ml-3">
+            <Text className="text-white font-bold text-sm">
+              {Math.round(pct * 100)}%
+            </Text>
+          </View>
+        </View>
+        {/* Progress bar */}
+        <View className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.2)" }}>
+          <View
+            className="h-full rounded-full bg-white"
+            style={{ width: `${pct * 100}%` }}
+          />
+        </View>
+        {!allCooked && (
+          <Text className="text-green-300 text-xs mt-2">
+            Tap the checkmark on each dish to mark it as done.
+          </Text>
+        )}
+      </View>
+    );
+  };
+
   const renderTodayView = () => {
     if (!todayMeals) return renderEmptyState();
     const groups = buildMealGroups(todayMeals);
@@ -1503,6 +1632,7 @@ const MealPlanScreen = () => {
 
     return (
       <View>
+        {renderProgressCard()}
         {groups.map((group) => {
           const isCollapsed = collapsedMealTypes[group.type] ?? false;
           return (
@@ -2098,6 +2228,40 @@ const MealPlanScreen = () => {
     />
   );
   const renderAssignStep = () => {
+    const openBrowseMeal = (dateKey: string, mealTypeLabel: string, replaceSlotIdx?: number) => {
+      if (replaceSlotIdx !== undefined) {
+        openMealSelection(dateKey, replaceSlotIdx);
+        return;
+      }
+
+      const matchingIndex = mealAssignments[dateKey]?.findIndex(
+        (slot) => slot.label === mealTypeLabel && !slot.recipe,
+      );
+
+      if (typeof matchingIndex === "number" && matchingIndex >= 0) {
+        openMealSelection(dateKey, matchingIndex);
+        return;
+      }
+
+      setMealAssignments((prev) => {
+        const nextSlots = [
+          ...(prev[dateKey] || []),
+          {
+            label: mealTypeLabel,
+            isDefault: false,
+            recipe: null,
+            recipeId: null,
+            recipeImage: null,
+            recipeTime: null,
+          },
+        ];
+        return { ...prev, [dateKey]: nextSlots };
+      });
+
+      const nextIndex = mealAssignments[dateKey]?.length ?? 0;
+      openMealSelection(dateKey, nextIndex);
+    };
+
     return (
       <MealPlanAssignMealsScreen
         mealAssignments={mealAssignments}
@@ -2112,9 +2276,9 @@ const MealPlanScreen = () => {
         }}
         removeMealTypeGroup={removeMealTypeGroup}
         clearOrRemoveSlot={clearOrRemoveSlot}
+        copySlot={copySlot}
         moveSlotInGroup={moveSlotInGroup}
-        openMealSelection={openMealSelection}
-        setMealAssignments={setMealAssignments}
+        openBrowseMeal={openBrowseMeal}
         addMealSlotToDay={addMealSlotToDay}
         handleSaveMealPlan={handleSaveMealPlan}
         isSaving={isSaving}
@@ -2934,4 +3098,3 @@ const MealPlanScreen = () => {
 };
 
 export default MealPlanScreen;
-

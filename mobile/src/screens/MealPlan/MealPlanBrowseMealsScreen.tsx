@@ -31,6 +31,9 @@ type Props = {
   refreshRecipes: () => Promise<void>;
   renderRecipeCard: (recipe: Recipe, isVertical?: boolean) => React.ReactElement;
   onConfirmSelection: () => void;
+  headerTitle?: string;
+  confirmButtonLabel?: string;
+  selectedButtonLabel?: string;
 };
 
 export default function MealPlanBrowseMealsScreen({
@@ -51,6 +54,9 @@ export default function MealPlanBrowseMealsScreen({
   refreshRecipes,
   renderRecipeCard,
   onConfirmSelection,
+  headerTitle = "Browse meal",
+  confirmButtonLabel = "Add to meal plan",
+  selectedButtonLabel,
 }: Props) {
   return (
     <>
@@ -98,7 +104,7 @@ export default function MealPlanBrowseMealsScreen({
         </Animated.View>
       ) : null}
 
-      <View className="px-5 pt-1 pb-2 bg-white">
+      <View className="px-6 pt-2 pb-1 bg-white">
         <View className="flex-row items-center mb-4">
           <TouchableOpacity
             onPress={onBack}
@@ -109,7 +115,7 @@ export default function MealPlanBrowseMealsScreen({
           </TouchableOpacity>
           <View className="flex-1">
             <Text className="text-[22px] font-bold text-[#194132]">
-              Browse meal
+              {headerTitle}
             </Text>
           </View>
           <TouchableOpacity
@@ -125,7 +131,7 @@ export default function MealPlanBrowseMealsScreen({
             activeOpacity={0.85}
           >
             <Text className="text-[11px] font-semibold text-[#085041]">
-              {selectedCount} selected
+              {selectedButtonLabel ?? `${selectedCount} selected`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -255,7 +261,7 @@ export default function MealPlanBrowseMealsScreen({
             }}
           >
             <Text className="text-sm font-bold text-white">
-              Add to meal plan
+              {confirmButtonLabel}
             </Text>
           </TouchableOpacity>
         </View>

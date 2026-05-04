@@ -15,6 +15,7 @@ type Props = {
   onBack: () => void;
   onRemove: (recipeId: string) => void;
   onConfirm: () => void;
+  confirmButtonLabel?: string;
 };
 
 const getTotalTime = (recipe: Recipe) => {
@@ -31,6 +32,7 @@ export default function MealPlanSelectedDishesScreen({
   onBack,
   onRemove,
   onConfirm,
+  confirmButtonLabel = "Add to meal plan",
 }: Props) {
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["bottom"]}>
@@ -122,7 +124,7 @@ export default function MealPlanSelectedDishesScreen({
             activeOpacity={0.85}
           >
             <Text className="text-base font-bold text-white">
-              Add to meal plan
+              {confirmButtonLabel}
             </Text>
           </TouchableOpacity>
         </View>

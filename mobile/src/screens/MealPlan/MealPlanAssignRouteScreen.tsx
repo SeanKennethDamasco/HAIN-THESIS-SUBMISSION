@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   Modal,
@@ -9,30 +9,52 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { format } from "date-fns";
+import { useNavigation, NavigationProp } from "@react-navigation/native";
 import MealPlanAssignMealsScreen from "./MealPlanAssignMealsScreen";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import { useMealPlanRouteBridgeStore } from "../../store/mealPlanRouteBridgeStore";
+import { useMealPlanStore } from "../../store/mealPlanStore";
 import { Ionicons } from "@expo/vector-icons";
 import { mealPlanApi } from "../../api/mealPlanApi";
+import { MealPlanStackParamList } from "../../navigation/types";
 
 export default function MealPlanAssignRouteScreen() {
+  const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
+
   const onBack = useMealPlanRouteBridgeStore((s) => s.assignBack);
   const onOpenCopyModal = useMealPlanRouteBridgeStore((s) => s.assignOpenCopyModal);
-  const openMealSelection = useMealPlanRouteBridgeStore((s) => s.assignOpenMealSelection);
-  const handleSaveMealPlan = useMealPlanRouteBridgeStore((s) => s.assignHandleSaveMealPlan);
-  const isSaving = useMealPlanRouteBridgeStore((s) => s.assignIsSaving);
+  const clearAssignCallbacks = useMealPlanRouteBridgeStore((s) => s.clearAssignCallbacks);
+
+  const saveMealPlan = useMealPlanStore((s) => s.saveMealPlan);
+  const updateMealPlan = useMealPlanStore((s) => s.updateMealPlan);
+  const editingPlanId = useMealPlanDraftStore((s) => s.editingPlanId);
   const mealAssignments = useMealPlanDraftStore((s) => s.mealAssignments);
   const setMealAssignments = useMealPlanDraftStore((s) => s.setMealAssignments);
+  const setSelectionTarget = useMealPlanDraftStore((s) => s.setSelectionTarget);
+  const resetDraft = useMealPlanDraftStore((s) => s.resetDraft);
   const startDate = useMealPlanDraftStore((s) => s.startDate);
   const endDate = useMealPlanDraftStore((s) => s.endDate);
   const planTitle = useMealPlanDraftStore((s) => s.planTitle);
   const selectedMealTypes = useMealPlanDraftStore((s) => s.selectedMealTypes);
   const usePantry = useMealPlanDraftStore((s) => s.usePantry);
   const useAI = useMealPlanDraftStore((s) => s.useAI);
+
   const [showAddMealTypeModal, setShowAddMealTypeModal] = useState(false);
   const [pendingDateKey, setPendingDateKey] = useState<string | null>(null);
   const [newMealTypeName, setNewMealTypeName] = useState("");
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [isPersisting, setIsPersisting] = useState(false);
+
+  const hasAssignments = Object.keys(mealAssignments).length > 0;
+
+  useEffect(() => {
+    if (hasAssignments) return;
+    clearAssignCallbacks();
+    navigation.reset({
+      index: 0,
+      routes: [{ name: "MealPlanHome" }],
+    });
+  }, [clearAssignCallbacks, hasAssignments, navigation]);
 
   const getMealIcon = (label: string): React.ComponentProps<typeof Ionicons>["name"] => {
     const lower = label.toLowerCase();
@@ -43,6 +65,20 @@ export default function MealPlanAssignRouteScreen() {
     if (lower.includes("dessert") || lower.includes("sweet")) return "ice-cream";
     if (lower.includes("drink") || lower.includes("smoothie")) return "wine";
     return "nutrition";
+  };
+
+  // Navigate to BrowseRecipe with assignment context stored in draft store
+  const openBrowseMeal = (
+    dateKey: string,
+    mealTypeLabel: string,
+    replaceSlotIdx?: number,
+  ) => {
+    setSelectionTarget({
+      dateKey,
+      mealTypeLabel,
+      replaceSlotIdx: replaceSlotIdx ?? null,
+    });
+    navigation.navigate("BrowseRecipe");
   };
 
   const removeMealTypeGroup = (dateKey: string, label: string) => {
@@ -58,7 +94,7 @@ export default function MealPlanAssignRouteScreen() {
       const label = slots[slotIdx].label;
       const groupCount = slots.filter((slot) => slot.label === label).length;
       if (groupCount > 1) {
-        return { ...prev, [dateKey]: slots.filter((_, index) => index !== slotIdx) };
+        return { ...prev, [dateKey]: slots.filter((_, i) => i !== slotIdx) };
       }
       const updated = [...slots];
       updated[slotIdx] = {
@@ -72,6 +108,21 @@ export default function MealPlanAssignRouteScreen() {
     });
   };
 
+  const copySlot = (dateKey: string, slotIdx: number) => {
+    setMealAssignments((prev) => {
+      const slots = [...prev[dateKey]];
+      const source = slots[slotIdx];
+      if (!source?.recipe) return prev;
+
+      slots.splice(slotIdx + 1, 0, {
+        ...source,
+        isDefault: false,
+      });
+
+      return { ...prev, [dateKey]: slots };
+    });
+  };
+
   const moveSlotInGroup = (
     dateKey: string,
     slotIdx: number,
@@ -81,8 +132,8 @@ export default function MealPlanAssignRouteScreen() {
       const allSlots = [...prev[dateKey]];
       const label = allSlots[slotIdx].label;
       const groupIndices = allSlots
-        .map((slot, index) => (slot.label === label ? index : -1))
-        .filter((index) => index !== -1);
+        .map((slot, i) => (slot.label === label ? i : -1))
+        .filter((i) => i !== -1);
       const posInGroup = groupIndices.indexOf(slotIdx);
       if (direction === "up" && posInGroup > 0) {
         const swapIdx = groupIndices[posInGroup - 1];
@@ -110,7 +161,6 @@ export default function MealPlanAssignRouteScreen() {
   const addMealSlotToDay = () => {
     const trimmedLabel = newMealTypeName.trim();
     if (!pendingDateKey || !trimmedLabel) return;
-
     setMealAssignments((prev) => ({
       ...prev,
       [pendingDateKey]: [
@@ -153,9 +203,8 @@ export default function MealPlanAssignRouteScreen() {
       response.entries.forEach((entry) => {
         const daySlots = next[entry.scheduled_date];
         if (!daySlots) return;
-        const slotIndex = daySlots.findIndex((slot) => slot.label === entry.meal_type);
+        const slotIndex = daySlots.findIndex((s) => s.label === entry.meal_type);
         if (slotIndex === -1) return;
-
         daySlots[slotIndex] = {
           ...daySlots[slotIndex],
           recipe: entry.recipe_title,
@@ -171,10 +220,80 @@ export default function MealPlanAssignRouteScreen() {
         "Generation Failed",
         error?.response?.data?.error ||
           error?.message ||
-          "Could not regenerate this meal plan draft right now.",
+          "Could not regenerate the meal plan draft right now.",
       );
     } finally {
       setIsRegenerating(false);
+    }
+  };
+
+  const handleBackPress = () => {
+    clearAssignCallbacks();
+    if (onBack) {
+      onBack();
+      return;
+    }
+    navigation.goBack();
+  };
+
+  const handleSavePress = async () => {
+    if (!planTitle.trim()) {
+      Alert.alert("Title Required", "Please enter a name for your meal plan.");
+      return;
+    }
+
+    const incompleteDays = Object.entries(mealAssignments).filter(
+      ([, slots]) => !slots.some((slot) => slot.recipeId !== null),
+    );
+    if (incompleteDays.length > 0) {
+      Alert.alert(
+        "Incomplete Plan",
+        "Each day must have at least one meal assigned before saving.",
+      );
+      return;
+    }
+
+    const entries = Object.entries(mealAssignments).flatMap(([dateKey, slots]) =>
+      slots
+        .filter((slot) => slot.recipeId !== null)
+        .map((slot) => ({
+          scheduled_date: dateKey,
+          meal_type: slot.label,
+          recipe_id: slot.recipeId!,
+          servings: 1,
+        })),
+    );
+
+    try {
+      setIsPersisting(true);
+      const meta = {
+        title: planTitle.trim(),
+        startDate: format(startDate, "yyyy-MM-dd"),
+        endDate: format(endDate, "yyyy-MM-dd"),
+        usePantry,
+      };
+
+      if (editingPlanId) {
+        await updateMealPlan(editingPlanId, entries, meta);
+      } else {
+        await saveMealPlan(entries, meta);
+      }
+
+      clearAssignCallbacks();
+      resetDraft();
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "MealPlanHome" }],
+      });
+    } catch (error: any) {
+      Alert.alert(
+        "Error",
+        error?.response?.data?.error ||
+          error?.message ||
+          "Failed to save meal plan. Please try again.",
+      );
+    } finally {
+      setIsPersisting(false);
     }
   };
 
@@ -185,20 +304,21 @@ export default function MealPlanAssignRouteScreen() {
         startDate={startDate}
         endDate={endDate}
         getMealIcon={getMealIcon}
-        onBack={onBack ?? (() => {})}
+        onBack={handleBackPress}
         onOpenCopyModal={onOpenCopyModal ?? (() => {})}
         removeMealTypeGroup={removeMealTypeGroup}
         clearOrRemoveSlot={clearOrRemoveSlot}
+        copySlot={copySlot}
         moveSlotInGroup={moveSlotInGroup}
-        openMealSelection={openMealSelection ?? (() => {})}
-        setMealAssignments={setMealAssignments}
+        openBrowseMeal={openBrowseMeal}
         addMealSlotToDay={openAddMealTypeModal}
         onRegenerate={useAI ? handleRegenerate : undefined}
         isRegenerating={isRegenerating}
-        handleSaveMealPlan={handleSaveMealPlan ?? (() => {})}
-        isSaving={isSaving}
+        handleSaveMealPlan={handleSavePress}
+        isSaving={isPersisting}
       />
 
+      {/* Add meal type modal */}
       <Modal
         visible={showAddMealTypeModal}
         transparent
@@ -237,9 +357,7 @@ export default function MealPlanAssignRouteScreen() {
                 className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
                 onPress={closeAddMealTypeModal}
               >
-                <Text className="text-sm font-semibold text-gray-600">
-                  Cancel
-                </Text>
+                <Text className="text-sm font-semibold text-gray-600">Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className={`flex-1 rounded-2xl py-3 items-center ${
@@ -248,9 +366,7 @@ export default function MealPlanAssignRouteScreen() {
                 onPress={addMealSlotToDay}
                 disabled={!newMealTypeName.trim()}
               >
-                <Text className="text-sm font-bold text-white">
-                  Add meal type
-                </Text>
+                <Text className="text-sm font-bold text-white">Add meal type</Text>
               </TouchableOpacity>
             </View>
           </TouchableOpacity>

@@ -9,6 +9,12 @@ export type MealSlotDraft = {
   recipeTime: number | null;
 };
 
+export type SelectionTarget = {
+  dateKey: string;
+  mealTypeLabel: string;
+  replaceSlotIdx: number | null;
+};
+
 type MealPlanDraftState = {
   editingPlanId: string | null;
   editingOriginalStartDate: Date | null;
@@ -24,6 +30,7 @@ type MealPlanDraftState = {
   newMealTypeInput: string;
   showStartPicker: boolean;
   showEndPicker: boolean;
+  selectionTarget: SelectionTarget | null;
   setEditingPlanId: (value: string | null) => void;
   setEditingOriginalStartDate: (value: Date | null) => void;
   setPlanTitle: (value: string) => void;
@@ -42,6 +49,7 @@ type MealPlanDraftState = {
   setNewMealTypeInput: (value: string) => void;
   setShowStartPicker: (value: boolean) => void;
   setShowEndPicker: (value: boolean) => void;
+  setSelectionTarget: (value: SelectionTarget | null) => void;
   resetDraft: () => void;
 };
 
@@ -60,6 +68,7 @@ const getDefaultState = () => ({
   newMealTypeInput: "",
   showStartPicker: false,
   showEndPicker: false,
+  selectionTarget: null,
 });
 
 export const useMealPlanDraftStore = create<MealPlanDraftState>((set) => ({
@@ -90,5 +99,6 @@ export const useMealPlanDraftStore = create<MealPlanDraftState>((set) => ({
   setNewMealTypeInput: (value) => set({ newMealTypeInput: value }),
   setShowStartPicker: (value) => set({ showStartPicker: value }),
   setShowEndPicker: (value) => set({ showEndPicker: value }),
+  setSelectionTarget: (value) => set({ selectionTarget: value }),
   resetDraft: () => set(getDefaultState()),
 }));

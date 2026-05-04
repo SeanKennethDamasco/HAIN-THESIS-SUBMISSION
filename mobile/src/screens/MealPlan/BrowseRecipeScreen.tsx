@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   View,
   Animated,
-  Platform,
   InteractionManager,
   ScrollView,
   Image,
@@ -15,6 +14,7 @@ import { useNavigation, NavigationProp } from "@react-navigation/native";
 import ApiClient from "../../api/client";
 import { Recipe } from "../../api/recipesApi";
 import { MealPlanStackParamList } from "../../navigation/types";
+import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import MealPlanBrowseMealsScreen from "./MealPlanBrowseMealsScreen";
 import MealPlanDishDetailScreen from "./MealPlanDishDetailScreen";
 import MealPlanSelectedDishesScreen from "./MealPlanSelectedDishesScreen";
@@ -63,6 +63,9 @@ const getRecipePreview = (recipe: Recipe): string => {
 
 const BrowseRecipeScreen = () => {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
+  const selectionTarget = useMealPlanDraftStore((s) => s.selectionTarget);
+  const setSelectionTarget = useMealPlanDraftStore((s) => s.setSelectionTarget);
+  const setMealAssignments = useMealPlanDraftStore((s) => s.setMealAssignments);
 
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [recipesLoading, setRecipesLoading] = useState(false);
@@ -75,6 +78,7 @@ const BrowseRecipeScreen = () => {
   const [selectionToastMessage, setSelectionToastMessage] = useState("");
   const selectionToastAnim = useRef(new Animated.Value(0)).current;
   const selectionToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isAssignmentMode = Boolean(selectionTarget);
 
   // ─── API ───────────────────────────────────────────────────────────────────
 
@@ -95,6 +99,17 @@ const BrowseRecipeScreen = () => {
   useEffect(() => {
     fetchBrowseRecipes();
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (selectionToastTimer.current) {
+        clearTimeout(selectionToastTimer.current);
+      }
+      if (selectionTarget) {
+        setSelectionTarget(null);
+      }
+    };
+  }, [selectionTarget, setSelectionTarget]);
 
   // Debounced search
   useEffect(() => {
@@ -164,9 +179,80 @@ const BrowseRecipeScreen = () => {
   };
 
   const handleConfirmSelection = () => {
+    if (selectedRecipes.length === 0) return;
+
+    if (selectionTarget) {
+      const selected = selectedRecipes
+        .map((id) => recipes.find((recipe) => recipe.id === id))
+        .filter(Boolean) as Recipe[];
+
+      if (selected.length === 0) return;
+
+      setMealAssignments((prev) => {
+        const updated = { ...prev };
+        const daySlots = [...(updated[selectionTarget.dateKey] || [])];
+        const buildAssignedSlot = (recipe: Recipe, label: string, isDefault = false) => ({
+          label,
+          isDefault,
+          recipe: recipe.title,
+          recipeId: recipe.id,
+          recipeImage: recipe.food_image || null,
+          recipeTime: getRecipeTotalTime(recipe),
+        });
+
+        if (selectionTarget.replaceSlotIdx !== null && daySlots[selectionTarget.replaceSlotIdx]) {
+          daySlots[selectionTarget.replaceSlotIdx] = {
+            ...daySlots[selectionTarget.replaceSlotIdx],
+            ...buildAssignedSlot(selected[0], selectionTarget.mealTypeLabel),
+          };
+        } else {
+          const emptyIndex = daySlots.findIndex(
+            (slot) =>
+              slot.label === selectionTarget.mealTypeLabel &&
+              !slot.recipe,
+          );
+
+          if (emptyIndex >= 0) {
+            daySlots[emptyIndex] = {
+              ...daySlots[emptyIndex],
+              ...buildAssignedSlot(selected[0], selectionTarget.mealTypeLabel),
+            };
+          } else {
+            daySlots.push(buildAssignedSlot(selected[0], selectionTarget.mealTypeLabel));
+          }
+        }
+
+        for (let i = 1; i < selected.length; i += 1) {
+          daySlots.push(
+            buildAssignedSlot(selected[i], selectionTarget.mealTypeLabel),
+          );
+        }
+
+        updated[selectionTarget.dateKey] = daySlots;
+        return updated;
+      });
+
+      setSelectedRecipes([]);
+      setShowSelectedRecipes(false);
+      setDetailRecipe(null);
+      setSelectionTarget(null);
+      navigation.goBack();
+      return;
+    }
+
     setSelectedRecipes([]);
     setShowSelectedRecipes(false);
     navigation.navigate("MealPlanHome");
+  };
+
+  const handleBack = () => {
+    setSelectedRecipes([]);
+    setShowSelectedRecipes(false);
+    setDetailRecipe(null);
+    if (selectionTarget) {
+      setSelectionTarget(null);
+    }
+    navigation.goBack();
   };
 
   // ─── Derived ───────────────────────────────────────────────────────────────
@@ -402,13 +488,15 @@ const BrowseRecipeScreen = () => {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View className="flex-1 bg-white" style={{ paddingTop: Platform.OS === "ios" ? 34 : 10 }}>
+    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
       {detailRecipe ? (
         <MealPlanDishDetailScreen
           recipe={detailRecipe}
           isSelected={selectedRecipes.includes(detailRecipe.id)}
           onBack={() => setDetailRecipe(null)}
           onToggleSelect={() => toggleRecipeSelection(detailRecipe.id)}
+          selectButtonLabel={isAssignmentMode ? "Select this dish" : "Add to meal plan"}
+          selectedButtonLabel={isAssignmentMode ? "Selected for assignment" : "Added to selection"}
           onCookNow={handleCookNow}
         />
       ) : showSelectedRecipes ? (
@@ -417,12 +505,13 @@ const BrowseRecipeScreen = () => {
           onBack={() => setShowSelectedRecipes(false)}
           onRemove={toggleRecipeSelection}
           onConfirm={handleConfirmSelection}
+          confirmButtonLabel={isAssignmentMode ? "Assign selected dishes" : "Add to meal plan"}
         />
       ) : (
         <MealPlanBrowseMealsScreen
           selectionToastMessage={selectionToastMessage}
           selectionToastAnim={selectionToastAnim}
-          onBack={() => navigation.goBack()}
+          onBack={handleBack}
           onOpenSelected={() => setShowSelectedRecipes(true)}
           selectedCount={selectedRecipes.length}
           searchQuery={searchQuery}
@@ -441,9 +530,16 @@ const BrowseRecipeScreen = () => {
           }}
           renderRecipeCard={renderRecipeCard}
           onConfirmSelection={handleConfirmSelection}
+          headerTitle={isAssignmentMode ? "Browse meal for assignment" : "Browse meal"}
+          confirmButtonLabel={isAssignmentMode ? "Assign selected dishes" : "Add to meal plan"}
+          selectedButtonLabel={
+            isAssignmentMode
+              ? `${selectedRecipes.length} dish${selectedRecipes.length === 1 ? "" : "es"} selected`
+              : undefined
+          }
         />
       )}
-    </View>
+    </SafeAreaView>
   );
 };
 
