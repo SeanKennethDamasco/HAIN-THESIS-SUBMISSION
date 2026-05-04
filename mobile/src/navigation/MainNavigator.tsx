@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   MainTabParamList,
   FeedStackParamList,
+  MealPlanStackParamList,
   // HomeStackParamList,
   // RecipesStackParamList,
   ProfileStackParamList,
@@ -24,6 +25,8 @@ import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 // import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
 // import NewRecipeScreen from "../screens/Recipes/NewRecipeScreen";
 import MealPlanScreen from "../screens/MealPlan/MealPlanScreen";
+import MealPlanPlannerRouteScreen from "../screens/MealPlan/MealPlanPlannerRouteScreen";
+import MealPlanAssignRouteScreen from "../screens/MealPlan/MealPlanAssignRouteScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
 import UserProfileScreen from "../screens/Profile/UserProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
@@ -46,6 +49,7 @@ import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const FeedStack = createNativeStackNavigator<FeedStackParamList>();
+const MealPlanStack = createNativeStackNavigator<MealPlanStackParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
 
@@ -60,6 +64,14 @@ const FeedStackNavigator = () => (
     <FeedStack.Screen name="OfficialRecipeDetail" component={OfficialRecipeDetailScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
   </FeedStack.Navigator>
+);
+
+const MealPlanStackNavigator = () => (
+  <MealPlanStack.Navigator screenOptions={{ headerShown: false }}>
+    <MealPlanStack.Screen name="MealPlanHome" component={MealPlanScreen} />
+    <MealPlanStack.Screen name="MealPlanPlanner" component={MealPlanPlannerRouteScreen} />
+    <MealPlanStack.Screen name="MealPlanAssign" component={MealPlanAssignRouteScreen} />
+  </MealPlanStack.Navigator>
 );
 
 // Recipes Stack Navigator
@@ -214,7 +226,7 @@ export const MainNavigator = () => {
         />
         <Tab.Screen
           name="MealPlanTab"
-          component={MealPlanScreen}
+          component={MealPlanStackNavigator}
           options={{ tabBarLabel: "Meal Plan" }}
         />
         <Tab.Screen

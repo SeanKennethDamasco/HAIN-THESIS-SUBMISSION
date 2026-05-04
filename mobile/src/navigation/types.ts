@@ -14,6 +14,12 @@ export type VerificationStackParamList = {
   VerifyEmail: undefined;
 };
 
+export type MealPlanStackParamList = {
+  MealPlanHome: undefined;
+  MealPlanPlanner: undefined;
+  MealPlanAssign: undefined;
+};
+
 // Account Setup Stack Params
 export type AccountSetupStackParamList = {
   SetupProfile: undefined;
@@ -59,7 +65,7 @@ export type MainTabParamList = {
   FeedTab: NavigatorScreenParams<FeedStackParamList>;
   RecipesTab: NavigatorScreenParams<RecipesStackParamList>;
   AddTab: undefined;
-  MealPlanTab: undefined;
+  MealPlanTab: NavigatorScreenParams<MealPlanStackParamList>;
   ProfileTab: NavigatorScreenParams<ProfileStackParamList>;
 };
 
