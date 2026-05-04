@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -45,6 +45,8 @@ type Props = {
 };
 
 export default function MealPlanPlannerScreen(props: Props) {
+  const [mealTypesExpanded, setMealTypesExpanded] = useState(true);
+
   const {
     editingPlanId,
     closePlanner,
@@ -170,80 +172,141 @@ export default function MealPlanPlannerScreen(props: Props) {
         )}
         <Text className="text-xs text-gray-400 mb-6">Max 30 days per plan</Text>
 
-        <Text className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
-          Meal Types
-        </Text>
-        <View className="flex-row flex-wrap mb-2" style={{ gap: 10 }}>
-          {allMealTypes.map((type) => {
-            const selected = selectedMealTypes.includes(type);
-            const isCustom = !defaultMealTypes.includes(type);
-            const icon = getMealIcon(type);
-            return (
-              <TouchableOpacity
-                key={type}
-                className={`flex-row items-center px-4 py-3 rounded-2xl border ${
-                  selected ? "bg-amber-500 border-amber-500" : "bg-white border-gray-200"
-                }`}
-                onPress={() => toggleMealType(type)}
-                onLongPress={isCustom ? () => removeCustomMealType(type) : undefined}
-              >
-                <Ionicons
-                  name={icon}
-                  size={15}
-                  color={selected ? "#fff" : "#9ca3af"}
-                  style={{ marginRight: 6 }}
-                />
-                <Text className={`text-sm font-semibold ${selected ? "text-white" : "text-gray-600"}`}>
-                  {type}
+        {/* Meal Types Header — collapsible */}
+        <TouchableOpacity
+          className="flex-row items-center justify-between mb-3"
+          onPress={() => setMealTypesExpanded((prev) => !prev)}
+          activeOpacity={0.7}
+        >
+          <View className="flex-row items-center" style={{ gap: 8 }}>
+            <Text className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+              Meal Types
+            </Text>
+            {selectedMealTypes.length > 0 && (
+              <View className="bg-amber-500 rounded-full px-2 py-0.5">
+                <Text className="text-white text-xs font-bold">
+                  {selectedMealTypes.length}
                 </Text>
-                {isCustom && selected && (
-                  <TouchableOpacity
-                    className="ml-2"
-                    onPress={() => removeCustomMealType(type)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Ionicons name="close-circle" size={16} color="#fff" />
-                  </TouchableOpacity>
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {showAddMealType ? (
-          <View className="flex-row items-center mt-2 mb-6" style={{ gap: 8 }}>
-            <View className="flex-1 flex-row items-center bg-gray-50 border border-gray-200 rounded-xl px-3">
-              <TextInput
-                className="flex-1 py-3 text-base text-gray-800"
-                placeholder="e.g. Afternoon Snack, Pre-workout..."
-                placeholderTextColor="#9ca3af"
-                value={newMealTypeInput}
-                onChangeText={setNewMealTypeInput}
-                autoFocus
-                onSubmitEditing={addCustomMealType}
-              />
-            </View>
-            <TouchableOpacity className="bg-primary-700 rounded-xl px-4 py-3" onPress={addCustomMealType}>
-              <Text className="text-white text-sm font-semibold">Add</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              className="px-2 py-3"
-              onPress={() => {
-                setShowAddMealType(false);
-                setNewMealTypeInput("");
-              }}
-            >
-              <Ionicons name="close" size={20} color="#9ca3af" />
-            </TouchableOpacity>
+              </View>
+            )}
           </View>
-        ) : (
-          <TouchableOpacity className="flex-row items-center mb-6 mt-2" onPress={() => setShowAddMealType(true)}>
-            <View className="w-6 h-6 rounded-full bg-primary-50 border border-primary-200 items-center justify-center mr-2">
-              <Ionicons name="add" size={14} color="#194132" />
-            </View>
-            <Text className="text-sm text-primary-700 font-medium">Add meal type</Text>
-          </TouchableOpacity>
+          <Ionicons
+            name={mealTypesExpanded ? "chevron-up" : "chevron-down"}
+            size={16}
+            color="#9ca3af"
+          />
+        </TouchableOpacity>
+
+        {/* Collapsed summary */}
+        {!mealTypesExpanded && selectedMealTypes.length > 0 && (
+          <Text className="text-sm text-gray-500 mb-6">
+            {selectedMealTypes.join(" · ")}
+          </Text>
         )}
+
+        {/* Expanded meal type list */}
+        {mealTypesExpanded && (
+          <>
+            <View className="bg-gray-50 border border-gray-200 rounded-2xl overflow-hidden mb-2">
+              {allMealTypes.map((type, index) => {
+                const selected = selectedMealTypes.includes(type);
+                const isCustom = !defaultMealTypes.includes(type);
+                const icon = getMealIcon(type);
+                const isLast = index === allMealTypes.length - 1;
+                return (
+                  <TouchableOpacity
+                    key={type}
+                    className={`flex-row items-center px-4 py-3 ${
+                      !isLast ? "border-b border-gray-100" : ""
+                    } ${selected ? "bg-amber-50" : ""}`}
+                    onPress={() => toggleMealType(type)}
+                    activeOpacity={0.7}
+                  >
+                    <View
+                      className={`w-8 h-8 rounded-full items-center justify-center mr-3 ${
+                        selected ? "bg-amber-500" : "bg-gray-100"
+                      }`}
+                    >
+                      <Ionicons
+                        name={icon}
+                        size={15}
+                        color={selected ? "#fff" : "#9ca3af"}
+                      />
+                    </View>
+                    <Text
+                      className={`flex-1 text-sm font-semibold ${
+                        selected ? "text-gray-800" : "text-gray-400"
+                      }`}
+                    >
+                      {type}
+                    </Text>
+                    {isCustom && (
+                      <TouchableOpacity
+                        className="mr-3"
+                        onPress={() => removeCustomMealType(type)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Ionicons name="trash-outline" size={15} color="#d1d5db" />
+                      </TouchableOpacity>
+                    )}
+                    <View
+                      className={`w-6 h-6 rounded-full border items-center justify-center ${
+                        selected
+                          ? "bg-amber-500 border-amber-500"
+                          : "border-gray-300 bg-white"
+                      }`}
+                    >
+                      {selected && (
+                        <Ionicons name="checkmark" size={13} color="#fff" />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {showAddMealType ? (
+              <View className="flex-row items-center mt-2 mb-6" style={{ gap: 8 }}>
+                <View className="flex-1 flex-row items-center bg-gray-50 border border-gray-200 rounded-xl px-3">
+                  <TextInput
+                    className="flex-1 py-3 text-base text-gray-800"
+                    placeholder="e.g. Afternoon Snack, Pre-workout..."
+                    placeholderTextColor="#9ca3af"
+                    value={newMealTypeInput}
+                    onChangeText={setNewMealTypeInput}
+                    autoFocus
+                    onSubmitEditing={addCustomMealType}
+                  />
+                </View>
+                <TouchableOpacity className="bg-primary-700 rounded-xl px-4 py-3" onPress={addCustomMealType}>
+                  <Text className="text-white text-sm font-semibold">Add</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  className="px-2 py-3"
+                  onPress={() => {
+                    setShowAddMealType(false);
+                    setNewMealTypeInput("");
+                  }}
+                >
+                  <Ionicons name="close" size={20} color="#9ca3af" />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                className="flex-row items-center mb-6 mt-2"
+                onPress={() => setShowAddMealType(true)}
+              >
+                <View className="w-6 h-6 rounded-full bg-primary-50 border border-primary-200 items-center justify-center mr-2">
+                  <Ionicons name="add" size={14} color="#194132" />
+                </View>
+                <Text className="text-sm text-primary-700 font-medium">Add meal type</Text>
+              </TouchableOpacity>
+            )}
+          </>
+        )}
+
+        {/* Spacer when collapsed and no add-type input */}
+        {!mealTypesExpanded && <View className="mb-6" />}
 
         <Text className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
           Plan Options
