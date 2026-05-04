@@ -159,6 +159,9 @@ const MealPlanScreen = () => {
   const [isReusing, setIsReusing] = useState(false);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [cookedMeals, setCookedMeals] = useState<Set<string>>(new Set());
+  const [finishedDayKeys, setFinishedDayKeys] = useState<Set<string>>(new Set());
+  const [showFinishDayModal, setShowFinishDayModal] = useState(false);
+  const [titleCollapsed, setTitleCollapsed] = useState(false);
   const editingPlanId = useMealPlanDraftStore((s) => s.editingPlanId);
   const setEditingPlanId = useMealPlanDraftStore((s) => s.setEditingPlanId);
   const editingOriginalStartDate = useMealPlanDraftStore((s) => s.editingOriginalStartDate);
@@ -327,6 +330,22 @@ const MealPlanScreen = () => {
   const cookedStorageKey = currentMealPlan
     ? `@hain_cooked_${currentMealPlan.id}_${format(selectedDate, "yyyy-MM-dd")}`
     : null;
+  const finishedDaysStorageKey = currentMealPlan
+    ? `@hain_finished_days_${currentMealPlan.id}`
+    : null;
+
+  useEffect(() => {
+    if (!finishedDaysStorageKey) {
+      setFinishedDayKeys(new Set());
+      return;
+    }
+    AsyncStorage.getItem(finishedDaysStorageKey)
+      .then((raw) => {
+        if (raw) setFinishedDayKeys(new Set(JSON.parse(raw)));
+        else setFinishedDayKeys(new Set());
+      })
+      .catch(() => setFinishedDayKeys(new Set()));
+  }, [finishedDaysStorageKey]);
 
   useEffect(() => {
     if (!cookedStorageKey) { setCookedMeals(new Set()); return; }
@@ -1251,6 +1270,8 @@ const MealPlanScreen = () => {
       isSameDay(parseISO(day.date), selectedDate),
     );
   }, [currentMealPlan, selectedDate]);
+  const selectedDateKey = format(selectedDate, "yyyy-MM-dd");
+  const isSelectedDayFinished = finishedDayKeys.has(selectedDateKey);
 
   // ─── Render helpers ──────────────────────────────────────────
 
@@ -1392,35 +1413,24 @@ const MealPlanScreen = () => {
         <View className="flex-row border-t border-gray-100">
           <TouchableOpacity
             onPress={() => openCookNow(recipe)}
-            className="flex-1 flex-row items-center justify-center px-3 py-3"
+            className="flex-1 items-center justify-center px-3 py-3"
             style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
           >
-            <Ionicons name="flame-outline" size={18} color="#194132" />
-            <Text className="ml-2 text-sm font-semibold text-[#194132]">
-              Cook
-            </Text>
+            <Text className="text-sm font-semibold text-[#194132]">Cook</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => openRecipeDetail(recipe)}
-            className="flex-1 flex-row items-center justify-center px-3 py-3"
+            className="flex-1 items-center justify-center px-3 py-3"
             style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
           >
-            <Ionicons name="list-outline" size={18} color="#194132" />
-            <Text className="ml-2 text-sm font-semibold text-[#194132]">
-              Ingredients
-            </Text>
+            <Text className="text-sm font-semibold text-[#194132]">Ingredients</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => recipe.id && toggleCooked(recipe.id)}
-            className="flex-1 flex-row items-center justify-center px-3 py-3"
+            className="flex-1 items-center justify-center px-3 py-3"
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
           >
-            <Ionicons
-              name={isCooked ? "checkmark-circle" : "checkmark-circle-outline"}
-              size={18}
-              color={isCooked ? "#1D9E75" : "#9ca3af"}
-            />
-            <Text className={`ml-2 text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500"}`}>
+            <Text className={`text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500"}`}>
               {isCooked ? "Done" : "Mark done"}
             </Text>
           </TouchableOpacity>
@@ -1600,6 +1610,23 @@ const MealPlanScreen = () => {
     </View>
   );
 
+  const openFinishDayModal = () => {
+    if (!todayMeals) return;
+    setShowFinishDayModal(true);
+  };
+
+  const confirmFinishDay = async () => {
+    if (!finishedDaysStorageKey) return;
+    const next = new Set(finishedDayKeys);
+    next.add(selectedDateKey);
+    setFinishedDayKeys(next);
+    await AsyncStorage.setItem(
+      finishedDaysStorageKey,
+      JSON.stringify([...next]),
+    ).catch(() => {});
+    setShowFinishDayModal(false);
+  };
+
   const renderMealTypeHeader = (
     type: string,
     count: number,
@@ -1641,12 +1668,13 @@ const MealPlanScreen = () => {
     );
     const allCooked = cooked === total;
     const pct = total > 0 ? cooked / total : 0;
+    const uncookedCount = Math.max(total - cooked, 0);
 
     return (
       <View
         className="rounded-2xl p-4 mb-4"
         style={{
-          backgroundColor: allCooked ? "#1D9E75" : "#194132",
+          backgroundColor: isSelectedDayFinished || allCooked ? "#1D9E75" : "#194132",
           shadowColor: "#194132",
           shadowOffset: { width: 0, height: 4 },
           shadowOpacity: 0.18,
@@ -1657,10 +1685,16 @@ const MealPlanScreen = () => {
         <View className="flex-row items-start justify-between mb-2">
           <View className="flex-1">
             <Text className="text-white text-base font-bold">
-              {allCooked ? "All done for today!" : "You have something to cook"}
+              {isSelectedDayFinished
+                ? "Day finished"
+                : allCooked
+                  ? "All done for today!"
+                  : "You have something to cook"}
             </Text>
             <Text className="text-green-200 text-sm mt-0.5">
-              {cooked} of {total} dish{total !== 1 ? "es" : ""} cooked
+              {isSelectedDayFinished
+                ? `${total} dish${total !== 1 ? "es" : ""} recorded for this day`
+                : `${cooked} of ${total} dish${total !== 1 ? "es" : ""} cooked`}
             </Text>
           </View>
           <View className="bg-white/20 rounded-xl px-3 py-1.5 ml-3">
@@ -1676,11 +1710,30 @@ const MealPlanScreen = () => {
             style={{ width: `${pct * 100}%` }}
           />
         </View>
-        {!allCooked && (
+        {!isSelectedDayFinished && !allCooked && (
           <Text className="text-green-300 text-xs mt-2">
             Tap the checkmark on each dish to mark it as done.
           </Text>
         )}
+        <TouchableOpacity
+          onPress={openFinishDayModal}
+          disabled={isSelectedDayFinished}
+          className={`mt-3 rounded-2xl items-center py-3 ${
+            isSelectedDayFinished ? "bg-white/20" : "bg-white"
+          }`}
+        >
+          <Text
+            className={`text-sm font-bold ${
+              isSelectedDayFinished ? "text-white/80" : "text-[#194132]"
+            }`}
+          >
+            {isSelectedDayFinished
+              ? "Day finished"
+              : uncookedCount > 0
+                ? "Finish day anyway"
+                : "Finish day"}
+          </Text>
+        </TouchableOpacity>
       </View>
     );
   };
@@ -2863,9 +2916,12 @@ const MealPlanScreen = () => {
         </TouchableOpacity>
       </Modal>
 
-      {currentMealPlan?.title ? (
-        <View className="mx-4 mt-4 border-l-4 border-[#194132] pl-3">
-          <Text className="text-3xl font-bold text-[#194132]" numberOfLines={2}>
+      {currentMealPlan?.title && !titleCollapsed ? (
+        <View className="mx-4 mt-4 rounded-3xl bg-[#EEF8F5] px-5 py-4 border border-[#d4ece5]">
+          <Text className="text-[11px] font-bold uppercase tracking-[1.8px] text-[#5f7f73]">
+            Meal Plan Title
+          </Text>
+          <Text className="mt-1 text-3xl font-bold text-[#194132]" numberOfLines={2}>
             {currentMealPlan.title}
           </Text>
         </View>
@@ -2878,6 +2934,15 @@ const MealPlanScreen = () => {
           paddingBottom: 120,
           flexGrow: 1,
         }}
+        onScroll={(event) => {
+          const offsetY = event.nativeEvent.contentOffset.y;
+          if (!titleCollapsed && offsetY > 24) {
+            setTitleCollapsed(true);
+          } else if (titleCollapsed && offsetY < 8) {
+            setTitleCollapsed(false);
+          }
+        }}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
@@ -2913,6 +2978,64 @@ const MealPlanScreen = () => {
       </Modal>
 
       {/* ─── Copy Day Modal ────────────────────────────────────── */}
+      <Modal
+        visible={showFinishDayModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowFinishDayModal(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setShowFinishDayModal(false)}
+          className="flex-1 justify-center items-center px-6"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            className="w-full bg-white rounded-3xl p-6"
+            style={{ maxWidth: 380 }}
+          >
+            <Text className="text-lg font-extrabold text-gray-900 mb-1">
+              Finish day
+            </Text>
+            <Text className="text-sm text-gray-500 mb-5">
+              {(() => {
+                const groups = todayMeals ? buildMealGroups(todayMeals) : [];
+                const total = groups.reduce((sum, group) => sum + group.recipes.length, 0);
+                const cooked = groups.reduce(
+                  (sum, group) =>
+                    sum + group.recipes.filter((recipe) => recipe.id && cookedMeals.has(recipe.id)).length,
+                  0,
+                );
+                const uncooked = Math.max(total - cooked, 0);
+
+                if (uncooked > 0) {
+                  return `Are you sure? You still have ${uncooked} uncooked dish${
+                    uncooked === 1 ? "" : "es"
+                  } in this day plan.`;
+                }
+
+                return "Confirm that you want to complete this day.";
+              })()}
+            </Text>
+            <View className="flex-row" style={{ gap: 10 }}>
+              <TouchableOpacity
+                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                onPress={() => setShowFinishDayModal(false)}
+              >
+                <Text className="text-sm font-semibold text-gray-600">Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                className="flex-1 bg-[#194132] rounded-2xl py-3 items-center"
+                onPress={confirmFinishDay}
+              >
+                <Text className="text-sm font-bold text-white">Confirm</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
       <Modal
         visible={showCopyModal}
         transparent
