@@ -165,6 +165,8 @@ const MealPlanScreen = () => {
   const [showReuseDatePicker, setShowReuseDatePicker] = useState(false);
   const drawerAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current;
 
+  const [menuVisible, setMenuVisible] = useState(false);
+
   // Collapsible calendar (calendar icon toggles calendar; drag handle toggles filter)
   const [calendarVisible, setCalendarVisible] = useState(true);
   const [filterVisible, setFilterVisible] = useState(true);
@@ -2538,7 +2540,84 @@ const MealPlanScreen = () => {
   );
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
-      {/* Header — removed for redesign */}
+      {/* Header */}
+      <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
+        <Text className="text-3xl font-bold text-[#194132]">Meal Plan</Text>
+        <TouchableOpacity onPress={() => setMenuVisible(true)}>
+          <Ionicons name="menu-outline" size={26} color="#194132" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Nav Dropdown Menu */}
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <TouchableOpacity
+          className="flex-1"
+          activeOpacity={1}
+          onPress={() => setMenuVisible(false)}
+        >
+          <View
+            className="absolute right-4 top-16 bg-white rounded-2xl overflow-hidden"
+            style={{
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.15,
+              shadowRadius: 8,
+              elevation: 8,
+              minWidth: 220,
+            }}
+          >
+            {/* Calendar */}
+            <TouchableOpacity
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              onPress={() => {
+                setMenuVisible(false);
+                toggleCalendar();
+              }}
+            >
+              <Ionicons name="calendar-outline" size={20} color="#194132" />
+              <Text className="text-base text-gray-800 font-medium">Calendar</Text>
+            </TouchableOpacity>
+
+            {/* Meal Plan (Plans Drawer) */}
+            <TouchableOpacity
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              onPress={() => {
+                setMenuVisible(false);
+                openDrawer();
+              }}
+            >
+              <Ionicons name="restaurant-outline" size={20} color="#194132" />
+              <Text className="text-base text-gray-800 font-medium">Meal Plan</Text>
+            </TouchableOpacity>
+
+            {/* Grocery List */}
+            <TouchableOpacity
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              onPress={() => {
+                setMenuVisible(false);
+                navigation.getParent()?.navigate("GroceryList" as never);
+              }}
+            >
+              <Ionicons name="cart-outline" size={20} color="#194132" />
+              <Text className="text-base text-gray-800 font-medium">Grocery List</Text>
+            </TouchableOpacity>
+
+            {/* Food Log (no title yet) */}
+            <TouchableOpacity
+              className="flex-row items-center gap-3 px-5 py-4"
+              onPress={() => setMenuVisible(false)}
+            >
+              <Ionicons name="journal-outline" size={20} color="#194132" />
+              <Text className="text-base text-gray-800 font-medium">Food Log</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       {currentMealPlan?.title ? (
         <View className="mx-4 mt-4 border-l-4 border-[#194132] pl-3">
