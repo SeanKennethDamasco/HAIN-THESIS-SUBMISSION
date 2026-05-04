@@ -5,11 +5,13 @@ import {
   TouchableOpacity,
   Dimensions,
   Platform,
+  Image,
 } from "react-native";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { Ionicons } from "@expo/vector-icons";
+import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useFabStore } from "../store/fabStore";
+import { useAuthStore } from "../store/authStore";
 
 const { width } = Dimensions.get("window");
 
@@ -17,16 +19,45 @@ const TAB_BAR_HEIGHT = 40;
 const CURVE_DEPTH = 24;
 const FAB_SIZE = 54;
 
-type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
+type MaterialIconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
-const getIcon = (routeName: string): { icon: IoniconName; label: string } => {
-  const map: Record<string, { icon: IoniconName; label: string }> = {
-    FeedTab: { icon: "newspaper-outline", label: "Feed" },
-    RecipesTab: { icon: "restaurant-outline", label: "Pantry" },
-    MealPlanTab: { icon: "clipboard-outline", label: "Plan" },
-    ProfileTab: { icon: "person-outline", label: "Profile" },
+const getIcon = (
+  routeName: string,
+  focused: boolean
+): { icon: MaterialIconName; label: string } => {
+  const map: Record<
+    string,
+    {
+      activeIcon: MaterialIconName;
+      inactiveIcon: MaterialIconName;
+      label: string;
+    }
+  > = {
+    FeedTab: {
+      activeIcon: "newspaper",
+      inactiveIcon: "newspaper",
+      label: "Feed",
+    },
+    RecipesTab: {
+      activeIcon: "restaurant-menu",
+      inactiveIcon: "restaurant-menu",
+      label: "Pantry",
+    },
+    MealPlanTab: {
+      activeIcon: "event-note",
+      inactiveIcon: "event-note",
+      label: "Plan",
+    },
+    ProfileTab: {
+      activeIcon: "person",
+      inactiveIcon: "person-outline",
+      label: "Profile",
+    },
   };
-  return map[routeName] ?? { icon: "home-outline", label: "" };
+  const item = map[routeName];
+  return item
+    ? { icon: focused ? item.activeIcon : item.inactiveIcon, label: item.label }
+    : { icon: "home", label: "" };
 };
 
 const CustomTabBar = ({
@@ -34,9 +65,14 @@ const CustomTabBar = ({
   descriptors,
   navigation,
 }: BottomTabBarProps) => {
+  const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
   const activeRoute = state.routes[state.index];
   const isProfileSubScreen =
     activeRoute?.name === "ProfileTab" &&
+    activeRoute?.state?.index !== undefined &&
+    (activeRoute.state.index as number) > 0;
+  const isMealPlanSubScreen =
+    activeRoute?.name === "MealPlanTab" &&
     activeRoute?.state?.index !== undefined &&
     (activeRoute.state.index as number) > 0;
   const activeNestedRouteName =
@@ -46,7 +82,7 @@ const CustomTabBar = ({
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
 
-  if (isProfileSubScreen || isNotificationsScreen) return null;
+  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 
@@ -73,8 +109,9 @@ const CustomTabBar = ({
   const renderTab = (route: (typeof tabRoutes)[0]) => {
     const focused =
       state.index === state.routes.findIndex((r) => r.name === route.name);
-    const { icon, label } = getIcon(route.name);
+    const { icon, label } = getIcon(route.name, focused);
     const color = focused ? "#CD6C37" : "#fff";
+    const isProfileTab = route.name === "ProfileTab";
 
     return (
       <TouchableOpacity
@@ -89,7 +126,26 @@ const CustomTabBar = ({
         }}
         activeOpacity={0.7}
       >
-        <Ionicons name={icon} size={26} color={color} />
+        {isProfileTab && profileImageUrl ? (
+          <View
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: 13,
+              overflow: "hidden",
+              borderWidth: focused ? 2 : 1,
+              borderColor: color,
+            }}
+          >
+            <Image
+              source={{ uri: profileImageUrl }}
+              style={{ width: "100%", height: "100%" }}
+              resizeMode="cover"
+            />
+          </View>
+        ) : (
+          <MaterialIcons name={icon} size={26} color={color} />
+        )}
         <Text
           style={{
             color,
@@ -178,7 +234,7 @@ const CustomTabBar = ({
           }
         }}
       >
-        <Ionicons name="add" size={32} color="#fff" />
+        <MaterialIcons name="add" size={32} color="#fff" />
       </TouchableOpacity>
     </View>
   );
