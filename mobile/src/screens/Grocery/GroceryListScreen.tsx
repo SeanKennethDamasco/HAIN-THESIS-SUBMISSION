@@ -15,6 +15,7 @@ import {
   Platform,
   Keyboard,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 
@@ -107,13 +108,16 @@ const SwipeableFolderCard: React.FC<{
     <View style={{ marginBottom: 12 }}>
       <View
         style={{ borderRadius: 16, overflow: "hidden" }}
-        onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}
+        onLayout={(e) => {
+          cardWidth.current = e.nativeEvent.layout.width;
+        }}
       >
         {/* Red delete zone */}
         <View
           style={{
             ...StyleSheet.absoluteFillObject,
             backgroundColor: "#ef4444",
+            borderRadius: 16,
             alignItems: "flex-end",
             justifyContent: "center",
             paddingRight: 24,
@@ -131,54 +135,51 @@ const SwipeableFolderCard: React.FC<{
             onPress={onPress}
             activeOpacity={0.85}
             style={{
-              flexDirection: "row",
-              alignItems: "center",
               backgroundColor: "#ffffff",
               borderRadius: 16,
               paddingHorizontal: 16,
               paddingVertical: 16,
               borderWidth: 1,
               borderColor: "#f3f4f6",
+              elevation: 2,
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 1 },
               shadowOpacity: 0.07,
               shadowRadius: 4,
-              elevation: 2,
             }}
           >
-            <View
-              style={{
-                width: 56,
-                height: 56,
-                borderRadius: 28,
-                backgroundColor: FOLDER_ICON_BG,
-                alignItems: "center",
-                justifyContent: "center",
-                marginRight: 14,
-              }}
-            >
-              <MaterialCommunityIcons
-                name={item.icon}
-                size={30}
-                color={FOLDER_ICON_COLOR}
-              />
-            </View>
-
-            <View style={{ flex: 1 }}>
-              <Text
-                style={{ fontSize: 15, fontWeight: "700", color: "#1f2937" }}
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <View
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 28,
+                  backgroundColor: FOLDER_ICON_BG,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginRight: 14,
+                }}
               >
-                {item.name}
-              </Text>
-              <Text
-                style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}
-              >
-                {item.category} · {item.itemCount}{" "}
-                {item.itemCount === 1 ? "item" : "items"}
-              </Text>
-            </View>
+                <MaterialCommunityIcons
+                  name={item.icon}
+                  size={30}
+                  color={FOLDER_ICON_COLOR}
+                />
+              </View>
 
-            <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={{ fontSize: 15, fontWeight: "700", color: "#1f2937" }}
+                >
+                  {item.name}
+                </Text>
+                <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>
+                  {item.category} · {item.itemCount} items
+                </Text>
+              </View>
+
+              <Ionicons name="chevron-forward" size={18} color="#d1d5db" />
+            </View>
           </TouchableOpacity>
         </Animated.View>
       </View>
@@ -236,17 +237,32 @@ export default function GroceryListScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#f9fafb" }}>
-      {/* ─── Search bar ─── */}
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: "#f9fafb" }}
+      edges={["top", "bottom"]}
+    >
+      {/* ─── Header ─── */}
       <View
         style={{
           backgroundColor: "#ffffff",
           paddingHorizontal: 20,
-          paddingVertical: 12,
+          paddingTop: 16,
+          paddingBottom: 12,
           borderBottomWidth: 1,
           borderBottomColor: "#f3f4f6",
         }}
       >
+        <Text
+          style={{
+            fontSize: 22,
+            fontWeight: "800",
+            color: "#1f2937",
+            marginBottom: 12,
+          }}
+        >
+          Grocery List
+        </Text>
+
         <View
           style={{
             flexDirection: "row",
@@ -259,12 +275,7 @@ export default function GroceryListScreen() {
         >
           <Ionicons name="search-outline" size={18} color="#9ca3af" />
           <TextInput
-            style={{
-              flex: 1,
-              marginLeft: 8,
-              fontSize: 14,
-              color: "#111827",
-            }}
+            style={{ flex: 1, marginLeft: 8, fontSize: 14, color: "#111827" }}
             placeholder="Search folders..."
             placeholderTextColor="#9ca3af"
             value={searchQuery}
@@ -427,9 +438,7 @@ export default function GroceryListScreen() {
                 autoFocus
               />
               {folderNameError ? (
-                <Text
-                  style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}
-                >
+                <Text style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}>
                   {folderNameError}
                 </Text>
               ) : null}
@@ -563,11 +572,7 @@ export default function GroceryListScreen() {
                   }}
                 >
                   <Text
-                    style={{
-                      color: "#ffffff",
-                      fontWeight: "700",
-                      fontSize: 16,
-                    }}
+                    style={{ color: "#ffffff", fontWeight: "700", fontSize: 16 }}
                   >
                     Create
                   </Text>
@@ -577,6 +582,6 @@ export default function GroceryListScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 }
