@@ -183,7 +183,7 @@ const RecipeDetailScreen = () => {
 
   useEffect(() => {
     if (!post) return;
-    setIngredientsOpen(false);
+    setIngredientsOpen(normalizeIngredients((post as any).ingredients).length > 0);
     setStepsOpen(normalizeInstructions((post as any).instructions ?? (post as any).methods ?? (post as any).steps).length > 0);
   }, [post]);
 
