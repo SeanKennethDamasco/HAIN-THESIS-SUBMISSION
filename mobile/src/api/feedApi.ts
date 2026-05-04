@@ -121,10 +121,14 @@ export interface CommentStatus {
 export type ReportReason =
   | "harassment_bullying"
   | "inappropriate_language"
-  | "misleading_descriptions"
   | "offensive_content"
+  | "health_safety_violations"
   | "false_information"
+  | "misleading_descriptions"
+  | "spam_scams"
   | "trolling"
+  | "off_topic_irrelevant"
+  | "promotional_content"
   | "other";
 
 export interface SearchUser extends FeedUser {

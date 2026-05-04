@@ -20,15 +20,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
+import { useFeedStore } from "../store/feedStore";
 import UserBadge from "./UserBadge";
 
-const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-  { key: "harassment_bullying", label: "Harassment & Bullying" },
-  { key: "inappropriate_language", label: "Inappropriate Language" },
-  { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
-  { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
-  { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
-  { key: "other", label: "Others" },
+const REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
+  { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
+  { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
+  { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
+  { key: "health_safety_violations", label: "Health & Safety Violations", sublabel: "e.g., Advice causing food poisoning" },
+  { key: "false_information",      label: "False Information",           sublabel: "e.g., Fake ingredients or dangerous steps" },
+  { key: "misleading_descriptions", label: "Misleading Descriptions",    sublabel: "e.g., False spice levels or results" },
+  { key: "spam_scams",             label: "Spam & Scams",                sublabel: "e.g., Repetitive text or suspicious links" },
+  { key: "trolling",               label: "Trolling",                    sublabel: "e.g., Chronic arguing or provoking drama" },
+  { key: "off_topic_irrelevant",   label: "Off-Topic / Irrelevant",      sublabel: "e.g., Unrelated topics like politics" },
+  { key: "promotional_content",    label: "Promotional Content",         sublabel: "e.g., Unauthorized ads or selling" },
+  { key: "other",                  label: "Others",                      sublabel: "" },
 ];
 
 const formatTimeAgo = (dateStr: string): string => {
@@ -72,6 +78,8 @@ export default function CommentModal({
   focusCommentInput,
   deletedCommentMessage,
 }: CommentModalProps) {
+  const { reportedCommentIds, markCommentReported } = useFeedStore();
+
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [newComment, setNewComment] = useState("");
@@ -92,7 +100,6 @@ export default function CommentModal({
   const [reportTargetType, setReportTargetType] = useState<"comment" | "user">("comment");
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
-  const [submittingReport, setSubmittingReport] = useState(false);
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [expandedComments, setExpandedComments] = useState<string[]>([]);
 
@@ -548,34 +555,35 @@ export default function CommentModal({
   };
 
   const handleReportComment = async () => {
-    if (!post || !commentOptions || !reportReason || submittingReport) return;
+    if (!post || !commentOptions || !reportReason) return;
     if (reportReason === "other" && !otherReasonText.trim()) return;
-    setSubmittingReport(true);
+
+    const targetId   = commentOptions.id;
+    const targetUser = commentOptions.user.id;
+    const reason     = reportReason as ReportReason;
+    const extraText  = reason === "other" ? otherReasonText.trim() : undefined;
+    const isComment  = reportTargetType === "comment";
+
+    // Optimistic: close immediately + mark cross-screen so all screens reflect it
+    setShowReportModal(false);
+    setReportReason("");
+    setOtherReasonText("");
+    setCommentOptions(null);
+    if (isComment) markCommentReported(targetId);
+
     try {
-      if (reportTargetType === "user") {
-        await feedApi.reportUser(
-          commentOptions.user.id,
-          reportReason as ReportReason,
-          reportReason === "other" ? otherReasonText.trim() : undefined,
-        );
+      if (isComment) {
+        await feedApi.reportComment(post.id, targetId, reason, extraText);
       } else {
-        await feedApi.reportComment(
-          post.id,
-          commentOptions.id,
-          reportReason as ReportReason,
-          reportReason === "other" ? otherReasonText.trim() : undefined,
-        );
+        await feedApi.reportUser(targetUser, reason, extraText);
       }
-      setShowReportModal(false);
-      setReportReason("");
-      setOtherReasonText("");
-      setCommentOptions(null);
       Alert.alert("Reported", "Thank you for your report.");
     } catch (err: any) {
-      const msg = err?.response?.data?.error || "Could not submit report.";
-      Alert.alert("Error", msg);
-    } finally {
-      setSubmittingReport(false);
+      const msg: string = err?.response?.data?.error ?? "";
+      // 409 = already reported — silently accept, UI already reflects it
+      if (!msg.toLowerCase().includes("already reported")) {
+        Alert.alert("Error", msg || "Could not submit report.");
+      }
     }
   };
 
@@ -1035,23 +1043,35 @@ export default function CommentModal({
               </>
             ) : (
               <>
-                <TouchableOpacity
-                  style={styles.optionRow}
-                  onPress={() => {
-                    setReportTargetType("comment");
-                    setReportReason("");
-                    setOtherReasonText("");
-                    setShowReportModal(true);
-                  }}
-                >
-                  <View style={[styles.optionIcon, { backgroundColor: "#fef2f2" }]}>
-                    <Ionicons name="flag-outline" size={20} color="#ef4444" />
+                {commentOptions && reportedCommentIds.has(commentOptions.id) ? (
+                  <View style={[styles.optionRow, { opacity: 0.45 }]}>
+                    <View style={[styles.optionIcon, { backgroundColor: "#f3f4f6" }]}>
+                      <Ionicons name="flag-outline" size={20} color="#9ca3af" />
+                    </View>
+                    <View>
+                      <Text style={[styles.optionLabel, { color: "#9ca3af" }]}>Already Reported</Text>
+                      <Text style={styles.optionDesc}>This comment is under review</Text>
+                    </View>
                   </View>
-                  <View>
-                    <Text style={styles.optionLabel}>Report Comment</Text>
-                    <Text style={styles.optionDesc}>Flag this comment for review</Text>
-                  </View>
-                </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.optionRow}
+                    onPress={() => {
+                      setReportTargetType("comment");
+                      setReportReason("");
+                      setOtherReasonText("");
+                      setShowReportModal(true);
+                    }}
+                  >
+                    <View style={[styles.optionIcon, { backgroundColor: "#fef2f2" }]}>
+                      <Ionicons name="flag-outline" size={20} color="#ef4444" />
+                    </View>
+                    <View>
+                      <Text style={styles.optionLabel}>Report Comment</Text>
+                      <Text style={styles.optionDesc}>Flag this comment for review</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={styles.optionRow}
                   onPress={() => {
@@ -1083,19 +1103,18 @@ export default function CommentModal({
         </TouchableOpacity>
       </Modal>
 
-      {/* Report Reason Modal */}
+      {/* Report Reason Screen (full screen) */}
       <Modal
         visible={showReportModal}
         animationType="slide"
-        transparent
-        onRequestClose={() => setShowReportModal(false)}
+        transparent={true}
+        onRequestClose={() => { setShowReportModal(false); setCommentOptions(null); }}
       >
-        <View style={styles.reportModalOverlay}>
+        <View style={[styles.reportModalOverlay, { paddingTop: insets.top }]}>
           <View style={styles.reportSheet}>
-            <View style={styles.optionsHandle} />
             {/* Header */}
             <View style={styles.reportHeader}>
-              <TouchableOpacity onPress={() => setShowReportModal(false)}>
+              <TouchableOpacity onPress={() => { setShowReportModal(false); setCommentOptions(null); }}>
                 <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
               <Text style={styles.reportTitle}>{reportTargetType === "user" ? "Report User" : "Report Comment"}</Text>
@@ -1112,9 +1131,9 @@ export default function CommentModal({
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
                     <Text style={styles.reasonLabel}>{reason.label}</Text>
-                    {reason.sublabel && (
+                    {reason.sublabel ? (
                       <Text style={styles.reasonSublabel}>{reason.sublabel}</Text>
-                    )}
+                    ) : null}
                   </View>
                   <View
                     style={[
@@ -1157,27 +1176,23 @@ export default function CommentModal({
               <View style={{ height: 16 }} />
             </ScrollView>
             {/* Submit button */}
-            <View style={styles.submitReportWrapper}>
+            <View style={[styles.submitReportWrapper, { paddingBottom: insets.bottom + 16 }]}>
               <TouchableOpacity
                 style={[
                   styles.submitReportBtn,
                   (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && styles.submitReportBtnDisabled,
                 ]}
                 onPress={handleReportComment}
-                disabled={!reportReason || submittingReport || (reportReason === "other" && !otherReasonText.trim())}
+                disabled={!reportReason || (reportReason === "other" && !otherReasonText.trim())}
               >
-                {submittingReport ? (
-                  <ActivityIndicator size="small" color="white" />
-                ) : (
-                  <Text
-                    style={[
-                      styles.submitReportText,
-                      (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && { color: "#9ca3af" },
-                    ]}
-                  >
-                    Submit Report
-                  </Text>
-                )}
+                <Text
+                  style={[
+                    styles.submitReportText,
+                    (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && { color: "#9ca3af" },
+                  ]}
+                >
+                  Submit Report
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1550,17 +1565,17 @@ const styles = StyleSheet.create({
     color: "#6b7280",
     fontSize: 15,
   },
-  // Report modal
+  // Report modal (full screen)
   reportModalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
-    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.5)",
   },
   reportSheet: {
+    flex: 1,
     backgroundColor: "white",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    height: "95%",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: "hidden",
   },
   reportHeader: {
     flexDirection: "row",
@@ -1615,7 +1630,7 @@ const styles = StyleSheet.create({
   },
   submitReportWrapper: {
     paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: "#f3f4f6",
   },

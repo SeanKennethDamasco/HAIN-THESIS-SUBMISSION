@@ -264,21 +264,68 @@ const PostFeedScreen = () => {
     setShowMediaViewer(true);
   };
 
-  const handleMediaLike = () => {
+  const handleMediaLike = async () => {
     if (!mediaViewerPost) return;
+    const id = mediaViewerPost.id;
     const wasLiked = mediaViewerPost.isLiked;
-    const newCount = wasLiked ? mediaViewerPost.likesCount - 1 : mediaViewerPost.likesCount + 1;
-    setMediaViewerPost((p) => p ? { ...p, isLiked: !wasLiked, likesCount: newCount } : p);
-    updateLocalPost(mediaViewerPost.id, (p) => ({ ...p, isLiked: !wasLiked, likesCount: newCount }));
-    toggleLike(mediaViewerPost.id);
+    // Immediate optimistic update
+    setMediaViewerPost((p) => p ? {
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    } : p);
+    updateLocalPost(id, (p) => ({
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    }));
+    try {
+      const result = wasLiked
+        ? await feedApi.unlikePost(id)
+        : await feedApi.likePost(id);
+      // Confirm with server values
+      setMediaViewerPost((p) => p ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p);
+      updateLocalPost(id, (p) => ({ ...p, isLiked: result.isLiked, likesCount: result.likesCount }));
+      // Keep feedStore in sync (post may exist there too)
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        ),
+      }));
+    } catch {
+      // Rollback on failure
+      setMediaViewerPost((p) => p ? {
+        ...p,
+        isLiked: wasLiked,
+        likesCount: mediaViewerPost.likesCount,
+      } : p);
+      updateLocalPost(id, (p) => ({ ...p, isLiked: wasLiked, likesCount: mediaViewerPost.likesCount }));
+    }
   };
 
-  const handleMediaBookmark = () => {
+  const handleMediaBookmark = async () => {
     if (!mediaViewerPost) return;
+    const id = mediaViewerPost.id;
     const wasBookmarked = mediaViewerPost.isBookmarked;
+    // Immediate optimistic update
     setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
-    updateLocalPost(mediaViewerPost.id, (p) => ({ ...p, isBookmarked: !wasBookmarked }));
-    toggleBookmark(mediaViewerPost.id);
+    updateLocalPost(id, (p) => ({ ...p, isBookmarked: !wasBookmarked }));
+    try {
+      if (wasBookmarked) {
+        await feedApi.removeBookmark(id);
+      } else {
+        await feedApi.bookmarkPost(id);
+      }
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isBookmarked: !wasBookmarked } : p
+        ),
+      }));
+    } catch {
+      // Rollback
+      setMediaViewerPost((p) => p ? { ...p, isBookmarked: wasBookmarked } : p);
+      updateLocalPost(id, (p) => ({ ...p, isBookmarked: wasBookmarked }));
+    }
   };
 
   const handleMediaComment = () => {

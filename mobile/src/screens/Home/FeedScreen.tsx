@@ -21,7 +21,7 @@ import {
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
@@ -45,6 +45,7 @@ import UserBadge from "../../components/UserBadge";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
 
 const FeedScreen = () => {
+  const insets = useSafeAreaInsets();
   const {
     posts,
     isLoading,
@@ -685,16 +686,34 @@ const FeedScreen = () => {
 
   const handleMediaLike = async () => {
     if (!mediaViewerPost) return;
-    await toggleLike(mediaViewerPost.id);
-    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
-    if (updated) setMediaViewerPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
+    const id = mediaViewerPost.id;
+    const wasLiked = mediaViewerPost.isLiked;
+    // Immediate optimistic update — viewer feels instant
+    setMediaViewerPost((p) => p ? {
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    } : p);
+    await toggleLike(id);
+    // Sync with server-confirmed values from store
+    const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
+    if (confirmed) setMediaViewerPost((p) => p ? {
+      ...p,
+      isLiked: confirmed.isLiked,
+      likesCount: confirmed.likesCount,
+    } : p);
   };
 
   const handleMediaBookmark = async () => {
     if (!mediaViewerPost) return;
-    await toggleBookmark(mediaViewerPost.id);
-    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
-    if (updated) setMediaViewerPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
+    const id = mediaViewerPost.id;
+    const wasBookmarked = mediaViewerPost.isBookmarked;
+    // Immediate optimistic update
+    setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
+    await toggleBookmark(id);
+    // Sync with server-confirmed value
+    const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
+    if (confirmed) setMediaViewerPost((p) => p ? { ...p, isBookmarked: confirmed.isBookmarked } : p);
   };
 
   const handleMediaComment = () => {

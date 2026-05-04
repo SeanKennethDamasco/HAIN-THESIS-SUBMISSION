@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
+import { useFeedStore } from "../store/feedStore";
 
 type Props = {
   post: FeedPost | null;
@@ -47,13 +48,18 @@ const formatTimeAgo = (dateStr: string): string => {
   }).format(date);
 };
 
-const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-  { key: "harassment_bullying", label: "Harassment & Bullying" },
-  { key: "inappropriate_language", label: "Inappropriate Language" },
-  { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., racism, slurs, hate" },
-  { key: "false_information", label: "False Information", sublabel: "e.g., misleading advice" },
-  { key: "trolling", label: "Trolling" },
-  { key: "other", label: "Others" },
+const REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
+  { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
+  { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
+  { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
+  { key: "health_safety_violations", label: "Health & Safety Violations", sublabel: "e.g., Advice causing food poisoning" },
+  { key: "false_information",      label: "False Information",           sublabel: "e.g., Fake ingredients or dangerous steps" },
+  { key: "misleading_descriptions", label: "Misleading Descriptions",    sublabel: "e.g., False spice levels or results" },
+  { key: "spam_scams",             label: "Spam & Scams",                sublabel: "e.g., Repetitive text or suspicious links" },
+  { key: "trolling",               label: "Trolling",                    sublabel: "e.g., Chronic arguing or provoking drama" },
+  { key: "off_topic_irrelevant",   label: "Off-Topic / Irrelevant",      sublabel: "e.g., Unrelated topics like politics" },
+  { key: "promotional_content",    label: "Promotional Content",         sublabel: "e.g., Unauthorized ads or selling" },
+  { key: "other",                  label: "Others",                      sublabel: "" },
 ];
 
 export default function InlineCommentsBlock({
@@ -67,6 +73,8 @@ export default function InlineCommentsBlock({
   onCommentsCountChange,
   onSubmitDone,
 }: Props) {
+  const { reportedCommentIds, markCommentReported } = useFeedStore();
+
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loading, setLoading] = useState(false);
   const [newComment, setNewComment] = useState("");
@@ -85,7 +93,6 @@ export default function InlineCommentsBlock({
   const [reportTargetType, setReportTargetType] = useState<"comment" | "user">("comment");
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
-  const [submittingReport, setSubmittingReport] = useState(false);
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
@@ -389,33 +396,34 @@ export default function InlineCommentsBlock({
   };
 
   const handleReportComment = async () => {
-    if (!post || !commentOptions || !reportReason || submittingReport) return;
+    if (!post || !commentOptions || !reportReason) return;
     if (reportReason === "other" && !otherReasonText.trim()) return;
-    setSubmittingReport(true);
+
+    const targetId   = commentOptions.id;
+    const targetUser = commentOptions.user.id;
+    const reason     = reportReason as ReportReason;
+    const extraText  = reason === "other" ? otherReasonText.trim() : undefined;
+    const isComment  = reportTargetType === "comment";
+
+    // Optimistic: close immediately + mark cross-screen
+    setShowReportSheet(false);
+    setCommentOptions(null);
+    setReportReason("");
+    setOtherReasonText("");
+    if (isComment) markCommentReported(targetId);
+
     try {
-      if (reportTargetType === "user") {
-        await feedApi.reportUser(
-          commentOptions.user.id,
-          reportReason as ReportReason,
-          reportReason === "other" ? otherReasonText.trim() : undefined,
-        );
+      if (isComment) {
+        await feedApi.reportComment(post.id, targetId, reason, extraText);
       } else {
-        await feedApi.reportComment(
-          post.id,
-          commentOptions.id,
-          reportReason as ReportReason,
-          reportReason === "other" ? otherReasonText.trim() : undefined,
-        );
+        await feedApi.reportUser(targetUser, reason, extraText);
       }
-      setShowReportSheet(false);
-      setCommentOptions(null);
-      setReportReason("");
-      setOtherReasonText("");
       Alert.alert("Reported", "Thank you for your report.");
     } catch (err: any) {
-      Alert.alert("Error", err?.response?.data?.error || "Could not submit report.");
-    } finally {
-      setSubmittingReport(false);
+      const msg: string = err?.response?.data?.error ?? "";
+      if (!msg.toLowerCase().includes("already reported")) {
+        Alert.alert("Error", msg || "Could not submit report.");
+      }
     }
   };
 
@@ -555,25 +563,37 @@ export default function InlineCommentsBlock({
             ) : (
               /* ── OTHER'S COMMENT: Report options ── */
               <>
-                <TouchableOpacity
-                  style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
-                  onPress={() => {
-                    if (!commentOptions) return;
-                    setCommentOptions(null);
-                    setReportTargetType("comment");
-                    setReportReason("");
-                    setOtherReasonText("");
-                    setTimeout(() => setShowReportSheet(true), 200);
-                  }}
-                >
-                  <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
-                    <Ionicons name="flag-outline" size={18} color="#ef4444" />
+                {commentOptions && reportedCommentIds.has(commentOptions.id) ? (
+                  <View style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center", opacity: 0.45 }}>
+                    <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                      <Ionicons name="flag-outline" size={18} color="#9ca3af" />
+                    </View>
+                    <View>
+                      <Text style={{ fontSize: 15, fontWeight: "700", color: "#9ca3af" }}>Already Reported</Text>
+                      <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>This comment is under review</Text>
+                    </View>
                   </View>
-                  <View>
-                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Report Comment</Text>
-                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Send this comment to moderation</Text>
-                  </View>
-                </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
+                    onPress={() => {
+                      if (!commentOptions) return;
+                      setCommentOptions(null);
+                      setReportTargetType("comment");
+                      setReportReason("");
+                      setOtherReasonText("");
+                      setTimeout(() => setShowReportSheet(true), 200);
+                    }}
+                  >
+                    <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                      <Ionicons name="flag-outline" size={18} color="#ef4444" />
+                    </View>
+                    <View>
+                      <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Report Comment</Text>
+                      <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Send this comment to moderation</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
                   onPress={() => {
@@ -609,70 +629,72 @@ export default function InlineCommentsBlock({
   };
 
   const renderReportSheet = () => (
-    <Modal visible={showReportSheet} transparent animationType="slide" onRequestClose={() => setShowReportSheet(false)}>
-      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.35)" }}>
-        <View style={{ backgroundColor: "white", borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: "82%" }}>
-          <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 12 }} />
-          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingBottom: 8 }}>
-            <TouchableOpacity onPress={() => setShowReportSheet(false)}>
-              <Ionicons name="arrow-back" size={22} color="#374151" />
-            </TouchableOpacity>
-            <Text style={{ flex: 1, textAlign: "center", fontSize: 16, fontWeight: "700", color: "#111827" }}>
-              Report {reportTargetType === "user" ? "User" : "Comment"}
-            </Text>
-            <View style={{ width: 22 }} />
-          </View>
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {REPORT_REASONS.map((reason) => (
-              <TouchableOpacity
-                key={reason.key}
-                style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}
-                onPress={() => setReportReason(reason.key)}
-              >
-                <View style={{ flex: 1, marginRight: 12 }}>
-                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>{reason.label}</Text>
-                  {reason.sublabel && <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>{reason.sublabel}</Text>}
-                </View>
-                <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: reportReason === reason.key ? "#194132" : "#d1d5db", alignItems: "center", justifyContent: "center" }}>
-                  {reportReason === reason.key ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#194132" }} /> : null}
-                </View>
-              </TouchableOpacity>
-            ))}
-            {reportReason === "other" && (
-              <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
-                <TextInput
-                  value={otherReasonText}
-                  onChangeText={setOtherReasonText}
-                  placeholder="Please describe the issue..."
-                  placeholderTextColor="#9ca3af"
-                  multiline
-                  textAlignVertical="top"
-                  style={{ minHeight: 96, borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 14, padding: 14, fontSize: 14, color: "#111827" }}
-                />
-              </View>
-            )}
-          </ScrollView>
-          <View style={{ padding: 20 }}>
-            <TouchableOpacity
-              disabled={!reportReason || submittingReport || (reportReason === "other" && !otherReasonText.trim())}
-              onPress={handleReportComment}
-              style={{
-                backgroundColor: !reportReason || submittingReport || (reportReason === "other" && !otherReasonText.trim()) ? "#e5e7eb" : "#194132",
-                borderRadius: 14,
-                paddingVertical: 14,
-                alignItems: "center",
-              }}
-            >
-              {submittingReport ? (
-                <ActivityIndicator color="white" />
-              ) : (
-                <Text style={{ color: !reportReason || (reportReason === "other" && !otherReasonText.trim()) ? "#9ca3af" : "white", fontWeight: "700", fontSize: 14 }}>
-                  Submit Report
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
+    <Modal visible={showReportSheet} animationType="slide" transparent={true} onRequestClose={() => { setShowReportSheet(false); setCommentOptions(null); }}>
+      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}>
+      <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: insets.top }}>
+        {/* Header */}
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+          <TouchableOpacity onPress={() => { setShowReportSheet(false); setCommentOptions(null); }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="arrow-back" size={22} color="#374151" />
+          </TouchableOpacity>
+          <Text style={{ flex: 1, textAlign: "center", fontSize: 16, fontWeight: "700", color: "#111827" }}>
+            Report {reportTargetType === "user" ? "User" : "Comment"}
+          </Text>
+          <View style={{ width: 22 }} />
         </View>
+        <Text style={{ fontSize: 14, color: "#6b7280", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
+          Why are you reporting this {reportTargetType === "user" ? "user" : "comment"}?
+        </Text>
+        <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+          {REPORT_REASONS.map((reason) => (
+            <TouchableOpacity
+              key={reason.key}
+              style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}
+              onPress={() => setReportReason(reason.key)}
+            >
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>{reason.label}</Text>
+                {reason.sublabel ? (
+                  <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>{reason.sublabel}</Text>
+                ) : null}
+              </View>
+              <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: reportReason === reason.key ? "#194132" : "#d1d5db", alignItems: "center", justifyContent: "center" }}>
+                {reportReason === reason.key ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: "#194132" }} /> : null}
+              </View>
+            </TouchableOpacity>
+          ))}
+          {reportReason === "other" && (
+            <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
+              <TextInput
+                value={otherReasonText}
+                onChangeText={setOtherReasonText}
+                placeholder="Please describe the issue..."
+                placeholderTextColor="#9ca3af"
+                multiline
+                textAlignVertical="top"
+                style={{ minHeight: 96, borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 14, padding: 14, fontSize: 14, color: "#111827", lineHeight: 20 }}
+              />
+            </View>
+          )}
+          <View style={{ height: 16 }} />
+        </ScrollView>
+        <View style={{ padding: 20, paddingBottom: insets.bottom + 20 }}>
+          <TouchableOpacity
+            disabled={!reportReason || (reportReason === "other" && !otherReasonText.trim())}
+            onPress={handleReportComment}
+            style={{
+              backgroundColor: !reportReason || (reportReason === "other" && !otherReasonText.trim()) ? "#e5e7eb" : "#194132",
+              borderRadius: 14,
+              paddingVertical: 14,
+              alignItems: "center",
+            }}
+          >
+            <Text style={{ color: !reportReason || (reportReason === "other" && !otherReasonText.trim()) ? "#9ca3af" : "white", fontWeight: "700", fontSize: 14 }}>
+              Submit Report
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
       </View>
     </Modal>
   );

@@ -13,7 +13,7 @@ import {
   TextInput,
   Share,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
@@ -79,6 +79,8 @@ const UserProfileScreen = () => {
   const [deletingPost, setDeletingPost]         = useState(false);
   const [showPrivacyPicker, setShowPrivacyPicker] = useState(false);
   const [updatingPrivacy, setUpdatingPrivacy]   = useState(false);
+  const insets = useSafeAreaInsets();
+
   const [showPostReportSheet, setShowPostReportSheet] = useState(false);
   const [postReportReason, setPostReportReason] = useState<ReportReason | "">("");
   const [submittingPostReport, setSubmittingPostReport] = useState(false);
@@ -712,20 +714,19 @@ const UserProfileScreen = () => {
         visible={showReportModal}
         animationType="slide"
         transparent
-        onRequestClose={() => setShowReportModal(false)}
+        onRequestClose={() => { setShowReportModal(false); setShowOptionsMenu(false); }}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" }}>
-          <View style={{ backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, height: "95%" }}>
-            <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12 }} />
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: insets.top }}>
             {/* Header */}
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
-              <TouchableOpacity onPress={() => setShowReportModal(false)}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+              <TouchableOpacity onPress={() => { setShowReportModal(false); setShowOptionsMenu(false); }}>
                 <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
-              <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>Report User</Text>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Report User</Text>
               <View style={{ width: 24 }} />
             </View>
-            <Text style={{ fontSize: 15, color: "#6b7280", paddingHorizontal: 24, paddingVertical: 16 }}>
+            <Text style={{ fontSize: 13, color: "#6b7280", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
               Why are you reporting {displayName}?
             </Text>
             {/* Reasons */}
@@ -733,17 +734,17 @@ const UserProfileScreen = () => {
               {REPORT_REASONS.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
-                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 24, paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 18, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
                   onPress={() => setReportReason(reason.key)}
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
                     <Text style={{ fontSize: 15, color: "#111827" }}>{reason.label}</Text>
-                    {reason.sublabel && (
+                    {reason.sublabel ? (
                       <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 3 }}>{reason.sublabel}</Text>
-                    )}
+                    ) : null}
                   </View>
                   <View style={{
-                    width: 24, height: 24, borderRadius: 12, borderWidth: 2,
+                    width: 22, height: 22, borderRadius: 11, borderWidth: 2,
                     borderColor: reportReason === reason.key ? "#194132" : "#d1d5db",
                     backgroundColor: reportReason === reason.key ? "#194132" : "transparent",
                     alignItems: "center", justifyContent: "center",
@@ -753,7 +754,7 @@ const UserProfileScreen = () => {
                 </TouchableOpacity>
               ))}
               {reportReason === "other" && (
-                <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 }}>
+                <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
                   <TextInput
                     value={otherReasonText}
                     onChangeText={setOtherReasonText}
@@ -772,7 +773,7 @@ const UserProfileScreen = () => {
               <View style={{ height: 16 }} />
             </ScrollView>
             {/* Submit */}
-            <View style={{ paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+            <View style={{ paddingHorizontal: 20, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
               <TouchableOpacity
                 onPress={handleSubmitReport}
                 disabled={!reportReason || submittingReport || (reportReason === "other" && !otherReasonText.trim())}
@@ -784,10 +785,7 @@ const UserProfileScreen = () => {
                 {submittingReport ? (
                   <ActivityIndicator size="small" color="white" />
                 ) : (
-                  <Text style={{
-                    fontSize: 16, fontWeight: "600",
-                    color: (reportReason && !(reportReason === "other" && !otherReasonText.trim())) ? "white" : "#9ca3af",
-                  }}>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: (reportReason && !(reportReason === "other" && !otherReasonText.trim())) ? "white" : "#9ca3af" }}>
                     Submit Report
                   </Text>
                 )}

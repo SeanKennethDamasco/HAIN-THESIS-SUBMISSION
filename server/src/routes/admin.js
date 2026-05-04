@@ -363,18 +363,6 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
         }).catch((err) => console.error("post hidden notification error:", err));
       }
 
-      // Notify reporter of resolution
-      if (report.reporter_id) {
-        query(
-          `INSERT INTO notifications (user_id, type, category, title, message, data)
-           VALUES ($1, 'report_reviewing', 'system', 'Report Resolved', $2, $3::jsonb)`,
-          [
-            report.reporter_id,
-            "Thank you — the post you reported has been reviewed and removed.",
-            JSON.stringify({ report_id: report.report_id }),
-          ]
-        ).catch((err) => console.error("report resolved notification error:", err));
-      }
       if (report.reporter_user_id) {
         createNotification({
           userId: report.reporter_user_id,
@@ -411,12 +399,15 @@ router.get("/reports", adminAuth, async (req, res) => {
     const offset = parseInt(req.query.offset) || 0;
 
     const result = await query(
-      `SELECT r.report_id, r.reason, r.description, r.status, r.admin_notes, r.created_at,
-              r.reporter_id, ru.username AS reporter_username, ru.display_name AS reporter_name,
-              r.reported_post_id, p.title AS post_title, p.image_url AS post_image
+      `SELECT r.report_id, r.report_type, r.target_id, r.target_subtype,
+              r.reason_category, r.reason_text, r.status, r.admin_notes, r.created_at,
+              r.reporter_user_id,
+              ru.username AS reporter_username, ru.display_name AS reporter_name,
+              CASE WHEN r.report_type = 'post' THEN p.title END AS post_title,
+              CASE WHEN r.report_type = 'post' THEN p.image_url END AS post_image
        FROM reports r
-       LEFT JOIN users ru ON r.reporter_id = ru.user_id
-       LEFT JOIN posts p ON r.reported_post_id = p.id
+       LEFT JOIN users ru ON ru.user_id = r.reporter_user_id
+       LEFT JOIN posts p ON r.report_type = 'post' AND p.id = r.target_id
        WHERE r.status = $1
        ORDER BY r.created_at DESC
        LIMIT $2 OFFSET $3`,
