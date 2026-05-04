@@ -114,6 +114,7 @@ export type ProfileStackParamList = {
 };
 
 export type SuggestionDetailParams = {
+  recipeId?: string;
   name: string;
   description: string;
   food_image?: string;

@@ -133,6 +133,9 @@ const getRecipeServings = (recipe: Recipe) => {
   return "2 servings";
 };
 
+const getRecipeIdentifier = (recipe: Partial<Recipe> | null | undefined) =>
+  recipe?.id || recipe?.recipe_id || null;
+
 const toDateKey = (date = new Date()) => format(date, "yyyy-MM-dd");
 
 const isPlanEnded = (plan: MealPlan) => plan.endDate < toDateKey();
@@ -371,6 +374,7 @@ const MealPlanScreen = () => {
 
   const openRecipeDetail = (recipe: Recipe) => {
     navigation.navigate("SuggestionDetail", {
+      recipeId: getRecipeIdentifier(recipe) ?? undefined,
       name: recipe.title,
       description: recipe.description ?? "",
       food_image: recipe.food_image,
@@ -421,7 +425,7 @@ const MealPlanScreen = () => {
         .map((meal) => meal?.recipe)
         .filter(Boolean) as Recipe[]),
     ]
-      .map((recipe) => recipe.id)
+      .map((recipe) => getRecipeIdentifier(recipe))
       .filter(Boolean) as string[];
   };
 
@@ -1320,7 +1324,8 @@ const MealPlanScreen = () => {
       },
     ];
 
-    const isCooked = recipe.id ? cookedMeals.has(recipe.id) : false;
+    const recipeIdentifier = getRecipeIdentifier(recipe);
+    const isCooked = recipeIdentifier ? cookedMeals.has(recipeIdentifier) : false;
 
     return (
       <View
@@ -1442,7 +1447,7 @@ const MealPlanScreen = () => {
             <Text className="text-sm font-semibold text-[#194132]">Ingredients</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => recipe.id && toggleCooked(recipe.id)}
+            onPress={() => recipeIdentifier && toggleCooked(recipeIdentifier)}
             className="flex-1 items-center justify-center px-3 py-3"
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
           >
@@ -1486,7 +1491,10 @@ const MealPlanScreen = () => {
   const selectedDayCooked = selectedDayGroups.reduce(
     (sum, group) =>
       sum +
-      group.recipes.filter((recipe) => recipe.id && cookedMeals.has(recipe.id)).length,
+      group.recipes.filter((recipe) => {
+        const recipeIdentifier = getRecipeIdentifier(recipe);
+        return recipeIdentifier ? cookedMeals.has(recipeIdentifier) : false;
+      }).length,
     0,
   );
   const selectedDayPct = selectedDayTotal > 0 ? selectedDayCooked / selectedDayTotal : 0;
@@ -3058,7 +3066,11 @@ const MealPlanScreen = () => {
                 const total = groups.reduce((sum, group) => sum + group.recipes.length, 0);
                 const cooked = groups.reduce(
                   (sum, group) =>
-                    sum + group.recipes.filter((recipe) => recipe.id && cookedMeals.has(recipe.id)).length,
+                    sum +
+                    group.recipes.filter((recipe) => {
+                      const recipeIdentifier = getRecipeIdentifier(recipe);
+                      return recipeIdentifier ? cookedMeals.has(recipeIdentifier) : false;
+                    }).length,
                   0,
                 );
                 const uncooked = Math.max(total - cooked, 0);

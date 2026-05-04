@@ -28,8 +28,12 @@ import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlan } from "../../api/mealPlanApi";
 import { Recipe } from "../../api/recipesApi";
 
+const getRecipeIdentifier = (recipe: Partial<Recipe> | null | undefined) =>
+  recipe?.id || recipe?.recipe_id || null;
+
 const openRecipeDetail = (navigation: any, recipe: Recipe) => {
   navigation.navigate("SuggestionDetail", {
+    recipeId: getRecipeIdentifier(recipe) ?? undefined,
     name: recipe.title,
     description: recipe.description ?? "",
     food_image: recipe.food_image,

@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { View, Text, Image, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, NavigationProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { usePantryStore } from "../../store/pantryStore";
+import recipesApi from "../../api/recipesApi";
 
 type RouteProps = RouteProp<RootStackParamList, "SuggestionDetail">;
 
@@ -12,6 +13,7 @@ const SuggestionDetailScreen = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { params } = useRoute<RouteProps>();
   const {
+    recipeId,
     name,
     food_image,
     cooking_time,
@@ -26,10 +28,61 @@ const SuggestionDetailScreen = () => {
   const [servings, setServings] = useState(defaultServings || 4);
   const [addedIngredients, setAddedIngredients] = useState<Set<string>>(new Set());
   const [loadingIngredients, setLoadingIngredients] = useState<Set<string>>(new Set());
+  const [resolvedIngredients, setResolvedIngredients] = useState(ingredients || []);
+  const [resolvedInstructions, setResolvedInstructions] = useState(instructions || []);
+  const [resolvedImage, setResolvedImage] = useState(food_image);
+  const [resolvedRegion, setResolvedRegion] = useState(region);
+  const [resolvedCookingTime, setResolvedCookingTime] = useState(cooking_time);
+  const [isLoadingRecipe, setIsLoadingRecipe] = useState(false);
 
   const { addItem } = usePantryStore();
 
   const scale = servings / (defaultServings || 4);
+  const displayedIngredients = useMemo(
+    () => (Array.isArray(resolvedIngredients) ? resolvedIngredients : []),
+    [resolvedIngredients],
+  );
+  const displayedInstructions = useMemo(
+    () => (Array.isArray(resolvedInstructions) ? resolvedInstructions : []),
+    [resolvedInstructions],
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const shouldFetchFullRecipe =
+      !!recipeId &&
+      ((!Array.isArray(ingredients) || ingredients.length === 0) ||
+        (!Array.isArray(instructions) || instructions.length === 0));
+
+    if (!shouldFetchFullRecipe) return;
+
+    const loadFullRecipe = async () => {
+      try {
+        setIsLoadingRecipe(true);
+        const fullRecipe = await recipesApi.getRecipeById(recipeId);
+        if (!isMounted) return;
+        setResolvedIngredients(fullRecipe.ingredients || []);
+        setResolvedInstructions(fullRecipe.instructions || []);
+        setResolvedImage(fullRecipe.food_image || food_image);
+        setResolvedRegion(fullRecipe.region || region);
+        setResolvedCookingTime(
+          String(
+            fullRecipe.cooking_time ??
+              ((fullRecipe.prepTime || 0) + (fullRecipe.cookTime || 0) || cooking_time),
+          ),
+        );
+      } finally {
+        if (isMounted) setIsLoadingRecipe(false);
+      }
+    };
+
+    loadFullRecipe();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [recipeId, ingredients, instructions, food_image, region, cooking_time]);
 
   const isMissing = (ingName: string) => {
     const lower = ingName.toLowerCase();
@@ -62,9 +115,9 @@ const SuggestionDetailScreen = () => {
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
       {/* Food Image */}
       <View className="relative">
-        {food_image ? (
+        {resolvedImage ? (
           <Image
-            source={{ uri: food_image }}
+            source={{ uri: resolvedImage }}
             className="w-full"
             style={{ height: 260 }}
             resizeMode="cover"
@@ -101,7 +154,7 @@ const SuggestionDetailScreen = () => {
           {/* Title */}
           <Text className="text-2xl font-bold text-gray-900">{name}</Text>
           <Text className="text-sm text-gray-400 mt-1">
-            {region ? `${region} Filipino Recipe` : "Classic Filipino Recipe"}
+            {resolvedRegion ? `${resolvedRegion} Filipino Recipe` : "Classic Filipino Recipe"}
           </Text>
 
           {/* Time + Ingredient count */}
@@ -109,14 +162,14 @@ const SuggestionDetailScreen = () => {
             <View className="flex-row items-center gap-2">
               <Ionicons name="time-outline" size={18} color="#E8763A" />
               <Text className="text-sm text-[#E8763A] font-medium">
-                {cooking_time}
+                {resolvedCookingTime}
               </Text>
             </View>
             <View className="w-px h-5 bg-gray-200" />
             <View className="flex-row items-center gap-2">
               <Ionicons name="nutrition-outline" size={18} color="#E8763A" />
               <Text className="text-sm text-[#E8763A] font-medium">
-                {ingredients.length} Ingredients
+                {displayedIngredients.length} Ingredients
               </Text>
             </View>
           </View>
@@ -145,8 +198,15 @@ const SuggestionDetailScreen = () => {
           </View>
 
           {/* Ingredient list */}
-          {ingredients.length > 0 ? (
-            ingredients.map((ing, index) => {
+          {isLoadingRecipe ? (
+            <View className="py-6 items-center">
+              <ActivityIndicator color="#194132" />
+              <Text className="text-sm text-gray-400 mt-3">
+                Loading full recipe details...
+              </Text>
+            </View>
+          ) : displayedIngredients.length > 0 ? (
+            displayedIngredients.map((ing, index) => {
               const missing = isMissing(ing.name);
               return (
                 <View
@@ -198,6 +258,13 @@ const SuggestionDetailScreen = () => {
           ) : (
             /* Fallback: show matched/missing as simple lists */
             <>
+              {matched_ingredients.length === 0 && missing_ingredients.length === 0 && (
+                <View className="py-6 items-center">
+                  <Text className="text-sm font-medium text-gray-500 text-center">
+                    No ingredients found from database.
+                  </Text>
+                </View>
+              )}
               {matched_ingredients.length > 0 && (
                 <View className="mb-3">
                   <Text className="text-sm font-semibold text-gray-700 mb-2">
@@ -268,11 +335,11 @@ const SuggestionDetailScreen = () => {
               "CookingAssistant",
               {
                 name,
-                instructions,
-                food_image,
+                instructions: displayedInstructions,
+                food_image: resolvedImage,
                 matched_ingredients,
                 missing_ingredients,
-                ingredients,
+                ingredients: displayedIngredients,
                 servings,
               },
             )
