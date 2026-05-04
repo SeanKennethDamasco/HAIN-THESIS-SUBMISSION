@@ -18,6 +18,11 @@ export type MealPlanStackParamList = {
   MealPlanHome: undefined;
   MealPlanPlanner: undefined;
   MealPlanAssign: undefined;
+  MealPlanCalendar: undefined;
+  MealPlanPlans: undefined;
+  MealPlanPlanDetail: { planId: string };
+  FoodLog: undefined;
+  BrowseRecipe: undefined;
 };
 
 // Account Setup Stack Params
@@ -109,6 +114,7 @@ export type ProfileStackParamList = {
 };
 
 export type SuggestionDetailParams = {
+  recipeId?: string;
   name: string;
   description: string;
   food_image?: string;
