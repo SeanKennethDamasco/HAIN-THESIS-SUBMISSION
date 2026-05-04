@@ -126,6 +126,13 @@ const getRecipePreview = (recipe: Recipe) => {
   return `${text.slice(0, 167).trimEnd()}...`;
 };
 
+const getRecipeServings = (recipe: Recipe) => {
+  if (typeof recipe.servings === "number" && recipe.servings > 0) {
+    return `${recipe.servings} servings`;
+  }
+  return "2 servings";
+};
+
 const toDateKey = (date = new Date()) => format(date, "yyyy-MM-dd");
 
 const isPlanEnded = (plan: MealPlan) => plan.endDate < toDateKey();
@@ -339,6 +346,40 @@ const MealPlanScreen = () => {
       else next.add(recipeId);
       AsyncStorage.setItem(cookedStorageKey, JSON.stringify([...next])).catch(() => {});
       return next;
+    });
+  };
+
+  const openRecipeDetail = (recipe: Recipe) => {
+    navigation.navigate("SuggestionDetail", {
+      name: recipe.title,
+      description: recipe.description ?? "",
+      food_image: recipe.food_image,
+      cooking_time: String(
+        recipe.cooking_time ??
+          ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45),
+      ),
+      servings: recipe.servings ?? 2,
+      region: recipe.region ?? "",
+      matched_ingredients: [],
+      missing_ingredients: [],
+      ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
+        name: i.name,
+        amount: i.amount,
+        unit: i.unit,
+      })),
+      instructions: recipe.instructions ?? [],
+    });
+  };
+
+  const openCookNow = (recipe: Recipe) => {
+    navigation.navigate("CookingAssistant", {
+      name: recipe.title,
+      instructions: recipe.instructions ?? [],
+      food_image: recipe.food_image ?? undefined,
+      matched_ingredients: [],
+      missing_ingredients: [],
+      ingredients: recipe.ingredients ?? [],
+      servings: recipe.servings,
     });
   };
 
@@ -1227,6 +1268,20 @@ const MealPlanScreen = () => {
         ? (recipe.meal_type ?? recipe.mealType!)
         : [mealTypeLabel];
     const dietaryChips: string[] = recipe.dietary_tags ?? recipe.tags ?? [];
+    const metadata = [
+      {
+        icon: "time-outline" as const,
+        label: `${cookingTime}${typeof cookingTime === "number" ? " mins" : ""}`,
+      },
+      {
+        icon: "people-outline" as const,
+        label: getRecipeServings(recipe),
+      },
+      {
+        icon: "globe-outline" as const,
+        label: recipe.cuisine || recipe.region || "Home-style",
+      },
+    ];
 
     const isCooked = recipe.id ? cookedMeals.has(recipe.id) : false;
 
@@ -1244,27 +1299,7 @@ const MealPlanScreen = () => {
       >
         <TouchableOpacity
           activeOpacity={0.9}
-          onPress={() =>
-            navigation.navigate("SuggestionDetail", {
-              name: recipe.title,
-              description: recipe.description ?? "",
-              food_image: recipe.food_image,
-              cooking_time: String(
-                recipe.cooking_time ??
-                  ((recipe.prepTime || 0) + (recipe.cookTime || 0) || 45),
-              ),
-              servings: recipe.servings ?? 2,
-              region: recipe.region ?? "",
-              matched_ingredients: [],
-              missing_ingredients: [],
-              ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
-                name: i.name,
-                amount: i.amount,
-                unit: i.unit,
-              })),
-              instructions: recipe.instructions ?? [],
-            })
-          }
+          onPress={() => openRecipeDetail(recipe)}
         >
           <View className="relative bg-gray-100" style={{ height: 188 }}>
             {recipe.food_image ? (
@@ -1312,12 +1347,20 @@ const MealPlanScreen = () => {
               >
                 {recipe.title}
               </Text>
-              <View className="flex-row items-center pt-0.5">
-                <Ionicons name="time-outline" size={13} color="#f59e0b" />
-                <Text className="text-xs text-gray-400 ml-1">
-                  {cookingTime} {typeof cookingTime === "number" ? "mins" : ""}
-                </Text>
-              </View>
+            </View>
+
+            <View className="mt-2 flex-row flex-wrap" style={{ gap: 8 }}>
+              {metadata.map((item) => (
+                <View
+                  key={`${recipe.id}-${item.label}`}
+                  className="flex-row items-center rounded-full bg-gray-100 px-2.5 py-1"
+                >
+                  <Ionicons name={item.icon} size={12} color="#6b7280" />
+                  <Text className="ml-1 text-[11px] font-medium text-gray-500">
+                    {item.label}
+                  </Text>
+                </View>
+              ))}
             </View>
 
             {!!recipe.description?.trim() && (
@@ -1346,20 +1389,42 @@ const MealPlanScreen = () => {
           </View>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          onPress={() => recipe.id && toggleCooked(recipe.id)}
-          className="flex-row items-center justify-center border-t border-gray-100 px-4 py-3"
-          hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-        >
-          <Ionicons
-            name={isCooked ? "checkmark-circle" : "checkmark-circle-outline"}
-            size={20}
-            color={isCooked ? "#1D9E75" : "#9ca3af"}
-          />
-          <Text className={`ml-2 text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500"}`}>
-            {isCooked ? "Marked as cooked" : "Mark as cooked"}
-          </Text>
-        </TouchableOpacity>
+        <View className="flex-row border-t border-gray-100">
+          <TouchableOpacity
+            onPress={() => openCookNow(recipe)}
+            className="flex-1 flex-row items-center justify-center px-3 py-3"
+            style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
+          >
+            <Ionicons name="flame-outline" size={18} color="#194132" />
+            <Text className="ml-2 text-sm font-semibold text-[#194132]">
+              Cook
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => openRecipeDetail(recipe)}
+            className="flex-1 flex-row items-center justify-center px-3 py-3"
+            style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
+          >
+            <Ionicons name="list-outline" size={18} color="#194132" />
+            <Text className="ml-2 text-sm font-semibold text-[#194132]">
+              Ingredients
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => recipe.id && toggleCooked(recipe.id)}
+            className="flex-1 flex-row items-center justify-center px-3 py-3"
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+          >
+            <Ionicons
+              name={isCooked ? "checkmark-circle" : "checkmark-circle-outline"}
+              size={18}
+              color={isCooked ? "#1D9E75" : "#9ca3af"}
+            />
+            <Text className={`ml-2 text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500"}`}>
+              {isCooked ? "Done" : "Mark done"}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };

@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -105,10 +106,27 @@ const MealGroupBlock = ({
         key={r.id ?? `${type}-${i}`}
         className="flex-row items-center bg-white rounded-xl px-3 py-2.5 mb-1.5 border border-gray-100"
       >
-        <View className="w-2 h-2 rounded-full bg-[#1D9E75] mr-3 flex-shrink-0" />
-        <Text className="flex-1 text-sm text-gray-700 font-medium" numberOfLines={1}>
-          {r.title}
-        </Text>
+        <View className="w-12 h-12 rounded-xl overflow-hidden bg-gray-100 mr-3">
+          {r.food_image ? (
+            <Image
+              source={{ uri: r.food_image }}
+              className="w-full h-full"
+              resizeMode="cover"
+            />
+          ) : (
+            <View className="w-full h-full items-center justify-center">
+              <Ionicons name="restaurant-outline" size={18} color="#cbd5e1" />
+            </View>
+          )}
+        </View>
+        <View className="flex-1">
+          <Text className="text-sm text-gray-700 font-medium" numberOfLines={1}>
+            {r.title}
+          </Text>
+          <Text className="text-[11px] text-gray-400 mt-0.5" numberOfLines={1}>
+            {type}
+          </Text>
+        </View>
         {!!r.cooking_time && (
           <View className="flex-row items-center ml-2">
             <Ionicons name="time-outline" size={11} color="#9ca3af" />
@@ -126,6 +144,36 @@ const EmptyDay = ({ message = "No meals planned for this day." }: { message?: st
   <View className="bg-gray-50 rounded-2xl p-6 items-center">
     <Ionicons name="restaurant-outline" size={28} color="#d1d5db" />
     <Text className="text-sm text-gray-400 mt-2 text-center">{message}</Text>
+  </View>
+);
+
+const DayDetailCard = ({
+  title,
+  subtitle,
+  groups,
+  emptyMessage,
+}: {
+  title: string;
+  subtitle?: string;
+  groups: { type: string; recipes: Recipe[] }[];
+  emptyMessage?: string;
+}) => (
+  <View className="rounded-2xl overflow-hidden border border-gray-100 bg-white">
+    <View className="px-4 py-3 bg-gray-50 border-b border-gray-100">
+      <Text className="text-sm font-bold text-[#194132]">{title}</Text>
+      {!!subtitle && (
+        <Text className="text-xs text-gray-400 mt-0.5">{subtitle}</Text>
+      )}
+    </View>
+    <View className="px-4 pt-3 pb-2">
+      {groups.length > 0 ? (
+        groups.map((g) => (
+          <MealGroupBlock key={g.type} type={g.type} recipes={g.recipes} />
+        ))
+      ) : (
+        <EmptyDay message={emptyMessage} />
+      )}
+    </View>
   </View>
 );
 
@@ -287,13 +335,12 @@ const MealPlanCalendarScreen = () => {
                 </TouchableOpacity>
               </View>
 
-              {selectedDayGroups.length > 0 ? (
-                selectedDayGroups.map((g) => (
-                  <MealGroupBlock key={g.type} type={g.type} recipes={g.recipes} />
-                ))
-              ) : (
-                <EmptyDay />
-              )}
+              <DayDetailCard
+                title={`${format(selectedDate, "EEEE")} meal list`}
+                subtitle={`${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0)} dish${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0) === 1 ? "" : "es"} planned`}
+                groups={selectedDayGroups}
+                emptyMessage="No meals planned for this day."
+              />
             </View>
           )}
 
@@ -388,18 +435,13 @@ const MealPlanCalendarScreen = () => {
 
                     {/* Expanded meal list */}
                     {isSelected && (
-                      <View className="bg-white px-4 pt-3 pb-2">
-                        {dayGroups.length > 0 ? (
-                          dayGroups.map((g) => (
-                            <MealGroupBlock
-                              key={g.type}
-                              type={g.type}
-                              recipes={g.recipes}
-                            />
-                          ))
-                        ) : (
-                          <EmptyDay message="No meals planned." />
-                        )}
+                      <View className="bg-white px-4 pt-3 pb-3">
+                        <DayDetailCard
+                          title={`${format(day, "EEEE")} meal list`}
+                          subtitle={`${totalMeals} dish${totalMeals === 1 ? "" : "es"} planned`}
+                          groups={dayGroups}
+                          emptyMessage="No meals planned."
+                        />
                       </View>
                     )}
                   </TouchableOpacity>
@@ -466,17 +508,12 @@ const MealPlanCalendarScreen = () => {
                   )}
                 </View>
                 <View className="bg-white px-4 pt-3 pb-2">
-                  {selectedDayGroups.length > 0 ? (
-                    selectedDayGroups.map((g) => (
-                      <MealGroupBlock
-                        key={g.type}
-                        type={g.type}
-                        recipes={g.recipes}
-                      />
-                    ))
-                  ) : (
-                    <EmptyDay />
-                  )}
+                  <DayDetailCard
+                    title="Selected day meals"
+                    subtitle={`${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0)} dish${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0) === 1 ? "" : "es"} planned`}
+                    groups={selectedDayGroups}
+                    emptyMessage="No meals planned for this day."
+                  />
                 </View>
               </View>
             </View>

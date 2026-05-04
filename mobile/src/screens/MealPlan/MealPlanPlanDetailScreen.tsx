@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -18,6 +18,8 @@ import {
 } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { format, parseISO } from "date-fns";
+import { MealPlan } from "../../api/mealPlanApi";
+import { Recipe } from "../../api/recipesApi";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlanStackParamList } from "../../navigation/types";
 
@@ -30,6 +32,12 @@ const MEAL_TYPE_LABELS: Record<string, string> = {
   snacks: "Snacks",
 };
 
+const normalizeRecipes = (value: Recipe[] | Recipe | null | undefined) => {
+  if (!value) return [];
+  if (Array.isArray(value)) return value.filter((recipe) => recipe?.title);
+  return value.title ? [value] : [];
+};
+
 const MealPlanPlanDetailScreen = () => {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
   const route = useRoute<RouteProps>();
@@ -40,27 +48,47 @@ const MealPlanPlanDetailScreen = () => {
     currentMealPlan,
     setCurrentMealPlan,
     deleteMealPlan,
+    getMealPlanById,
     reuseMealPlan,
     startEditingMealPlan,
   } = useMealPlanStore();
 
-  const plan = mealPlans.find((p) => p.id === planId);
+  const cachedPlan = mealPlans.find((p) => p.id === planId);
   const isActive = currentMealPlan?.id === planId;
 
   const [reuseModalVisible, setReuseModalVisible] = useState(false);
   const [reuseDate, setReuseDate] = useState(new Date());
   const [isReusing, setIsReusing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [plan, setPlan] = useState<MealPlan | null>(cachedPlan ?? null);
+  const [isLoading, setIsLoading] = useState(!cachedPlan);
 
-  if (!plan) {
-    return (
-      <SafeAreaView className="flex-1 bg-white items-center justify-center" edges={["top"]}>
-        <Text className="text-gray-400">Plan not found.</Text>
-      </SafeAreaView>
-    );
-  }
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadPlan = async () => {
+      try {
+        setIsLoading(true);
+        const fullPlan = await getMealPlanById(planId);
+        if (!isMounted) return;
+        setPlan(fullPlan);
+      } catch {
+        if (!isMounted) return;
+        setPlan(cachedPlan ?? null);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadPlan();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [cachedPlan, getMealPlanById, planId]);
 
   const formatDateRange = () => {
+    if (!plan) return "Unknown dates";
     try {
       const start = format(parseISO(plan.startDate), "MMMM d, yyyy");
       const end = format(parseISO(plan.endDate), "MMMM d, yyyy");
@@ -71,16 +99,19 @@ const MealPlanPlanDetailScreen = () => {
   };
 
   const handleActivate = () => {
+    if (!plan) return;
     setCurrentMealPlan(plan);
     navigation.navigate("MealPlanHome");
   };
 
   const handleEdit = () => {
+    if (!plan) return;
     startEditingMealPlan(plan);
     navigation.navigate("MealPlanHome");
   };
 
   const handleReuse = async () => {
+    if (!plan) return;
     setIsReusing(true);
     try {
       await reuseMealPlan(plan.id, format(reuseDate, "yyyy-MM-dd"));
@@ -94,6 +125,7 @@ const MealPlanPlanDetailScreen = () => {
   };
 
   const handleDelete = () => {
+    if (!plan) return;
     Alert.alert(
       "Delete Meal Plan",
       `Delete "${plan.title || "this plan"}"? This cannot be undone.`,
@@ -116,16 +148,77 @@ const MealPlanPlanDetailScreen = () => {
     );
   };
 
-  const totalMeals = plan.days?.reduce((acc, day) => {
+  const totalMeals = plan?.days?.reduce((acc, day) => {
     return (
       acc +
-      (day.breakfast?.length ?? 0) +
-      (day.lunch?.length ?? 0) +
-      (day.dinner?.length ?? 0) +
-      (day.snacks?.length ?? 0) +
-      (day.customMeals?.length ?? 0)
+      normalizeRecipes(day.breakfast).length +
+      normalizeRecipes(day.lunch).length +
+      normalizeRecipes(day.dinner).length +
+      normalizeRecipes(day.snacks).length +
+      (day.customMeals?.filter((meal) => meal?.recipe?.title).length ?? 0)
     );
   }, 0) ?? 0;
+
+  const dayCards = useMemo(
+    () =>
+      plan?.days?.map((day) => {
+        const mealEntries: { type: string; names: string[] }[] = [];
+
+        (["breakfast", "lunch", "dinner", "snacks"] as const).forEach((type) => {
+          const recipes = normalizeRecipes(day[type]);
+          if (recipes.length > 0) {
+            mealEntries.push({
+              type: MEAL_TYPE_LABELS[type],
+              names: recipes.map((recipe) => recipe.title ?? "Unknown"),
+            });
+          }
+        });
+
+        const customGroups = (day.customMeals ?? []).reduce<Record<string, string[]>>(
+          (acc, meal) => {
+            if (!meal?.recipe?.title) return acc;
+            const label = meal.label || "Other";
+            if (!acc[label]) acc[label] = [];
+            acc[label].push(meal.recipe.title);
+            return acc;
+          },
+          {},
+        );
+
+        Object.entries(customGroups).forEach(([label, names]) => {
+          mealEntries.push({ type: label, names });
+        });
+
+        let dateLabel = day.date;
+        try {
+          dateLabel = format(parseISO(day.date), "EEE, MMM d");
+        } catch {}
+
+        return {
+          key: day.date,
+          dateLabel,
+          total: mealEntries.reduce((sum, entry) => sum + entry.names.length, 0),
+          entries: mealEntries,
+        };
+      }) ?? [],
+    [plan?.days],
+  );
+
+  if (isLoading) {
+    return (
+      <SafeAreaView className="flex-1 bg-white items-center justify-center" edges={["top"]}>
+        <Text className="text-gray-400">Loading meal plan...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (!plan) {
+    return (
+      <SafeAreaView className="flex-1 bg-white items-center justify-center" edges={["top"]}>
+        <Text className="text-gray-400">Plan not found.</Text>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
@@ -166,41 +259,10 @@ const MealPlanPlanDetailScreen = () => {
         {/* Day-by-day meals */}
         <View className="mx-5 mt-5 gap-3">
           <Text className="text-base font-bold text-[#194132]">Days</Text>
-          {plan.days && plan.days.length > 0 ? (
-            plan.days.map((day) => {
-              const mealEntries: { type: string; names: string[] }[] = [];
-
-              (["breakfast", "lunch", "dinner", "snacks"] as const).forEach(
-                (type) => {
-                  const recipes = day[type];
-                  if (recipes && recipes.length > 0) {
-                    mealEntries.push({
-                      type: MEAL_TYPE_LABELS[type],
-                      names: recipes.map(
-                        (r: any) => r.title ?? r.name ?? "Unknown"
-                      ),
-                    });
-                  }
-                }
-              );
-
-              if (day.customMeals && day.customMeals.length > 0) {
-                mealEntries.push({
-                  type: "Other",
-                  names: day.customMeals.map(
-                    (r: any) => r.title ?? r.name ?? "Unknown"
-                  ),
-                });
-              }
-
-              let dateLabel = day.date;
-              try {
-                dateLabel = format(parseISO(day.date), "EEE, MMM d");
-              } catch {}
-
-              return (
+          {dayCards.length > 0 ? (
+            dayCards.map((day) => (
                 <View
-                  key={day.date}
+                  key={day.key}
                   className="bg-white border border-gray-100 rounded-2xl p-4"
                   style={{
                     shadowColor: "#000",
@@ -211,10 +273,13 @@ const MealPlanPlanDetailScreen = () => {
                   }}
                 >
                   <Text className="text-sm font-bold text-[#194132] mb-2">
-                    {dateLabel}
+                    {day.dateLabel}
                   </Text>
-                  {mealEntries.length > 0 ? (
-                    mealEntries.map((entry) => (
+                  <Text className="text-xs text-gray-400 mb-2">
+                    {day.total} dish{day.total === 1 ? "" : "es"} planned
+                  </Text>
+                  {day.entries.length > 0 ? (
+                    day.entries.map((entry) => (
                       <View key={entry.type} className="mb-1.5">
                         <Text className="text-xs font-semibold text-gray-500">
                           {entry.type}
@@ -230,8 +295,7 @@ const MealPlanPlanDetailScreen = () => {
                     <Text className="text-sm text-gray-400">No meals</Text>
                   )}
                 </View>
-              );
-            })
+              ))
           ) : (
             <Text className="text-sm text-gray-400">No days in this plan.</Text>
           )}
