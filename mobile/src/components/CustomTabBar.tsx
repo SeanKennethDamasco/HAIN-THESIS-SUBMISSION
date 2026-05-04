@@ -71,9 +71,9 @@ const CustomTabBar = ({
     activeRoute?.name === "ProfileTab" &&
     activeRoute?.state?.index !== undefined &&
     (activeRoute.state.index as number) > 0;
-  const activeNestedRouteName =
-    activeRoute?.state?.routes?.[(activeRoute.state.index as number) || 0]
-      ?.name;
+  const activeNestedRoute =
+    activeRoute?.state?.routes?.[(activeRoute.state.index as number) || 0];
+  const activeNestedRouteName = activeNestedRoute?.name;
   const isMealPlanSubScreen =
     activeRoute?.name === "MealPlanTab" &&
     (activeNestedRouteName === "MealPlanPlanner" ||
@@ -231,7 +231,7 @@ const CustomTabBar = ({
         }}
         activeOpacity={0.85}
         onPress={() => {
-          (navigation as any).navigate("MealPlanTab", { screen: "MealPlanPlans" });
+          (navigation as any).navigate("FeedTab", { screen: "CreatePost" });
         }}
       >
         <MaterialIcons name="add" size={32} color="#fff" />

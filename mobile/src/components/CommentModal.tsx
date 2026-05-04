@@ -22,8 +22,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 import { useFeedStore } from "../store/feedStore";
 import UserBadge from "./UserBadge";
+import { USER_REPORT_REASONS } from "../constants/reportReasons";
 
-const REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
+const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
   { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
   { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
   { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
@@ -100,6 +101,7 @@ export default function CommentModal({
   const [reportTargetType, setReportTargetType] = useState<"comment" | "user">("comment");
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
+  const reportReasons = reportTargetType === "user" ? USER_REPORT_REASONS : COMMENT_REPORT_REASONS;
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [expandedComments, setExpandedComments] = useState<string[]>([]);
 
@@ -108,6 +110,7 @@ export default function CommentModal({
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
   const pendingScrollTargetRef = useRef<string | null>(null);
+  const reportTargetRef = useRef<PostComment | null>(null);
   const highlightAnim = useRef(new Animated.Value(0)).current;
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -198,7 +201,11 @@ export default function CommentModal({
       setLocalCommentsCount(post.commentsCount);
       setLoadingComments(true);
       feedApi.getComments(post.id)
-        .then((data) => setComments(data || []))
+        .then((data) => {
+          const rows = data || [];
+          setComments(rows);
+          rows.forEach((c) => { if (c.isReportedByMe) markCommentReported(c.id); });
+        })
         .catch(() => setComments([]))
         .finally(() => setLoadingComments(false));
     } else if (!visible) {
@@ -322,6 +329,7 @@ export default function CommentModal({
     setLoadingReplies((prev) => ({ ...prev, [commentId]: true }));
     try {
       const data = await feedApi.getReplies(post.id, commentId);
+      data.forEach((r) => { if (r.isReportedByMe) markCommentReported(r.id); });
       setReplies((prev) => ({ ...prev, [commentId]: data || [] }));
       setExpandedReplies((prev) => new Set([...prev, commentId]));
       setExpandedComments((prev) => (prev.includes(commentId) ? prev : [...prev, commentId]));
@@ -555,11 +563,12 @@ export default function CommentModal({
   };
 
   const handleReportComment = async () => {
-    if (!post || !commentOptions || !reportReason) return;
+    const target = reportTargetRef.current;
+    if (!post || !target || !reportReason) return;
     if (reportReason === "other" && !otherReasonText.trim()) return;
 
-    const targetId   = commentOptions.id;
-    const targetUser = commentOptions.user.id;
+    const targetId   = target.id;
+    const targetUser = target.user.id;
     const reason     = reportReason as ReportReason;
     const extraText  = reason === "other" ? otherReasonText.trim() : undefined;
     const isComment  = reportTargetType === "comment";
@@ -1057,10 +1066,13 @@ export default function CommentModal({
                   <TouchableOpacity
                     style={styles.optionRow}
                     onPress={() => {
+                      if (!commentOptions) return;
+                      reportTargetRef.current = commentOptions;
                       setReportTargetType("comment");
                       setReportReason("");
                       setOtherReasonText("");
-                      setShowReportModal(true);
+                      setCommentOptions(null);
+                      setTimeout(() => setShowReportModal(true), 300);
                     }}
                   >
                     <View style={[styles.optionIcon, { backgroundColor: "#fef2f2" }]}>
@@ -1075,10 +1087,13 @@ export default function CommentModal({
                 <TouchableOpacity
                   style={styles.optionRow}
                   onPress={() => {
+                    if (!commentOptions) return;
+                    reportTargetRef.current = commentOptions;
                     setReportTargetType("user");
                     setReportReason("");
                     setOtherReasonText("");
-                    setShowReportModal(true);
+                    setCommentOptions(null);
+                    setTimeout(() => setShowReportModal(true), 300);
                   }}
                 >
                   <View style={[styles.optionIcon, { backgroundColor: "#fff7ed" }]}>
@@ -1087,7 +1102,7 @@ export default function CommentModal({
                   <View>
                     <Text style={styles.optionLabel}>Report User</Text>
                     <Text style={styles.optionDesc}>
-                      Report {commentOptions?.user.name} to our team
+                      Report {reportTargetRef.current?.user.name ?? commentOptions?.user.name} to our team
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -1108,13 +1123,14 @@ export default function CommentModal({
         visible={showReportModal}
         animationType="slide"
         transparent={true}
-        onRequestClose={() => { setShowReportModal(false); setCommentOptions(null); }}
+        onRequestClose={() => { setShowReportModal(false); reportTargetRef.current = null; }}
       >
         <View style={[styles.reportModalOverlay, { paddingTop: insets.top }]}>
           <View style={styles.reportSheet}>
+            <View style={styles.reportHandle} />
             {/* Header */}
             <View style={styles.reportHeader}>
-              <TouchableOpacity onPress={() => { setShowReportModal(false); setCommentOptions(null); }}>
+              <TouchableOpacity onPress={() => { setShowReportModal(false); reportTargetRef.current = null; }}>
                 <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
               <Text style={styles.reportTitle}>{reportTargetType === "user" ? "Report User" : "Report Comment"}</Text>
@@ -1123,7 +1139,7 @@ export default function CommentModal({
             <Text style={styles.reportSubtitle}>Why are you reporting this {reportTargetType}?</Text>
             {/* Scrollable reasons */}
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {REPORT_REASONS.map((reason) => (
+              {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
                   style={styles.reasonRow}
@@ -1577,43 +1593,54 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     overflow: "hidden",
   },
+  reportHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#e5e7eb",
+    alignSelf: "center",
+    marginTop: 12,
+    marginBottom: 4,
+  },
   reportHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: "#f3f4f6",
   },
   reportTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "700",
     color: "#111827",
   },
   reportSubtitle: {
-    fontSize: 15,
+    fontSize: 13,
     color: "#6b7280",
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   reasonRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    paddingVertical: 18,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: "#f9fafb",
   },
   reasonLabel: {
     fontSize: 15,
+    fontWeight: "700",
     color: "#111827",
   },
   reasonSublabel: {
-    fontSize: 13,
+    fontSize: 12,
     color: "#9ca3af",
-    marginTop: 3,
+    marginTop: 2,
   },
   radioCircle: {
     width: 24,
@@ -1629,7 +1656,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#194132",
   },
   submitReportWrapper: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
     paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: "#f3f4f6",

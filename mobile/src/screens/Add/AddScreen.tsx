@@ -9,12 +9,12 @@ const AddScreen = () => {
 
   const options = [
     {
-      icon: "restaurant-outline" as const,
-      title: "New Recipe",
-      description: "Share your favorite dish with the community",
+      icon: "create-outline" as const,
+      title: "Create Post",
+      description: "Share a post or recipe with the community",
       color: "bg-primary-500",
       onPress: () =>
-        navigation.getParent()?.navigate("RecipesTab", { screen: "NewRecipe" }),
+        (navigation as any).getParent()?.navigate("FeedTab", { screen: "CreatePost" }),
     },
     {
       icon: "cube-outline" as const,

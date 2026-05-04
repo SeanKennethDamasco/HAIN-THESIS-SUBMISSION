@@ -16,6 +16,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 import { useFeedStore } from "../store/feedStore";
+import { USER_REPORT_REASONS } from "../constants/reportReasons";
 
 type Props = {
   post: FeedPost | null;
@@ -48,7 +49,7 @@ const formatTimeAgo = (dateStr: string): string => {
   }).format(date);
 };
 
-const REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
+const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
   { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
   { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
   { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
@@ -93,11 +94,13 @@ export default function InlineCommentsBlock({
   const [reportTargetType, setReportTargetType] = useState<"comment" | "user">("comment");
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
+  const reportReasons = reportTargetType === "user" ? USER_REPORT_REASONS : COMMENT_REPORT_REASONS;
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const editInputRef = useRef<TextInput>(null);
+  const reportTargetRef = useRef<PostComment | null>(null);
 
   const inputRef = useRef<TextInput>(null);
   const insets = useSafeAreaInsets();
@@ -147,7 +150,11 @@ export default function InlineCommentsBlock({
     setLoading(true);
     feedApi
       .getComments(post.id)
-      .then((rows) => setComments(rows || []))
+      .then((rows) => {
+        const data = rows || [];
+        setComments(data);
+        data.forEach((c) => { if (c.isReportedByMe) markCommentReported(c.id); });
+      })
       .catch(() => setComments([]))
       .finally(() => setLoading(false));
   }, [post]);
@@ -158,14 +165,18 @@ export default function InlineCommentsBlock({
     const interval = setInterval(async () => {
       try {
         const rows = await feedApi.getComments(post.id);
-        setComments(rows || []);
+        const data = rows || [];
+        setComments(data);
+        data.forEach((c) => { if (c.isReportedByMe) markCommentReported(c.id); });
         // Re-fetch any currently expanded reply threads
         setExpandedReplies((prev) => {
           if (prev.size === 0) return prev;
           prev.forEach(async (commentId) => {
             try {
               const data = await feedApi.getReplies(post.id, commentId);
-              setReplies((r) => ({ ...r, [commentId]: data || [] }));
+              const replyRows = data || [];
+              replyRows.forEach((r) => { if (r.isReportedByMe) markCommentReported(r.id); });
+              setReplies((r) => ({ ...r, [commentId]: replyRows }));
             } catch {}
           });
           return prev;
@@ -257,7 +268,9 @@ export default function InlineCommentsBlock({
     setLoadingReplies((prev) => ({ ...prev, [commentId]: true }));
     try {
       const data = await feedApi.getReplies(post.id, commentId);
-      setReplies((prev) => ({ ...prev, [commentId]: data || [] }));
+      const replyRows = data || [];
+      replyRows.forEach((r) => { if (r.isReportedByMe) markCommentReported(r.id); });
+      setReplies((prev) => ({ ...prev, [commentId]: replyRows }));
       setExpandedReplies((prev) => new Set(prev).add(commentId));
       if (highlightCommentId && (data || []).some((reply) => reply.id === highlightCommentId)) {
         setHighlightedCommentId(highlightCommentId);
@@ -396,11 +409,12 @@ export default function InlineCommentsBlock({
   };
 
   const handleReportComment = async () => {
-    if (!post || !commentOptions || !reportReason) return;
+    const target = reportTargetRef.current;
+    if (!post || !target || !reportReason) return;
     if (reportReason === "other" && !otherReasonText.trim()) return;
 
-    const targetId   = commentOptions.id;
-    const targetUser = commentOptions.user.id;
+    const targetId   = target.id;
+    const targetUser = target.user.id;
     const reason     = reportReason as ReportReason;
     const extraText  = reason === "other" ? otherReasonText.trim() : undefined;
     const isComment  = reportTargetType === "comment";
@@ -578,6 +592,7 @@ export default function InlineCommentsBlock({
                     style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
                     onPress={() => {
                       if (!commentOptions) return;
+                      reportTargetRef.current = commentOptions;
                       setCommentOptions(null);
                       setReportTargetType("comment");
                       setReportReason("");
@@ -598,6 +613,7 @@ export default function InlineCommentsBlock({
                   style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
                   onPress={() => {
                     if (!commentOptions) return;
+                    reportTargetRef.current = commentOptions;
                     setCommentOptions(null);
                     setReportTargetType("user");
                     setReportReason("");
@@ -629,9 +645,10 @@ export default function InlineCommentsBlock({
   };
 
   const renderReportSheet = () => (
-    <Modal visible={showReportSheet} animationType="slide" transparent={true} onRequestClose={() => { setShowReportSheet(false); setCommentOptions(null); }}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}>
-      <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: insets.top }}>
+    <Modal visible={showReportSheet} animationType="slide" transparent={true} onRequestClose={() => { setShowReportSheet(false); reportTargetRef.current = null; }}>
+      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
+      <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+        <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
         {/* Header */}
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
           <TouchableOpacity onPress={() => { setShowReportSheet(false); setCommentOptions(null); }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
@@ -646,14 +663,14 @@ export default function InlineCommentsBlock({
           Why are you reporting this {reportTargetType === "user" ? "user" : "comment"}?
         </Text>
         <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-          {REPORT_REASONS.map((reason) => (
+          {reportReasons.map((reason) => (
             <TouchableOpacity
               key={reason.key}
               style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}
               onPress={() => setReportReason(reason.key)}
             >
               <View style={{ flex: 1, marginRight: 12 }}>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>{reason.label}</Text>
+                <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>{reason.label}</Text>
                 {reason.sublabel ? (
                   <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>{reason.sublabel}</Text>
                 ) : null}
@@ -683,7 +700,7 @@ export default function InlineCommentsBlock({
             disabled={!reportReason || (reportReason === "other" && !otherReasonText.trim())}
             onPress={handleReportComment}
             style={{
-              backgroundColor: !reportReason || (reportReason === "other" && !otherReasonText.trim()) ? "#e5e7eb" : "#194132",
+              backgroundColor: !reportReason || (reportReason === "other" && !otherReasonText.trim()) ? "#f3f4f6" : "#ef4444",
               borderRadius: 14,
               paddingVertical: 14,
               alignItems: "center",
@@ -953,26 +970,34 @@ export default function InlineCommentsBlock({
             </View>
           )}
         </View>
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", borderRadius: 22, paddingHorizontal: 14 }}>
-          <TextInput
-            ref={inputRef}
-            value={newComment}
-            onChangeText={setNewComment}
-            placeholder={replyTo ? `Reply as ${currentUser?.display_name || currentUser?.username || "you"}` : `Comment as ${currentUser?.display_name || currentUser?.username || "you"}`}
-            placeholderTextColor="#9ca3af"
-            multiline
-            style={{ flex: 1, minHeight: 42, maxHeight: 120, fontSize: 14, color: "#111827", paddingVertical: 10 }}
-          />
-          {newComment.trim().length > 0 && (
-            <TouchableOpacity onPress={submitComment} disabled={submitting} style={{ marginLeft: 8 }}>
-              {submitting ? (
-                <ActivityIndicator size="small" color="#194132" />
-              ) : (
-                <Text style={{ fontSize: 14, fontWeight: "700", color: "#194132" }}>Post</Text>
-              )}
-            </TouchableOpacity>
+        <TextInput
+          ref={inputRef}
+          value={newComment}
+          onChangeText={setNewComment}
+          placeholder={replyTo ? `Reply to @${replyTo.user.name}...` : "Write a comment..."}
+          placeholderTextColor="#9ca3af"
+          multiline
+          style={{ flex: 1, backgroundColor: "#f3f4f6", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, fontSize: 14, color: "#111827", maxHeight: 100 }}
+        />
+        <TouchableOpacity
+          onPress={submitComment}
+          disabled={!newComment.trim() || submitting}
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            alignItems: "center",
+            justifyContent: "center",
+            marginLeft: 10,
+            backgroundColor: newComment.trim() ? "#194132" : "#e5e7eb",
+          }}
+        >
+          {submitting ? (
+            <ActivityIndicator size="small" color="white" />
+          ) : (
+            <Ionicons name="send" size={15} color={newComment.trim() ? "white" : "#9ca3af"} />
           )}
-        </View>
+        </TouchableOpacity>
       </View>
 
       {renderActionSheet()}

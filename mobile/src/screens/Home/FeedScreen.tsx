@@ -43,6 +43,7 @@ import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
+import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 
 const FeedScreen = () => {
   const insets = useSafeAreaInsets();
@@ -218,15 +219,7 @@ const FeedScreen = () => {
   const [submittingDetailComment, setSubmittingDetailComment] = useState(false);
   const detailCommentInputRef = useRef<TextInput>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-    { key: "harassment_bullying", label: "Harassment & Bullying" },
-    { key: "inappropriate_language", label: "Inappropriate Language" },
-    { key: "misleading_descriptions", label: "Misleading Descriptions", sublabel: "e.g., False spice levels" },
-    { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
-    { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
-    { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
-    { key: "other", label: "Others" },
-  ];
+  const reportReasons = reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
 
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstRender = useRef(true);
@@ -2122,9 +2115,9 @@ const FeedScreen = () => {
         transparent
         onRequestClose={() => setShowReportModal(false)}
       >
-        <View className="flex-1 bg-black/40 justify-end">
-          <View className="bg-white rounded-t-3xl" style={{ height: "95%" }}>
-            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
+          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-1" />
             {/* Header */}
             <View className="flex-row items-center justify-between px-6 py-4 border-b border-gray-100">
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
@@ -2140,7 +2133,7 @@ const FeedScreen = () => {
             </Text>
             {/* Scrollable reasons */}
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {REPORT_REASONS.map((reason) => (
+              {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
                   className="flex-row items-center justify-between px-6 border-b border-gray-50"
@@ -2148,7 +2141,7 @@ const FeedScreen = () => {
                   onPress={() => setSelectedReason(reason.key)}
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
-                    <Text className="text-base text-gray-800">{reason.label}</Text>
+                    <Text className="text-base font-bold text-gray-800">{reason.label}</Text>
                     {reason.sublabel && (
                       <Text className="text-sm text-gray-400 mt-1">{reason.sublabel}</Text>
                     )}

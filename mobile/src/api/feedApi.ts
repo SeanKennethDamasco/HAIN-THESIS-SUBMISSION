@@ -63,6 +63,7 @@ export interface PostComment {
   repliesCount: number;
   isEdited?: boolean;
   editedAt?: string | null;
+  isReportedByMe?: boolean;
   createdAt: string;
 }
 
@@ -119,6 +120,19 @@ export interface CommentStatus {
 }
 
 export type ReportReason =
+  | "inappropriate_content"
+  | "dangerous_cooking_advice"
+  | "misleading_metadata"
+  | "intellectual_property"
+  | "irrelevant_content"
+  | "hate_speech"
+  | "impersonation"
+  | "scammer_fraud"
+  | "inappropriate_username"
+  | "spam_account"
+  | "dangerous_behavior"
+  | "underage_user"
+  | "fake_account"
   | "harassment_bullying"
   | "inappropriate_language"
   | "offensive_content"

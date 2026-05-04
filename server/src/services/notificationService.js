@@ -15,6 +15,7 @@ export const NotificationType = Object.freeze({
   COMMENT_REPLY: "COMMENT_REPLY",
   COMMENT_LIKE: "COMMENT_LIKE",
   FOLLOW_REQUEST: "FOLLOW_REQUEST",
+  FOLLOW_NEW: "FOLLOW_NEW",
   FOLLOW_SUCCESS: "FOLLOW_SUCCESS",
   MEAL_REMINDER: "MEAL_REMINDER",
   SUBSCRIPTION_DUE: "SUBSCRIPTION_DUE",
@@ -29,6 +30,7 @@ export function notificationCategory(type) {
     case NotificationType.COMMENT_REPLY:
     case NotificationType.COMMENT_LIKE:
     case NotificationType.FOLLOW_REQUEST:
+    case NotificationType.FOLLOW_NEW:
     case NotificationType.FOLLOW_SUCCESS:
       return "social";
     case NotificationType.REPORT_SENT:

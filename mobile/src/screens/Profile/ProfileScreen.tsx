@@ -26,6 +26,7 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
+import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -93,19 +94,7 @@ const ProfileScreen = () => {
   const [showMediaViewer, setShowMediaViewer] = useState(false);
   const [mediaViewerPost, setMediaViewerPost] = useState<FeedPost | null>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-    { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
-    { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
-    { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
-    { key: "health_safety_violations", label: "Health & Safety Violations", sublabel: "e.g., Advice causing food poisoning" },
-    { key: "false_information",      label: "False Information",           sublabel: "e.g., Fake ingredients or dangerous steps" },
-    { key: "misleading_descriptions", label: "Misleading Descriptions",    sublabel: "e.g., False spice levels or results" },
-    { key: "spam_scams",             label: "Spam & Scams",                sublabel: "e.g., Repetitive text or suspicious links" },
-    { key: "trolling",               label: "Trolling",                    sublabel: "e.g., Chronic arguing or provoking drama" },
-    { key: "off_topic_irrelevant",   label: "Off-Topic / Irrelevant",      sublabel: "e.g., Unrelated topics like politics" },
-    { key: "promotional_content",    label: "Promotional Content",         sublabel: "e.g., Unauthorized ads or selling" },
-    { key: "other",                  label: "Others" },
-  ];
+  const reportReasons = reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   const fetchProfileData = useCallback(async () => {
@@ -311,8 +300,9 @@ const ProfileScreen = () => {
     if (selectedReason === "other" && !otherReasonText.trim()) return;
     setSubmittingReport(true);
     try {
-      if (reportType === "post") await feedApi.reportPost(target.id, selectedReason as ReportReason);
-      else if (reportType === "user") await feedApi.reportUser(target.user.id, selectedReason as ReportReason);
+      const extraText = selectedReason === "other" ? otherReasonText.trim() : undefined;
+      if (reportType === "post") await feedApi.reportPost(target.id, selectedReason as ReportReason, extraText);
+      else if (reportType === "user") await feedApi.reportUser(target.user.id, selectedReason as ReportReason, extraText);
       setShowReportModal(false);
       Alert.alert("Report Submitted", "Thank you for your report. We will review it shortly.");
     } catch {
@@ -1507,8 +1497,9 @@ const ProfileScreen = () => {
         transparent
         onRequestClose={() => { setShowReportModal(false); setActiveDropdown(null); }}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}>
-          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden", paddingTop: insets.top }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
+          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
               <TouchableOpacity onPress={() => { setShowReportModal(false); setActiveDropdown(null); }}>
                 <Ionicons name="arrow-back" size={22} color="#374151" />
@@ -1522,14 +1513,14 @@ const ProfileScreen = () => {
               Why are you reporting this {reportType}?
             </Text>
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {REPORT_REASONS.map((reason) => (
+              {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
                   style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
                   onPress={() => setSelectedReason(reason.key)}
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
-                    <Text style={{ fontSize: 15, color: "#111827" }}>{reason.label}</Text>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>{reason.label}</Text>
                     {reason.sublabel ? (
                       <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 3 }}>{reason.sublabel}</Text>
                     ) : null}

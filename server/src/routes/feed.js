@@ -12,7 +12,9 @@ import {
 const router = express.Router();
 const likeNotificationTimers = new Map();
 const commentLikeNotificationTimers = new Map();
+const followNotificationTimers = new Map();
 const LIKE_NOTIFICATION_DEBOUNCE_MS = 800;
+const FOLLOW_NOTIFICATION_DEBOUNCE_MS = 800;
 
 const topLevelCommentsCountSql = (postAlias = "p") => `
   (
@@ -102,6 +104,70 @@ const cancelLikeNotification = ({ postId, likerId }) => {
 };
 
 const normalizeDisplayName = (user) => user?.display_name?.trim() || "Someone";
+
+const followTimerKey = (fromUserId, toUserId, type) => `${fromUserId}:${toUserId}:${type}`;
+
+const cancelFollowNotificationTimer = (fromUserId, toUserId, type) => {
+  const key = followTimerKey(fromUserId, toUserId, type);
+  const existingTimer = followNotificationTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    followNotificationTimers.delete(key);
+  }
+};
+
+const scheduleFollowNotification = ({ fromUserId, toUserId, type, title, message, data, senderId, requiredStatus }) => {
+  const key = followTimerKey(fromUserId, toUserId, type);
+  const existingTimer = followNotificationTimers.get(key);
+  if (existingTimer) clearTimeout(existingTimer);
+
+  const timer = setTimeout(async () => {
+    followNotificationTimers.delete(key);
+    try {
+      const rowResult = await query(
+        `SELECT status
+         FROM user_followers
+         WHERE follower_id = $1 AND following_id = $2
+         LIMIT 1`,
+        [fromUserId, toUserId],
+      );
+
+      if (rowResult.rowCount === 0) return;
+      if (requiredStatus && rowResult.rows[0]?.status !== requiredStatus) return;
+
+      await createNotification({
+        userId: toUserId,
+        type,
+        title,
+        message,
+        senderId,
+        data,
+      });
+    } catch (err) {
+      console.error("Follow notification timer error:", err);
+    }
+  }, FOLLOW_NOTIFICATION_DEBOUNCE_MS);
+
+  followNotificationTimers.set(key, timer);
+};
+
+const clearFollowNotifications = async ({ followerId, followingId }) => {
+  cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_REQUEST);
+  cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_NEW);
+  cancelFollowNotificationTimer(followingId, followerId, NotificationType.FOLLOW_SUCCESS);
+
+  await query(
+    `DELETE FROM notifications
+     WHERE (
+       (user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST', 'FOLLOW_NEW')
+        AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2))
+       OR
+       (user_id = $2 AND type IN ('follow_accept', 'FOLLOW_SUCCESS')
+        AND (data->>'sender_id' = $1 OR data->>'follower_id' = $1))
+     )`,
+    [followingId, followerId],
+  );
+};
 
 const previewText = (value, limit = 120) => {
   const normalized = String(value || "").replace(/\s+/g, " ").trim();
@@ -198,12 +264,9 @@ const backfillPendingFollowRequests = async () => {
       uf.follower_id,
       uf.following_id,
       uf.created_at,
-      follower.first_name AS follower_first_name,
-      follower.last_name AS follower_last_name,
-      follower.username AS follower_username,
-      following.first_name AS following_first_name,
-      following.last_name AS following_last_name,
-      following.username AS following_username
+      follower.display_name AS follower_display_name,
+      follower.profile_image_url AS follower_profile_image_url,
+      following.display_name AS following_display_name
     FROM user_followers uf
     JOIN users follower ON follower.user_id = uf.follower_id
     JOIN users following ON following.user_id = uf.following_id
@@ -219,14 +282,8 @@ const backfillPendingFollowRequests = async () => {
   let inserted = 0;
 
   for (const row of result.rows) {
-    const followerName =
-      [row.follower_first_name, row.follower_last_name].filter(Boolean).join(" ") ||
-      row.follower_username ||
-      "A user";
-    const followingName =
-      [row.following_first_name, row.following_last_name].filter(Boolean).join(" ") ||
-      row.following_username ||
-      "You";
+    const followerName = row.follower_display_name?.trim() || "Someone";
+    const followingName = row.following_display_name?.trim() || "You";
 
     const notification = await createNotification({
       userId: row.following_id,
@@ -237,6 +294,7 @@ const backfillPendingFollowRequests = async () => {
       data: {
         sender_id: row.follower_id,
         sender_name: followerName,
+        sender_avatar: row.follower_profile_image_url || null,
         follower_id: row.follower_id,
         following_id: row.following_id,
         current_follow_status: "pending",
@@ -511,11 +569,11 @@ const instructionsCountSql = (columnRef) => `
     ADD CONSTRAINT chk_notifications_type CHECK (
       type IN (
         'like', 'comment', 'follow', 'mention', 'recipe_featured', 'expiry_alert', 'ai_suggestion', 'system', 'achievement',
-        'post_like', 'post_comment', 'comment_like', 'follow_request', 'follow_accept',
+        'post_like', 'post_comment', 'comment_like', 'follow_request', 'follow_accept', 'follow_new',
         'report_reviewing', 'post_hidden', 'system_announcement', 'account_deletion_update', 'subscription_due',
         'help_center_update', 'meal_plan_today', 'meal_prep_reminder', 'meal_schedule',
         'REPORT_SENT', 'REPORT_ACTION', 'SYSTEM_INFO', 'LIKE_POST', 'COMMENT_POST', 'COMMENT_REPLY', 'COMMENT_LIKE',
-        'FOLLOW_REQUEST', 'FOLLOW_SUCCESS', 'MEAL_REMINDER', 'SUBSCRIPTION_DUE', 'HELP_REPLY', 'DELETION_UPDATE',
+        'FOLLOW_REQUEST', 'FOLLOW_NEW', 'FOLLOW_SUCCESS', 'MEAL_REMINDER', 'SUBSCRIPTION_DUE', 'HELP_REPLY', 'DELETION_UPDATE',
         'POST_UNDER_REVIEW', 'POST_ACCEPTED', 'POST_REJECTED', 'POST_NEEDS_REVISION'
       )
     )
@@ -2157,7 +2215,13 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         COALESCE(u.is_verified, FALSE) as is_verified,
         COALESCE(u.subscription_tier, 'free') as subscription_tier,
         ${likesCountQuery} as likes_count,
-        ${isLikedQuery} as is_liked
+        ${isLikedQuery} as is_liked,
+        EXISTS(
+          SELECT 1 FROM reports r
+          WHERE r.report_type = 'comment'
+            AND r.target_id::text = c.id::text
+            AND r.reporter_user_id = $1
+        ) as is_reported_by_me
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
       WHERE c.post_id = $2 AND COALESCE(c.is_active, TRUE) = TRUE AND c.parent_comment_id IS NULL
@@ -2176,6 +2240,7 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
       repliesCount: parseInt(row.replies_count) || 0,
       isEdited: !!row.edited_at,
       editedAt: row.edited_at ?? null,
+      isReportedByMe: row.is_reported_by_me === true,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
@@ -2737,7 +2802,13 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
         COALESCE(u.is_verified, FALSE) as is_verified,
         COALESCE(u.subscription_tier, 'free') as subscription_tier,
         COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0) as likes_count,
-        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked,
+        EXISTS(
+          SELECT 1 FROM reports r
+          WHERE r.report_type = 'comment'
+            AND r.target_id::text = c.id::text
+            AND r.reporter_user_id = $1
+        ) as is_reported_by_me
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
       WHERE c.post_id = $2
@@ -2756,6 +2827,7 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
       repliesCount: parseInt(row.replies_count) || 0,
       isEdited: !!row.edited_at,
       editedAt: row.edited_at ?? null,
+      isReportedByMe: row.is_reported_by_me === true,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
@@ -3854,11 +3926,11 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
 
     // Get sender's display name for the notification message
     const senderResult = await query(
-      `SELECT first_name, last_name, username FROM users WHERE user_id = $1`,
+      `SELECT display_name, profile_image_url FROM users WHERE user_id = $1`,
       [followerId]
     );
     const sender = senderResult.rows[0];
-    const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || sender.username;
+    const senderName = sender?.display_name?.trim() || "Someone";
 
     // Idempotent — return existing status if already requested/accepted
     const existing = await query(
@@ -3874,28 +3946,21 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
           follower_id: followerId,
           following_id: followingId,
           current_follow_status: "pending",
+          requires_approval: requiresApproval,
           request_refreshed_at: new Date().toISOString(),
         };
 
-        await query(
-          `UPDATE notifications
-           SET title = $3,
-               message = $4,
-               is_read = FALSE,
-               read_at = NULL,
-               created_at = NOW(),
-               data = $5::jsonb
-           WHERE user_id = $1
-             AND type IN ('follow_request', 'FOLLOW_REQUEST')
-             AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
-          [
-            followingId,
-            followerId,
-            "New Follow Request",
-            `${senderName} wants to follow you.`,
-            JSON.stringify(refreshedData),
-          ]
-        );
+        cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_REQUEST);
+        scheduleFollowNotification({
+          fromUserId: followerId,
+          toUserId: followingId,
+          type: NotificationType.FOLLOW_REQUEST,
+          title: "New Follow Request",
+          message: `${senderName} wants to follow you.`,
+          senderId: followerId,
+          requiredStatus: "pending",
+          data: refreshedData,
+        });
 
         return res.json({ status: "pending", refreshed: true });
       }
@@ -3913,20 +3978,45 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     console.log(`[FOLLOW] Inserted ${nextStatus} follow`);
 
     if (requiresApproval) {
-      await createNotification({
-        userId: followingId,
+      scheduleFollowNotification({
+        fromUserId: followerId,
+        toUserId: followingId,
         type: NotificationType.FOLLOW_REQUEST,
         title: "New Follow Request",
         message: `${senderName} wants to follow you.`,
         senderId: followerId,
+        requiredStatus: "pending",
         data: {
           sender_id: followerId,
           sender_name: senderName,
+          sender_avatar: sender?.profile_image_url || null,
           follower_id: followerId,
+          following_id: followingId,
           current_follow_status: nextStatus,
+          requires_approval: true,
         },
       });
-      console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
+      console.log(`[FOLLOW] Follow request scheduled for user=${followingId}`);
+    } else {
+      scheduleFollowNotification({
+        fromUserId: followerId,
+        toUserId: followingId,
+        type: NotificationType.FOLLOW_NEW,
+        title: "New Follower",
+        message: `${senderName} followed you.`,
+        senderId: followerId,
+        requiredStatus: "accepted",
+        data: {
+          sender_id: followerId,
+          sender_name: senderName,
+          sender_avatar: sender?.profile_image_url || null,
+          follower_id: followerId,
+          following_id: followingId,
+          current_follow_status: nextStatus,
+          requires_approval: false,
+        },
+      });
+      console.log(`[FOLLOW] Direct follow scheduled for user=${followingId}`);
     }
 
     return res.json({ status: nextStatus });
@@ -3984,23 +4074,27 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
 
     // Notify the requester that their request was accepted
     const acceptorResult = await query(
-      `SELECT first_name, last_name FROM users WHERE user_id = $1`,
+      `SELECT display_name, profile_image_url FROM users WHERE user_id = $1`,
       [userId]
     );
     const acceptor = acceptorResult.rows[0];
     if (acceptor) {
-      const acceptorName = [acceptor.first_name, acceptor.last_name].filter(Boolean).join(" ");
+      const acceptorName = acceptor.display_name?.trim() || "Someone";
       const acceptedAt = formatFollowTimestamp(new Date());
-      await createNotification({
-        userId: followerId,
+      scheduleFollowNotification({
+        fromUserId: userId,
+        toUserId: followerId,
         type: NotificationType.FOLLOW_SUCCESS,
         title: "Follow Request Accepted",
         message: `${acceptorName} accepted your follow request. ${acceptedAt}`,
         senderId: userId,
+        requiredStatus: "accepted",
         data: {
           sender_id: userId,
           sender_name: acceptorName,
+          sender_avatar: acceptor?.profile_image_url || null,
           follower_id: followerId,
+          following_id: userId,
           current_follow_status: "accepted",
         },
       });
@@ -4030,12 +4124,7 @@ router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
       [followerId, userId]
     );
 
-    await query(
-      `DELETE FROM notifications
-       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST')
-         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
-      [userId, followerId]
-    );
+    await clearFollowNotifications({ followerId, followingId: userId });
 
     return res.json({ message: "Follow request declined.", deleted: result.rowCount > 0 });
   } catch (err) {
@@ -4057,13 +4146,7 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
       [followerId, followingId]
     );
 
-    await query(
-      `DELETE FROM notifications
-       WHERE user_id = $1
-         AND type IN ('follow_request', 'FOLLOW_REQUEST')
-         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
-      [followingId, followerId]
-    );
+    await clearFollowNotifications({ followerId, followingId });
 
     return res.json({ message: "User unfollowed.", deleted: result.rowCount > 0 });
   } catch (err) {
@@ -4086,7 +4169,7 @@ router.get("/notifications", authMiddleware, async (req, res) => {
 
     const result = await query(
       `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at, n.sender_id,
-              u.profile_image_url AS sender_avatar
+              COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
        FROM notifications n
        LEFT JOIN users u ON n.sender_id = u.user_id
        WHERE n.user_id = $1

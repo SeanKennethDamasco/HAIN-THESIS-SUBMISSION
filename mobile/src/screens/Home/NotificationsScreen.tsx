@@ -59,6 +59,7 @@ function normalizeType(type: string): string {
     comment_reply: "COMMENT_REPLY",
     comment_like: "COMMENT_LIKE",
     follow_request: "FOLLOW_REQUEST",
+    follow_new: "FOLLOW_NEW",
     follow_accept: "FOLLOW_SUCCESS",
     report_reviewing: "REPORT_SENT",
     post_hidden: "REPORT_ACTION",
@@ -85,6 +86,7 @@ function getCategory(type: string): TabKey {
     case "COMMENT_REPLY":
     case "COMMENT_LIKE":
     case "FOLLOW_REQUEST":
+    case "FOLLOW_NEW":
     case "FOLLOW_SUCCESS":
       return "social";
     case "REPORT_SENT":
@@ -120,6 +122,7 @@ const SOCIAL_TYPES = [
   "COMMENT_REPLY",
   "COMMENT_LIKE",
   "FOLLOW_REQUEST",
+  "FOLLOW_NEW",
   "FOLLOW_SUCCESS",
 ];
 
@@ -135,11 +138,13 @@ function getSubBadge(type: string): BadgeCfg | null {
     case "LIKE_POST":
       return { name: "heart", color: "#e11d48", bg: "#ffe4e6" };
     case "COMMENT_POST":
-      return { name: "chatbubble", color: "#2563eb", bg: "#dbeafe" };
+      return { name: "chatbubble", color: "#f97316", bg: "#ffedd5" };
     case "COMMENT_REPLY":
-      return { name: "chatbubble", color: "#2563eb", bg: "#dbeafe" };
+      return { name: "chatbubble", color: "#f97316", bg: "#ffedd5" };
     case "COMMENT_LIKE":
       return { name: "heart", color: "#e11d48", bg: "#ffe4e6" };
+    case "FOLLOW_NEW":
+      return { name: "person-add", color: "#2563eb", bg: "#dbeafe" };
     case "FOLLOW_REQUEST":
       return { name: "person-add", color: "#2563eb", bg: "#dbeafe" };
     case "FOLLOW_SUCCESS":
@@ -187,7 +192,7 @@ const NotifAvatar = ({
   type: string;
   senderAvatar?: string | null;
 }) => {
-  const isPersonal = SOCIAL_TYPES.includes(normalizeType(type));
+    const isPersonal = SOCIAL_TYPES.includes(normalizeType(type));
   const isModeration = MODERATION_TYPES.includes(normalizeType(type));
 
   if (isModeration) {
@@ -306,7 +311,7 @@ const NotificationsScreen = () => {
 
   const loadNotifications = useCallback(async (silent = false) => {
     try {
-      const data = await feedApi.getNotifications();
+      const data = await feedApi.getNotifications({ preferCache: false, refresh: true });
       setNotifications(data);
     } catch (error) {
       console.error("Notifications load error:", error);
@@ -391,14 +396,33 @@ const NotificationsScreen = () => {
   const handleAcceptFollow = useCallback(async (notif: AppNotification) => {
     const senderId = notif.data?.follower_id || notif.data?.sender_id;
     if (!senderId) return;
+    const previousFollowState = followRequestStates[notif.id];
     setFollowActionLoadingId(notif.id);
+    setNotifications((prev) => prev.map((n) =>
+      n.id === notif.id
+        ? {
+            ...n,
+            isRead: true,
+            data: {
+              ...(n.data || {}),
+              sender_id: senderId,
+              follower_id: senderId,
+              current_follow_status: "accepted",
+              follow_back_available: false,
+            },
+          }
+        : n
+    ));
+    setFollowRequestStates((prev) => ({
+      ...prev,
+      [notif.id]: "following",
+    }));
     try {
       const result = await feedApi.acceptFollowRequest(senderId);
       setNotifications((prev) => prev.map((n) =>
         n.id === notif.id
           ? {
               ...n,
-              isRead: true,
               data: {
                 ...(n.data || {}),
                 sender_id: senderId,
@@ -415,34 +439,66 @@ const NotificationsScreen = () => {
       }));
     } catch (error) {
       console.error("Accept follow error:", error);
+      loadNotifications(true);
+      setFollowRequestStates((prev) => {
+        const next = { ...prev };
+        if (previousFollowState) next[notif.id] = previousFollowState;
+        else delete next[notif.id];
+        return next;
+      });
     } finally {
       setFollowActionLoadingId(null);
     }
-  }, []);
+  }, [followRequestStates, loadNotifications]);
 
   const handleDeclineFollow = useCallback(async (notif: AppNotification) => {
     const senderId = notif.data?.follower_id || notif.data?.sender_id;
     if (!senderId) return;
+    const previousFollowState = followRequestStates[notif.id];
     setFollowActionLoadingId(notif.id);
+    setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+    setFollowRequestStates((prev) => {
+      const next = { ...prev };
+      delete next[notif.id];
+      return next;
+    });
     try {
       await feedApi.declineFollowRequest(senderId);
-      setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
-      setFollowRequestStates((prev) => {
-        const next = { ...prev };
-        delete next[notif.id];
-        return next;
-      });
     } catch (error) {
       console.error("Decline follow error:", error);
+      loadNotifications(true);
+      setFollowRequestStates((prev) => {
+        const next = { ...prev };
+        if (previousFollowState) next[notif.id] = previousFollowState;
+        else delete next[notif.id];
+        return next;
+      });
     } finally {
       setFollowActionLoadingId(null);
     }
-  }, []);
+  }, [followRequestStates, loadNotifications]);
 
   const handleFollowBack = useCallback(async (notif: AppNotification) => {
     const senderId = notif.data?.follower_id || notif.data?.sender_id;
     if (!senderId) return;
+    const previousFollowState = followRequestStates[notif.id];
     setFollowActionLoadingId(notif.id);
+    setFollowRequestStates((prev) => ({
+      ...prev,
+      [notif.id]: "following",
+    }));
+    setNotifications((prev) => prev.map((n) =>
+      n.id === notif.id
+        ? {
+            ...n,
+            data: {
+              ...(n.data || {}),
+              current_follow_status: "accepted",
+              follow_back_available: false,
+            },
+          }
+        : n
+    ));
     try {
       const result = await feedApi.followUser(senderId);
       const nextState = result.status === "accepted" ? "following" : "requested";
@@ -464,10 +520,17 @@ const NotificationsScreen = () => {
       }));
     } catch (error) {
       console.error("Follow back error:", error);
+      loadNotifications(true);
+      setFollowRequestStates((prev) => {
+        const next = { ...prev };
+        if (previousFollowState) next[notif.id] = previousFollowState;
+        else delete next[notif.id];
+        return next;
+      });
     } finally {
       setFollowActionLoadingId(null);
     }
-  }, []);
+  }, [followRequestStates, loadNotifications]);
 
   const handleNotifPress = useCallback(
     async (notif: AppNotification) => {
@@ -547,7 +610,7 @@ const NotificationsScreen = () => {
         return;
       }
 
-      if ((type === "FOLLOW_REQUEST" || type === "FOLLOW_SUCCESS") && (data.follower_id || data.sender_id || notif.senderId)) {
+      if ((type === "FOLLOW_REQUEST" || type === "FOLLOW_NEW" || type === "FOLLOW_SUCCESS") && (data.follower_id || data.sender_id || notif.senderId)) {
         (navigation as any).navigate("UserProfile", { userId: data.follower_id || data.sender_id || notif.senderId });
         return;
       }
@@ -795,7 +858,7 @@ const NotificationsScreen = () => {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-          <NotifAvatar type={item.type} senderAvatar={item.senderAvatar} />
+          <NotifAvatar type={item.type} senderAvatar={item.senderAvatar || item.data?.sender_avatar || null} />
 
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 15, fontWeight: "600", color: "#1f2937", lineHeight: 21 }}>
