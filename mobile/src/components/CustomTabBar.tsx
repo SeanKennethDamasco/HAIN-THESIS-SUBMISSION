@@ -83,12 +83,13 @@ const CustomTabBar = ({
   const isNotificationsScreen =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
+  const hideForRecipeDetail = activeNestedRouteName === "RecipeDetail";
   const hideForNotificationDetail =
     activeRoute?.name === "FeedTab" &&
-    (activeNestedRouteName === "PostFeed" || activeNestedRouteName === "RecipeDetail") &&
+    activeNestedRouteName === "PostFeed" &&
     Boolean((activeNestedRoute?.params as any)?.hideTabBar || (activeNestedRoute?.params as any)?.fromNotification);
 
-  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen) return null;
+  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || hideForRecipeDetail || hideForNotificationDetail) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 

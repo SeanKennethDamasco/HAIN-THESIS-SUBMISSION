@@ -29,8 +29,9 @@ type Props = {
 };
 
 const formatTimeAgo = (dateStr: string): string => {
-  const now = new Date();
+  // Interpret the timestamp in PH time (UTC+8)
   const date = new Date(dateStr);
+  const now = new Date();
   const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
   if (seconds < 60) return "just now";
   const minutes = Math.floor(seconds / 60);
@@ -39,7 +40,11 @@ const formatTimeAgo = (dateStr: string): string => {
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d`;
-  return date.toLocaleDateString();
+  return new Intl.DateTimeFormat("en-PH", {
+    month: "short",
+    day: "numeric",
+    timeZone: "Asia/Manila",
+  }).format(date);
 };
 
 const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
@@ -81,6 +86,11 @@ export default function InlineCommentsBlock({
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const editInputRef = useRef<TextInput>(null);
 
   const inputRef = useRef<TextInput>(null);
   const insets = useSafeAreaInsets();
@@ -133,6 +143,29 @@ export default function InlineCommentsBlock({
       .then((rows) => setComments(rows || []))
       .catch(() => setComments([]))
       .finally(() => setLoading(false));
+  }, [post]);
+
+  // Silent background poll — keeps comments & replies fresh every 10s
+  useEffect(() => {
+    if (!post) return;
+    const interval = setInterval(async () => {
+      try {
+        const rows = await feedApi.getComments(post.id);
+        setComments(rows || []);
+        // Re-fetch any currently expanded reply threads
+        setExpandedReplies((prev) => {
+          if (prev.size === 0) return prev;
+          prev.forEach(async (commentId) => {
+            try {
+              const data = await feedApi.getReplies(post.id, commentId);
+              setReplies((r) => ({ ...r, [commentId]: data || [] }));
+            } catch {}
+          });
+          return prev;
+        });
+      } catch {}
+    }, 10_000);
+    return () => clearInterval(interval);
   }, [post]);
 
   useEffect(() => {
@@ -386,62 +419,194 @@ export default function InlineCommentsBlock({
     }
   };
 
-  const renderActionSheet = () => (
-    <Modal visible={!!commentOptions} transparent animationType="fade" onRequestClose={() => setCommentOptions(null)}>
-      <TouchableOpacity
-        activeOpacity={1}
-        style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end" }}
-        onPress={() => setCommentOptions(null)}
-      >
-        <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }}>
-          <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 14 }} />
-          <Text style={{ paddingHorizontal: 20, fontSize: 12, color: "#9ca3af", marginBottom: 12, textTransform: "uppercase", letterSpacing: 1 }}>
-            Comment options
-          </Text>
-          <TouchableOpacity
-            style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
-            onPress={() => {
-              if (!commentOptions) return;
-              setCommentOptions(null);
-              setReportTargetType("comment");
-              setTimeout(() => setShowReportSheet(true), 200);
-            }}
-          >
-            <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
-              <Ionicons name="flag-outline" size={18} color="#ef4444" />
-            </View>
-            <View>
-              <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Report Comment</Text>
-              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Send this comment to moderation</Text>
-            </View>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
-            onPress={() => {
-              if (!commentOptions) return;
-              setCommentOptions(null);
-              setReportTargetType("user");
-              setTimeout(() => setShowReportSheet(true), 200);
-            }}
-          >
-            <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fff7ed", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
-              <Ionicons name="person-remove-outline" size={18} color="#f97316" />
-            </View>
-            <View>
-              <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Report User</Text>
-              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Report the commenter</Text>
-            </View>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={{ marginHorizontal: 20, marginTop: 12, paddingVertical: 12, borderRadius: 14, backgroundColor: "#f3f4f6", alignItems: "center" }}
-            onPress={() => setCommentOptions(null)}
-          >
-            <Text style={{ fontSize: 14, fontWeight: "700", color: "#4b5563" }}>Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
-    </Modal>
-  );
+  const startEditComment = (comment: PostComment) => {
+    setCommentOptions(null);
+    setEditingCommentId(comment.id);
+    setEditText(comment.content);
+    setTimeout(() => editInputRef.current?.focus(), 150);
+  };
+
+  const cancelEdit = () => {
+    setEditingCommentId(null);
+    setEditText("");
+  };
+
+  const handleSaveEdit = async () => {
+    if (!post || !editingCommentId || !editText.trim() || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const result = await feedApi.editComment(post.id, editingCommentId, editText.trim());
+      const updater = (c: PostComment): PostComment =>
+        c.id === editingCommentId
+          ? { ...c, content: result.content, isEdited: true, editedAt: result.editedAt }
+          : c;
+      setComments((prev) => prev.map(updater));
+      setReplies((prev) => {
+        const next = { ...prev };
+        Object.keys(next).forEach((pid) => {
+          next[pid] = (next[pid] || []).map(updater);
+        });
+        return next;
+      });
+      setEditingCommentId(null);
+      setEditText("");
+    } catch (err: any) {
+      Alert.alert("Error", err?.response?.data?.error || "Could not save edit.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteComment = (comment: PostComment) => {
+    if (!post) return;
+    Alert.alert(
+      "Delete Comment",
+      "Are you sure you want to delete this comment?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            setCommentOptions(null);
+            setDeletingCommentId(comment.id);
+            try {
+              const result = await feedApi.deleteComment(post.id, comment.id);
+              if (comment.parentCommentId) {
+                // It's a reply — remove from its parent's replies list
+                setReplies((prev) => ({
+                  ...prev,
+                  [comment.parentCommentId!]: (prev[comment.parentCommentId!] || []).filter(
+                    (r) => r.id !== comment.id
+                  ),
+                }));
+                // Update the parent comment's repliesCount
+                updateLoadedCommentById(comment.parentCommentId, (c) => ({
+                  ...c,
+                  repliesCount: Math.max(0, result.repliesCount),
+                }));
+              } else {
+                // It's a top-level comment
+                setComments((prev) => prev.filter((c) => c.id !== comment.id));
+                // Remove any loaded replies for this comment
+                setReplies((prev) => {
+                  const next = { ...prev };
+                  delete next[comment.id];
+                  return next;
+                });
+                onCommentsCountChange?.(post.id, result.commentsCount);
+              }
+            } catch (err: any) {
+              Alert.alert("Error", err?.response?.data?.error || "Could not delete comment.");
+            } finally {
+              setDeletingCommentId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderActionSheet = () => {
+    const isOwnComment =
+      commentOptions?.user.id === (currentUser?.user_id || currentUser?.id);
+
+    return (
+      <Modal visible={!!commentOptions} transparent animationType="fade" onRequestClose={() => setCommentOptions(null)}>
+        <TouchableOpacity
+          activeOpacity={1}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end" }}
+          onPress={() => setCommentOptions(null)}
+        >
+          <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 14 }} />
+            <Text style={{ paddingHorizontal: 20, fontSize: 12, color: "#9ca3af", marginBottom: 12, textTransform: "uppercase", letterSpacing: 1 }}>
+              Comment options
+            </Text>
+
+            {isOwnComment ? (
+              /* ── OWN COMMENT: Edit + Delete ── */
+              <>
+                <TouchableOpacity
+                  style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
+                  onPress={() => commentOptions && startEditComment(commentOptions)}
+                >
+                  <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                    <Ionicons name="pencil-outline" size={18} color="#194132" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Edit Comment</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Change your comment text</Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
+                  onPress={() => commentOptions && handleDeleteComment(commentOptions)}
+                >
+                  <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                    <Ionicons name="trash-outline" size={18} color="#ef4444" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#ef4444" }}>Delete Comment</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>This cannot be undone</Text>
+                  </View>
+                </TouchableOpacity>
+              </>
+            ) : (
+              /* ── OTHER'S COMMENT: Report options ── */
+              <>
+                <TouchableOpacity
+                  style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
+                  onPress={() => {
+                    if (!commentOptions) return;
+                    setCommentOptions(null);
+                    setReportTargetType("comment");
+                    setReportReason("");
+                    setOtherReasonText("");
+                    setTimeout(() => setShowReportSheet(true), 200);
+                  }}
+                >
+                  <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                    <Ionicons name="flag-outline" size={18} color="#ef4444" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Report Comment</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Send this comment to moderation</Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", alignItems: "center" }}
+                  onPress={() => {
+                    if (!commentOptions) return;
+                    setCommentOptions(null);
+                    setReportTargetType("user");
+                    setReportReason("");
+                    setOtherReasonText("");
+                    setTimeout(() => setShowReportSheet(true), 200);
+                  }}
+                >
+                  <View style={{ width: 40, height: 40, borderRadius: 14, backgroundColor: "#fff7ed", alignItems: "center", justifyContent: "center", marginRight: 12 }}>
+                    <Ionicons name="person-remove-outline" size={18} color="#f97316" />
+                  </View>
+                  <View>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>Report User</Text>
+                    <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Report the commenter</Text>
+                  </View>
+                </TouchableOpacity>
+              </>
+            )}
+
+            <TouchableOpacity
+              style={{ marginHorizontal: 20, marginTop: 12, paddingVertical: 12, borderRadius: 14, backgroundColor: "#f3f4f6", alignItems: "center" }}
+              onPress={() => setCommentOptions(null)}
+            >
+              <Text style={{ fontSize: 14, fontWeight: "700", color: "#4b5563" }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    );
+  };
 
   const renderReportSheet = () => (
     <Modal visible={showReportSheet} transparent animationType="slide" onRequestClose={() => setShowReportSheet(false)}>
@@ -522,6 +687,7 @@ export default function InlineCommentsBlock({
     onReply?: () => void;
   }) => {
     const isHighlighted = highlightedCommentId === item.id;
+    const isDeleting = deletingCommentId === item.id;
     const isReply = depth > 0;
     const hasReplies = item.repliesCount > 0;
     const threadIndent = 0;
@@ -561,6 +727,7 @@ export default function InlineCommentsBlock({
           borderRadius: 16,
           backgroundColor: isHighlighted ? highlightBg : "transparent",
           transform: isHighlighted ? [{ scale }] : undefined,
+          opacity: isDeleting ? 0.4 : 1,
           minWidth: 0,
         }}
       >
@@ -584,39 +751,89 @@ export default function InlineCommentsBlock({
               <Text style={{ fontSize: isReply ? 12.5 : 13.5, fontWeight: "700", color: "#111827", flex: 1 }}>
                 {item.user.name}
               </Text>
-              <TouchableOpacity onPress={() => handleToggleLike(item)} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginRight: 10 }}>
-                <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={14} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
-                {item.likesCount > 0 && (
-                  <Text style={{ fontSize: 11.5, fontWeight: "700", color: item.isLiked ? "#ef4444" : "#6b7280" }}>
-                    {item.likesCount}
-                  </Text>
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => setCommentOptions(item)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Ionicons name="ellipsis-horizontal" size={16} color="#9ca3af" />
-              </TouchableOpacity>
-            </View>
-            <View style={{ backgroundColor: "#f3f4f6", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginTop: 6, alignSelf: "flex-start", maxWidth: "100%", flexShrink: 1 }}>
-              {renderMentionedContent(item.content)}
-            </View>
-            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, gap: 12 }}>
-              <Text style={{ fontSize: 11.5, color: "#9ca3af" }}>{formatTimeAgo(item.createdAt)}</Text>
-              <TouchableOpacity onPress={() => onReply?.()}>
-                <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#194132" }}>Reply</Text>
-              </TouchableOpacity>
-              {!isReply && hasReplies && (
-                <TouchableOpacity onPress={() => toggleReplies(item.id)}>
-                  <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#6b7280" }}>
-                    {expandedReplies.has(item.id)
-                      ? "Hide replies"
-                      : `View ${item.repliesCount} ${item.repliesCount === 1 ? "reply" : "replies"}`}
-                  </Text>
-                </TouchableOpacity>
+              {editingCommentId !== item.id && (
+                <>
+                  <TouchableOpacity onPress={() => handleToggleLike(item)} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginRight: 10 }}>
+                    <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={14} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
+                    {item.likesCount > 0 && (
+                      <Text style={{ fontSize: 11.5, fontWeight: "700", color: item.isLiked ? "#ef4444" : "#6b7280" }}>
+                        {item.likesCount}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setCommentOptions(item)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                </>
               )}
             </View>
+
+            {editingCommentId === item.id ? (
+              /* ── Inline edit mode ── */
+              <View style={{ marginTop: 6 }}>
+                <TextInput
+                  ref={editInputRef}
+                  value={editText}
+                  onChangeText={setEditText}
+                  multiline
+                  textAlignVertical="top"
+                  style={{
+                    backgroundColor: "#f3f4f6", borderRadius: 12,
+                    paddingHorizontal: 12, paddingVertical: 8,
+                    fontSize: isReply ? 13.5 : 14, color: "#111827",
+                    borderWidth: 1.5, borderColor: "#194132",
+                    minHeight: 40, maxHeight: 120,
+                  }}
+                />
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                  <TouchableOpacity
+                    onPress={cancelEdit}
+                    style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 10, backgroundColor: "#f3f4f6" }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#6b7280" }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleSaveEdit}
+                    disabled={savingEdit || !editText.trim()}
+                    style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 10, backgroundColor: "#194132", opacity: savingEdit || !editText.trim() ? 0.5 : 1 }}
+                  >
+                    {savingEdit
+                      ? <ActivityIndicator size="small" color="white" />
+                      : <Text style={{ fontSize: 12.5, fontWeight: "700", color: "white" }}>Save</Text>
+                    }
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              /* ── Normal display mode ── */
+              <View style={{ backgroundColor: "#f3f4f6", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginTop: 6, alignSelf: "flex-start", maxWidth: "100%", flexShrink: 1 }}>
+                {renderMentionedContent(item.content)}
+                {item.isEdited && (
+                  <Text style={{ fontSize: 10.5, color: "#9ca3af", marginTop: 3 }}>(edited)</Text>
+                )}
+              </View>
+            )}
+
+            {editingCommentId !== item.id && (
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, gap: 12 }}>
+                <Text style={{ fontSize: 11.5, color: "#9ca3af" }}>{formatTimeAgo(item.createdAt)}</Text>
+                <TouchableOpacity onPress={() => onReply?.()}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#194132" }}>Reply</Text>
+                </TouchableOpacity>
+                {!isReply && hasReplies && (
+                  <TouchableOpacity onPress={() => toggleReplies(item.id)}>
+                    <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#6b7280" }}>
+                      {expandedReplies.has(item.id)
+                        ? "Hide replies"
+                        : `View ${item.repliesCount} ${item.repliesCount === 1 ? "reply" : "replies"}`}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
           </View>
         </View>
 

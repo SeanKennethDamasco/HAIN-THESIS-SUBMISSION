@@ -24,6 +24,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import InlineCommentsBlock from "../../components/InlineCommentsBlock";
+import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
 
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
@@ -71,7 +72,9 @@ const normalizeIngredients = (value: unknown): NormalizedIngredient[] =>
       const name = String(ing?.name ?? ing?.ingredient ?? "").trim();
       const rawAmount = String(ing?.amount ?? ing?.qty ?? "").trim();
       const unit = String(ing?.unit ?? "").trim();
-      const amount = [rawAmount, unit].filter(Boolean).join(" ").trim();
+      // Avoid duplicate unit when rawAmount already ends with it (e.g. "200 g" + "g" → "200 g g")
+      const alreadyHasUnit = unit && rawAmount.endsWith(unit);
+      const amount = alreadyHasUnit ? rawAmount : [rawAmount, unit].filter(Boolean).join(" ").trim();
 
       return { name, amount };
     })
@@ -101,6 +104,9 @@ const RecipeDetailScreen = () => {
   } = route.params;
 
   const { user: currentUser } = useAuthStore();
+
+  // Media viewer
+  const [showMediaViewer, setShowMediaViewer] = useState(false);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -183,8 +189,8 @@ const RecipeDetailScreen = () => {
 
   useEffect(() => {
     if (!post) return;
-    setIngredientsOpen(normalizeIngredients((post as any).ingredients).length > 0);
-    setStepsOpen(normalizeInstructions((post as any).instructions ?? (post as any).methods ?? (post as any).steps).length > 0);
+    setIngredientsOpen(false);
+    setStepsOpen(false);
   }, [post]);
 
   const formatTimeAgo = (dateString: string) => {
@@ -725,15 +731,21 @@ const RecipeDetailScreen = () => {
 
         {/* ── MEDIA: between description and ingredients ── */}
         {post.image ? (
-          <View className="px-6 mt-5 mb-5">
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={() => setShowMediaViewer(true)}
+            className="px-6 mt-5 mb-5"
+          >
             <Image
               source={{ uri: post.image }}
               style={{ width: "100%", aspectRatio: 1, borderRadius: 20 }}
               resizeMode="cover"
             />
-          </View>
+          </TouchableOpacity>
         ) : post.video ? (
-          <View
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={() => setShowMediaViewer(true)}
             style={{
               width: "100%",
               height: 320,
@@ -756,7 +768,7 @@ const RecipeDetailScreen = () => {
             >
               <Ionicons name="play" size={34} color="white" />
             </View>
-          </View>
+          </TouchableOpacity>
         ) : null}
 
         {/* ── RECIPE SECTIONS ── */}
@@ -810,7 +822,7 @@ const RecipeDetailScreen = () => {
                 onPress={() => setStepsOpen((prev) => !prev)}
                 activeOpacity={0.7}
               >
-                <Text className="text-2xl font-bold text-gray-900">Step-by-Step Instructions</Text>
+                <Text className="text-2xl font-bold text-gray-900">Instructions</Text>
                 <Ionicons
                   name={stepsOpen ? "chevron-up" : "chevron-down"}
                   size={22}
@@ -894,6 +906,17 @@ const RecipeDetailScreen = () => {
           onSubmitDone={() => scrollRef.current?.scrollToEnd({ animated: true })}
         />
       </ScrollView>
+
+      {/* ── MEDIA VIEWER ── */}
+      <MediaViewerModal
+        visible={showMediaViewer}
+        post={post}
+        onDismiss={() => setShowMediaViewer(false)}
+        onLike={handleLike}
+        onComment={openComments}
+        onBookmark={handleBookmark}
+        onShare={() => { setShowMediaViewer(false); setTimeout(() => setShowShareModal(true), 200); }}
+      />
 
       {/* ── SHARE BOTTOM SHEET ── */}
       <ShareBottomSheet
