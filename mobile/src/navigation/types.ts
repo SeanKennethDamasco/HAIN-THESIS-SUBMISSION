@@ -19,6 +19,10 @@ export type MealPlanStackParamList = {
   MealPlanPlanner: undefined;
   MealPlanAssign: undefined;
   MealPlanCalendar: undefined;
+  MealPlanPlans: undefined;
+  MealPlanPlanDetail: { planId: string };
+  FoodLog: undefined;
+  BrowseRecipe: undefined;
 };
 
 // Account Setup Stack Params

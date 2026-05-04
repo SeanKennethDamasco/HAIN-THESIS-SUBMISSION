@@ -1210,7 +1210,7 @@ const MealPlanScreen = () => {
             region: recipe.region ?? "",
             matched_ingredients: [],
             missing_ingredients: [],
-            ingredients: (recipe.ingredients ?? []).map((i) => ({
+            ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
               name: i.name,
               amount: i.amount,
               unit: i.unit,
@@ -2583,12 +2583,12 @@ const MealPlanScreen = () => {
               <Text className="text-base text-gray-800 font-medium">Calendar</Text>
             </TouchableOpacity>
 
-            {/* Meal Plan (Plans Drawer) */}
+            {/* Meal Plan (Plans List) */}
             <TouchableOpacity
               className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
               onPress={() => {
                 setMenuVisible(false);
-                openDrawer();
+                navigation.navigate("MealPlanPlans");
               }}
             >
               <Ionicons name="restaurant-outline" size={20} color="#194132" />
@@ -2607,13 +2607,28 @@ const MealPlanScreen = () => {
               <Text className="text-base text-gray-800 font-medium">Grocery List</Text>
             </TouchableOpacity>
 
-            {/* Food Log (no title yet) */}
+            {/* Food Log */}
             <TouchableOpacity
-              className="flex-row items-center gap-3 px-5 py-4"
-              onPress={() => setMenuVisible(false)}
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              onPress={() => {
+                setMenuVisible(false);
+                navigation.navigate("FoodLog");
+              }}
             >
               <Ionicons name="journal-outline" size={20} color="#194132" />
               <Text className="text-base text-gray-800 font-medium">Food Log</Text>
+            </TouchableOpacity>
+
+            {/* Browse Recipe */}
+            <TouchableOpacity
+              className="flex-row items-center gap-3 px-5 py-4"
+              onPress={() => {
+                setMenuVisible(false);
+                navigation.navigate("BrowseRecipe");
+              }}
+            >
+              <Ionicons name="search-outline" size={20} color="#194132" />
+              <Text className="text-base text-gray-800 font-medium">Browse Recipe</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
