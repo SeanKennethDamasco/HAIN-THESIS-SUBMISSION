@@ -3,11 +3,13 @@ import Constants from "expo-constants";
 import { feedApi } from "../../api/feedApi";
 
 type NotificationTapHandler = (data: Record<string, any>) => void;
+type ForegroundToastHandler = (data: Record<string, any>, body?: string) => void;
 type ExpoNotificationsModule = typeof import("expo-notifications");
 
 let notificationsModule: ExpoNotificationsModule | null = null;
 let responseSubscription: { remove: () => void } | null = null;
 let receivedSubscription: { remove: () => void } | null = null;
+let foregroundToastHandler: ForegroundToastHandler | null = null;
 
 function isAndroidExpoGo(): boolean {
   return Platform.OS === "android" && Constants.appOwnership === "expo";
@@ -53,11 +55,19 @@ export class NotificationService {
       receivedSubscription = null;
     }
 
-    receivedSubscription = Notifications.addNotificationReceivedListener(() => {});
+    receivedSubscription = Notifications.addNotificationReceivedListener((notification) => {
+      const data = (notification.request.content.data || {}) as Record<string, any>;
+      const body = notification.request.content.body ?? undefined;
+      foregroundToastHandler?.(data, body);
+    });
     responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data || {};
       onTap?.(data as Record<string, any>);
     });
+  }
+
+  static setForegroundToastHandler(handler: ForegroundToastHandler | null): void {
+    foregroundToastHandler = handler;
   }
 
   static async requestPermissions(): Promise<boolean> {

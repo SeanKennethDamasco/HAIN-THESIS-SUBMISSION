@@ -7,6 +7,22 @@ import RootNavigator, { rootNavigationRef } from "./src/navigation/RootNavigator
 import { useAuthStore } from "./src/store/authStore";
 import { feedApi } from "./src/api/feedApi";
 import NotificationService from "./src/services/notifications/expoNotifications";
+import {
+  NotificationToastProvider,
+  useNotificationToast,
+} from "./src/context/NotificationToastContext";
+
+// Wires the foreground push listener to the global toast context
+function NotificationBridge() {
+  const { showNotificationToast } = useNotificationToast();
+
+  useEffect(() => {
+    NotificationService.setForegroundToastHandler(showNotificationToast);
+    return () => NotificationService.setForegroundToastHandler(null);
+  }, [showNotificationToast]);
+
+  return null;
+}
 
 export default function App() {
   const { loadUser, isAuthenticated } = useAuthStore();
@@ -86,8 +102,11 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <RootNavigator />
-        <StatusBar style="auto" />
+        <NotificationToastProvider>
+          <NotificationBridge />
+          <RootNavigator />
+          <StatusBar style="auto" />
+        </NotificationToastProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
