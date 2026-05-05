@@ -30,6 +30,8 @@ interface FeedState {
   toggleLike: (postId: string) => Promise<void>;
   toggleBookmark: (postId: string) => Promise<void>;
   toggleFollow: (userId: string) => Promise<void>;
+  reportedCommentIds: Set<string>;
+  markCommentReported: (commentId: string) => void;
   clearError: () => void;
   clearPostSubmittedBanner: () => void;
 }
@@ -48,6 +50,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   offset: 0,
   error: null,
   postJustSubmitted: false,
+  reportedCommentIds: new Set<string>(),
 
   fetchFeed: async (refresh = false) => {
     set({ isLoading: !refresh, isRefreshing: refresh, error: null });
@@ -328,6 +331,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     }
   },
 
+  markCommentReported: (commentId) =>
+    set((s) => ({ reportedCommentIds: new Set([...s.reportedCommentIds, commentId]) })),
   clearError: () => set({ error: null }),
   clearPostSubmittedBanner: () => set({ postJustSubmitted: false }),
 }));

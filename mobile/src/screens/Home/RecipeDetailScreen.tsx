@@ -24,22 +24,15 @@ import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import InlineCommentsBlock from "../../components/InlineCommentsBlock";
+import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
+import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
 
 const BRAND_GREEN = "#194132";
 const BRAND_LIGHT = "#e8f5f0";
-
-const REPORT_REASONS: { key: ReportReason; label: string; desc: string }[] = [
-  { key: "harassment_bullying",     label: "Harassment & Bullying",     desc: "Targeted harmful behaviour"          },
-  { key: "inappropriate_language",  label: "Inappropriate Language",     desc: "Offensive or explicit language"      },
-  { key: "offensive_content",       label: "Offensive Content",          desc: "Racism, religious disrespect, etc."  },
-  { key: "false_information",       label: "False Information",          desc: "Misleading or inaccurate content"    },
-  { key: "trolling",                label: "Trolling",                   desc: "Chronic arguing or provocation"      },
-  { key: "other",                   label: "Other",                      desc: "Something else not listed above"     },
-];
 
 type NormalizedIngredient = { name: string; amount: string };
 
@@ -71,7 +64,9 @@ const normalizeIngredients = (value: unknown): NormalizedIngredient[] =>
       const name = String(ing?.name ?? ing?.ingredient ?? "").trim();
       const rawAmount = String(ing?.amount ?? ing?.qty ?? "").trim();
       const unit = String(ing?.unit ?? "").trim();
-      const amount = [rawAmount, unit].filter(Boolean).join(" ").trim();
+      // Avoid duplicate unit when rawAmount already ends with it (e.g. "200 g" + "g" → "200 g g")
+      const alreadyHasUnit = unit && rawAmount.endsWith(unit);
+      const amount = alreadyHasUnit ? rawAmount : [rawAmount, unit].filter(Boolean).join(" ").trim();
 
       return { name, amount };
     })
@@ -90,6 +85,10 @@ const RecipeDetailScreen = () => {
     postId,
     openComments: shouldOpenComments,
     commentId: highlightCommentId,
+    parentCommentId,
+    commentAncestorIds,
+    focusCommentInput,
+    deletedCommentMessage,
     directLoad,
     moderationType,
     postStatus,
@@ -97,6 +96,9 @@ const RecipeDetailScreen = () => {
   } = route.params;
 
   const { user: currentUser } = useAuthStore();
+
+  // Media viewer
+  const [showMediaViewer, setShowMediaViewer] = useState(false);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -113,7 +115,9 @@ const RecipeDetailScreen = () => {
   const [showReportSheet, setShowReportSheet]   = useState(false);
   const [reportType, setReportType]             = useState<"post" | "user">("post");
   const [selectedReason, setSelectedReason]     = useState<ReportReason | "">("");
+  const [otherReasonText, setOtherReasonText]   = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
+  const reportReasons = reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
 
   // Delete confirm
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -180,7 +184,7 @@ const RecipeDetailScreen = () => {
   useEffect(() => {
     if (!post) return;
     setIngredientsOpen(false);
-    setStepsOpen(normalizeInstructions((post as any).instructions ?? (post as any).methods ?? (post as any).steps).length > 0);
+    setStepsOpen(false);
   }, [post]);
 
   const formatTimeAgo = (dateString: string) => {
@@ -455,15 +459,18 @@ const RecipeDetailScreen = () => {
   // ── Report ───────────────────────────────────────────────────────────────
   const submitReport = async () => {
     if (!post || !selectedReason || submittingReport) return;
+    if (selectedReason === "other" && !otherReasonText.trim()) return;
     setSubmittingReport(true);
     try {
+      const extraText = selectedReason === "other" ? otherReasonText.trim() : undefined;
       if (reportType === "post") {
-        await feedApi.reportPost(post.id, selectedReason as ReportReason);
+        await feedApi.reportPost(post.id, selectedReason as ReportReason, extraText);
       } else {
-        await feedApi.reportUser(post.user.id, selectedReason as ReportReason);
+        await feedApi.reportUser(post.user.id, selectedReason as ReportReason, extraText);
       }
       setShowReportSheet(false);
       setSelectedReason("");
+      setOtherReasonText("");
       Alert.alert("Report Submitted", "Thank you. We will review it shortly.");
     } catch {
       Alert.alert("Error", "Failed to submit report.");
@@ -565,8 +572,27 @@ const RecipeDetailScreen = () => {
 
   if (isLoading) {
     return (
-      <View className="flex-1 bg-white items-center justify-center">
-        <ActivityIndicator size="large" color={BRAND_GREEN} />
+      <View className="flex-1 bg-white">
+        <View className="flex-row items-center justify-between px-5 py-4">
+          <View className="w-9 h-9 rounded-full bg-gray-100" />
+          <View className="w-9 h-9 rounded-full bg-gray-100" />
+        </View>
+        <View className="px-6 pt-3">
+          <View className="flex-row items-center mb-5">
+            <View className="w-11 h-11 rounded-full bg-gray-100" />
+            <View className="ml-3 flex-1">
+              <View className="h-4 bg-gray-100 rounded-full w-2/5 mb-2" />
+              <View className="h-3 bg-gray-100 rounded-full w-1/4" />
+            </View>
+          </View>
+          <View className="h-7 bg-gray-100 rounded-full w-4/5 mb-4" />
+          <View className="h-4 bg-gray-100 rounded-full w-full mb-2" />
+          <View className="h-4 bg-gray-100 rounded-full w-5/6 mb-5" />
+          <View className="aspect-square bg-gray-100 rounded-3xl mb-6" />
+          <View className="h-6 bg-gray-100 rounded-full w-1/2 mb-4" />
+          <View className="h-12 bg-gray-100 rounded-2xl mb-3" />
+          <View className="h-12 bg-gray-100 rounded-2xl" />
+        </View>
       </View>
     );
   }
@@ -702,15 +728,21 @@ const RecipeDetailScreen = () => {
 
         {/* ── MEDIA: between description and ingredients ── */}
         {post.image ? (
-          <View className="px-6 mt-5 mb-5">
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={() => setShowMediaViewer(true)}
+            className="px-6 mt-5 mb-5"
+          >
             <Image
               source={{ uri: post.image }}
               style={{ width: "100%", aspectRatio: 1, borderRadius: 20 }}
               resizeMode="cover"
             />
-          </View>
+          </TouchableOpacity>
         ) : post.video ? (
-          <View
+          <TouchableOpacity
+            activeOpacity={0.92}
+            onPress={() => setShowMediaViewer(true)}
             style={{
               width: "100%",
               height: 320,
@@ -733,7 +765,7 @@ const RecipeDetailScreen = () => {
             >
               <Ionicons name="play" size={34} color="white" />
             </View>
-          </View>
+          </TouchableOpacity>
         ) : null}
 
         {/* ── RECIPE SECTIONS ── */}
@@ -787,7 +819,7 @@ const RecipeDetailScreen = () => {
                 onPress={() => setStepsOpen((prev) => !prev)}
                 activeOpacity={0.7}
               >
-                <Text className="text-2xl font-bold text-gray-900">Step-by-Step Instructions</Text>
+                <Text className="text-2xl font-bold text-gray-900">Instructions</Text>
                 <Ionicons
                   name={stepsOpen ? "chevron-up" : "chevron-down"}
                   size={22}
@@ -856,6 +888,10 @@ const RecipeDetailScreen = () => {
           post={post}
           currentUser={currentUser}
           highlightCommentId={activeHighlightCommentId}
+          parentCommentId={parentCommentId}
+          commentAncestorIds={commentAncestorIds}
+          focusCommentInput={focusCommentInput}
+          deletedCommentMessage={deletedCommentMessage}
           onCommentsCountChange={(postId, count) => {
             setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
             useFeedStore.setState((state) => ({
@@ -867,6 +903,17 @@ const RecipeDetailScreen = () => {
           onSubmitDone={() => scrollRef.current?.scrollToEnd({ animated: true })}
         />
       </ScrollView>
+
+      {/* ── MEDIA VIEWER ── */}
+      <MediaViewerModal
+        visible={showMediaViewer}
+        post={post}
+        onDismiss={() => setShowMediaViewer(false)}
+        onLike={handleLike}
+        onComment={openComments}
+        onBookmark={handleBookmark}
+        onShare={() => { setShowMediaViewer(false); setTimeout(() => setShowShareModal(true), 200); }}
+      />
 
       {/* ── SHARE BOTTOM SHEET ── */}
       <ShareBottomSheet
@@ -1045,57 +1092,81 @@ const RecipeDetailScreen = () => {
         transparent
         onRequestClose={() => setShowReportSheet(false)}
       >
-        <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
-          activeOpacity={1}
-          onPress={() => setShowReportSheet(false)}
-        >
-          <View className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
-            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
-            <View className="px-5 py-3 border-b border-gray-100">
-              <Text className="text-base font-bold text-gray-900">Report {reportType === "post" ? "Post" : "User"}</Text>
-              <Text className="text-xs text-gray-400 mt-0.5">Select a reason below</Text>
-            </View>
-
-            {REPORT_REASONS.map((r) => (
-              <TouchableOpacity
-                key={r.key}
-                className="flex-row items-center px-5 py-4 border-b border-gray-50"
-                onPress={() => setSelectedReason(r.key)}
-              >
-                <View
-                  className="w-5 h-5 rounded-full border-2 items-center justify-center mr-4"
-                  style={{ borderColor: selectedReason === r.key ? BRAND_GREEN : "#d1d5db" }}
-                >
-                  {selectedReason === r.key && (
-                    <View className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: BRAND_GREEN }} />
-                  )}
-                </View>
-                <View className="flex-1">
-                  <Text className="font-semibold text-gray-800">{r.label}</Text>
-                  <Text className="text-xs text-gray-400 mt-0.5">{r.desc}</Text>
-                </View>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
+          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+              <TouchableOpacity onPress={() => setShowReportSheet(false)}>
+                <Ionicons name="arrow-back" size={22} color="#374151" />
               </TouchableOpacity>
-            ))}
+              <Text className="text-base font-bold text-gray-900">Report {reportType === "post" ? "Post" : "User"}</Text>
+              <View style={{ width: 22 }} />
+            </View>
+            <Text style={{ fontSize: 13, color: "#6b7280", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
+              Why are you reporting this {reportType}?
+            </Text>
 
-            <TouchableOpacity
-              className="mx-5 mt-4 py-3.5 rounded-2xl items-center"
-              style={{
-                backgroundColor: selectedReason && !submittingReport ? BRAND_GREEN : "#e5e7eb",
-              }}
-              onPress={submitReport}
-              disabled={!selectedReason || submittingReport}
-            >
-              {submittingReport ? (
-                <ActivityIndicator size="small" color="white" />
-              ) : (
-                <Text className="font-semibold" style={{ color: selectedReason ? "white" : "#9ca3af" }}>
-                  Submit Report
-                </Text>
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+              {reportReasons.map((r) => (
+                <TouchableOpacity
+                  key={r.key}
+                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  onPress={() => setSelectedReason(r.key)}
+                >
+                  <View
+                    className="w-5 h-5 rounded-full border-2 items-center justify-center mr-4"
+                    style={{ borderColor: selectedReason === r.key ? BRAND_GREEN : "#d1d5db" }}
+                  >
+                    {selectedReason === r.key && (
+                      <View className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: BRAND_GREEN }} />
+                    )}
+                  </View>
+                  <View className="flex-1">
+                    <Text className="font-bold text-gray-800">{r.label}</Text>
+                    {r.sublabel ? <Text className="text-xs text-gray-400 mt-0.5">{r.sublabel}</Text> : null}
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {selectedReason === "other" && (
+                <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
+                  <TextInput
+                    value={otherReasonText}
+                    onChangeText={setOtherReasonText}
+                    placeholder="Please describe the violation..."
+                    placeholderTextColor="#d1d5db"
+                    multiline
+                    textAlignVertical="top"
+                    maxLength={300}
+                    style={{ borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 14, padding: 12, fontSize: 14, color: "#111827", minHeight: 80, lineHeight: 22 }}
+                  />
+                  <Text style={{ fontSize: 11, color: "#9ca3af", textAlign: "right", marginTop: 4 }}>
+                    {otherReasonText.length}/300
+                  </Text>
+                </View>
               )}
-            </TouchableOpacity>
+              <View style={{ height: 16 }} />
+            </ScrollView>
+
+            <View style={{ paddingHorizontal: 20, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+              <TouchableOpacity
+                className="py-3.5 rounded-2xl items-center"
+                style={{
+                  backgroundColor: selectedReason && !(selectedReason === "other" && !otherReasonText.trim()) && !submittingReport ? "#ef4444" : "#e5e7eb",
+                }}
+                onPress={submitReport}
+                disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
+              >
+                {submittingReport ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text className="font-semibold" style={{ color: selectedReason && !(selectedReason === "other" && !otherReasonText.trim()) ? "white" : "#9ca3af" }}>
+                    Submit Report
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* ══════════════════════════════════════════════════════

@@ -35,7 +35,6 @@ import BrowseRecipeScreen from "../screens/MealPlan/BrowseRecipeScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
 import UserProfileScreen from "../screens/Profile/UserProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
-import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import InterestsScreen from "../screens/Profile/InterestsScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
@@ -54,6 +53,7 @@ const FeedStack = createNativeStackNavigator<FeedStackParamList>();
 const MealPlanStack = createNativeStackNavigator<MealPlanStackParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
+const EmptyScreen = () => null;
 
 const FeedStackNavigator = () => (
   <FeedStack.Navigator>
@@ -216,7 +216,7 @@ export const MainNavigator = () => {
         />
         <Tab.Screen
           name="AddTab"
-          component={AddScreen}
+          component={EmptyScreen}
           options={{ tabBarLabel: "Add" }}
         />
         <Tab.Screen
