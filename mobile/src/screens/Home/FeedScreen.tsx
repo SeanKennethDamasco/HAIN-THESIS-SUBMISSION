@@ -23,6 +23,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { createAudioPlayer, setIsAudioActiveAsync } from "expo-audio";
 import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
 import { useFabStore } from "../../store/fabStore";
@@ -87,6 +88,9 @@ const FeedScreen = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [toastMessage, setToastMessage] = useState("");
   const toastAnim = useRef(new Animated.Value(-80)).current;
+  const notifPlayerRef = useRef(
+    createAudioPlayer(require("../../../assets/sounds/metallic_clink_notif_sound.mp3"))
+  );
 
   // Post submitted pending banner
   const pendingBannerOpacity = useRef(new Animated.Value(0)).current;
@@ -229,8 +233,14 @@ const FeedScreen = () => {
   }, [fetchFeed, fetchSuggestedUsers]);
 
   const showToast = useCallback(
-    (message: string) => {
+    async (message: string) => {
       setToastMessage(message);
+      try {
+        await setIsAudioActiveAsync(true);
+        notifPlayerRef.current.volume = 1.0;
+        await notifPlayerRef.current.seekTo(0);
+        notifPlayerRef.current.play();
+      } catch (_) {}
       Animated.sequence([
         Animated.timing(toastAnim, {
           toValue: 0,
@@ -1098,16 +1108,46 @@ const FeedScreen = () => {
       <Animated.View
         style={{ transform: [{ translateY: toastAnim }] }}
         className="absolute top-0 left-0 right-0 z-50 mx-4 mt-3"
-        pointerEvents="none"
+        pointerEvents="box-none"
       >
-        <View className="bg-gray-900 rounded-2xl px-4 py-3 flex-row items-center shadow-lg">
-          <View className="w-7 h-7 rounded-full bg-primary-500 items-center justify-center mr-3">
-            <Ionicons name="notifications" size={14} color="white" />
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate("Notifications" as never)}
+          style={{
+            backgroundColor: "#F4F3F8",
+            borderRadius: 20,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            flexDirection: "row",
+            alignItems: "center",
+            shadowColor: "#000",
+            shadowOpacity: 0.08,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 },
+            elevation: 5,
+          }}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: "#E9E8F0",
+              alignItems: "center",
+              justifyContent: "center",
+              marginRight: 12,
+            }}
+          >
+            <Image
+              source={require("../../../assets/images/bell-concierge.png")}
+              style={{ width: 18, height: 18, resizeMode: "contain" }}
+            />
           </View>
-          <Text className="text-white text-sm font-medium flex-1">
+          <Text style={{ flex: 1, fontSize: 14, fontWeight: "600", color: "#194132" }}>
             {toastMessage}
           </Text>
-        </View>
+          <Ionicons name="chevron-forward" size={16} color="#B0AEBF" />
+        </TouchableOpacity>
       </Animated.View>
 
       {/* Post Pending Approval Banner */}
