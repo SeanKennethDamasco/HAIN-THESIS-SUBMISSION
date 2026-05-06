@@ -88,52 +88,20 @@ const FeedScreen = () => {
 
   // Notifications state
   const [unreadCount, setUnreadCount] = useState(0);
-  const { showLaunchToast } = useNotificationToast();
-
-  // Post submitted pending banner
-  const pendingBannerOpacity = useRef(new Animated.Value(0)).current;
-  const pendingBannerTranslateY = useRef(new Animated.Value(-16)).current;
-  const pendingBannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { showLaunchToast, showPostSubmittedToast } = useNotificationToast();
 
   // Fetch feed once on initial mount only
   useEffect(() => {
     loadData();
   }, []);
 
-  useEffect(() => {
-    if (!postJustSubmitted) return;
-
-    // Reset to start position
-    pendingBannerOpacity.setValue(0);
-    pendingBannerTranslateY.setValue(-16);
-
-    // Slide down + fade in together
-    Animated.parallel([
-      Animated.timing(pendingBannerOpacity, {
-        toValue: 1,
-        duration: 500,
-        useNativeDriver: true,
-      }),
-      Animated.timing(pendingBannerTranslateY, {
-        toValue: 0,
-        duration: 500,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    // After 55 s, fade out over 5 s then clear
-    pendingBannerTimer.current = setTimeout(() => {
-      Animated.timing(pendingBannerOpacity, {
-        toValue: 0,
-        duration: 5000,
-        useNativeDriver: true,
-      }).start(() => clearPostSubmittedBanner());
-    }, 5000);
-
-    return () => {
-      if (pendingBannerTimer.current) clearTimeout(pendingBannerTimer.current);
-    };
-  }, [postJustSubmitted]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!postJustSubmitted) return;
+      showPostSubmittedToast();
+      clearPostSubmittedBanner();
+    }, [postJustSubmitted])
+  );
 
   // Create-post bar hide/show on scroll
   const createPostAnim = useRef(new Animated.Value(1)).current;
@@ -1071,59 +1039,6 @@ const FeedScreen = () => {
   // ─── Main Render ─────────────────────────────────────────────────────────
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
-
-      {/* Post Pending Approval Banner */}
-      {postJustSubmitted && (
-        <Animated.View
-          style={{
-            opacity: pendingBannerOpacity,
-            transform: [{ translateY: pendingBannerTranslateY }],
-            marginHorizontal: 16,
-            marginTop: 12,
-            marginBottom: 4,
-            zIndex: 40,
-          }}
-          pointerEvents="none"
-        >
-          <View
-            style={{
-              backgroundColor: "#194132",
-              borderRadius: 14,
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-              flexDirection: "row",
-              alignItems: "center",
-              shadowColor: "#000",
-              shadowOpacity: 0.12,
-              shadowRadius: 8,
-              shadowOffset: { width: 0, height: 3 },
-              elevation: 4,
-            }}
-          >
-            <View
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                backgroundColor: "rgba(255,255,255,0.15)",
-                alignItems: "center",
-                justifyContent: "center",
-                marginRight: 12,
-              }}
-            >
-              <Ionicons name="time-outline" size={17} color="white" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: "white", fontWeight: "700", fontSize: 13 }}>
-                Post submitted for review
-              </Text>
-              <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 12, marginTop: 1 }}>
-                It will appear in the feed once approved by an admin.
-              </Text>
-            </View>
-          </View>
-        </Animated.View>
-      )}
 
       {/* ── Top Bar ── */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">

@@ -10,6 +10,7 @@ let notificationsModule: ExpoNotificationsModule | null = null;
 let responseSubscription: { remove: () => void } | null = null;
 let receivedSubscription: { remove: () => void } | null = null;
 let foregroundToastHandler: ForegroundToastHandler | null = null;
+let tapToastHandler: ForegroundToastHandler | null = null;
 
 function isAndroidExpoGo(): boolean {
   return Platform.OS === "android" && Constants.appOwnership === "expo";
@@ -61,13 +62,20 @@ export class NotificationService {
       foregroundToastHandler?.(data, body);
     });
     responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data || {};
-      onTap?.(data as Record<string, any>);
+      const data = (response.notification.request.content.data || {}) as Record<string, any>;
+      const body = response.notification.request.content.body ?? undefined;
+      // Show toast first, then navigate
+      tapToastHandler?.(data, body);
+      onTap?.(data);
     });
   }
 
   static setForegroundToastHandler(handler: ForegroundToastHandler | null): void {
     foregroundToastHandler = handler;
+  }
+
+  static setTapToastHandler(handler: ForegroundToastHandler | null): void {
+    tapToastHandler = handler;
   }
 
   static async requestPermissions(): Promise<boolean> {

@@ -19,15 +19,23 @@ import { rootNavigationRef } from "../navigation/RootNavigator";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+interface NavigationTarget {
+  postId: string;
+  postType: string;
+}
+
 interface ToastState {
   message: string;
   accentColor: string;
   iconName: keyof typeof Ionicons.glyphMap | null; // null = use bell image
+  isInformational: boolean; // true = X button (no nav), false = chevron (nav)
+  navigationTarget: NavigationTarget | null;
 }
 
 interface NotificationToastContextValue {
   showNotificationToast: (data: Record<string, any>, body?: string) => void;
   showLaunchToast: (count: number) => void;
+  showPostSubmittedToast: () => void;
 }
 
 // ─── Category Classification ──────────────────────────────────────────────────
@@ -52,66 +60,238 @@ function isCategoryB(type: string, category?: string): boolean {
   );
 }
 
+// ─── Enforcement Toast Config ─────────────────────────────────────────────────
+
+function getEnforcementConfig(
+  actionType: string,
+  reportType: string
+): { message: string; accentColor: string; iconName: keyof typeof Ionicons.glyphMap } {
+  const a = (actionType || "").toLowerCase();
+  const r = (reportType || "").toLowerCase();
+
+  // Warn — applies to all report types
+  if (a === "warn") {
+    if (r === "comment") {
+      return {
+        message: "Warning: Your comment has received a community guideline violation warning.",
+        accentColor: "#E65100",
+        iconName: "alert-circle",
+      };
+    }
+    if (r === "user") {
+      return {
+        message: "Warning: Your account has received a community guideline violation warning.",
+        accentColor: "#E65100",
+        iconName: "alert-circle",
+      };
+    }
+    // post or default
+    return {
+      message: "Warning: Your post has received a community guideline violation warning.",
+      accentColor: "#E65100",
+      iconName: "alert-circle",
+    };
+  }
+
+  // Post report enforcement
+  if (r === "post" || (!r && a !== "remove_comment" && a !== "ban_commenting" && a !== "restrict_profile" && a !== "ban_user")) {
+    if (a === "remove_content") {
+      return {
+        message: "Content Removed: Your post was removed for violating our community guidelines.",
+        accentColor: "#C62828",
+        iconName: "trash-outline",
+      };
+    }
+    if (a === "temporary_suspend") {
+      return {
+        message: "Account Suspended: Your account has been temporarily suspended for guideline violations.",
+        accentColor: "#B71C1C",
+        iconName: "hourglass-outline",
+      };
+    }
+    if (a === "permanently_ban") {
+      return {
+        message: "Account Banned: Your account has been permanently banned for violating our guidelines.",
+        accentColor: "#B71C1C",
+        iconName: "close-circle",
+      };
+    }
+  }
+
+  // Comment report enforcement
+  if (r === "comment") {
+    if (a === "remove_comment") {
+      return {
+        message: "Comment Removed: Your comment was removed for violating our community guidelines.",
+        accentColor: "#C62828",
+        iconName: "chatbubble-outline",
+      };
+    }
+    if (a === "ban_commenting") {
+      return {
+        message: "Commenting Restricted: You are no longer able to post comments on HAIN.",
+        accentColor: "#B71C1C",
+        iconName: "chatbubbles-outline",
+      };
+    }
+  }
+
+  // User report enforcement
+  if (r === "user") {
+    if (a === "restrict_profile") {
+      return {
+        message: "Profile Restricted: Your profile has been restricted by our moderation team.",
+        accentColor: "#E65100",
+        iconName: "lock-closed-outline",
+      };
+    }
+    if (a === "ban_user") {
+      return {
+        message: "Account Banned: Your account has been permanently banned for violating our guidelines.",
+        accentColor: "#B71C1C",
+        iconName: "person-remove-outline",
+      };
+    }
+  }
+
+  // Fallback generic
+  return {
+    message: "Account Action: An enforcement action has been applied to your account.",
+    accentColor: "#C62828",
+    iconName: "shield-outline",
+  };
+}
+
+// ─── Category B Config ────────────────────────────────────────────────────────
+
 function getCategoryBConfig(
   type: string,
   data: Record<string, any>,
   body?: string
-): { message: string; accentColor: string; iconName: keyof typeof Ionicons.glyphMap } {
+): {
+  message: string;
+  accentColor: string;
+  iconName: keyof typeof Ionicons.glyphMap;
+  navigationTarget: NavigationTarget | null;
+} {
   const t = (type || "").toLowerCase();
-  const status = (data?.status || "").toLowerCase();
+  const postTitle = data?.post_title ? `"${data.post_title}"` : "your post";
 
-  // Report update
-  if (t.includes("report")) {
+  // Enforcement / report action — check action_type first
+  if (t.includes("report_action") || t === "report_action") {
+    const actionType = (data?.action_type || "").toLowerCase();
+    const reportType = (data?.report_type || "").toLowerCase();
+
+    if (actionType) {
+      const enforcement = getEnforcementConfig(actionType, reportType);
+      return { ...enforcement, navigationTarget: null };
+    }
+
+    // Generic report action fallback
+    return {
+      message: "Account Action: A moderation action has been applied to your account.",
+      accentColor: "#C62828",
+      iconName: "shield-outline",
+      navigationTarget: null,
+    };
+  }
+
+  // Report status update (sent to reporter)
+  if (t.includes("report_sent") || t === "report_sent") {
+    const status = (data?.status || "").toLowerCase();
     if (status === "resolved" || status === "closed") {
       return {
-        message: "Report Update: We have resolved your report.",
+        message: "Report Update: Your report has been resolved. Thank you for keeping HAIN safe.",
         accentColor: "#1565C0",
         iconName: "checkmark-circle-outline",
+        navigationTarget: null,
       };
     }
     return {
       message: "Report Update: We are now reviewing your report.",
       accentColor: "#F57F17",
       iconName: "time-outline",
+      navigationTarget: null,
     };
   }
 
-  // Post moderation
+  // Generic report (fallback for old "report" type keyword)
+  if (t.includes("report") && !t.includes("report_action") && !t.includes("report_sent")) {
+    return {
+      message: "Report Update: We are now reviewing your report.",
+      accentColor: "#F57F17",
+      iconName: "time-outline",
+      navigationTarget: null,
+    };
+  }
+
+  // Post moderation — build navigation target for tapping
+  const postId = data?.post_id ? String(data.post_id) : null;
+  const postType = data?.post_type || "standard";
+  const navigationTarget: NavigationTarget | null =
+    postId ? { postId, postType } : null;
+
   if (
-    t.includes("moderation") ||
-    t.includes("approved") ||
-    t.includes("rejected") ||
-    t.includes("revision")
+    t.includes("post_accepted") ||
+    t === "post_accepted" ||
+    (data?.current_status || "").toLowerCase() === "approved"
   ) {
-    if (status === "approved" || t.includes("approved")) {
-      return {
-        message: "Post Status: Your post has been Approved.",
-        accentColor: "#2E7D32",
-        iconName: "checkmark-circle",
-      };
-    }
-    if (status === "rejected" || t.includes("rejected")) {
-      return {
-        message: "Post Status: Your post has been Rejected.",
-        accentColor: "#C62828",
-        iconName: "close-circle",
-      };
-    }
-    if (
-      status === "needs_revision" ||
-      status === "revision" ||
-      t.includes("revision")
-    ) {
-      return {
-        message: "Post Status: Your post Needs Revision.",
-        accentColor: "#E65100",
-        iconName: "warning",
-      };
-    }
+    return {
+      message: `Post Approved: ${postTitle} is now approved and live in the feed!`,
+      accentColor: "#2E7D32",
+      iconName: "checkmark-circle",
+      navigationTarget,
+    };
+  }
+
+  if (
+    t.includes("post_rejected") ||
+    t === "post_rejected" ||
+    (data?.current_status || "").toLowerCase() === "rejected"
+  ) {
+    return {
+      message: `Post Rejected: ${postTitle} was rejected. Please review our guidelines.`,
+      accentColor: "#C62828",
+      iconName: "close-circle",
+      navigationTarget,
+    };
+  }
+
+  if (
+    t.includes("post_needs_revision") ||
+    t === "post_needs_revision" ||
+    t.includes("revision") ||
+    (data?.current_status || "").toLowerCase() === "revision" ||
+    (data?.current_status || "").toLowerCase() === "needs_revision"
+  ) {
+    return {
+      message: `Needs Revision: ${postTitle} needs changes before it can be approved.`,
+      accentColor: "#E65100",
+      iconName: "warning",
+      navigationTarget,
+    };
+  }
+
+  if (
+    t.includes("post_under_review") ||
+    t === "post_under_review" ||
+    (data?.current_status || "").toLowerCase() === "pending"
+  ) {
+    return {
+      message: `Under Review: ${postTitle} is being reviewed by our admin team.`,
+      accentColor: "#F57F17",
+      iconName: "time-outline",
+      navigationTarget,
+    };
+  }
+
+  // Moderation fallback
+  if (t.includes("moderation") || t.includes("approved") || t.includes("rejected")) {
     return {
       message: body || "Post Status: Your post has been reviewed.",
       accentColor: "#194132",
       iconName: "shield-checkmark-outline",
+      navigationTarget,
     };
   }
 
@@ -120,6 +300,7 @@ function getCategoryBConfig(
     message: `System Alert: ${body || data?.message || "New system update."}`,
     accentColor: "#1B4332",
     iconName: "megaphone-outline",
+    navigationTarget: null,
   };
 }
 
@@ -153,6 +334,8 @@ export function NotificationToastProvider({
     message: "",
     accentColor: "#194132",
     iconName: null,
+    isInformational: false,
+    navigationTarget: null,
   });
 
   const notifPlayerRef = useRef(
@@ -192,12 +375,18 @@ export function NotificationToastProvider({
     [toastAnim]
   );
 
-  const resetDismissTimer = useCallback(() => {
+  const resetDismissTimer = useCallback((duration = 4000) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
       socialCountRef.current = 0;
       animateOut();
-    }, 4000);
+    }, duration);
+  }, [animateOut]);
+
+  const dismiss = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    socialCountRef.current = 0;
+    animateOut();
   }, [animateOut]);
 
   // Category A — social/account, increments count
@@ -207,7 +396,13 @@ export function NotificationToastProvider({
       const count = socialCountRef.current;
       const message = `You have ${count} new update${count > 1 ? "s" : ""}`;
 
-      setToastState({ message, accentColor: "#194132", iconName: null });
+      setToastState({
+        message,
+        accentColor: "#194132",
+        iconName: null,
+        isInformational: false,
+        navigationTarget: null,
+      });
 
       if (!isShowingRef.current) {
         isShowingRef.current = true;
@@ -224,14 +419,17 @@ export function NotificationToastProvider({
     (
       message: string,
       accentColor: string,
-      iconName: keyof typeof Ionicons.glyphMap
+      iconName: keyof typeof Ionicons.glyphMap | null,
+      isInformational: boolean,
+      navigationTarget: NavigationTarget | null,
+      duration = 4000
     ) => {
       const show = () => {
-        setToastState({ message, accentColor, iconName });
+        setToastState({ message, accentColor, iconName, isInformational, navigationTarget });
         isShowingRef.current = true;
         animateIn();
         playSound();
-        resetDismissTimer();
+        resetDismissTimer(duration);
       };
 
       if (isShowingRef.current) {
@@ -251,7 +449,13 @@ export function NotificationToastProvider({
 
       if (isCategoryB(type, category)) {
         const config = getCategoryBConfig(type, data, body);
-        showActionToast(config.message, config.accentColor, config.iconName);
+        showActionToast(
+          config.message,
+          config.accentColor,
+          config.iconName,
+          false,
+          config.navigationTarget
+        );
       } else {
         showSocialToast(1);
       }
@@ -265,7 +469,13 @@ export function NotificationToastProvider({
       if (count <= 0) return;
       socialCountRef.current = count;
       const message = `You have ${count} new notification${count > 1 ? "s" : ""}`;
-      setToastState({ message, accentColor: "#194132", iconName: null });
+      setToastState({
+        message,
+        accentColor: "#194132",
+        iconName: null,
+        isInformational: false,
+        navigationTarget: null,
+      });
       isShowingRef.current = true;
       animateIn();
       playSound();
@@ -274,10 +484,59 @@ export function NotificationToastProvider({
     [animateIn, playSound, resetDismissTimer]
   );
 
+  // Public: called after post submission — informational, no navigation, 5s duration
+  const showPostSubmittedToast = useCallback(() => {
+    showActionToast(
+      "Post submitted successfully! Wait for Admin approval before it appears in the feed.",
+      "#194132",
+      null, // uses chef-wait-post.png image instead
+      true,
+      null,
+      5000
+    );
+  }, [showActionToast]);
+
   const handlePress = useCallback(() => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    socialCountRef.current = 0;
-    animateOut();
+    const { isInformational: isInfo, navigationTarget: navTarget } = toastState;
+
+    // Informational toasts just close on press
+    if (isInfo) {
+      dismiss();
+      return;
+    }
+
+    dismiss();
+
+    // Navigate to specific post if available
+    if (navTarget?.postId) {
+      try {
+        if (navTarget.postType === "recipe") {
+          (rootNavigationRef as any).navigate("Main", {
+            screen: "FeedTab",
+            params: {
+              screen: "RecipeDetail",
+              params: { postId: navTarget.postId, directLoad: true },
+            },
+          });
+        } else {
+          (rootNavigationRef as any).navigate("Main", {
+            screen: "FeedTab",
+            params: {
+              screen: "PostFeed",
+              params: { postId: navTarget.postId, singlePostOnly: true, directLoad: true },
+            },
+          });
+        }
+      } catch {
+        navigateToNotifications();
+      }
+      return;
+    }
+
+    navigateToNotifications();
+  }, [toastState, dismiss]);
+
+  const navigateToNotifications = () => {
     try {
       (rootNavigationRef as any).navigate("Main", {
         screen: "FeedTab",
@@ -286,11 +545,11 @@ export function NotificationToastProvider({
     } catch {
       (rootNavigationRef as any).navigate("Notifications");
     }
-  }, [animateOut]);
+  };
 
   return (
     <NotificationToastContext.Provider
-      value={{ showNotificationToast, showLaunchToast }}
+      value={{ showNotificationToast, showLaunchToast, showPostSubmittedToast }}
     >
       {children}
 
@@ -307,7 +566,7 @@ export function NotificationToastProvider({
             { borderLeftColor: toastState.accentColor, borderLeftWidth: 3 },
           ]}
         >
-          {/* Icon circle — dynamic color for Category B, muted for Category A */}
+          {/* Icon circle */}
           <View
             style={[
               styles.iconCircle,
@@ -319,6 +578,11 @@ export function NotificationToastProvider({
                 name={toastState.iconName}
                 size={18}
                 color={toastState.accentColor}
+              />
+            ) : toastState.isInformational ? (
+              <Image
+                source={require("../../assets/images/chef-wait-post.png")}
+                style={styles.bellIcon}
               />
             ) : (
               <Image
@@ -335,7 +599,18 @@ export function NotificationToastProvider({
             {toastState.message}
           </Text>
 
-          <Ionicons name="chevron-forward" size={16} color="#B0AEBF" />
+          {/* X button for informational toasts, chevron for navigable */}
+          {toastState.isInformational ? (
+            <TouchableOpacity
+              onPress={dismiss}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.closeButton}
+            >
+              <Ionicons name="close" size={16} color="#B0AEBF" />
+            </TouchableOpacity>
+          ) : (
+            <Ionicons name="chevron-forward" size={16} color="#B0AEBF" />
+          )}
         </TouchableOpacity>
       </Animated.View>
     </NotificationToastContext.Provider>
@@ -382,5 +657,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     lineHeight: 18,
+  },
+  closeButton: {
+    padding: 2,
   },
 });

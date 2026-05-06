@@ -214,6 +214,7 @@ router.patch("/posts/:id/approve", adminAuth, async (req, res) => {
       currentStatus: "approved",
       postType: result.post_type || "standard",
       submittedAt: result.reviewed_at || new Date().toISOString(),
+      postTitle: result.title || null,
     }).catch((err) => console.error("post accepted notification error:", err));
     return res.json({ message: "Post approved.", ...result });
   } catch (err) {
@@ -238,6 +239,7 @@ router.patch("/posts/:id/reject", adminAuth, async (req, res) => {
       postType: result.post_type || "standard",
       adminRemarks: result.admin_remarks || reason.trim(),
       submittedAt: result.reviewed_at || new Date().toISOString(),
+      postTitle: result.title || null,
     }).catch((err) => console.error("post rejected notification error:", err));
     return res.json({ message: "Post rejected.", ...result });
   } catch (err) {
@@ -262,6 +264,7 @@ router.patch("/posts/:id/needs-revision", adminAuth, async (req, res) => {
       postType: result.post_type || "standard",
       adminRemarks: result.admin_remarks || reason.trim(),
       submittedAt: result.reviewed_at || new Date().toISOString(),
+      postTitle: result.title || null,
     }).catch((err) => console.error("post revision notification error:", err));
     return res.json({
       message: "Post returned to user for revision. They have one chance to edit and resubmit.",
@@ -316,7 +319,7 @@ router.get("/dau/today", authMiddleware, adminOnly, async (req, res) => {
 // PATCH /admin/reports/:id/status — update report status + notify reporter/post owner
 router.patch("/reports/:id/status", adminAuth, async (req, res) => {
   try {
-    const { status, admin_notes } = req.body;
+    const { status, admin_notes, action_type } = req.body;
     const allowedStatuses = ["pending", "under_review", "resolved", "dismissed"];
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({ error: "Invalid status." });
@@ -362,7 +365,12 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
           type: NotificationType.REPORT_ACTION,
           title: "Post Hidden",
           message: `Your post "${post.title || "Untitled"}" has been hidden due to community guidelines.`,
-          data: { report_id: report.report_id, post_id: report.target_id },
+          data: {
+            report_id: report.report_id,
+            post_id: report.target_id,
+            report_type: "post",
+            action_type: action_type || "remove_content",
+          },
         }).catch((err) => console.error("post hidden notification error:", err));
       }
 
@@ -382,9 +390,32 @@ router.patch("/reports/:id/status", adminAuth, async (req, res) => {
         userId: report.target_owner_user_id,
         type: NotificationType.REPORT_ACTION,
         title: "Content Action",
-        message: `Your content has been hidden due to community guidelines. Reviewed at ${formatPhilippineTimestamp(new Date())}.`,
-        data: { report_id: report.report_id, target_id: report.target_id, report_type: report.report_type },
+        message: `Your content has been actioned due to community guidelines. Reviewed at ${formatPhilippineTimestamp(new Date())}.`,
+        data: {
+          report_id: report.report_id,
+          target_id: report.target_id,
+          report_type: report.report_type,
+          action_type: action_type || null,
+        },
       }).catch((err) => console.error("report action notification error:", err));
+    }
+
+    if (status === "resolved" && action_type && report.target_owner_user_id) {
+      // Warn actions apply to all report types and don't necessarily hide content
+      if (action_type === "warn") {
+        createNotification({
+          userId: report.target_owner_user_id,
+          type: NotificationType.REPORT_ACTION,
+          title: "Community Guideline Warning",
+          message: `You have received a warning for violating our community guidelines. Reviewed at ${formatPhilippineTimestamp(new Date())}.`,
+          data: {
+            report_id: report.report_id,
+            target_id: report.target_id,
+            report_type: report.report_type,
+            action_type: "warn",
+          },
+        }).catch((err) => console.error("warn notification error:", err));
+      }
     }
 
     return res.json({ message: "Report status updated.", report_id: report.report_id, status });

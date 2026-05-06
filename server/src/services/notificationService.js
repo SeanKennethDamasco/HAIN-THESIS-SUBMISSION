@@ -249,6 +249,7 @@ export async function createPostModerationNotification({
   adminRemarks = null,
   postType = "standard",
   submittedAt = null,
+  postTitle = null,
 }) {
   const payload = buildPostModerationPayload({
     currentStatus,
@@ -263,6 +264,10 @@ export async function createPostModerationNotification({
     current_status: String(currentStatus || "").toLowerCase(),
     post_type: postType || "standard",
   };
+
+  if (postTitle) {
+    data.post_title = postTitle;
+  }
 
   if (adminRemarks) {
     data.admin_remarks = adminRemarks;

@@ -1,5 +1,7 @@
 import "./global.css";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useCallback } from "react";
+import { AppState, AppStateStatus } from "react-native";
+
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -12,14 +14,56 @@ import {
   useNotificationToast,
 } from "./src/context/NotificationToastContext";
 
-// Wires the foreground push listener to the global toast context
-function NotificationBridge() {
-  const { showNotificationToast } = useNotificationToast();
+const MODERATION_TYPES = new Set([
+  "POST_ACCEPTED", "POST_REJECTED", "POST_NEEDS_REVISION",
+  "POST_UNDER_REVIEW", "REPORT_ACTION", "REPORT_SENT",
+]);
 
+function AppNotificationBridge() {
+  const { showNotificationToast } = useNotificationToast();
+  const shownIdsRef = useRef<Set<string>>(new Set());
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+
+  // 1. Foreground push → toast
   useEffect(() => {
     NotificationService.setForegroundToastHandler(showNotificationToast);
     return () => NotificationService.setForegroundToastHandler(null);
   }, [showNotificationToast]);
+
+  // 2. Background notification tap → toast
+  useEffect(() => {
+    NotificationService.setTapToastHandler(showNotificationToast);
+    return () => NotificationService.setTapToastHandler(null);
+  }, [showNotificationToast]);
+
+  // 3. Check once on mount + once when app returns to foreground
+  const checkOnce = useCallback(async () => {
+    try {
+      const notifications = await feedApi.getNotifications({ refresh: true });
+      const fresh = notifications.find(
+        (n) => !n.isRead && MODERATION_TYPES.has(n.type) && !shownIdsRef.current.has(n.id)
+      );
+      if (!fresh) return;
+      shownIdsRef.current.add(fresh.id);
+      showNotificationToast(fresh.data, fresh.message);
+    } catch {
+      // silent fail
+    }
+  }, [showNotificationToast]);
+
+  useEffect(() => {
+    checkOnce();
+
+    const handleAppStateChange = (nextState: AppStateStatus) => {
+      const wasBackground =
+        appStateRef.current === "background" || appStateRef.current === "inactive";
+      appStateRef.current = nextState;
+      if (nextState === "active" && wasBackground) checkOnce();
+    };
+
+    const sub = AppState.addEventListener("change", handleAppStateChange);
+    return () => sub.remove();
+  }, [checkOnce]);
 
   return null;
 }
@@ -103,7 +147,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <NotificationToastProvider>
-          <NotificationBridge />
+          <AppNotificationBridge />
           <RootNavigator />
           <StatusBar style="auto" />
         </NotificationToastProvider>

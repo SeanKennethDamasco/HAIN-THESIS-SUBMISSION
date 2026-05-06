@@ -160,17 +160,31 @@ export const useFeedStore = create<FeedState>((set, get) => ({
 
   createPost: async (data) => {
     set({ isLoading: true, error: null });
-    try {
-      await feedApi.createPost(data);
-      // Post goes into 'pending' review — don't prepend to feed
-      set({ isLoading: false, postJustSubmitted: true });
-    } catch (error: any) {
-      set({
-        error: error.response?.data?.message || "Failed to create post",
-        isLoading: false,
-      });
-      throw error;
+
+    // Retry up to 2 times on pure network failures (server cold-start / transient drop).
+    // Never retry on 4xx/5xx — those are intentional server responses.
+    const MAX_RETRIES = 2;
+    let lastError: any;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        await feedApi.createPost(data);
+        set({ isLoading: false, postJustSubmitted: true });
+        return;
+      } catch (error: any) {
+        lastError = error;
+        const isNetworkError = !error.response; // no response = connection never reached server
+        if (!isNetworkError || attempt === MAX_RETRIES) break;
+        // Brief pause before retry (1 s, then 2 s)
+        await new Promise((r) => setTimeout(r, (attempt + 1) * 1000));
+      }
     }
+
+    set({
+      error: lastError.response?.data?.message || "Failed to create post",
+      isLoading: false,
+    });
+    throw lastError;
   },
 
   deletePost: async (postId) => {

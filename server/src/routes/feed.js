@@ -1480,19 +1480,20 @@ router.post("/posts", authMiddleware, async (req, res) => {
       dietary_tags: dietary_tags ?? [],
     });
 
-    await createPostModerationNotification({
+    // Respond immediately — notification fires in the background
+    res.status(201).json({
+      id: createdPost.post_id,
+      status: "pending",
+      message: "Post submitted for review. It will appear in the feed once approved.",
+    });
+
+    createPostModerationNotification({
       userId,
       postId: createdPost.post_id,
       currentStatus: "pending",
       postType: safePostType,
       submittedAt: createdPost.created_at,
     }).catch((err) => console.error("post moderation notification error:", err));
-
-    return res.status(201).json({
-      id: createdPost.post_id,
-      status: "pending",
-      message: "Post submitted for review. It will appear in the feed once approved.",
-    });
   } catch (err) {
     console.error("Create post error:", err);
     return res.status(500).json({ error: err.message || "Internal server error." });
@@ -1747,18 +1748,19 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
       substitutions: substitutions || [],
     });
 
-    await createPostModerationNotification({
+    // Respond immediately — notification fires in the background
+    res.json({
+      message: "Post resubmitted for review. This was your one edit chance.",
+      status: "pending",
+    });
+
+    createPostModerationNotification({
       userId,
       postId: result.post_id,
       currentStatus: "pending",
       postType: result.post_type || "standard",
       submittedAt: new Date().toISOString(),
     }).catch((err) => console.error("post moderation resubmit notification error:", err));
-
-    return res.json({
-      message: "Post resubmitted for review. This was your one edit chance.",
-      status: "pending",
-    });
   } catch (err) {
     console.error("Resubmit post error:", err);
     return res.status(400).json({ error: err.message });
