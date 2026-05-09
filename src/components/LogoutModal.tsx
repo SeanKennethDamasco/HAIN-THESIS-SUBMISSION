@@ -58,8 +58,8 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
 
     setIsLoggingOut(true);
     setIsLeaving(true);
-    window.setTimeout(() => {
-      logout();
+    window.setTimeout(async () => {
+      await logout();
       onClose();
     }, 420);
   };
