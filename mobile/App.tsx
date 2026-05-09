@@ -24,19 +24,30 @@ function AppNotificationBridge() {
   const shownIdsRef = useRef<Set<string>>(new Set());
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
+  // Wraps showNotificationToast so that push-delivered notifications are also
+  // added to shownIdsRef — prevents the poll from re-showing the same toast
+  const trackAndShow = useCallback(
+    (data: Record<string, any>, body?: string) => {
+      const notifId = data?.notification_id ? String(data.notification_id) : null;
+      if (notifId) shownIdsRef.current.add(notifId);
+      showNotificationToast(data, body);
+    },
+    [showNotificationToast]
+  );
+
   // 1. Foreground push → toast
   useEffect(() => {
-    NotificationService.setForegroundToastHandler(showNotificationToast);
+    NotificationService.setForegroundToastHandler(trackAndShow);
     return () => NotificationService.setForegroundToastHandler(null);
-  }, [showNotificationToast]);
+  }, [trackAndShow]);
 
   // 2. Background notification tap → toast
   useEffect(() => {
-    NotificationService.setTapToastHandler(showNotificationToast);
+    NotificationService.setTapToastHandler(trackAndShow);
     return () => NotificationService.setTapToastHandler(null);
-  }, [showNotificationToast]);
+  }, [trackAndShow]);
 
-  // 3. Check once on mount + once when app returns to foreground
+  // 3. Poll DB for new unread moderation notifications
   const checkOnce = useCallback(async () => {
     try {
       const notifications = await feedApi.getNotifications({ refresh: true });
@@ -50,11 +61,11 @@ function AppNotificationBridge() {
       // Mark every one as handled immediately so future polls don't re-trigger them
       freshOnes.forEach((n) => shownIdsRef.current.add(n.id));
 
-      // Show a toast only for the most recent one; merge type + id into data so
-      // showNotificationToast routes to the correct Category B handler (not social)
+      // Show toast for the most recent one; merge type + id so the context
+      // routes to the correct Category B handler (not social)
       const latest = freshOnes[0];
       showNotificationToast(
-        { ...latest.data, type: latest.type, notification_id: latest.id },
+        { ...latest.data, type: latest.type, notification_id: latest.id, category: latest.category },
         latest.message
       );
     } catch {
@@ -63,7 +74,9 @@ function AppNotificationBridge() {
   }, [showNotificationToast]);
 
   useEffect(() => {
-    checkOnce();
+    // Delay initial check so FeedScreen has time to mount, gain focus,
+    // and call setToastEnabled(true) before we attempt to show a toast
+    const initialTimer = setTimeout(checkOnce, 1500);
 
     const handleAppStateChange = (nextState: AppStateStatus) => {
       const wasBackground =
@@ -74,8 +87,17 @@ function AppNotificationBridge() {
 
     const sub = AppState.addEventListener("change", handleAppStateChange);
 
+    // Poll every 15 s as a real-time fallback when push is unavailable
+    // (e.g. Expo Go on Android disables push entirely).
+    // Loop-safe: shownIdsRef bulk-marks all found notifications in one pass.
+    const poll = setInterval(() => {
+      if (appStateRef.current === "active") checkOnce();
+    }, 15_000);
+
     return () => {
+      clearTimeout(initialTimer);
       sub.remove();
+      clearInterval(poll);
     };
   }, [checkOnce]);
 

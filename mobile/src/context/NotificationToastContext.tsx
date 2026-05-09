@@ -48,8 +48,10 @@ const CATEGORY_B_TYPE_KEYWORDS = [
   "system",
   "announcement",
   "approved",
+  "accepted",
   "rejected",
   "revision",
+  "review",
 ];
 const CATEGORY_B_CATEGORIES = ["system", "moderation", "report"];
 
