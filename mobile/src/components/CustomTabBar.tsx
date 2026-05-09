@@ -84,6 +84,8 @@ const CustomTabBar = ({
       activeNestedRouteName === "MealPlanPlans" ||
       activeNestedRouteName === "MealPlanPlanDetail" ||
       activeNestedRouteName === "FoodLog" ||
+      activeNestedRouteName === "FoodLogHistory" ||
+      activeNestedRouteName === "FoodLogRecord" ||
       activeNestedRouteName === "BrowseRecipe");
   const isNotificationsScreen =
     activeRoute?.name === "FeedTab" &&
