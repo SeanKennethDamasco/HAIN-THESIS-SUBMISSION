@@ -20,7 +20,8 @@ const MODERATION_TYPES = new Set([
 ]);
 
 function AppNotificationBridge() {
-  const { showNotificationToast } = useNotificationToast();
+  const { showNotificationToast, showLaunchToast } = useNotificationToast();
+  const { isAuthenticated } = useAuthStore();
   const shownIdsRef = useRef<Set<string>>(new Set());
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
@@ -47,31 +48,57 @@ function AppNotificationBridge() {
     return () => NotificationService.setTapToastHandler(null);
   }, [trackAndShow]);
 
-  // 3. Poll DB for new unread moderation notifications
+  // 3. Poll DB for new unread moderation notifications, then show launch toast.
+  // Launch toast is shown HERE (after moderation toasts are queued) so that
+  // the order is always: moderation toasts → "You have X notifications".
+  // The context's isActionToastRef guard defers the launch toast until the
+  // moderation queue drains — no fixed timeouts, no race conditions.
   const checkOnce = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
       const notifications = await feedApi.getNotifications({ refresh: true });
+
+      // Total unread count for the launch toast (all types, not just moderation)
+      const totalUnread = notifications.filter((n) => !n.isRead).length;
 
       // Collect ALL new unread moderation notifications not yet shown
       const freshOnes = notifications.filter(
         (n) => !n.isRead && MODERATION_TYPES.has(n.type) && !shownIdsRef.current.has(n.id)
       );
-      if (freshOnes.length === 0) return;
 
-      // Mark every one as handled immediately so future polls don't re-trigger them
-      freshOnes.forEach((n) => shownIdsRef.current.add(n.id));
+      if (freshOnes.length > 0) {
+        // Mark every one as handled immediately so future polls don't re-trigger them
+        freshOnes.forEach((n) => shownIdsRef.current.add(n.id));
 
-      // Show toast for the most recent one; merge type + id so the context
-      // routes to the correct Category B handler (not social)
-      const latest = freshOnes[0];
-      showNotificationToast(
-        { ...latest.data, type: latest.type, notification_id: latest.id, category: latest.category },
-        latest.message
-      );
+        if (freshOnes.length > 3) {
+          // Too many to show one-by-one — group into a single summary toast
+          const counts: Record<string, number> = {};
+          freshOnes.forEach((n) => {
+            counts[n.type] = (counts[n.type] || 0) + 1;
+          });
+          showNotificationToast(
+            { type: "MODERATION_SUMMARY", category: "system", counts, total: freshOnes.length }
+          );
+        } else {
+          // Show a toast for EACH fresh notification — the context queues them
+          // so they appear one after another instead of all at once
+          freshOnes.forEach((n) => {
+            showNotificationToast(
+              { ...n.data, type: n.type, notification_id: n.id, category: n.category },
+              n.message
+            );
+          });
+        }
+      }
+
+      // Always attempt launch toast after moderation toasts are queued.
+      // isActionToastRef is already true (set synchronously by _show above),
+      // so the context will defer this until the moderation queue drains.
+      showLaunchToast(totalUnread);
     } catch {
       // silent fail
     }
-  }, [showNotificationToast]);
+  }, [isAuthenticated, showNotificationToast, showLaunchToast]);
 
   useEffect(() => {
     // Delay initial check so FeedScreen has time to mount, gain focus,

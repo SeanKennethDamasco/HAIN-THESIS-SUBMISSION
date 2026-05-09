@@ -22,6 +22,18 @@ import { rootNavigationRef } from "../navigation/RootNavigator";
 interface NavigationTarget {
   postId: string;
   postType: string;
+  moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+  adminRemarks?: string | null;
+}
+
+interface QueuedToast {
+  message: string;
+  accentColor: string;
+  iconName: keyof typeof Ionicons.glyphMap | null;
+  isInformational: boolean;
+  navigationTarget: NavigationTarget | null;
+  duration: number;
+  showBorder: boolean;
 }
 
 interface ToastState {
@@ -236,7 +248,7 @@ function getCategoryBConfig(
   // Post moderation — tap navigates to the specific post
   const postId = data?.post_id ? String(data.post_id) : null;
   const postType = data?.post_type || "standard";
-  const navigationTarget: NavigationTarget | null = postId ? { postId, postType } : null;
+  const adminRemarks = data?.admin_remarks || null;
 
   if (
     t.includes("post_accepted") ||
@@ -247,7 +259,7 @@ function getCategoryBConfig(
       message: `Post Approved! ${postTitle} has been approved and is now live in the feed.`,
       accentColor: "#2E7D32",
       iconName: "checkmark-circle",
-      navigationTarget,
+      navigationTarget: postId ? { postId, postType, moderationType: "POST_ACCEPTED", adminRemarks } : null,
       isInformational: false,
     };
   }
@@ -257,12 +269,12 @@ function getCategoryBConfig(
     t === "post_rejected" ||
     (data?.current_status || "").toLowerCase() === "rejected"
   ) {
-    const reason = data?.admin_remarks ? ` Reason: ${data.admin_remarks}` : "";
+    const reason = adminRemarks ? ` Reason: ${adminRemarks}` : "";
     return {
       message: `Post Rejected: ${postTitle} was rejected.${reason}`,
       accentColor: "#C62828",
       iconName: "close-circle",
-      navigationTarget,
+      navigationTarget: postId ? { postId, postType, moderationType: "POST_REJECTED", adminRemarks } : null,
       isInformational: false,
     };
   }
@@ -274,12 +286,12 @@ function getCategoryBConfig(
     (data?.current_status || "").toLowerCase() === "revision" ||
     (data?.current_status || "").toLowerCase() === "needs_revision"
   ) {
-    const notes = data?.admin_remarks ? ` Notes: ${data.admin_remarks}` : "";
+    const notes = adminRemarks ? ` Notes: ${adminRemarks}` : "";
     return {
       message: `Needs Revision: ${postTitle} needs changes before it can be approved.${notes}`,
       accentColor: "#E65100",
       iconName: "warning",
-      navigationTarget,
+      navigationTarget: postId ? { postId, postType, moderationType: "POST_NEEDS_REVISION", adminRemarks } : null,
       isInformational: false,
     };
   }
@@ -293,7 +305,41 @@ function getCategoryBConfig(
       message: `Under Review: ${postTitle} is being reviewed by our admin team.`,
       accentColor: "#F57F17",
       iconName: "time-outline",
-      navigationTarget,
+      navigationTarget: postId ? { postId, postType, moderationType: "POST_UNDER_REVIEW", adminRemarks } : null,
+      isInformational: false,
+    };
+  }
+
+  // Summary toast — fired when more than 3 moderation notifications arrive at once
+  if (t === "moderation_summary") {
+    const counts = (data?.counts || {}) as Record<string, number>;
+    const total: number = data?.total || 0;
+
+    const parts: string[] = [];
+    if (counts.POST_ACCEPTED)
+      parts.push(`${counts.POST_ACCEPTED} post${counts.POST_ACCEPTED > 1 ? "s" : ""} approved`);
+    if (counts.POST_UNDER_REVIEW)
+      parts.push(`${counts.POST_UNDER_REVIEW} under review`);
+    if (counts.POST_NEEDS_REVISION)
+      parts.push(`${counts.POST_NEEDS_REVISION} need${counts.POST_NEEDS_REVISION > 1 ? "" : "s"} revision`);
+    if (counts.POST_REJECTED)
+      parts.push(`${counts.POST_REJECTED} rejected`);
+
+    let message: string;
+    if (parts.length === 0)
+      message = `${total} post update${total > 1 ? "s" : ""}. Tap to view.`;
+    else if (parts.length === 1)
+      message = `${parts[0]}. Tap to view all.`;
+    else if (parts.length === 2)
+      message = `${parts[0]} and ${parts[1]}. Tap to view all.`;
+    else
+      message = `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}. Tap to view all.`;
+
+    return {
+      message,
+      accentColor: "#194132",
+      iconName: "albums-outline",
+      navigationTarget: null, // navigates to Notifications screen
       isInformational: false,
     };
   }
@@ -344,6 +390,10 @@ export function NotificationToastProvider({
   const socialCountRef = useRef(0);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isShowingRef = useRef(false);
+  const isActionToastRef = useRef(false);           // true when a Category B toast is showing
+  const toastQueueRef = useRef<QueuedToast[]>([]);  // pending Category B toasts
+  const processQueueRef = useRef<() => void>(() => {}); // break circular dep
+  const deferredLaunchCountRef = useRef<number>(0); // launch toast deferred while action toasts are showing
   const launchToastShownRef = useRef(false);        // show launch toast only once per session
   const shownSocialIdsRef = useRef<Set<string>>(new Set()); // dedup social push toasts by notification_id
   const toastEnabledRef = useRef(false);            // only true when Food Feed is focused
@@ -394,18 +444,74 @@ export function NotificationToastProvider({
     [toastAnim]
   );
 
-  const resetDismissTimer = useCallback((duration = 4000) => {
+  // Internal: show a queued toast immediately (assumes nothing is currently showing)
+  const _show = useCallback(
+    (item: QueuedToast) => {
+      setToastState({
+        message: item.message,
+        accentColor: item.accentColor,
+        iconName: item.iconName,
+        isInformational: item.isInformational,
+        navigationTarget: item.navigationTarget,
+        showBorder: item.showBorder,
+      });
+      isShowingRef.current = true;
+      isActionToastRef.current = true;
+      requestAnimationFrame(() => {
+        animateIn();
+        playSound();
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => {
+          socialCountRef.current = 0;
+          animateOut(() => processQueueRef.current());
+        }, item.duration);
+      });
+    },
+    [animateIn, animateOut, playSound]
+  );
+
+  // Shifts next item from queue and shows it, or marks idle.
+  // 800 ms pause between toasts gives the user time to read each one.
+  // After the queue drains, shows the deferred launch toast if one was held back.
+  processQueueRef.current = () => {
+    isShowingRef.current = false;
+    isActionToastRef.current = false;
+    const next = toastQueueRef.current.shift();
+    if (next) {
+      setTimeout(() => _show(next), 800);
+    } else if (deferredLaunchCountRef.current > 0) {
+      const count = deferredLaunchCountRef.current;
+      deferredLaunchCountRef.current = 0;
+      setTimeout(() => {
+        socialCountRef.current = count;
+        setToastState({
+          message: `You have ${count} new notification${count > 1 ? "s" : ""}`,
+          accentColor: "#194132",
+          iconName: null,
+          isInformational: false,
+          navigationTarget: null,
+          showBorder: false,
+        });
+        isShowingRef.current = true;
+        animateIn();
+        playSound();
+        resetDismissTimer();
+      }, 800);
+    }
+  };
+
+  const resetDismissTimer = useCallback((duration = 6000) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
       socialCountRef.current = 0;
-      animateOut();
+      animateOut(() => processQueueRef.current());
     }, duration);
   }, [animateOut]);
 
   const dismiss = useCallback(() => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     socialCountRef.current = 0;
-    animateOut();
+    animateOut(() => processQueueRef.current());
   }, [animateOut]);
 
   // Category A — social/account, increments count
@@ -434,7 +540,7 @@ export function NotificationToastProvider({
     [animateIn, playSound, resetDismissTimer]
   );
 
-  // Category B — action feedback / system, replaces any current toast
+  // Category B — action feedback / system, queued so multiple toasts show one after another
   const showActionToast = useCallback(
     (
       message: string,
@@ -442,38 +548,42 @@ export function NotificationToastProvider({
       iconName: keyof typeof Ionicons.glyphMap | null,
       isInformational: boolean,
       navigationTarget: NavigationTarget | null,
-      duration = 4000,
+      duration = 6000,
       showBorder = false
     ) => {
-      const show = () => {
-        setToastState({ message, accentColor, iconName, isInformational, navigationTarget, showBorder });
-        isShowingRef.current = true;
-        animateIn();
-        playSound();
-        resetDismissTimer(duration);
-      };
+      const item: QueuedToast = { message, accentColor, iconName, isInformational, navigationTarget, duration, showBorder };
 
-      if (isShowingRef.current) {
-        animateOut(show);
+      if (!isShowingRef.current) {
+        // Nothing showing — display immediately
+        _show(item);
+      } else if (isActionToastRef.current) {
+        // Another Category B toast is showing — queue this one, it will
+        // automatically display when the current toast finishes
+        toastQueueRef.current.push(item);
       } else {
-        show();
+        // A social toast is showing — push to queue and dismiss social immediately
+        // so the more important Category B toast appears without delay
+        toastQueueRef.current.push(item);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        animateOut(() => processQueueRef.current());
       }
     },
-    [animateIn, animateOut, playSound, resetDismissTimer]
+    [_show, animateOut]
   );
 
   const setToastEnabled = useCallback((enabled: boolean) => {
     toastEnabledRef.current = enabled;
   }, []);
 
-  // Public: called from Expo foreground push listener
+  // Public: called from Expo foreground push listener and checkOnce in App.tsx
   const showNotificationToast = useCallback(
     (data: Record<string, any>, body?: string) => {
-      if (!toastEnabledRef.current) return; // only show when Food Feed is focused
       const type = data?.type || "";
       const category = data?.category || "";
 
       if (isCategoryB(type, category)) {
+        // Category B (moderation/system) — always show regardless of which screen
+        // is focused; these are priority notifications the user must not miss
         const config = getCategoryBConfig(type, data, body);
         showActionToast(
           config.message,
@@ -483,6 +593,9 @@ export function NotificationToastProvider({
           config.navigationTarget
         );
       } else {
+        // Category A (social: likes, follows, comments) — only show when Food
+        // Feed is focused so they don't interrupt other screens
+        if (!toastEnabledRef.current) return;
         // Dedup by notification_id — same push must not increment the counter twice
         const notifId = data?.notification_id ? String(data.notification_id) : null;
         if (notifId) {
@@ -495,12 +608,20 @@ export function NotificationToastProvider({
     [showSocialToast, showActionToast]
   );
 
-  // Public: called once on app launch with total unread count
+  // Public: called from checkOnce in App.tsx after moderation toasts are queued.
+  // Because _show sets isActionToastRef synchronously before returning, by the
+  // time this is called the flag is already true — defer is guaranteed.
   const showLaunchToast = useCallback(
     (count: number) => {
       if (count <= 0) return;
       if (launchToastShownRef.current) return; // already shown this session
       launchToastShownRef.current = true;
+      // If moderation toasts are showing or queued, defer —
+      // processQueueRef will show this after the queue drains
+      if (isActionToastRef.current || toastQueueRef.current.length > 0) {
+        deferredLaunchCountRef.current = count;
+        return;
+      }
       socialCountRef.current = count;
       const message = `You have ${count} new notification${count > 1 ? "s" : ""}`;
       setToastState({
@@ -551,7 +672,12 @@ export function NotificationToastProvider({
             screen: "FeedTab",
             params: {
               screen: "RecipeDetail",
-              params: { postId: navTarget.postId, directLoad: true },
+              params: {
+                postId: navTarget.postId,
+                directLoad: true,
+                moderationType: navTarget.moderationType,
+                adminRemarks: navTarget.adminRemarks,
+              },
             },
           });
         } else {
@@ -559,7 +685,13 @@ export function NotificationToastProvider({
             screen: "FeedTab",
             params: {
               screen: "PostFeed",
-              params: { postId: navTarget.postId, singlePostOnly: true, directLoad: true },
+              params: {
+                postId: navTarget.postId,
+                singlePostOnly: true,
+                directLoad: true,
+                moderationType: navTarget.moderationType,
+                adminRemarks: navTarget.adminRemarks,
+              },
             },
           });
         }

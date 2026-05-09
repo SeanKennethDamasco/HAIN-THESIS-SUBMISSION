@@ -17,6 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, AppNotification } from "../../api/feedApi";
+import { useAuthStore } from "../../store/authStore";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -297,6 +298,7 @@ const MESSAGE_PREVIEW_LINES = 3;
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();
+  const { isAuthenticated } = useAuthStore();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -310,6 +312,7 @@ const NotificationsScreen = () => {
   // ── Data fetching ─────────────────────────────────────────────────────────
 
   const loadNotifications = useCallback(async (silent = false) => {
+    if (!isAuthenticated) return;
     try {
       const data = await feedApi.getNotifications({ preferCache: false, refresh: true });
       setNotifications(data);
@@ -320,7 +323,7 @@ const NotificationsScreen = () => {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     loadNotifications();

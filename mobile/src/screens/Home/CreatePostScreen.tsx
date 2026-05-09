@@ -204,6 +204,7 @@ const CreatePostScreen = () => {
       mediaTypes: ["images", "videos"],
       allowsEditing: false,
       quality: 0.8,
+      copyToCacheDirectory: true,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];

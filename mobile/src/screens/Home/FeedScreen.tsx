@@ -88,7 +88,7 @@ const FeedScreen = () => {
 
   // Notifications state
   const [unreadCount, setUnreadCount] = useState(0);
-  const { showLaunchToast, showPostSubmittedToast, setToastEnabled } = useNotificationToast();
+  const { showPostSubmittedToast, setToastEnabled } = useNotificationToast();
 
   // Fetch feed once on initial mount only
   useEffect(() => {
@@ -218,9 +218,10 @@ const FeedScreen = () => {
   }, []);
 
   // Use the dedicated polling hook — handles focus, AppState, and cleanup
+  // Badge count only — launch toast is handled by checkOnce in App.tsx
+  // after moderation toasts are queued, so ordering is always guaranteed
   useNotificationPolling((count) => {
     setUnreadCount(count);
-    showLaunchToast(count);
   });
 
   useFocusEffect(
@@ -446,6 +447,7 @@ const FeedScreen = () => {
       mediaTypes: ImagePicker.MediaTypeOptions.All,
       allowsEditing: false,
       quality: 0.85,
+      copyToCacheDirectory: true,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
