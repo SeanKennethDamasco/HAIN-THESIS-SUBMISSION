@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { format } from 'date-fns';
 import {
   mealPlanApi,
   MealPlan,
@@ -9,7 +10,7 @@ import {
 
 const ACTIVE_MEAL_PLAN_ID_KEY = '@hain_active_meal_plan_id';
 
-const toDateKey = (date = new Date()) => date.toISOString().split('T')[0];
+const toDateKey = (date = new Date()) => format(date, 'yyyy-MM-dd');
 
 const isMealPlanEnded = (plan: MealPlan | null) => {
   if (!plan?.endDate) return false;
@@ -53,7 +54,7 @@ interface MealPlanState {
   clearError: () => void;
 }
 
-export const useMealPlanStore = create<MealPlanState>((set) => ({
+export const useMealPlanStore = create<MealPlanState>((set, get) => ({
   currentMealPlan: null,
   mealPlans: [],
   shoppingList: [],
@@ -97,7 +98,9 @@ export const useMealPlanStore = create<MealPlanState>((set) => ({
   fetchCurrentMealPlan: async () => {
     set({ isLoading: true, error: null });
     try {
-      const activeMealPlanId = await AsyncStorage.getItem(ACTIVE_MEAL_PLAN_ID_KEY);
+      const activeMealPlanId =
+        get().currentMealPlan?.id ||
+        (await AsyncStorage.getItem(ACTIVE_MEAL_PLAN_ID_KEY));
       const mealPlan = activeMealPlanId
         ? await mealPlanApi.getMealPlanById(activeMealPlanId)
         : await mealPlanApi.getCurrentMealPlan();

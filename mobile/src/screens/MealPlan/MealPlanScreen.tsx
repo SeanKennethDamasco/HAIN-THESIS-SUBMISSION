@@ -179,6 +179,7 @@ const MealPlanScreen = () => {
   const [reusePlanId, setReusePlanId] = useState<string | null>(null);
   const [reuseStartDate, setReuseStartDate] = useState(new Date());
   const [showReuseDatePicker, setShowReuseDatePicker] = useState(false);
+  const [showAndroidReuseConfirm, setShowAndroidReuseConfirm] = useState(false);
   const drawerAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current;
 
   const [menuVisible, setMenuVisible] = useState(false);
@@ -543,11 +544,13 @@ const MealPlanScreen = () => {
     setSelectedDrawerPlanId(planId);
     setReusePlanId(planId);
     setReuseStartDate(new Date());
+    setShowAndroidReuseConfirm(false);
     setShowReuseDatePicker(true);
   };
 
   const closeReusePicker = () => {
     setShowReuseDatePicker(false);
+    setShowAndroidReuseConfirm(false);
     setReusePlanId(null);
   };
 
@@ -1800,6 +1803,31 @@ const MealPlanScreen = () => {
     );
   };
 
+  const renderFoodLogShortcut = () => (
+    <TouchableOpacity
+      onPress={() =>
+        navigation.navigate("FoodLog", {
+          initialDate: format(selectedDate, "yyyy-MM-dd"),
+        })
+      }
+      className="mb-4 rounded-2xl border border-[#d4ece5] bg-[#EEF8F5] px-4 py-4"
+      activeOpacity={0.8}
+    >
+      <View className="flex-row items-center">
+        <View className="w-11 h-11 rounded-full bg-[#194132] items-center justify-center mr-3">
+          <Ionicons name="receipt-outline" size={20} color="#fff" />
+        </View>
+        <View className="flex-1">
+          <Text className="text-base font-bold text-[#194132]">Food Log</Text>
+          <Text className="text-sm text-[#5f7f73]">
+            Log what you ate for {format(selectedDate, "MMMM d")}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#194132" />
+      </View>
+    </TouchableOpacity>
+  );
+
   const renderTodayView = () => {
     if (!todayMeals) return renderEmptyState();
     const groups = buildMealGroups(todayMeals);
@@ -1813,6 +1841,7 @@ const MealPlanScreen = () => {
     return (
       <View>
         {renderProgressCard()}
+        {renderFoodLogShortcut()}
         {groups.map((group) => {
           const isCollapsed = collapsedMealTypes[group.type] ?? false;
           return (
@@ -1842,6 +1871,7 @@ const MealPlanScreen = () => {
     }
     return (
       <View>
+        {renderFoodLogShortcut()}
         {currentMealPlan.days.map((day, index) => renderDayCard(day, index))}
       </View>
     );
@@ -3281,13 +3311,69 @@ const MealPlanScreen = () => {
             setShowReuseDatePicker(false);
             if (event.type === "set" && date) {
               setReuseStartDate(date);
-              confirmReusePlan(date);
+              setShowAndroidReuseConfirm(true);
             } else {
+              setShowAndroidReuseConfirm(false);
               setReusePlanId(null);
             }
           }}
         />
       )}
+
+      <Modal
+        visible={showAndroidReuseConfirm && Platform.OS === "android"}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAndroidReuseConfirm(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setShowAndroidReuseConfirm(false)}
+          className="flex-1 justify-center items-center px-6"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            className="bg-white rounded-3xl p-5 w-full"
+            style={{ maxWidth: 380 }}
+          >
+            <Text className="text-lg font-extrabold text-gray-900">
+              Reuse Meal Plan
+            </Text>
+            <Text className="text-sm text-gray-400 mt-1 mb-4">
+              Use {format(reuseStartDate, "MMMM d, yyyy")} as the new start date?
+            </Text>
+            <View className="flex-row" style={{ gap: 10 }}>
+              <TouchableOpacity
+                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                onPress={() => {
+                  setShowAndroidReuseConfirm(false);
+                  setReusePlanId(null);
+                }}
+                disabled={isReusing}
+              >
+                <Text className="text-sm font-semibold text-gray-600">
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                className="flex-1 bg-[#194132] rounded-2xl py-3 items-center"
+                onPress={() => {
+                  setShowAndroidReuseConfirm(false);
+                  confirmReusePlan(reuseStartDate);
+                }}
+                disabled={isReusing}
+              >
+                {isReusing ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text className="text-sm font-bold text-white">Confirm</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
       <Modal
         visible={showReuseDatePicker && Platform.OS === "ios"}
