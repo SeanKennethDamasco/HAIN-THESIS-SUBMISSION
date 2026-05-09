@@ -15,8 +15,9 @@ import { MealPlan } from "../../api/mealPlanApi";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 
-const isPlanEnded = (plan: MealPlan) =>
-  new Date(plan.endDate) < new Date();
+const toDateKey = (date = new Date()) => format(date, "yyyy-MM-dd");
+
+const isPlanEnded = (plan: MealPlan) => plan.endDate < toDateKey();
 
 const formatDateRange = (plan: MealPlan) => {
   try {

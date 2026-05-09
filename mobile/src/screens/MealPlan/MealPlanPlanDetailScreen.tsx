@@ -85,7 +85,7 @@ const MealPlanPlanDetailScreen = () => {
     return () => {
       isMounted = false;
     };
-  }, [cachedPlan, getMealPlanById, planId]);
+  }, [getMealPlanById, planId]);
 
   const formatDateRange = () => {
     if (!plan) return "Unknown dates";

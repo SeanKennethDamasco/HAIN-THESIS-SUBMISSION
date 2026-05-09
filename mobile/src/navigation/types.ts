@@ -21,7 +21,7 @@ export type MealPlanStackParamList = {
   MealPlanCalendar: undefined;
   MealPlanPlans: undefined;
   MealPlanPlanDetail: { planId: string };
-  FoodLog: undefined;
+  FoodLog: { initialDate?: string } | undefined;
   BrowseRecipe: undefined;
 };
 
