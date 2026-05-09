@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import axios from "axios";
 import logo from "../../assets/hain_logo.png";
+
+const LOGOUT_REASON_KEY = "auth_logout_reason";
 
 const LoginForm = () => {
   const [showPassword, setShowPassword] = useState(false);
@@ -11,10 +13,19 @@ const LoginForm = () => {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState("");
 
   const { login } = useAuth();
   const navigate = useNavigate();
   const hasError = Boolean(error);
+
+  useEffect(() => {
+    const notice = sessionStorage.getItem(LOGOUT_REASON_KEY);
+    if (!notice) return;
+
+    setSessionNotice(notice);
+    sessionStorage.removeItem(LOGOUT_REASON_KEY);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -84,6 +95,23 @@ const LoginForm = () => {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        {sessionNotice && (
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left"
+          >
+            <span className="material-icons mt-0.5 text-base text-amber-600">
+              info
+            </span>
+            <div>
+              <p className="text-sm font-bold text-amber-800">Session ended</p>
+              <p className="mt-0.5 text-xs leading-5 text-amber-700">
+                {sessionNotice}
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-1">
           <label
             className="block text-sm font-medium text-slate-700"
