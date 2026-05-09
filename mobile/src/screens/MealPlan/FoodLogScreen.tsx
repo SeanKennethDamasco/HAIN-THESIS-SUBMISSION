@@ -19,7 +19,7 @@ import {
   RouteProp,
   NavigationProp,
 } from "@react-navigation/native";
-import { format, addDays, subDays, isToday, parseISO, isValid } from "date-fns";
+import { format, addDays, subDays, isToday } from "date-fns";
 import { MealPlanStackParamList } from "../../navigation/types";
 import {
   FoodLogData,
