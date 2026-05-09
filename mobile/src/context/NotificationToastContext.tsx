@@ -30,12 +30,14 @@ interface ToastState {
   iconName: keyof typeof Ionicons.glyphMap | null; // null = use bell image
   isInformational: boolean; // true = X button (no nav), false = chevron (nav)
   navigationTarget: NavigationTarget | null;
+  showBorder: boolean;
 }
 
 interface NotificationToastContextValue {
   showNotificationToast: (data: Record<string, any>, body?: string) => void;
   showLaunchToast: (count: number) => void;
   showPostSubmittedToast: () => void;
+  setToastEnabled: (enabled: boolean) => void;
 }
 
 // ─── Category Classification ──────────────────────────────────────────────────
@@ -173,6 +175,7 @@ function getCategoryBConfig(
   accentColor: string;
   iconName: keyof typeof Ionicons.glyphMap;
   navigationTarget: NavigationTarget | null;
+  isInformational: boolean;
 } {
   const t = (type || "").toLowerCase();
   const postTitle = data?.post_title ? `"${data.post_title}"` : "your post";
@@ -184,15 +187,15 @@ function getCategoryBConfig(
 
     if (actionType) {
       const enforcement = getEnforcementConfig(actionType, reportType);
-      return { ...enforcement, navigationTarget: null };
+      return { ...enforcement, navigationTarget: null, isInformational: false };
     }
 
-    // Generic report action fallback
     return {
       message: "Account Action: A moderation action has been applied to your account.",
       accentColor: "#C62828",
       iconName: "shield-outline",
       navigationTarget: null,
+      isInformational: false,
     };
   }
 
@@ -205,6 +208,7 @@ function getCategoryBConfig(
         accentColor: "#1565C0",
         iconName: "checkmark-circle-outline",
         navigationTarget: null,
+        isInformational: false,
       };
     }
     return {
@@ -212,6 +216,7 @@ function getCategoryBConfig(
       accentColor: "#F57F17",
       iconName: "time-outline",
       navigationTarget: null,
+      isInformational: false,
     };
   }
 
@@ -222,14 +227,14 @@ function getCategoryBConfig(
       accentColor: "#F57F17",
       iconName: "time-outline",
       navigationTarget: null,
+      isInformational: false,
     };
   }
 
-  // Post moderation — build navigation target for tapping
+  // Post moderation — tap navigates to the specific post
   const postId = data?.post_id ? String(data.post_id) : null;
   const postType = data?.post_type || "standard";
-  const navigationTarget: NavigationTarget | null =
-    postId ? { postId, postType } : null;
+  const navigationTarget: NavigationTarget | null = postId ? { postId, postType } : null;
 
   if (
     t.includes("post_accepted") ||
@@ -237,10 +242,11 @@ function getCategoryBConfig(
     (data?.current_status || "").toLowerCase() === "approved"
   ) {
     return {
-      message: `Post Approved: ${postTitle} is now approved and live in the feed!`,
+      message: `Post Approved! ${postTitle} has been approved and is now live in the feed.`,
       accentColor: "#2E7D32",
       iconName: "checkmark-circle",
       navigationTarget,
+      isInformational: false,
     };
   }
 
@@ -249,11 +255,13 @@ function getCategoryBConfig(
     t === "post_rejected" ||
     (data?.current_status || "").toLowerCase() === "rejected"
   ) {
+    const reason = data?.admin_remarks ? ` Reason: ${data.admin_remarks}` : "";
     return {
-      message: `Post Rejected: ${postTitle} was rejected. Please review our guidelines.`,
+      message: `Post Rejected: ${postTitle} was rejected.${reason}`,
       accentColor: "#C62828",
       iconName: "close-circle",
       navigationTarget,
+      isInformational: false,
     };
   }
 
@@ -264,11 +272,13 @@ function getCategoryBConfig(
     (data?.current_status || "").toLowerCase() === "revision" ||
     (data?.current_status || "").toLowerCase() === "needs_revision"
   ) {
+    const notes = data?.admin_remarks ? ` Notes: ${data.admin_remarks}` : "";
     return {
-      message: `Needs Revision: ${postTitle} needs changes before it can be approved.`,
+      message: `Needs Revision: ${postTitle} needs changes before it can be approved.${notes}`,
       accentColor: "#E65100",
       iconName: "warning",
       navigationTarget,
+      isInformational: false,
     };
   }
 
@@ -282,6 +292,7 @@ function getCategoryBConfig(
       accentColor: "#F57F17",
       iconName: "time-outline",
       navigationTarget,
+      isInformational: false,
     };
   }
 
@@ -292,6 +303,7 @@ function getCategoryBConfig(
       accentColor: "#194132",
       iconName: "shield-checkmark-outline",
       navigationTarget,
+      isInformational: false,
     };
   }
 
@@ -301,6 +313,7 @@ function getCategoryBConfig(
     accentColor: "#1B4332",
     iconName: "megaphone-outline",
     navigationTarget: null,
+    isInformational: false,
   };
 }
 
@@ -329,6 +342,9 @@ export function NotificationToastProvider({
   const socialCountRef = useRef(0);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isShowingRef = useRef(false);
+  const launchToastShownRef = useRef(false);        // show launch toast only once per session
+  const shownSocialIdsRef = useRef<Set<string>>(new Set()); // dedup social push toasts by notification_id
+  const toastEnabledRef = useRef(false);            // only true when Food Feed is focused
 
   const [toastState, setToastState] = useState<ToastState>({
     message: "",
@@ -336,6 +352,7 @@ export function NotificationToastProvider({
     iconName: null,
     isInformational: false,
     navigationTarget: null,
+    showBorder: false,
   });
 
   const notifPlayerRef = useRef(
@@ -402,6 +419,7 @@ export function NotificationToastProvider({
         iconName: null,
         isInformational: false,
         navigationTarget: null,
+        showBorder: false,
       });
 
       if (!isShowingRef.current) {
@@ -422,10 +440,11 @@ export function NotificationToastProvider({
       iconName: keyof typeof Ionicons.glyphMap | null,
       isInformational: boolean,
       navigationTarget: NavigationTarget | null,
-      duration = 4000
+      duration = 4000,
+      showBorder = false
     ) => {
       const show = () => {
-        setToastState({ message, accentColor, iconName, isInformational, navigationTarget });
+        setToastState({ message, accentColor, iconName, isInformational, navigationTarget, showBorder });
         isShowingRef.current = true;
         animateIn();
         playSound();
@@ -441,9 +460,14 @@ export function NotificationToastProvider({
     [animateIn, animateOut, playSound, resetDismissTimer]
   );
 
+  const setToastEnabled = useCallback((enabled: boolean) => {
+    toastEnabledRef.current = enabled;
+  }, []);
+
   // Public: called from Expo foreground push listener
   const showNotificationToast = useCallback(
     (data: Record<string, any>, body?: string) => {
+      if (!toastEnabledRef.current) return; // only show when Food Feed is focused
       const type = data?.type || "";
       const category = data?.category || "";
 
@@ -453,10 +477,16 @@ export function NotificationToastProvider({
           config.message,
           config.accentColor,
           config.iconName,
-          false,
+          config.isInformational,
           config.navigationTarget
         );
       } else {
+        // Dedup by notification_id — same push must not increment the counter twice
+        const notifId = data?.notification_id ? String(data.notification_id) : null;
+        if (notifId) {
+          if (shownSocialIdsRef.current.has(notifId)) return;
+          shownSocialIdsRef.current.add(notifId);
+        }
         showSocialToast(1);
       }
     },
@@ -467,6 +497,8 @@ export function NotificationToastProvider({
   const showLaunchToast = useCallback(
     (count: number) => {
       if (count <= 0) return;
+      if (launchToastShownRef.current) return; // already shown this session
+      launchToastShownRef.current = true;
       socialCountRef.current = count;
       const message = `You have ${count} new notification${count > 1 ? "s" : ""}`;
       setToastState({
@@ -475,6 +507,7 @@ export function NotificationToastProvider({
         iconName: null,
         isInformational: false,
         navigationTarget: null,
+        showBorder: false,
       });
       isShowingRef.current = true;
       animateIn();
@@ -492,7 +525,8 @@ export function NotificationToastProvider({
       null, // uses chef-wait-post.png image instead
       true,
       null,
-      5000
+      5000,
+      false // no left border for post-submitted toast
     );
   }, [showActionToast]);
 
@@ -549,7 +583,7 @@ export function NotificationToastProvider({
 
   return (
     <NotificationToastContext.Provider
-      value={{ showNotificationToast, showLaunchToast, showPostSubmittedToast }}
+      value={{ showNotificationToast, showLaunchToast, showPostSubmittedToast, setToastEnabled }}
     >
       {children}
 
@@ -563,7 +597,7 @@ export function NotificationToastProvider({
           onPress={handlePress}
           style={[
             styles.toast,
-            { borderLeftColor: toastState.accentColor, borderLeftWidth: 3 },
+            toastState.showBorder && { borderLeftColor: toastState.accentColor, borderLeftWidth: 3 },
           ]}
         >
           {/* Icon circle */}

@@ -88,12 +88,20 @@ const FeedScreen = () => {
 
   // Notifications state
   const [unreadCount, setUnreadCount] = useState(0);
-  const { showLaunchToast, showPostSubmittedToast } = useNotificationToast();
+  const { showLaunchToast, showPostSubmittedToast, setToastEnabled } = useNotificationToast();
 
   // Fetch feed once on initial mount only
   useEffect(() => {
     loadData();
   }, []);
+
+  // Enable toast only while Food Feed is focused; disable when user switches tabs
+  useFocusEffect(
+    useCallback(() => {
+      setToastEnabled(true);
+      return () => setToastEnabled(false);
+    }, [setToastEnabled])
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -1092,7 +1100,24 @@ const FeedScreen = () => {
               />
             </View>
             {unreadCount > 0 && (
-              <View className="absolute top-0 right-0 w-2 h-2 rounded-full bg-red-500" />
+              <View
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  right: 0,
+                  backgroundColor: "#ef4444",
+                  borderRadius: 9,
+                  minWidth: 16,
+                  height: 16,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  paddingHorizontal: 3,
+                }}
+              >
+                <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700", lineHeight: 16 }}>
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </Text>
+              </View>
             )}
           </TouchableOpacity>
         </View>

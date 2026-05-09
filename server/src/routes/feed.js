@@ -4170,7 +4170,10 @@ router.get("/notifications", authMiddleware, async (req, res) => {
     await ensureMealReminderNotifications(userId);
 
     const result = await query(
-      `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at, n.sender_id,
+      `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read,
+              TO_CHAR(n.read_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS read_at,
+              TO_CHAR(n.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+              n.sender_id,
               COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
        FROM notifications n
        LEFT JOIN users u ON n.sender_id = u.user_id

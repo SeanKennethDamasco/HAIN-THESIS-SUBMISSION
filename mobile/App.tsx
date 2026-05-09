@@ -40,12 +40,23 @@ function AppNotificationBridge() {
   const checkOnce = useCallback(async () => {
     try {
       const notifications = await feedApi.getNotifications({ refresh: true });
-      const fresh = notifications.find(
+
+      // Collect ALL new unread moderation notifications not yet shown
+      const freshOnes = notifications.filter(
         (n) => !n.isRead && MODERATION_TYPES.has(n.type) && !shownIdsRef.current.has(n.id)
       );
-      if (!fresh) return;
-      shownIdsRef.current.add(fresh.id);
-      showNotificationToast(fresh.data, fresh.message);
+      if (freshOnes.length === 0) return;
+
+      // Mark every one as handled immediately so future polls don't re-trigger them
+      freshOnes.forEach((n) => shownIdsRef.current.add(n.id));
+
+      // Show a toast only for the most recent one; merge type + id into data so
+      // showNotificationToast routes to the correct Category B handler (not social)
+      const latest = freshOnes[0];
+      showNotificationToast(
+        { ...latest.data, type: latest.type, notification_id: latest.id },
+        latest.message
+      );
     } catch {
       // silent fail
     }
@@ -62,7 +73,10 @@ function AppNotificationBridge() {
     };
 
     const sub = AppState.addEventListener("change", handleAppStateChange);
-    return () => sub.remove();
+
+    return () => {
+      sub.remove();
+    };
   }, [checkOnce]);
 
   return null;
