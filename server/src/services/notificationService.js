@@ -297,7 +297,7 @@ export async function createPostModerationNotification({
            data = $5::jsonb,
            is_read = FALSE,
            read_at = NULL,
-           created_at = NOW()
+           created_at = timezone('Asia/Manila', now())
        WHERE notification_id = $1`,
       [
         notificationId,
@@ -317,8 +317,8 @@ export async function createPostModerationNotification({
   }
 
   const result = await query(
-    `INSERT INTO notifications (user_id, type, category, title, message, data)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+    `INSERT INTO notifications (user_id, type, category, title, message, data, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, timezone('Asia/Manila', now()))
      RETURNING notification_id`,
     [
       userId,

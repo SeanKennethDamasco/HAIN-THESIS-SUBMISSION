@@ -939,6 +939,7 @@ const instructionsCountSql = (columnRef) => `
   // --- recipes: mark source (official vs user-generated) ---
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS source VARCHAR(20) DEFAULT 'official'`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS user_post_id UUID`);
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS recipes_user_post_id_unique ON recipes (user_post_id) WHERE user_post_id IS NOT NULL`);
 
   // --- posts: updated_at for edit tracking ---
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
