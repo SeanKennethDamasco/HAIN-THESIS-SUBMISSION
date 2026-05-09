@@ -20,45 +20,21 @@ import {
   NavigationProp,
 } from "@react-navigation/native";
 import { format, addDays, subDays, isToday, parseISO, isValid } from "date-fns";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { MealPlanStackParamList } from "../../navigation/types";
+import {
+  FoodLogData,
+  FoodLogDay,
+  FoodLogEntry,
+  FoodLogLabel,
+  createFoodLogId,
+  getInitialFoodLogDate,
+  loadFoodLogData,
+  normalizeFoodLogLabel,
+  persistFoodLogData,
+  sanitizeFoodLogDay,
+} from "../../utils/foodLogStorage";
 
-const STORAGE_KEY = "@hain_food_log_v2";
-const LEGACY_STORAGE_KEY = "@hain_food_log_v1";
-
-interface LogEntry {
-  id: string;
-  text: string;
-  createdAt: string;
-}
-
-interface LabelLog {
-  id: string;
-  label: string;
-  createdAt: string;
-  entries: LogEntry[];
-}
-
-interface DayLog {
-  labels: LabelLog[];
-  completedAt: string | null;
-}
-
-type FoodLogData = Record<string, DayLog>;
 type RouteProps = RouteProp<MealPlanStackParamList, "FoodLog">;
-
-const emptyDay = (): DayLog => ({
-  labels: [],
-  completedAt: null,
-});
-
-const createId = () => `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-
-const normalizeLabel = (value: string) =>
-  value
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/^./, (char) => char.toUpperCase());
 
 const getLabelIcon = (label: string): keyof typeof Ionicons.glyphMap => {
   const lower = label.toLowerCase();
@@ -72,92 +48,11 @@ const getLabelIcon = (label: string): keyof typeof Ionicons.glyphMap => {
   return "pricetag-outline";
 };
 
-const sanitizeDayLog = (value: any): DayLog => {
-  if (!value || typeof value !== "object") return emptyDay();
-
-  const labels = Array.isArray(value.labels)
-    ? value.labels
-        .map((labelLog: any) => {
-          const label = normalizeLabel(String(labelLog?.label || ""));
-          if (!label) return null;
-
-          const entries = Array.isArray(labelLog?.entries)
-            ? labelLog.entries
-                .map((entry: any) => {
-                  const text = String(entry?.text || "").trim();
-                  if (!text) return null;
-                  return {
-                    id: String(entry?.id || createId()),
-                    text,
-                    createdAt: String(entry?.createdAt || new Date().toISOString()),
-                  };
-                })
-                .filter(Boolean)
-            : [];
-
-          return {
-            id: String(labelLog?.id || createId()),
-            label,
-            createdAt: String(labelLog?.createdAt || new Date().toISOString()),
-            entries,
-          } as LabelLog;
-        })
-        .filter(Boolean)
-    : [];
-
-  return {
-    labels,
-    completedAt:
-      typeof value.completedAt === "string" && value.completedAt.trim()
-        ? value.completedAt
-        : null,
-  };
-};
-
-const migrateLegacyData = (legacy: Record<string, Record<string, LogEntry[]>>) => {
-  const next: FoodLogData = {};
-
-  Object.entries(legacy || {}).forEach(([dateKey, dayLog]) => {
-    const labels: LabelLog[] = Object.entries(dayLog || {})
-      .map(([label, entries]) => {
-        const normalizedLabel = normalizeLabel(label);
-        if (!normalizedLabel) return null;
-
-        return {
-          id: createId(),
-          label: normalizedLabel,
-          createdAt: new Date().toISOString(),
-          entries: (entries || [])
-            .map((entry) => ({
-              id: entry?.id || createId(),
-              text: String(entry?.text || "").trim(),
-              createdAt: entry?.createdAt || new Date().toISOString(),
-            }))
-            .filter((entry) => entry.text),
-        } as LabelLog;
-      })
-      .filter((labelLog): labelLog is LabelLog => Boolean(labelLog));
-
-    next[dateKey] = {
-      labels,
-      completedAt: null,
-    };
-  });
-
-  return next;
-};
-
-const getInitialDate = (initialDate?: string) => {
-  if (!initialDate) return new Date();
-  const parsed = parseISO(initialDate);
-  return isValid(parsed) ? parsed : new Date();
-};
-
 const FoodLogScreen = () => {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
   const route = useRoute<RouteProps>();
   const [selectedDate, setSelectedDate] = useState(() =>
-    getInitialDate(route.params?.initialDate),
+    getInitialFoodLogDate(route.params?.initialDate),
   );
   const [foodLog, setFoodLog] = useState<FoodLogData>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -171,30 +66,15 @@ const FoodLogScreen = () => {
   const [openEntryAfterLabel, setOpenEntryAfterLabel] = useState(false);
 
   const dateKey = format(selectedDate, "yyyy-MM-dd");
-  const todayLog: DayLog = useMemo(
-    () => sanitizeDayLog(foodLog[dateKey]),
+  const todayLog: FoodLogDay = useMemo(
+    () => sanitizeFoodLogDay(foodLog[dateKey]),
     [dateKey, foodLog],
   );
 
   const loadLog = useCallback(async () => {
     try {
-      const currentRaw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (currentRaw) {
-        const parsed = JSON.parse(currentRaw);
-        const sanitized = Object.fromEntries(
-          Object.entries(parsed || {}).map(([key, value]) => [key, sanitizeDayLog(value)]),
-        );
-        setFoodLog(sanitized);
-        setIsLoading(false);
-        return;
-      }
-
-      const legacyRaw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
-      if (legacyRaw) {
-        const migrated = migrateLegacyData(JSON.parse(legacyRaw));
-        setFoodLog(migrated);
-        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-      }
+      const data = await loadFoodLogData();
+      setFoodLog(data);
     } catch {}
 
     setIsLoading(false);
@@ -207,7 +87,7 @@ const FoodLogScreen = () => {
   const persistLog = async (updated: FoodLogData) => {
     setFoodLog(updated);
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      await persistFoodLogData(updated);
     } catch {}
   };
 
@@ -230,7 +110,7 @@ const FoodLogScreen = () => {
   };
 
   const handleCreateLabel = async () => {
-    const normalizedLabel = normalizeLabel(labelInput);
+    const normalizedLabel = normalizeFoodLogLabel(labelInput);
     if (!normalizedLabel) return;
 
     const existing = todayLog.labels.find(
@@ -243,8 +123,8 @@ const FoodLogScreen = () => {
       return;
     }
 
-    const createdLabel: LabelLog = {
-      id: createId(),
+    const createdLabel: FoodLogLabel = {
+      id: createFoodLogId(),
       label: normalizedLabel,
       createdAt: new Date().toISOString(),
       entries: [],
@@ -273,8 +153,8 @@ const FoodLogScreen = () => {
 
     setIsSaving(true);
 
-    const entry: LogEntry = {
-      id: createId(),
+    const entry: FoodLogEntry = {
+      id: createFoodLogId(),
       text,
       createdAt: new Date().toISOString(),
     };
@@ -328,18 +208,6 @@ const FoodLogScreen = () => {
     ]);
   };
 
-  const handleDoneDay = async () => {
-    const updated: FoodLogData = {
-      ...foodLog,
-      [dateKey]: {
-        ...todayLog,
-        completedAt: new Date().toISOString(),
-      },
-    };
-
-    await persistLog(updated);
-  };
-
   const totalEntries = todayLog.labels.reduce(
     (sum, labelLog) => sum + labelLog.entries.length,
     0,
@@ -390,29 +258,57 @@ const FoodLogScreen = () => {
           contentContainerStyle={{ paddingBottom: 110 }}
           showsVerticalScrollIndicator={false}
         >
-          <View className="mx-5 mt-4 flex-row" style={{ gap: 10 }}>
-            <TouchableOpacity
-              onPress={() => openCreateLabel(true)}
-              className="flex-1 flex-row items-center justify-center rounded-2xl bg-[#194132] py-3"
-            >
-              <Ionicons name="add" size={16} color="#fff" />
-              <Text className="ml-2 text-sm font-bold text-white">Add Label</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleDoneDay}
-              className={`flex-1 flex-row items-center justify-center rounded-2xl py-3 ${
-                todayLog.completedAt ? "bg-[#EEF8F5]" : "bg-gray-100"
-              }`}
-            >
-              <Ionicons
-                name={todayLog.completedAt ? "checkmark-circle" : "checkmark-done-outline"}
-                size={16}
-                color="#194132"
-              />
-              <Text className="ml-2 text-sm font-bold text-[#194132]">
-                {todayLog.completedAt ? "Done Day" : "Mark Done"}
-              </Text>
-            </TouchableOpacity>
+          <View className="mx-5 mt-4 rounded-3xl border border-[#d4ece5] bg-[#EEF8F5] px-4 py-4">
+            <View className="flex-row items-center">
+              <View className="flex-1">
+                <Text className="text-lg font-bold text-[#194132]">
+                  {format(selectedDate, "EEEE")}
+                </Text>
+                <Text className="mt-1 text-sm text-[#5f7f73]">
+                  {format(selectedDate, "MMMM d, yyyy")}
+                </Text>
+                <Text className="mt-2 text-xs text-[#5f7f73]">
+                  {totalEntries > 0
+                    ? `${totalEntries} food item${totalEntries !== 1 ? "s" : ""} in ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
+                    : "Start building your food record for this day."}
+                </Text>
+              </View>
+              <View className="ml-4">
+                <View className="flex-row items-center bg-white rounded-full px-1.5 py-1">
+                  <TouchableOpacity
+                    onPress={() => setSelectedDate((date) => subDays(date, 1))}
+                    className="w-9 h-9 rounded-full items-center justify-center"
+                  >
+                    <Ionicons name="chevron-back" size={18} color="#194132" />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setSelectedDate((date) => addDays(date, 1))}
+                    className="w-9 h-9 rounded-full items-center justify-center"
+                    disabled={isToday(selectedDate)}
+                    style={{ opacity: isToday(selectedDate) ? 0.3 : 1 }}
+                  >
+                    <Ionicons name="chevron-forward" size={18} color="#194132" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+
+            <View className="mt-3 flex-row" style={{ gap: 10 }}>
+              <TouchableOpacity
+                onPress={() =>
+                  navigation.navigate("FoodLogHistory", {
+                    selectedDate: dateKey,
+                  })
+                }
+                className="flex-1 flex-row items-center justify-center rounded-2xl bg-white py-3"
+              >
+                <Ionicons name="calendar-outline" size={16} color="#194132" />
+                <Text className="ml-2 text-sm font-semibold text-[#194132]">
+                  History
+                </Text>
+              </TouchableOpacity>
+              <View className="flex-1" />
+            </View>
           </View>
 
           {todayLog.labels.length === 0 ? (
@@ -512,6 +408,16 @@ const FoodLogScreen = () => {
             })
           )}
 
+          <View className="mx-5 mt-4">
+            <TouchableOpacity
+              onPress={() => openCreateLabel(true)}
+              className="flex-row items-center justify-center rounded-2xl bg-[#194132] py-3.5"
+            >
+              <Ionicons name="add" size={16} color="#fff" />
+              <Text className="ml-2 text-sm font-bold text-white">Add Food Label</Text>
+            </TouchableOpacity>
+          </View>
+
           <View className="mx-5 mt-6 bg-[#EEF8F5] rounded-2xl p-4">
             <Text className="text-base font-bold text-[#194132] mb-1">
               {isToday(selectedDate) ? "Today's Summary" : "Day Summary"}
@@ -527,9 +433,7 @@ const FoodLogScreen = () => {
               </Text>
             )}
             <Text className="mt-2 text-xs text-[#5f7f73]">
-              {todayLog.completedAt
-                ? "This day is already marked done, but you can still add more food anytime."
-                : "You can mark the day done even if the day is not finished yet."}
+              Every saved entry is automatically recorded under this date and will appear in history.
             </Text>
           </View>
         </ScrollView>

@@ -31,6 +31,8 @@ import MealPlanCalendarScreen from "../screens/MealPlan/MealPlanCalendarScreen";
 import MealPlanPlansScreen from "../screens/MealPlan/MealPlanPlansScreen";
 import MealPlanPlanDetailScreen from "../screens/MealPlan/MealPlanPlanDetailScreen";
 import FoodLogScreen from "../screens/MealPlan/FoodLogScreen";
+import FoodLogHistoryScreen from "../screens/MealPlan/FoodLogHistoryScreen";
+import FoodLogRecordScreen from "../screens/MealPlan/FoodLogRecordScreen";
 import BrowseRecipeScreen from "../screens/MealPlan/BrowseRecipeScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
 import UserProfileScreen from "../screens/Profile/UserProfileScreen";
@@ -77,6 +79,8 @@ const MealPlanStackNavigator = () => (
     <MealPlanStack.Screen name="MealPlanPlans" component={MealPlanPlansScreen} />
     <MealPlanStack.Screen name="MealPlanPlanDetail" component={MealPlanPlanDetailScreen} />
     <MealPlanStack.Screen name="FoodLog" component={FoodLogScreen} />
+    <MealPlanStack.Screen name="FoodLogHistory" component={FoodLogHistoryScreen} />
+    <MealPlanStack.Screen name="FoodLogRecord" component={FoodLogRecordScreen} />
     <MealPlanStack.Screen name="BrowseRecipe" component={BrowseRecipeScreen} />
   </MealPlanStack.Navigator>
 );
