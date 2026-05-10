@@ -1337,6 +1337,48 @@ const instructionsCountSql = (columnRef) => `
 
   // --- muted_users column on users table ---
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_users UUID[] DEFAULT '{}'`);
+
+  // --- followers_count / following_count: trigger to keep cached columns in sync ---
+  await run(`
+    CREATE OR REPLACE FUNCTION sync_follower_counts()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.status = 'accepted' THEN
+          UPDATE users SET followers_count = followers_count + 1 WHERE user_id = NEW.following_id;
+          UPDATE users SET following_count = following_count + 1 WHERE user_id = NEW.follower_id;
+        END IF;
+      ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.status != 'accepted' AND NEW.status = 'accepted' THEN
+          UPDATE users SET followers_count = followers_count + 1 WHERE user_id = NEW.following_id;
+          UPDATE users SET following_count = following_count + 1 WHERE user_id = NEW.follower_id;
+        ELSIF OLD.status = 'accepted' AND NEW.status != 'accepted' THEN
+          UPDATE users SET followers_count = GREATEST(0, followers_count - 1) WHERE user_id = OLD.following_id;
+          UPDATE users SET following_count = GREATEST(0, following_count - 1) WHERE user_id = OLD.follower_id;
+        END IF;
+      ELSIF TG_OP = 'DELETE' THEN
+        IF OLD.status = 'accepted' THEN
+          UPDATE users SET followers_count = GREATEST(0, followers_count - 1) WHERE user_id = OLD.following_id;
+          UPDATE users SET following_count = GREATEST(0, following_count - 1) WHERE user_id = OLD.follower_id;
+        END IF;
+      END IF;
+      RETURN COALESCE(NEW, OLD);
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_sync_follower_counts ON user_followers`);
+  await run(`
+    CREATE TRIGGER trg_sync_follower_counts
+    AFTER INSERT OR UPDATE OR DELETE ON user_followers
+    FOR EACH ROW EXECUTE FUNCTION sync_follower_counts()
+  `);
+
+  // --- backfill: sync existing rows into the cached columns ---
+  await run(`
+    UPDATE users u SET
+      followers_count = (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted'),
+      following_count = (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
+  `);
 })();
 
 /**
