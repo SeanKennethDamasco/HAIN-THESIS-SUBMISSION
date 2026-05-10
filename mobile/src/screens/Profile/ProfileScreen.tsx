@@ -838,7 +838,7 @@ const ProfileScreen = () => {
   // ── Profile header ─────────────────────────────────────────────────────────
   // Fixed top bar
   const TopBar = (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: "#fff" }}>
       <Text style={{ fontSize: 30, fontWeight: "700", color: "#194132" }}>Profile</Text>
       <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
         <Image source={require("../../../assets/images/settings.png")} style={{ width: 24, height: 24 }} />

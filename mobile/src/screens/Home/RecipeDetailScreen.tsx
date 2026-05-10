@@ -708,10 +708,28 @@ const RecipeDetailScreen = () => {
           )}
         </View>
 
-        {/* ── TITLE + TAGS + DESCRIPTION ── */}
+        {/* ── TITLE + META + TAGS + DESCRIPTION ── */}
         <View className="px-6 pt-4">
           {!!post.title && (
-            <Text className="text-2xl font-bold text-gray-900 mb-3">{post.title}</Text>
+            <Text className="text-2xl font-bold text-gray-900 mb-2">{post.title}</Text>
+          )}
+
+          {/* ── TIME + PAX — directly below title ── */}
+          {(post.cookingTime || post.servings) && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 16, marginBottom: 12 }}>
+              {!!post.cookingTime && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <Ionicons name="time-outline" size={15} color="#6b7280" />
+                  <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{post.cookingTime} min</Text>
+                </View>
+              )}
+              {!!post.servings && (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <Ionicons name="people-outline" size={15} color="#6b7280" />
+                  <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{post.servings} pax</Text>
+                </View>
+              )}
+            </View>
           )}
 
           {post.tags && post.tags.length > 0 && (
@@ -732,24 +750,6 @@ const RecipeDetailScreen = () => {
             <Text className="text-base text-gray-700 leading-7">{post.description}</Text>
           )}
         </View>
-
-        {/* ── META ROW: cooking time / servings / difficulty ── */}
-        {(post.cookingTime || post.servings) && (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 24, paddingTop: 12, paddingBottom: 4, gap: 8 }}>
-            {!!post.cookingTime && (
-              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
-                <Ionicons name="time-outline" size={14} color="#6b7280" />
-                <Text style={{ fontSize: 13, color: "#374151", fontWeight: "500", marginLeft: 5 }}>{post.cookingTime} min</Text>
-              </View>
-            )}
-            {!!post.servings && (
-              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
-                <Ionicons name="people-outline" size={14} color="#6b7280" />
-                <Text style={{ fontSize: 13, color: "#374151", fontWeight: "500", marginLeft: 5 }}>{post.servings} pax</Text>
-              </View>
-            )}
-          </View>
-        )}
 
         {/* ── MEDIA: between description and ingredients ── */}
         {post.image ? (

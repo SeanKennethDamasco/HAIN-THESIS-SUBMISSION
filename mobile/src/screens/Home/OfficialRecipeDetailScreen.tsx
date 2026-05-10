@@ -15,14 +15,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { FeedStackParamList, RootStackParamList } from "../../navigation/types";
+import { FeedStackParamList } from "../../navigation/types";
 import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
 import { groceryApi } from "../../api/groceryApi";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type RouteP  = RouteProp<FeedStackParamList, "OfficialRecipeDetail">;
-type RootNav = NativeStackNavigationProp<RootStackParamList>;
 type FeedNav = NativeStackNavigationProp<FeedStackParamList>;
 
 interface IngredientState {
@@ -40,7 +39,6 @@ const HERO_H = 300;
 const OfficialRecipeDetailScreen = () => {
   const insets = useSafeAreaInsets();
   const feedNav = useNavigation<FeedNav>();
-  const rootNav = useNavigation<RootNav>();
   const route   = useRoute<RouteP>();
   const { recipeId } = route.params;
 
@@ -287,7 +285,7 @@ const OfficialRecipeDetailScreen = () => {
       </ScrollView>
 
       {/* ── Cook Button — fixed at bottom ── */}
-      <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingBottom: insets.bottom + 20, paddingTop: 16, backgroundColor: "#fff", borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+      <View style={[styles.cookBar, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
           onPress={handleCook}
           activeOpacity={0.85}
@@ -461,6 +459,12 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
 
+  cookBar: {
+    position: "absolute", bottom: 0, left: 0, right: 0,
+    paddingHorizontal: 20, paddingTop: 16,
+    backgroundColor: "#fff",
+    borderTopWidth: 1, borderTopColor: "#f3f4f6",
+  },
   cookBtn: {
     backgroundColor: BRAND,
     borderRadius: 999,

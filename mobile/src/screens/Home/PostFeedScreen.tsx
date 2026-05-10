@@ -509,10 +509,26 @@ const PostFeedScreen = () => {
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
-                className="px-5 mt-2 mb-2"
+                className="px-5 mt-2 mb-1"
               >
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
               </TouchableOpacity>
+            )}
+            {(item.cookingTime || item.servings) && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 20, marginBottom: 10 }}>
+                {!!item.cookingTime && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <Ionicons name="time-outline" size={15} color="#6b7280" />
+                    <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{item.cookingTime} min</Text>
+                  </View>
+                )}
+                {!!item.servings && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <Ionicons name="people-outline" size={15} color="#6b7280" />
+                    <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{item.servings} pax</Text>
+                  </View>
+                )}
+              </View>
             )}
             {item.tags && item.tags.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
