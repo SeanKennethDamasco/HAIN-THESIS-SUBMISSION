@@ -895,7 +895,7 @@ const ProfileScreen = () => {
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
         {/* Collapsible profile info — slides up and fades as you scroll */}
         <Animated.View
           style={{
