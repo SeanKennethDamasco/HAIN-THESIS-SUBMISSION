@@ -1,17 +1,17 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
   Image,
-  FlatList,
   ActivityIndicator,
   RefreshControl,
   Modal,
   Alert,
   TextInput,
   Share,
+  Animated,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
@@ -24,6 +24,7 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
+import { formatTimeAgo } from "../../utils/date";
 
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
@@ -56,6 +57,11 @@ const UserProfileScreen = () => {
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
 
   const { user: currentUser } = useAuthStore();
+
+  // ── Collapsible header animation ──────────────────────────────────────────
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const flatListRef = useRef<any>(null);
+  const PROFILE_INFO_HEIGHT = 280;
 
   // ── Comment / Share / Media viewer state ─────────────────────────────────
   const [showComments, setShowComments]         = useState(false);
@@ -345,14 +351,6 @@ const UserProfileScreen = () => {
     return n.toString();
   };
 
-  const formatTimeAgo = (dateString: string) => {
-    const diff = Math.floor((Date.now() - new Date(dateString).getTime()) / 60000);
-    if (diff < 1) return "Just now";
-    if (diff < 60) return `${diff}m ago`;
-    if (diff < 1440) return `${Math.floor(diff / 60)}h ago`;
-    return `${Math.floor(diff / 1440)}d ago`;
-  };
-
   const toggle = (set: Set<string>, id: string): Set<string> => {
     const next = new Set(set);
     next.has(id) ? next.delete(id) : next.add(id);
@@ -524,108 +522,17 @@ const UserProfileScreen = () => {
     );
   };
 
-  // ── Profile header ────────────────────────────────────────────────────────
-  const ProfileHeader = () => (
-    <View>
-      {/* Top bar: back + name + share */}
-      <View className="flex-row items-center px-6 mt-2 mb-2">
-        <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.7} className="p-1 mr-3">
-          <Ionicons name="chevron-back" size={24} color="#194132" />
-        </TouchableOpacity>
-        <Text className="text-base font-semibold text-gray-900 flex-1" numberOfLines={1}>
-          {displayName}
-        </Text>
-        <TouchableOpacity onPress={handleShareProfile} activeOpacity={0.7} className="p-1 ml-3">
-          <Image source={require("../../../assets/images/share-profile.png")} style={{ width: 24, height: 24 }} resizeMode="contain" />
-        </TouchableOpacity>
-      </View>
-
-      {/* Avatar + name + bio */}
-      <View className="items-center mt-4">
-        <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg overflow-hidden">
-          {displayAvatar ? (
-            <Image source={{ uri: displayAvatar }} className="w-full h-full" />
-          ) : (
-            <Text className="text-4xl font-bold text-white">
-              {displayName.charAt(0).toUpperCase() || "U"}
-            </Text>
-          )}
-        </View>
-        <View className="flex-row items-center">
-          <Text className="font-semibold text-xl text-gray-900">{displayName}</Text>
-          <UserBadge subscriptionTier={guestProfile?.subscription_tier} size={18} />
-        </View>
-        {displayBio ? (
-          <Text className="text-gray-500 mt-1 text-sm text-center px-8">{displayBio}</Text>
-        ) : null}
-      </View>
-
-      {/* Stats */}
-      <View className="flex-row justify-center items-center mt-5 mb-2 gap-10">
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.followersCount)}</Text>
-          <Text className="text-sm text-gray-400">Followers</Text>
-        </View>
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.followingCount)}</Text>
-          <Text className="text-sm text-gray-400">Following</Text>
-        </View>
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.postsCount)}</Text>
-          <Text className="text-sm text-gray-400">Posts</Text>
-        </View>
-      </View>
-
-      {/* Follow + three dots row */}
-      <View className="flex-row items-center px-6 mt-4 mb-4 gap-3">
-        {/* Follow button */}
-        <TouchableOpacity
-          onPress={followStatus === "pending" ? undefined : handleFollowToggle}
-          disabled={isFollowLoading || followStatus === "pending"}
-          activeOpacity={0.85}
-          style={{
-            flex: 1,
-            paddingVertical: 12,
-            borderRadius: 14,
-            backgroundColor:
-              followStatus === "none" ? "#194132" : "#e5e7eb",
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: followStatus === "pending" ? 0.85 : 1,
-          }}
-        >
-          {isFollowLoading ? (
-            <ActivityIndicator size="small" color={followStatus === "none" ? "white" : "#194132"} />
-          ) : (
-            <Text style={{
-              fontSize: 14,
-              fontWeight: "600",
-              color: followStatus === "none" ? "white" : "#374151",
-            }}>
-              {followLabel}
-            </Text>
-          )}
-        </TouchableOpacity>
-
-        {/* Three dots container */}
-        <TouchableOpacity
-          onPress={() => setShowOptionsMenu(true)}
-          activeOpacity={0.8}
-          style={{
-            borderRadius: 50,
-            backgroundColor: "#DEE1E2",
-            padding: 12,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Ionicons name="ellipsis-horizontal" size={20} color="#374151" />
-        </TouchableOpacity>
-      </View>
-
-      <View className="h-2 bg-gray-50" />
-    </View>
-  );
+  // ── Collapsible header interpolations ────────────────────────────────────
+  const headerTranslate = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT],
+    outputRange: [0, -PROFILE_INFO_HEIGHT],
+    extrapolate: "clamp",
+  });
+  const headerOpacity = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT * 0.55],
+    outputRange: [1, 0],
+    extrapolate: "clamp",
+  });
 
   // ── Loading ────────────────────────────────────────────────────────────────
   if (isLoading) {
@@ -639,23 +546,130 @@ const UserProfileScreen = () => {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <SafeAreaView className="flex-1 bg-white">
-      <FlatList
-        data={posts}
-        renderItem={renderPostCard}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 100 }}
-        ListHeaderComponent={<ProfileHeader />}
-        refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
-        }
-        ListEmptyComponent={
-          <View className="items-center justify-center py-16 px-8">
-            <Ionicons name="document-text-outline" size={64} color="#d1d5db" />
-            <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">No posts yet</Text>
-            <Text className="text-sm text-gray-300 mt-2 text-center">This user hasn&apos;t posted anything yet.</Text>
+      {/* Fixed top bar */}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 }}>
+        <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.7} style={{ padding: 4 }}>
+          <Ionicons name="chevron-back" size={26} color="#194132" />
+        </TouchableOpacity>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", flex: 1, marginLeft: 4 }} numberOfLines={1}>
+          {displayName}
+        </Text>
+        <TouchableOpacity onPress={handleShareProfile} activeOpacity={0.7} style={{ padding: 4 }}>
+          <Image source={require("../../../assets/images/share-profile.png")} style={{ width: 24, height: 24 }} resizeMode="contain" />
+        </TouchableOpacity>
+      </View>
+
+      <View style={{ flex: 1 }}>
+        {/* Collapsible profile info */}
+        <Animated.View
+          style={{
+            position: "absolute",
+            top: 0, left: 0, right: 0,
+            height: PROFILE_INFO_HEIGHT,
+            backgroundColor: "#fff",
+            zIndex: 5,
+            transform: [{ translateY: headerTranslate }],
+            opacity: headerOpacity,
+          }}
+        >
+          {/* Avatar + name + bio */}
+          <View style={{ alignItems: "center", marginTop: 8 }}>
+            <View style={{ width: 90, height: 90, borderRadius: 45, backgroundColor: "#194132", overflow: "hidden", marginBottom: 12 }}>
+              {displayAvatar
+                ? <Image source={{ uri: displayAvatar }} style={{ width: "100%", height: "100%" }} />
+                : <Text style={{ fontSize: 36, fontWeight: "700", color: "#fff", textAlign: "center", lineHeight: 90 }}>
+                    {displayName.charAt(0).toUpperCase() || "U"}
+                  </Text>
+              }
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>{displayName}</Text>
+              <UserBadge subscriptionTier={guestProfile?.subscription_tier} size={18} />
+            </View>
+            {displayBio
+              ? <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{displayBio}</Text>
+              : null
+            }
           </View>
-        }
-      />
+
+          {/* Stats — tappable */}
+          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 32 }}>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers", userId, userName: displayName })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followersCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Followers</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "following", userId, userName: displayName })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followingCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Following</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.postsCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Posts</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Follow + three dots */}
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, marginTop: 16, gap: 10 }}>
+            <TouchableOpacity
+              onPress={followStatus === "pending" ? undefined : handleFollowToggle}
+              disabled={isFollowLoading || followStatus === "pending"}
+              activeOpacity={0.85}
+              style={{
+                flex: 1, paddingVertical: 12, borderRadius: 14,
+                backgroundColor: followStatus === "none" ? "#194132" : "#e5e7eb",
+                alignItems: "center", justifyContent: "center",
+                opacity: followStatus === "pending" ? 0.85 : 1,
+              }}
+            >
+              {isFollowLoading
+                ? <ActivityIndicator size="small" color={followStatus === "none" ? "white" : "#194132"} />
+                : <Text style={{ fontSize: 14, fontWeight: "600", color: followStatus === "none" ? "white" : "#374151" }}>
+                    {followLabel}
+                  </Text>
+              }
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowOptionsMenu(true)}
+              activeOpacity={0.8}
+              style={{ borderRadius: 50, backgroundColor: "#DEE1E2", padding: 12, alignItems: "center", justifyContent: "center" }}
+            >
+              <Ionicons name="ellipsis-horizontal" size={20} color="#374151" />
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
+
+        <Animated.FlatList
+          ref={flatListRef}
+          data={posts}
+          renderItem={renderPostCard}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingTop: PROFILE_INFO_HEIGHT, paddingBottom: 100 }}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+          scrollEventThrottle={16}
+          refreshControl={
+            <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
+          }
+          ListEmptyComponent={
+            <View className="items-center justify-center py-16 px-8">
+              <Ionicons name="document-text-outline" size={64} color="#d1d5db" />
+              <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">No posts yet</Text>
+              <Text className="text-sm text-gray-300 mt-2 text-center">This user hasn&apos;t posted anything yet.</Text>
+            </View>
+          }
+        />
+      </View>
 
       {/* ── Options Menu Modal ── */}
       <Modal

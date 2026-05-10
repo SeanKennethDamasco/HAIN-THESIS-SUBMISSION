@@ -566,8 +566,8 @@ const instructionsCountSql = (columnRef) => `
       expo_push_token TEXT NOT NULL,
       device_platform VARCHAR(30),
       is_active BOOLEAN DEFAULT TRUE,
-      created_at TIMESTAMPTZ DEFAULT timezone('Asia/Manila', now()),
-      updated_at TIMESTAMPTZ DEFAULT timezone('Asia/Manila', now()),
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
       UNIQUE (user_id, expo_push_token)
     )
   `);
@@ -1342,6 +1342,17 @@ const instructionsCountSql = (columnRef) => `
     )
   `);
   await run(`CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`);
+
+  // --- user_mutes ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_mutes (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      muter_id UUID NOT NULL,
+      muted_id UUID NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(muter_id, muted_id)
+    )
+  `);
 })();
 
 /**
@@ -1387,6 +1398,10 @@ router.get("/", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+        AND NOT EXISTS(
+          SELECT 1 FROM user_mutes um
+          WHERE um.muter_id = $1 AND um.muted_id = p.user_id
+        )
         AND (
           p.user_id = $1
           OR COALESCE(p.visibility, 'public') = 'public'
@@ -2678,7 +2693,7 @@ router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, 
        updated AS (
          UPDATE post_comments
          SET is_active = FALSE,
-             updated_at = timezone('Asia/Manila', now())
+             updated_at = NOW()
          WHERE id IN (SELECT id FROM comment_tree)
          RETURNING id
        )
@@ -2772,7 +2787,7 @@ router.patch("/posts/:postId/comments/:commentId", authMiddleware, async (req, r
     if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
 
     const result = await query(
-      `UPDATE post_comments SET content = $1, edited_at = timezone('Asia/Manila', now())
+      `UPDATE post_comments SET content = $1, edited_at = NOW()
        WHERE id = $2 AND post_id = $3 AND user_id = $4 AND COALESCE(is_active, TRUE) = TRUE
        RETURNING id, content, edited_at, parent_comment_id`,
       [content.trim(), commentId, postId, userId]
@@ -3144,6 +3159,50 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
     return res.json(posts);
   } catch (err) {
     console.error("Get bookmarks error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.get("/users/followers", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
+        EXISTS(
+          SELECT 1 FROM user_followers uf2
+          WHERE uf2.follower_id = $1 AND uf2.following_id = u.user_id AND uf2.status = 'accepted'
+        ) as is_following_back,
+        (u.last_login_at > now() - interval '30 minutes') as is_online
+      FROM users u
+      JOIN user_followers uf ON uf.follower_id = u.user_id
+      WHERE uf.following_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [userId]
+    );
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+      isFollowingBack: row.is_following_back,
+      isOnline: row.is_online === true,
+    }));
+    return res.json(users);
+  } catch (err) {
+    console.error("Get followers error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -4176,6 +4235,180 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /feed/users/:id/followers
+ * Get followers of any user (public read)
+ */
+router.get("/users/:id/followers", authMiddleware, async (req, res) => {
+  try {
+    const targetUserId = req.params.id;
+    const result = await query(
+      `SELECT
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier
+      FROM users u
+      JOIN user_followers uf ON uf.follower_id = u.user_id
+      WHERE uf.following_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [targetUserId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+    })));
+  } catch (err) {
+    console.error("Get user followers error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/following
+ * Get users that any user is following (public read)
+ */
+router.get("/users/:id/following", authMiddleware, async (req, res) => {
+  try {
+    const targetUserId = req.params.id;
+    const result = await query(
+      `SELECT
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [targetUserId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+    })));
+  } catch (err) {
+    console.error("Get user following error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/following/list
+ * Full list of users the current user is following (for Connections screen)
+ */
+router.get("/users/following/list", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
+        EXISTS(
+          SELECT 1 FROM user_mutes um
+          WHERE um.muter_id = $1 AND um.muted_id = u.user_id
+        ) as is_muted
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [userId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+      isMuted: row.is_muted === true,
+    })));
+  } catch (err) {
+    console.error("Get following list error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/follower
+ * Remove a user from your own followers list
+ */
+router.delete("/users/:id/follower", authMiddleware, async (req, res) => {
+  try {
+    const currentUserId = req.user.user_id;
+    const followerToRemove = req.params.id;
+    await query(
+      `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
+      [followerToRemove, currentUserId]
+    );
+    return res.json({ message: "Follower removed." });
+  } catch (err) {
+    console.error("Remove follower error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/users/:id/mute
+ * Mute a user (their posts stop appearing in feed)
+ */
+router.post("/users/:id/mute", authMiddleware, async (req, res) => {
+  try {
+    const muterId = req.user.user_id;
+    const mutedId = req.params.id;
+    await query(
+      `INSERT INTO user_mutes (muter_id, muted_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [muterId, mutedId]
+    );
+    return res.json({ message: "User muted." });
+  } catch (err) {
+    console.error("Mute user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/mute
+ * Unmute a user
+ */
+router.delete("/users/:id/mute", authMiddleware, async (req, res) => {
+  try {
+    const muterId = req.user.user_id;
+    const mutedId = req.params.id;
+    await query(
+      `DELETE FROM user_mutes WHERE muter_id = $1 AND muted_id = $2`,
+      [muterId, mutedId]
+    );
+    return res.json({ message: "User unmuted." });
+  } catch (err) {
+    console.error("Unmute user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/notifications
  */
 router.get("/notifications", authMiddleware, async (req, res) => {
@@ -4189,8 +4422,8 @@ router.get("/notifications", authMiddleware, async (req, res) => {
 
     const result = await query(
       `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read,
-              TO_CHAR(n.read_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS read_at,
-              TO_CHAR(n.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+              n.read_at,
+              n.created_at,
               n.sender_id,
               COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
        FROM notifications n
@@ -4244,7 +4477,7 @@ router.patch("/notifications/read-all", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     await query(
-      `UPDATE notifications SET is_read = TRUE, read_at = timezone('Asia/Manila', now())
+      `UPDATE notifications SET is_read = TRUE, read_at = NOW()
        WHERE user_id = $1 AND is_read = FALSE`,
       [userId]
     );
@@ -4263,7 +4496,7 @@ router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const notifId = req.params.id;
     await query(
-      `UPDATE notifications SET is_read = TRUE, read_at = timezone('Asia/Manila', now())
+      `UPDATE notifications SET is_read = TRUE, read_at = NOW()
        WHERE notification_id = $1 AND user_id = $2`,
       [notifId, userId]
     );
@@ -4288,12 +4521,12 @@ router.post("/notifications/push-token", authMiddleware, async (req, res) => {
 
     await query(
       `INSERT INTO user_push_tokens (user_id, expo_push_token, device_platform, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, TRUE, timezone('Asia/Manila', now()), timezone('Asia/Manila', now()))
+       VALUES ($1, $2, $3, TRUE, NOW(), NOW())
        ON CONFLICT (user_id, expo_push_token)
        DO UPDATE SET
          device_platform = EXCLUDED.device_platform,
          is_active = TRUE,
-         updated_at = timezone('Asia/Manila', now())`,
+         updated_at = NOW()`,
       [userId, token, platform || null],
     );
 

@@ -44,6 +44,7 @@ export type FeedStackParamList = {
   Notifications: undefined;
   CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };
+  FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
   PostFeed: {
     postId: string;
     query?: string;
@@ -125,6 +126,8 @@ export type ProfileStackParamList = {
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   TermsAndPrivacy: undefined;
+  FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
+  UserProfile: { userId: string };
 };
 
 export type SuggestionDetailParams = {

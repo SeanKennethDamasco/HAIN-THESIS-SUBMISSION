@@ -49,6 +49,7 @@ import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
 import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
+import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const FeedStack = createNativeStackNavigator<FeedStackParamList>();
@@ -64,6 +65,7 @@ const FeedStackNavigator = () => (
     <FeedStack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="PostFeed" component={PostFeedScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="OfficialRecipeDetail" component={OfficialRecipeDetailScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
@@ -187,6 +189,8 @@ const ProfileStackNavigator = () => {
         component={TermsAndPrivacyScreen}
         options={{ headerShown: false }}
       />
+      <ProfileStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
     </ProfileStack.Navigator>
   );
 };
