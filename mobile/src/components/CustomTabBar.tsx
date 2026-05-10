@@ -13,6 +13,7 @@ import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useAuthStore } from "../store/authStore";
+import { useFabStore } from "../store/fabStore";
 
 const { width } = Dimensions.get("window");
 
@@ -70,6 +71,7 @@ const CustomTabBar = ({
   const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
   const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
   const activeRoute = state.routes[state.index];
+  const activeTabName = activeRoute?.name;
   const isProfileSubScreen =
     activeRoute?.name === "ProfileTab" &&
     activeRoute?.state?.index !== undefined &&
@@ -178,7 +180,7 @@ const CustomTabBar = ({
   return (
     <>
       <Modal
-        visible={isFabMenuOpen}
+        visible={isFabMenuOpen && activeTabName === "FeedTab"}
         transparent
         statusBarTranslucent
         animationType="fade"
@@ -277,9 +279,17 @@ const CustomTabBar = ({
             elevation: 8,
           }}
           activeOpacity={0.85}
-          onPress={() => setIsFabMenuOpen((open) => !open)}
+          onPress={() => {
+            if (activeTabName === "FeedTab") {
+              setIsFabMenuOpen((open) => !open);
+            } else if (activeTabName === "RecipesTab") {
+              useFabStore.getState().fire("RecipesTab");
+            } else if (activeTabName === "MealPlanTab") {
+              useFabStore.getState().fire("MealPlanTab");
+            }
+          }}
         >
-          <MaterialIcons name={isFabMenuOpen ? "close" : "add"} size={32} color="#fff" />
+          <MaterialIcons name={isFabMenuOpen && activeTabName === "FeedTab" ? "close" : "add"} size={32} color="#fff" />
         </TouchableOpacity>
       </View>
     </>
