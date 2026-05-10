@@ -286,6 +286,8 @@ const CustomTabBar = ({
               useFabStore.getState().fire("RecipesTab");
             } else if (activeTabName === "MealPlanTab") {
               useFabStore.getState().fire("MealPlanTab");
+            } else if (activeTabName === "ProfileTab") {
+              navigation.navigate("AddTab" as never);
             }
           }}
         >

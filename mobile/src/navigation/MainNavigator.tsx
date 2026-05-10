@@ -50,6 +50,7 @@ import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
 import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
 import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
+import AddScreen from "../screens/Add/AddScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const FeedStack = createNativeStackNavigator<FeedStackParamList>();
@@ -224,7 +225,7 @@ export const MainNavigator = () => {
         />
         <Tab.Screen
           name="AddTab"
-          component={EmptyScreen}
+          component={AddScreen}
           options={{ tabBarLabel: "Add" }}
         />
         <Tab.Screen
