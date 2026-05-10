@@ -1,4 +1,3 @@
-import * as FileSystem from "expo-file-system/legacy";
 import { API_BASE_URL } from "./client";
 import { getAccessToken } from "./tokenStorage";
 
@@ -10,44 +9,58 @@ export interface UploadResponse {
   duration?: number;
 }
 
+function guessMimeType(uri: string, mediaType: "image" | "video"): string {
+  const ext = uri.split(".").pop()?.toLowerCase() ?? "";
+  if (mediaType === "video") {
+    if (ext === "mov") return "video/quicktime";
+    return "video/mp4";
+  }
+  if (ext === "png") return "image/png";
+  if (ext === "gif") return "image/gif";
+  if (ext === "webp") return "image/webp";
+  return "image/jpeg";
+}
+
 async function uploadFile(
   endpoint: string,
   uri: string,
+  mediaType: "image" | "video" = "image",
   fieldName: string = "file",
-  timeoutMs: number = 60000,
 ): Promise<UploadResponse> {
   const token = await getAccessToken();
-  const uploadType = ((FileSystem as any).FileSystemUploadType?.MULTIPART ?? "multipart") as any;
 
-  const result = await FileSystem.uploadAsync(
-    `${API_BASE_URL}${endpoint}`,
+  const formData = new FormData();
+  formData.append(fieldName, {
     uri,
-    {
-      fieldName,
-      httpMethod: "POST",
-      uploadType,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    },
-  );
+    name: `upload.${uri.split(".").pop() ?? (mediaType === "video" ? "mp4" : "jpg")}`,
+    type: guessMimeType(uri, mediaType),
+  } as any);
 
-  if (result.status < 200 || result.status >= 300) {
-    throw new Error(`Upload failed (${result.status}): ${result.body}`);
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`Upload failed (${response.status}): ${body}`);
   }
 
-  return JSON.parse(result.body);
+  return response.json();
 }
 
 export const uploadApi = {
   uploadImage: async (imageUri: string): Promise<UploadResponse> => {
-    return uploadFile("/upload/image", imageUri);
+    return uploadFile("/upload/image", imageUri, "image");
   },
 
   uploadVideo: async (videoUri: string): Promise<UploadResponse> => {
-    return uploadFile("/upload/video", videoUri);
+    return uploadFile("/upload/video", videoUri, "video");
   },
 
   uploadProfileImage: async (imageUri: string): Promise<UploadResponse> => {
-    return uploadFile("/upload/profile", imageUri);
+    return uploadFile("/upload/profile", imageUri, "image");
   },
 
   deleteUpload: async (publicId: string, resourceType: "image" | "video" = "image"): Promise<void> => {

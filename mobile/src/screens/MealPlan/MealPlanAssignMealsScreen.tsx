@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { format } from "date-fns";
+import { format, isToday } from "date-fns";
 
 type MealSlot = {
   label: string;
@@ -28,9 +28,9 @@ type Props = {
   onOpenCopyModal: (dateKey: string) => void;
   removeMealTypeGroup: (dateKey: string, label: string) => void;
   clearOrRemoveSlot: (dateKey: string, slotIdx: number) => void;
+  copySlot: (dateKey: string, slotIdx: number) => void;
   moveSlotInGroup: (dateKey: string, slotIdx: number, direction: "up" | "down") => void;
-  openMealSelection: (dateKey: string, slotIndex: number) => void;
-  setMealAssignments: React.Dispatch<React.SetStateAction<Record<string, MealSlot[]>>>;
+  openBrowseMeal: (dateKey: string, mealTypeLabel: string, replaceSlotIdx?: number) => void;
   addMealSlotToDay: (dateKey: string) => void;
   onRegenerate?: () => void;
   isRegenerating?: boolean;
@@ -47,9 +47,9 @@ export default function MealPlanAssignMealsScreen({
   onOpenCopyModal,
   removeMealTypeGroup,
   clearOrRemoveSlot,
+  copySlot,
   moveSlotInGroup,
-  openMealSelection,
-  setMealAssignments,
+  openBrowseMeal,
   addMealSlotToDay,
   onRegenerate,
   isRegenerating = false,
@@ -59,217 +59,320 @@ export default function MealPlanAssignMealsScreen({
   const sortedDates = Object.keys(mealAssignments).sort();
 
   return (
-    <View className="flex-1">
-      <View className="px-6 pt-4 pb-2">
+    <View className="flex-1 bg-[#f8faf9]">
+      {/* ── Header ── */}
+      <View className="bg-white px-5 pt-4 pb-3 border-b border-gray-100">
         <View className="flex-row items-center">
-          <TouchableOpacity className="w-8" onPress={onBack}>
-            <Ionicons name="chevron-back" size={24} color="#374151" />
+          <TouchableOpacity
+            onPress={onBack}
+            className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center mr-3"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="chevron-back" size={22} color="#194132" />
           </TouchableOpacity>
-          <View className="flex-1 items-center">
-            <Text className="text-3xl font-extrabold text-gray-900">
-              Assign Meals
+
+          <View className="flex-1">
+            <Text className="text-xl font-bold text-[#194132]">Assign Meals</Text>
+            <Text className="text-xs text-gray-400 mt-0.5">
+              {format(startDate, "MMM d")} – {format(endDate, "MMM d, yyyy")}
             </Text>
           </View>
-          <View className="w-8" />
+
+          {onRegenerate && (
+            <TouchableOpacity
+              onPress={onRegenerate}
+              disabled={isRegenerating}
+              className="flex-row items-center gap-1.5 bg-[#EEF8F5] rounded-full px-3 py-1.5"
+            >
+              {isRegenerating ? (
+                <ActivityIndicator size="small" color="#194132" />
+              ) : (
+                <>
+                  <Ionicons name="refresh-outline" size={15} color="#194132" />
+                  <Text className="text-xs font-semibold text-[#194132]">
+                    Regenerate
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
         </View>
-        <Text className="text-center text-sm text-gray-400 mt-1 mb-3">
-          {format(startDate, "MMM d")} – {format(endDate, "MMM d, yyyy")}
-        </Text>
       </View>
 
-      <View className="mx-6 mb-4 bg-primary-50 border border-primary-100 rounded-2xl p-3 flex-row items-center">
-        <Ionicons name="information-circle-outline" size={18} color="#194132" />
-        <Text className="text-xs text-primary-800 ml-2 flex-1">
-          Tap a slot to pick a dish. Use the trash icon to remove a meal type from a day.
-        </Text>
-      </View>
-
-      {onRegenerate ? (
-        <View className="mx-6 mb-4">
-          <TouchableOpacity
-            className={`rounded-2xl py-3 items-center border ${
-              isRegenerating ? "bg-gray-100 border-gray-200" : "bg-white border-[#194132]"
-            }`}
-            onPress={onRegenerate}
-            disabled={isRegenerating}
-          >
-            {isRegenerating ? (
-              <ActivityIndicator color="#194132" />
-            ) : (
-              <Text className="text-sm font-bold text-[#194132]">Regenerate plan</Text>
-            )}
-          </TouchableOpacity>
-        </View>
-      ) : null}
-
+      {/* ── Day Cards ── */}
       <ScrollView
-        className="flex-1 px-6"
-        contentContainerStyle={{ paddingBottom: 24 }}
+        className="flex-1"
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
       >
         {sortedDates.map((dateKey) => {
           const date = new Date(`${dateKey}T00:00:00`);
+          const todayFlag = isToday(date);
           const slots = mealAssignments[dateKey];
-          const groups: { label: string; entries: { slot: MealSlot; idx: number }[] }[] = [];
 
+          // Group slots by meal type label
+          const groups: { label: string; entries: { slot: MealSlot; idx: number }[] }[] = [];
           slots.forEach((slot, idx) => {
-            const existing = groups.find((group) => group.label === slot.label);
+            const existing = groups.find((g) => g.label === slot.label);
             if (existing) existing.entries.push({ slot, idx });
             else groups.push({ label: slot.label, entries: [{ slot, idx }] });
           });
 
+          const filledCount = slots.filter((s) => s.recipe).length;
+
           return (
-            <View key={dateKey} className="mb-5">
-              <View className="bg-primary-700 rounded-t-2xl px-4 py-3 flex-row items-center">
+            <View
+              key={dateKey}
+              className="mb-4 rounded-2xl overflow-hidden"
+              style={{
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.06,
+                shadowRadius: 8,
+                elevation: 3,
+              }}
+            >
+              {/* Day header */}
+              <View
+                className="flex-row items-center px-4 py-3"
+                style={{ backgroundColor: todayFlag ? "#1D9E75" : "#194132" }}
+              >
                 <View className="flex-1">
-                  <Text className="text-white font-extrabold text-base">
-                    {format(date, "EEEE")}
-                  </Text>
-                  <Text className="text-primary-200 text-xs mt-0.5">
-                    {format(date, "MMM d, yyyy")}
-                  </Text>
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-white font-bold text-base">
+                      {format(date, "EEEE")}
+                    </Text>
+                    {todayFlag && (
+                      <View className="bg-white/25 rounded-full px-2 py-0.5">
+                        <Text className="text-[9px] font-bold text-white tracking-wide">
+                          TODAY
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <View className="flex-row items-center gap-2 mt-0.5">
+                    <Text className="text-green-200 text-xs">
+                      {format(date, "MMMM d, yyyy")}
+                    </Text>
+                    {filledCount > 0 && (
+                      <Text className="text-white/50 text-xs">
+                        · {filledCount} dish{filledCount !== 1 ? "es" : ""} assigned
+                      </Text>
+                    )}
+                  </View>
                 </View>
+
                 <TouchableOpacity
-                  className="flex-row items-center rounded-xl px-3 py-1.5"
-                  style={{ backgroundColor: "rgba(255,255,255,0.2)" }}
                   onPress={() => onOpenCopyModal(dateKey)}
+                  className="flex-row items-center gap-1 rounded-xl px-3 py-1.5"
+                  style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
                 >
-                  <Ionicons name="copy-outline" size={14} color="#fff" />
-                  <Text className="text-white text-xs font-semibold ml-1">Copy day</Text>
+                  <Ionicons name="copy-outline" size={13} color="#fff" />
+                  <Text className="text-white text-xs font-semibold">Copy day</Text>
                 </TouchableOpacity>
               </View>
 
-              <View className="bg-white rounded-b-2xl border border-gray-100 overflow-hidden">
-                {groups.map((group, index) => {
+              {/* Meal type groups */}
+              <View className="bg-white">
+                {groups.map((group, groupIdx) => {
                   const icon = getMealIcon(group.label);
-                  const filledEntries = group.entries.filter((entry) => entry.slot.recipe);
-                  const emptyEntry = group.entries.find((entry) => !entry.slot.recipe);
+                  const filledEntries = group.entries.filter((e) => e.slot.recipe);
+                  const hasEntries = filledEntries.length > 0;
 
                   return (
                     <View
                       key={group.label}
-                      className={index < groups.length - 1 ? "border-b border-gray-100" : ""}
+                      style={{
+                        borderTopWidth: groupIdx === 0 ? 0 : 1,
+                        borderTopColor: "#f3f4f6",
+                      }}
                     >
-                      <View className="flex-row items-center px-4 pt-3 pb-1">
-                        <View className="w-6 h-6 rounded-full bg-amber-100 items-center justify-center mr-2">
-                          <Ionicons name={icon} size={13} color="#d97706" />
+                      {/* Meal type label row */}
+                      <View className="flex-row items-center px-4 pt-3 pb-2">
+                        <View
+                          className="w-7 h-7 rounded-full items-center justify-center mr-2.5"
+                          style={{ backgroundColor: "#FEF3C7" }}
+                        >
+                          <Ionicons name={icon} size={14} color="#D97706" />
                         </View>
-                        <Text className="text-sm font-bold text-gray-700 flex-1">
+                        <Text className="flex-1 text-sm font-bold text-gray-700">
                           {group.label}
                         </Text>
                         <TouchableOpacity
                           onPress={() => removeMealTypeGroup(dateKey, group.label)}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                          className="w-7 h-7 rounded-full bg-red-50 items-center justify-center"
                         >
-                          <Ionicons name="trash-outline" size={15} color="#ef4444" />
+                          <Ionicons name="trash-outline" size={14} color="#ef4444" />
                         </TouchableOpacity>
                       </View>
 
+                      {/* Filled recipe slots */}
                       {filledEntries.map(({ slot, idx }, posInFilled) => (
-                        <View key={`${dateKey}-${group.label}-${idx}`} className="px-4 pb-3">
-                          <View className="flex-row items-center bg-gray-50 rounded-2xl p-3">
-                            <View className="w-14 h-14 rounded-xl overflow-hidden bg-gray-200 mr-3">
-                              {slot.recipeImage ? (
-                                <Image source={{ uri: slot.recipeImage }} className="w-full h-full" resizeMode="cover" />
-                              ) : (
-                                <View className="w-full h-full items-center justify-center">
-                                  <Ionicons name="restaurant-outline" size={22} color="#d1d5db" />
+                        <View
+                          key={`${dateKey}-${group.label}-${idx}`}
+                          className="mx-3 mb-2"
+                        >
+                          <View
+                            className="bg-[#F8FAF9] rounded-2xl overflow-hidden border border-gray-100"
+                          >
+                            <View className="flex-row items-center p-3">
+                              {/* Thumbnail */}
+                              <View className="w-14 h-14 rounded-xl overflow-hidden bg-gray-100 mr-3 flex-shrink-0">
+                                {slot.recipeImage ? (
+                                  <Image
+                                    source={{ uri: slot.recipeImage }}
+                                    className="w-full h-full"
+                                    resizeMode="cover"
+                                  />
+                                ) : (
+                                  <View className="w-full h-full items-center justify-center">
+                                    <Ionicons
+                                      name="restaurant-outline"
+                                      size={24}
+                                      color="#d1d5db"
+                                    />
+                                  </View>
+                                )}
+                              </View>
+
+                              {/* Title + time */}
+                              <View className="flex-1 mr-2">
+                                <Text
+                                  className="text-sm font-semibold text-gray-800 leading-5"
+                                  numberOfLines={2}
+                                >
+                                  {slot.recipe}
+                                </Text>
+                                <View className="flex-row items-center mt-1">
+                                  <Ionicons
+                                    name="time-outline"
+                                    size={12}
+                                    color="#9ca3af"
+                                  />
+                                  <Text className="text-xs text-gray-400 ml-1">
+                                    {slot.recipeTime ?? 30} min
+                                  </Text>
+                                </View>
+                              </View>
+
+                              {/* Reorder arrows */}
+                              {filledEntries.length > 1 && (
+                                <View className="items-center mr-1" style={{ gap: 1 }}>
+                                  <TouchableOpacity
+                                    onPress={() => moveSlotInGroup(dateKey, idx, "up")}
+                                    disabled={posInFilled === 0}
+                                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                                  >
+                                    <Ionicons
+                                      name="chevron-up"
+                                      size={16}
+                                      color={posInFilled === 0 ? "#e5e7eb" : "#9ca3af"}
+                                    />
+                                  </TouchableOpacity>
+                                  <TouchableOpacity
+                                    onPress={() => moveSlotInGroup(dateKey, idx, "down")}
+                                    disabled={posInFilled === filledEntries.length - 1}
+                                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                                  >
+                                    <Ionicons
+                                      name="chevron-down"
+                                      size={16}
+                                      color={
+                                        posInFilled === filledEntries.length - 1
+                                          ? "#e5e7eb"
+                                          : "#9ca3af"
+                                      }
+                                    />
+                                  </TouchableOpacity>
                                 </View>
                               )}
                             </View>
-                            <View className="flex-1">
-                              <Text className="text-sm font-semibold text-gray-800" numberOfLines={1}>
-                                {slot.recipe}
-                              </Text>
-                              <View className="flex-row items-center mt-1">
-                                <Ionicons name="time-outline" size={12} color="#9ca3af" />
-                                <Text className="text-xs text-gray-400 ml-1">
-                                  {slot.recipeTime || 30} mins
-                                </Text>
-                              </View>
-                            </View>
-                            <TouchableOpacity
-                              onPress={() => clearOrRemoveSlot(dateKey, idx)}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+
+                            {/* Action row: Copy + Replace + Remove */}
+                            <View
+                              className="flex-row border-t border-gray-100"
                             >
-                              <Ionicons name="close-circle" size={20} color="#d1d5db" />
-                            </TouchableOpacity>
-                            {filledEntries.length > 1 && (
-                              <View className="ml-2" style={{ gap: 2 }}>
-                                <TouchableOpacity
-                                  onPress={() => moveSlotInGroup(dateKey, idx, "up")}
-                                  disabled={posInFilled === 0}
-                                >
-                                  <Ionicons
-                                    name="chevron-up"
-                                    size={16}
-                                    color={posInFilled === 0 ? "#e5e7eb" : "#9ca3af"}
-                                  />
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                  onPress={() => moveSlotInGroup(dateKey, idx, "down")}
-                                  disabled={posInFilled === filledEntries.length - 1}
-                                >
-                                  <Ionicons
-                                    name="chevron-down"
-                                    size={16}
-                                    color={
-                                      posInFilled === filledEntries.length - 1
-                                        ? "#e5e7eb"
-                                        : "#9ca3af"
-                                    }
-                                  />
-                                </TouchableOpacity>
-                              </View>
-                            )}
+                              <TouchableOpacity
+                                onPress={() => copySlot(dateKey, idx)}
+                                className="flex-1 flex-row items-center justify-center py-2 gap-1.5"
+                                style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
+                              >
+                                <Ionicons
+                                  name="copy-outline"
+                                  size={14}
+                                  color="#194132"
+                                />
+                                <Text className="text-xs font-semibold text-[#194132]">
+                                  Copy
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() =>
+                                  openBrowseMeal(dateKey, group.label, idx)
+                                }
+                                className="flex-1 flex-row items-center justify-center py-2 gap-1.5"
+                                style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
+                              >
+                                <Ionicons
+                                  name="swap-horizontal-outline"
+                                  size={14}
+                                  color="#194132"
+                                />
+                                <Text className="text-xs font-semibold text-[#194132]">
+                                  Replace
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => clearOrRemoveSlot(dateKey, idx)}
+                                className="flex-1 flex-row items-center justify-center py-2 gap-1.5"
+                              >
+                                <Ionicons
+                                  name="close-outline"
+                                  size={14}
+                                  color="#ef4444"
+                                />
+                                <Text className="text-xs font-semibold text-red-500">
+                                  Remove
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
                           </View>
                         </View>
                       ))}
 
-                      <View className="px-4 pb-3">
-                        <TouchableOpacity
-                          className="flex-row items-center bg-gray-50 rounded-2xl px-3 py-3"
-                          onPress={() => {
-                            if (emptyEntry) {
-                              openMealSelection(dateKey, emptyEntry.idx);
-                            } else {
-                              const newIdx = slots.length;
-                              setMealAssignments((prev) => ({
-                                ...prev,
-                                [dateKey]: [
-                                  ...prev[dateKey],
-                                  {
-                                    label: group.label,
-                                    isDefault: false,
-                                    recipe: null,
-                                    recipeId: null,
-                                    recipeImage: null,
-                                    recipeTime: null,
-                                  },
-                                ],
-                              }));
-                              openMealSelection(dateKey, newIdx);
-                            }
-                          }}
-                        >
-                          <Ionicons name="add-circle-outline" size={18} color="#9ca3af" />
-                          <Text className="flex-1 ml-2 text-sm text-gray-400">
-                            Tap to add dish
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
+                      {/* Add dish button */}
+                      <TouchableOpacity
+                        onPress={() => openBrowseMeal(dateKey, group.label)}
+                        className="mx-3 mb-3 flex-row items-center justify-center rounded-xl py-3 gap-2"
+                        style={{
+                          backgroundColor: "#EEF8F5",
+                          borderWidth: 1.5,
+                          borderColor: "#BFE7D7",
+                          borderStyle: "dashed",
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <View className="w-5 h-5 rounded-full bg-[#194132] items-center justify-center">
+                          <Ionicons name="add" size={13} color="#fff" />
+                        </View>
+                        <Text className="text-sm font-semibold text-[#194132]">
+                          {hasEntries ? `Add another ${group.label} dish` : `Tap to add ${group.label} dish`}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   );
                 })}
 
+                {/* Add meal type */}
                 <TouchableOpacity
-                  className="flex-row items-center justify-center px-4 py-3 border-t border-gray-100"
                   onPress={() => addMealSlotToDay(dateKey)}
+                  className="flex-row items-center justify-center px-4 py-3 border-t border-gray-100"
                 >
-                  <View className="w-6 h-6 rounded-full bg-primary-50 border border-primary-200 items-center justify-center mr-2">
-                    <Ionicons name="add" size={14} color="#194132" />
-                  </View>
-                  <Text className="text-sm text-primary-700 font-medium">Add meal type</Text>
+                  <Ionicons name="add-circle-outline" size={16} color="#6b7280" />
+                  <Text className="text-sm text-gray-500 font-medium ml-1.5">
+                    Add meal type
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -277,16 +380,33 @@ export default function MealPlanAssignMealsScreen({
         })}
       </ScrollView>
 
-      <View className="px-6 pb-8 pt-3 bg-white border-t border-gray-100">
+      {/* ── Save button ── */}
+      <View
+        className="px-5 pt-3 pb-8 bg-white"
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: "#f3f4f6",
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: -2 },
+          shadowOpacity: 0.05,
+          shadowRadius: 6,
+          elevation: 8,
+        }}
+      >
         <TouchableOpacity
-          className={`rounded-2xl py-4 items-center ${isSaving ? "bg-amber-300" : "bg-amber-500"}`}
+          className={`rounded-2xl py-4 items-center ${
+            isSaving ? "bg-[#194132]/60" : "bg-[#194132]"
+          }`}
           onPress={handleSaveMealPlan}
           disabled={isSaving}
+          activeOpacity={0.85}
         >
           {isSaving ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text className="text-white text-base font-bold">Save Meal Plan</Text>
+            <Text className="text-white text-base font-bold tracking-wide">
+              Save Meal Plan
+            </Text>
           )}
         </TouchableOpacity>
       </View>

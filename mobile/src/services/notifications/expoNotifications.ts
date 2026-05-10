@@ -1,133 +1,162 @@
-// Optional: Uncomment when ready to use
-// import * as Notifications from 'expo-notifications';
+import { Platform } from "react-native";
+import Constants from "expo-constants";
+import { feedApi } from "../../api/feedApi";
 
-/**
- * Notification Service
- * TODO: Uncomment implementation when expo-notifications is ready to use
- */
+type NotificationTapHandler = (data: Record<string, any>) => void;
+type ExpoNotificationsModule = typeof import("expo-notifications");
+
+let notificationsModule: ExpoNotificationsModule | null = null;
+let responseSubscription: { remove: () => void } | null = null;
+let receivedSubscription: { remove: () => void } | null = null;
+
+function isAndroidExpoGo(): boolean {
+  return Platform.OS === "android" && Constants.appOwnership === "expo";
+}
+
+async function getNotificationsModule(): Promise<ExpoNotificationsModule | null> {
+  if (Platform.OS === "web" || isAndroidExpoGo()) return null;
+  if (notificationsModule) return notificationsModule;
+
+  notificationsModule = await import("expo-notifications");
+  notificationsModule.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+
+  return notificationsModule;
+}
+
+function getProjectId(): string | undefined {
+  return (
+    Constants.expoConfig?.extra?.eas?.projectId ||
+    Constants.easConfig?.projectId ||
+    undefined
+  );
+}
+
 export class NotificationService {
-  /**
-   * Initialize notification service
-   */
-  static async initialize(): Promise<void> {
-    console.log(
-      "NotificationService: Initialization skipped (not yet configured)",
-    );
+  static async initialize(onTap?: NotificationTapHandler): Promise<void> {
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return;
+
+    if (responseSubscription) {
+      responseSubscription.remove();
+      responseSubscription = null;
+    }
+    if (receivedSubscription) {
+      receivedSubscription.remove();
+      receivedSubscription = null;
+    }
+
+    receivedSubscription = Notifications.addNotificationReceivedListener(() => {});
+    responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data || {};
+      onTap?.(data as Record<string, any>);
+    });
   }
 
-  /**
-   * Request notification permissions
-   */
   static async requestPermissions(): Promise<boolean> {
-    console.log("NotificationService: Permission request skipped");
-    return false;
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return false;
+
+    const existing = await Notifications.getPermissionsAsync();
+    let finalStatus = existing.status;
+
+    if (existing.status !== "granted") {
+      const requested = await Notifications.requestPermissionsAsync();
+      finalStatus = requested.status;
+    }
+
+    return finalStatus === "granted";
   }
 
-  /**
-   * Setup Android notification channel
-   */
+  static async registerPushToken(): Promise<string | null> {
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return null;
+
+    const hasPermission = await this.requestPermissions();
+    if (!hasPermission) return null;
+
+    if (Platform.OS === "android") {
+      await this.setupAndroidChannel();
+    }
+
+    const projectId = getProjectId();
+    const tokenResponse = await Notifications.getExpoPushTokenAsync(
+      projectId ? { projectId } : undefined,
+    );
+
+    const token = tokenResponse.data;
+    await feedApi.registerPushToken(token, Platform.OS);
+    return token;
+  }
+
   static async setupAndroidChannel(): Promise<void> {
-    console.log("NotificationService: Android channel setup skipped");
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return;
+    if (Platform.OS !== "android") return;
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "default",
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: "#1B4332",
+    });
   }
 
-  /**
-   * Schedule a local notification
-   */
   static async scheduleNotification(
     title: string,
     body: string,
-    trigger: any,
+    trigger: unknown,
     data?: Record<string, any>,
   ): Promise<string> {
-    console.log("NotificationService: Schedule notification skipped", {
-      title,
-      body,
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return "notifications-unavailable";
+
+    return Notifications.scheduleNotificationAsync({
+      content: { title, body, data },
+      trigger: trigger as any,
     });
-    return "stub-notification-id";
   }
 
-  /**
-   * Schedule meal reminder notification
-   */
-  static async scheduleMealReminder(
-    mealType: "breakfast" | "lunch" | "dinner",
-    recipeName: string,
-    triggerTime: Date,
-  ): Promise<string> {
-    console.log("NotificationService: Meal reminder skipped", {
-      mealType,
-      recipeName,
-    });
-    return "stub-notification-id";
-  }
-
-  /**
-   * Schedule expiry reminder
-   */
-  static async scheduleExpiryReminder(
-    itemName: string,
-    daysUntilExpiry: number,
-  ): Promise<string> {
-    console.log("NotificationService: Expiry reminder skipped", {
-      itemName,
-      daysUntilExpiry,
-    });
-    return "stub-notification-id";
-  }
-
-  /**
-   * Cancel a scheduled notification
-   */
   static async cancelNotification(notificationId: string): Promise<void> {
-    console.log("NotificationService: Cancel notification skipped", {
-      notificationId,
-    });
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return;
+
+    await Notifications.cancelScheduledNotificationAsync(notificationId);
   }
 
-  /**
-   * Cancel all scheduled notifications
-   */
   static async cancelAllNotifications(): Promise<void> {
-    console.log("NotificationService: Cancel all notifications skipped");
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return;
+
+    await Notifications.cancelAllScheduledNotificationsAsync();
   }
 
-  /**
-   * Get all scheduled notifications
-   */
-  static async getAllScheduledNotifications(): Promise<any[]> {
-    console.log("NotificationService: Get all notifications skipped");
-    return [];
+  static async getAllScheduledNotifications(): Promise<unknown[]> {
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return [];
+
+    return Notifications.getAllScheduledNotificationsAsync();
   }
 
-  /**
-   * Show immediate notification
-   */
   static async showNotification(
     title: string,
     body: string,
     data?: Record<string, any>,
   ): Promise<void> {
-    console.log("NotificationService: Show notification skipped", {
-      title,
-      body,
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return;
+
+    await Notifications.scheduleNotificationAsync({
+      content: { title, body, data },
+      trigger: null,
     });
   }
 }
 
 export default NotificationService;
-
-/*
- * ORIGINAL IMPLEMENTATION (Uncomment when ready to use):
- *
- * import * as Notifications from 'expo-notifications';
- *
- * Notifications.setNotificationHandler({
- *   handleNotification: async () => ({
- *     shouldShowAlert: true,
- *     shouldPlaySound: true,
- *     shouldSetBadge: true,
- *   }),
- * });
- *
- * Then uncomment all method implementations below...
- */

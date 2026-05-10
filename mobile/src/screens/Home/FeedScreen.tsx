@@ -21,7 +21,7 @@ import {
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
@@ -43,8 +43,10 @@ import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
+import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 
 const FeedScreen = () => {
+  const insets = useSafeAreaInsets();
   const {
     posts,
     isLoading,
@@ -61,7 +63,7 @@ const FeedScreen = () => {
     clearPostSubmittedBanner,
   } = useFeedStore();
 
-  const { user: currentUser } = useAuthStore();
+  const { user: currentUser, loadUser } = useAuthStore();
   const fabTrigger = useFabStore((state) => state.trigger);
   const fabActiveTab = useFabStore((state) => state.activeTab);
 
@@ -164,7 +166,9 @@ const FeedScreen = () => {
   }, [createPostAnim]);
 
   // Caption "See More" expand
-  const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
+  const [expandedCaptions,     setExpandedCaptions]     = useState<Set<string>>(new Set());
+  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
+  const [expandedSteps,       setExpandedSteps]       = useState<Set<string>>(new Set());
 
   // Dropdown & report state
   const [activeDropdown, setActiveDropdown] = useState<FeedPost | null>(null);
@@ -215,15 +219,7 @@ const FeedScreen = () => {
   const [submittingDetailComment, setSubmittingDetailComment] = useState(false);
   const detailCommentInputRef = useRef<TextInput>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-    { key: "harassment_bullying", label: "Harassment & Bullying" },
-    { key: "inappropriate_language", label: "Inappropriate Language" },
-    { key: "misleading_descriptions", label: "Misleading Descriptions", sublabel: "e.g., False spice levels" },
-    { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
-    { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
-    { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
-    { key: "other", label: "Others" },
-  ];
+  const reportReasons = reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
 
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstRender = useRef(true);
@@ -277,7 +273,10 @@ const FeedScreen = () => {
   useFocusEffect(
     useCallback(() => {
       loadRecentSearches();
-    }, [loadRecentSearches])
+      if (!currentUser) {
+        loadUser().catch(() => {});
+      }
+    }, [currentUser, loadRecentSearches, loadUser])
   );
 
   // Listen for FAB trigger — navigate to CreatePost screen
@@ -683,16 +682,34 @@ const FeedScreen = () => {
 
   const handleMediaLike = async () => {
     if (!mediaViewerPost) return;
-    await toggleLike(mediaViewerPost.id);
-    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
-    if (updated) setMediaViewerPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
+    const id = mediaViewerPost.id;
+    const wasLiked = mediaViewerPost.isLiked;
+    // Immediate optimistic update — viewer feels instant
+    setMediaViewerPost((p) => p ? {
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    } : p);
+    await toggleLike(id);
+    // Sync with server-confirmed values from store
+    const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
+    if (confirmed) setMediaViewerPost((p) => p ? {
+      ...p,
+      isLiked: confirmed.isLiked,
+      likesCount: confirmed.likesCount,
+    } : p);
   };
 
   const handleMediaBookmark = async () => {
     if (!mediaViewerPost) return;
-    await toggleBookmark(mediaViewerPost.id);
-    const updated = useFeedStore.getState().posts.find((p) => p.id === mediaViewerPost.id);
-    if (updated) setMediaViewerPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
+    const id = mediaViewerPost.id;
+    const wasBookmarked = mediaViewerPost.isBookmarked;
+    // Immediate optimistic update
+    setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
+    await toggleBookmark(id);
+    // Sync with server-confirmed value
+    const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
+    if (confirmed) setMediaViewerPost((p) => p ? { ...p, isBookmarked: confirmed.isBookmarked } : p);
   };
 
   const handleMediaComment = () => {
@@ -1148,7 +1165,7 @@ const FeedScreen = () => {
 
       {/* ── Top Bar ── */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
-        <Text className="text-3xl font-bold text-[#194132]">Newsfeed</Text>
+        <Text className="text-3xl font-bold text-[#194132]">Food Feed</Text>
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity
@@ -1215,28 +1232,47 @@ const FeedScreen = () => {
           opacity: createPostAnim,
         }}
       >
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => navigation.navigate("CreatePost")}
-          style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}
-          className="flex-row items-center gap-3"
-        >
-          <View className="w-12 h-12 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => (navigation as any).getParent()?.navigate("ProfileTab")}
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 24,
+              backgroundColor: "#f1f5f9",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
             {currentUser?.profile_image_url ? (
               <Image
                 source={{ uri: currentUser.profile_image_url }}
-                className="w-full h-full"
+                style={{ width: "100%", height: "100%" }}
+                resizeMode="cover"
               />
             ) : (
-              <Ionicons name="person" size={24} color="#9ca3af" />
+              <Ionicons name="person" size={26} color="#9ca3af" />
             )}
-          </View>
-          <View
-            style={{ flex: 1, backgroundColor: "#f1f5f9", borderRadius: 24, paddingHorizontal: 20, paddingVertical: 16 }}
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => navigation.navigate("CreatePost")}
+            style={{ flex: 1 }}
           >
-            <Text className="text-base text-gray-400">What&apos;s today&apos;s meal?</Text>
-          </View>
-        </TouchableOpacity>
+            <View
+              style={{
+                backgroundColor: "#f1f5f9",
+                borderRadius: 24,
+                paddingHorizontal: 20,
+                paddingVertical: 16,
+              }}
+            >
+              <Text className="text-base text-gray-400">What&apos;s today&apos;s meal?</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
         <View className="h-px bg-gray-100" />
       </Animated.View>
 
@@ -2101,9 +2137,9 @@ const FeedScreen = () => {
         transparent
         onRequestClose={() => setShowReportModal(false)}
       >
-        <View className="flex-1 bg-black/40 justify-end">
-          <View className="bg-white rounded-t-3xl" style={{ height: "95%" }}>
-            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
+          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-1" />
             {/* Header */}
             <View className="flex-row items-center justify-between px-6 py-4 border-b border-gray-100">
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
@@ -2119,7 +2155,7 @@ const FeedScreen = () => {
             </Text>
             {/* Scrollable reasons */}
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {REPORT_REASONS.map((reason) => (
+              {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
                   className="flex-row items-center justify-between px-6 border-b border-gray-50"
@@ -2127,7 +2163,7 @@ const FeedScreen = () => {
                   onPress={() => setSelectedReason(reason.key)}
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
-                    <Text className="text-base text-gray-800">{reason.label}</Text>
+                    <Text className="text-base font-bold text-gray-800">{reason.label}</Text>
                     {reason.sublabel && (
                       <Text className="text-sm text-gray-400 mt-1">{reason.sublabel}</Text>
                     )}
@@ -2309,42 +2345,74 @@ const FeedScreen = () => {
               )}
 
               {(() => {
-                const recipeIngredients = Array.isArray(detailPost?.ingredients) ? detailPost!.ingredients : [];
-                const recipeSteps = Array.isArray(detailPost?.steps)
+                const rawIngredients = Array.isArray(detailPost?.ingredients) ? detailPost!.ingredients : [];
+                const recipeIngredients = rawIngredients.map((ing: any) => {
+                  if (typeof ing === "string") return { name: ing.trim(), amount: "" };
+                  const name    = String(ing?.name ?? ing?.ingredient ?? "").trim();
+                  const raw     = String(ing?.amount ?? ing?.qty ?? "").trim();
+                  const unit    = String(ing?.unit ?? "").trim();
+                  const amount  = (unit && raw.endsWith(unit)) ? raw : [raw, unit].filter(Boolean).join(" ").trim();
+                  return { name, amount };
+                }).filter((i: any) => i.name.length > 0);
+
+                const rawSteps = Array.isArray(detailPost?.steps)
                   ? detailPost!.steps
                   : Array.isArray(detailPost?.instructions)
                     ? detailPost!.instructions
                     : [];
+                const recipeSteps = rawSteps
+                  .map((s: any) => (typeof s === "string" ? s.trim() : String(s?.text ?? s?.step ?? s ?? "").trim()))
+                  .filter((s: string) => s.length > 0);
+
+                const postId         = detailPost?.id ?? "";
+                const ingOpen        = expandedIngredients.has(postId);
+                const stepsOpen      = expandedSteps.has(postId);
+                const toggleSet      = (set: Set<string>, setFn: (v: Set<string>) => void) => {
+                  const next = new Set(set);
+                  next.has(postId) ? next.delete(postId) : next.add(postId);
+                  setFn(next);
+                };
 
                 return (
                   <>
-
-              {/* Ingredients — fully expanded */}
+                    {/* Ingredients — collapsible */}
                     {recipeIngredients.length > 0 && (
                       <View className="px-5 mt-6">
-                        <Text className="text-base font-bold text-gray-900 mb-1">
-                          Ingredients{" "}
-                          <Text className="font-normal text-gray-400">({recipeIngredients.length})</Text>
-                        </Text>
-                        {recipeIngredients.map((ing, i) => {
-                          const name   = typeof ing === "string" ? ing : ing.name;
-                          const amount = typeof ing === "string" ? "" : ing.amount;
-                          return (
-                            <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50">
-                              <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
-                              <Text className="text-base text-gray-900 flex-1">{name}</Text>
-                              {!!amount && <Text className="text-sm text-gray-400 ml-2">{amount}</Text>}
-                            </View>
-                          );
-                        })}
+                        <TouchableOpacity
+                          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6 }}
+                          onPress={() => toggleSet(expandedIngredients, setExpandedIngredients)}
+                          activeOpacity={0.7}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+                            <Text className="text-base font-bold text-gray-900">Ingredients</Text>
+                            <Text className="text-sm text-gray-400 ml-2">
+                              {detailPost?.servings ? `${detailPost.servings} servings` : `${recipeIngredients.length} items`}
+                            </Text>
+                          </View>
+                          <Ionicons name={ingOpen ? "chevron-up" : "chevron-down"} size={20} color="#1f2937" />
+                        </TouchableOpacity>
+                        {ingOpen && recipeIngredients.map((ing: any, i: number) => (
+                          <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50">
+                            <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
+                            <Text className="text-base text-gray-900 flex-1">{ing.name}</Text>
+                            {!!ing.amount && <Text className="text-sm text-gray-400 ml-2">{ing.amount}</Text>}
+                          </View>
+                        ))}
                       </View>
                     )}
 
-              {/* Steps — fully expanded */}
+                    {/* Instructions — collapsible */}
                     {recipeSteps.length > 0 && (
                       <View className="px-5 mt-6">
-                        <Text className="text-base font-bold text-gray-900 mb-1">Steps</Text>
-                        {recipeSteps.map((step, i) => (
+                        <TouchableOpacity
+                          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6 }}
+                          onPress={() => toggleSet(expandedSteps, setExpandedSteps)}
+                          activeOpacity={0.7}
+                        >
+                          <Text className="text-base font-bold text-gray-900">Instructions</Text>
+                          <Ionicons name={stepsOpen ? "chevron-up" : "chevron-down"} size={20} color="#1f2937" />
+                        </TouchableOpacity>
+                        {stepsOpen && recipeSteps.map((step: string, i: number) => (
                           <View key={i} className="flex-row items-start py-4 border-b border-gray-50">
                             <View
                               className="items-center justify-center rounded-full mr-4 shrink-0"

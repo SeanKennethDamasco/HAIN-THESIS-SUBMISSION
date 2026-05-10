@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
-import { NotificationType, createNotification } from "../services/notificationService.js";
+import { NotificationType, createNotification, formatPhilippineTimestamp } from "../services/notificationService.js";
 import {
   getPasswordValidationErrors,
   isAllowedGender,
@@ -917,14 +917,14 @@ router.delete("/account", authMiddleware, async (req, res) => {
 
     // 1. Update users table timestamp
     await client.query(
-      "UPDATE users SET deletion_requested_at = NOW() WHERE user_id = $1",
+      "UPDATE users SET deletion_requested_at = timezone('Asia/Manila', now()) WHERE user_id = $1",
       [userId]
     );
 
     // 2. Insert into account_deletions table (Scheduled for 30 days)
     await client.query(
       `INSERT INTO account_deletions (user_id, reason, feedback, requested_at, scheduled_for, status)
-       VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL '30 days', 'pending')`,
+       VALUES ($1, $2, $3, timezone('Asia/Manila', now()), timezone('Asia/Manila', now()) + INTERVAL '30 days', 'pending')`,
       [userId, reason || null, feedback || null]
     );
 
@@ -935,8 +935,11 @@ router.delete("/account", authMiddleware, async (req, res) => {
       userId,
       type: NotificationType.DELETION_UPDATE,
       title: "Deletion Request Received",
-      message: "Update on your account deletion request. Your account will be permanently deleted in 30 days unless you cancel this request.",
-      data: { scheduled_for: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() },
+      message: `Update on your account deletion request. Your account will be permanently deleted in 30 days unless you cancel this request. Requested at ${formatPhilippineTimestamp(new Date())}.`,
+      data: {
+        scheduled_for: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        requested_at: formatPhilippineTimestamp(new Date()),
+      },
     }).catch((err) => console.error("Account deletion notification error:", err));
 
     return res.json({ message: "Deletion request submitted successfully." });
@@ -968,7 +971,7 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
     // 2. Update status in account_deletions table
     await client.query(
       `UPDATE account_deletions 
-       SET status = 'cancelled', completed_at = NOW() 
+       SET status = 'cancelled', completed_at = timezone('Asia/Manila', now()) 
        WHERE user_id = $1 AND status = 'pending'`,
       [userId]
     );
@@ -978,8 +981,11 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
       userId,
       type: NotificationType.DELETION_UPDATE,
       title: "Deletion Request Cancelled",
-      message: "Update on your account deletion request. Your deletion request has been cancelled.",
-      data: { status: "cancelled" },
+      message: `Update on your account deletion request. Your deletion request has been cancelled. Cancelled at ${formatPhilippineTimestamp(new Date())}.`,
+      data: {
+        status: "cancelled",
+        cancelled_at: formatPhilippineTimestamp(new Date()),
+      },
     }).catch((err) => console.error("Cancel deletion notification error:", err));
 
     return res.json({ message: "Deletion cancelled successfully." });

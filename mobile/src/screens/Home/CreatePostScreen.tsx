@@ -288,14 +288,19 @@ const CreatePostScreen = () => {
   const handleCreatePost = async () => {
     if (creatingPost) return;
 
-    if (isRecipeMode && !isPostEnabled) {
-      Alert.alert(
-        "Almost There!",
-        "A recipe needs a title, a photo, at least one ingredient, and one cooking step.",
-      );
+    if (!isPostEnabled) {
+      if (isRecipeMode) {
+        const missing: string[] = [];
+        if (!postTitle.trim()) missing.push("dish title");
+        if (!hasMedia) missing.push("a photo or video");
+        if (validIngredients.length === 0) missing.push("at least one ingredient");
+        if (validSteps.length === 0) missing.push("at least one cooking step");
+        Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
+      } else {
+        Alert.alert("Almost There!", "Please write a caption before posting.");
+      }
       return;
     }
-    if (!isPostEnabled) return;
 
     setCreatingPost(true);
     try {
@@ -363,14 +368,19 @@ const CreatePostScreen = () => {
   const handleResubmit = async () => {
     if (creatingPost || !resubmitPostId) return;
 
-    if (isRecipeMode && !isPostEnabled) {
-      Alert.alert(
-        "Almost There!",
-        "A recipe needs a title, a photo, at least one ingredient, and one cooking step.",
-      );
+    if (!isPostEnabled) {
+      if (isRecipeMode) {
+        const missing: string[] = [];
+        if (!postTitle.trim()) missing.push("dish title");
+        if (!hasMedia) missing.push("a photo or video");
+        if (validIngredients.length === 0) missing.push("at least one ingredient");
+        if (validSteps.length === 0) missing.push("at least one cooking step");
+        Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
+      } else {
+        Alert.alert("Almost There!", "Please write a caption before posting.");
+      }
       return;
     }
-    if (!isPostEnabled) return;
 
     setCreatingPost(true);
     try {
@@ -458,7 +468,7 @@ const CreatePostScreen = () => {
           </View>
           <TouchableOpacity
             onPress={isResubmitMode ? handleResubmit : handleCreatePost}
-            disabled={creatingPost || !isPostEnabled}
+            disabled={creatingPost}
             activeOpacity={0.6}
             style={{ opacity: isPostEnabled ? 1 : 0.3 }}
           >

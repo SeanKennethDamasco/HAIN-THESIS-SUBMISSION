@@ -768,7 +768,7 @@ const PantryTabScreen = () => {
 
       {/* Tab Switcher */}
       <View
-        className="mx-5 rounded-2xl overflow-hidden mb-4"
+        className="mx-5 rounded-2xl overflow-hidden mb-4 mt-3"
         style={{ backgroundColor: "#9CB5A5" }}
         onLayout={(e) => setTabBarWidth(e.nativeEvent.layout.width)}
       >
