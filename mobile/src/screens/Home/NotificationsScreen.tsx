@@ -18,6 +18,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, AppNotification } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
+import { useFeedStore } from "../../store/feedStore";
 import { formatTimeAgo } from "../../utils/date";
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
@@ -288,6 +289,8 @@ const NotificationsScreen = () => {
   const [followRequestStates, setFollowRequestStates] = useState<Record<string, "pending" | "follow_back" | "following" | "requested">>({});
   const [followActionLoadingId, setFollowActionLoadingId] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const feedPosts = useFeedStore((s) => s.posts);
+  const feedSuggestedUsers = useFeedStore((s) => s.suggestedUsers);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
@@ -296,6 +299,30 @@ const NotificationsScreen = () => {
     const id = setInterval(() => setTick((t) => t + 1), 10_000);
     return () => clearInterval(id);
   }, []);
+
+  // Sync follow-back button state when feedStore follow status changes externally
+  // (e.g. user navigates to a profile and unfollows from there)
+  useEffect(() => {
+    setFollowRequestStates((prev) => {
+      let changed = false;
+      const updated = { ...prev };
+      notifications.forEach((notif) => {
+        if (notif.type !== "FOLLOW_REQUEST") return;
+        const senderId = notif.data?.follower_id || notif.data?.sender_id;
+        if (!senderId) return;
+        const storeUser =
+          feedPosts.find((p) => p.user.id === senderId)?.user ||
+          feedSuggestedUsers.find((u) => u.id === senderId);
+        if (!storeUser) return;
+        const currentState = prev[notif.id];
+        if (storeUser.followStatus === "none" && (currentState === "following" || currentState === "requested")) {
+          updated[notif.id] = "follow_back";
+          changed = true;
+        }
+      });
+      return changed ? updated : prev;
+    });
+  }, [feedPosts, feedSuggestedUsers, notifications]);
 
   // ── Data fetching ─────────────────────────────────────────────────────────
 
@@ -493,6 +520,20 @@ const NotificationsScreen = () => {
     try {
       const result = await feedApi.followUser(senderId);
       const nextState = result.status === "accepted" ? "following" : "requested";
+      const newFollowStatus = result.status as "none" | "pending" | "accepted";
+      // Sync feedStore so follow buttons across the feed reflect the new status
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.user.id === senderId
+            ? { ...p, user: { ...p.user, isFollowing: result.status === "accepted", followStatus: newFollowStatus } }
+            : p
+        ),
+        suggestedUsers: state.suggestedUsers.map((u) =>
+          u.id === senderId
+            ? { ...u, isFollowing: result.status === "accepted", followStatus: newFollowStatus }
+            : u
+        ),
+      }));
       setNotifications((prev) => prev.map((n) =>
         n.id === notif.id
           ? {
@@ -522,6 +563,37 @@ const NotificationsScreen = () => {
       setFollowActionLoadingId(null);
     }
   }, [followRequestStates, loadNotifications]);
+
+  const handleCancelFollowBack = useCallback(async (notif: AppNotification) => {
+    const senderId = notif.data?.follower_id || notif.data?.sender_id;
+    if (!senderId) return;
+    const previousFollowState = followRequestStates[notif.id];
+    setFollowActionLoadingId(notif.id);
+    setFollowRequestStates((prev) => ({ ...prev, [notif.id]: "follow_back" }));
+    try {
+      await feedApi.unfollowUser(senderId);
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.user.id === senderId
+            ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+            : p
+        ),
+        suggestedUsers: state.suggestedUsers.map((u) =>
+          u.id === senderId ? { ...u, isFollowing: false, followStatus: "none" } : u
+        ),
+      }));
+    } catch (error) {
+      console.error("Cancel follow error:", error);
+      setFollowRequestStates((prev) => {
+        const next = { ...prev };
+        if (previousFollowState) next[notif.id] = previousFollowState;
+        else delete next[notif.id];
+        return next;
+      });
+    } finally {
+      setFollowActionLoadingId(null);
+    }
+  }, [followRequestStates]);
 
   const handleNotifPress = useCallback(
     async (notif: AppNotification) => {
@@ -709,12 +781,19 @@ const NotificationsScreen = () => {
               backgroundColor: "#e5e7eb",
               minWidth: 120,
               alignItems: "center",
+              opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
-            disabled
-            onPress={(event) => event.stopPropagation()}
+            disabled={followActionLoadingId === notif.id}
+            onPress={(event) => {
+              event.stopPropagation();
+              handleCancelFollowBack(notif);
+            }}
           >
-            <Text style={{ fontSize: 14, fontWeight: "600", color: "#4b5563" }}>Requested</Text>
+            {followActionLoadingId === notif.id
+              ? <ActivityIndicator size="small" color="#4b5563" />
+              : <Text style={{ fontSize: 14, fontWeight: "600", color: "#4b5563" }}>Requested</Text>
+            }
           </TouchableOpacity>
         );
       }

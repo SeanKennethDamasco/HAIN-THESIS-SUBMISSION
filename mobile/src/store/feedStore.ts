@@ -281,9 +281,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
 
     const wasFollowing = targetUser.isFollowing;
     const wasPending = targetUser.followStatus === "pending";
-    if (wasPending) return;
 
-    const newStatus = wasFollowing ? "none" : "pending";
+    const newStatus = wasFollowing || wasPending ? "none" : "pending";
     set((state) => ({
       suggestedUsers: state.suggestedUsers.map((u) =>
         u.id === userId
@@ -309,7 +308,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     }));
 
     try {
-      if (wasFollowing) {
+      if (wasFollowing || wasPending) {
         const result = await feedApi.unfollowUser(userId);
         if (!result.deleted) {
           throw new Error("Unfollow row not deleted");

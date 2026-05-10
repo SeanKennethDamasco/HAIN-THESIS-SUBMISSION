@@ -4228,6 +4228,17 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
       console.error("clearFollowNotifications error (non-fatal):", err)
     );
 
+    // If follower is cancelling a follow-back, reset follow_back_available in their
+    // FOLLOW_REQUEST notification so the button shows "Follow Back" on next load.
+    query(
+      `UPDATE notifications
+       SET data = (data - 'current_follow_status') || jsonb_build_object('follow_back_available', true)
+       WHERE user_id = $1
+         AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [followerId, followingId]
+    ).catch((err) => console.error("Reset follow_back_available error (non-fatal):", err));
+
     return res.json({ message: "User unfollowed.", deleted: result.rowCount > 0 });
   } catch (err) {
     console.error("Unfollow user error:", err);

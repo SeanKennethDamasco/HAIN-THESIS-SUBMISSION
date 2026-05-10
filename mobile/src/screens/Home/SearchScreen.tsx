@@ -213,17 +213,19 @@ const SearchScreen = () => {
     if (followInFlight.current.has(userId)) return;
     followInFlight.current.add(userId);
 
+    const shouldUnfollow = currentStatus === "accepted" || currentStatus === "pending";
+
     // Optimistic update
     setFollowMap((prev) => ({
       ...prev,
       [userId]: {
-        isFollowing: currentStatus === "accepted",
-        status: currentStatus === "accepted" ? "accepted" : "pending",
+        isFollowing: false,
+        status: shouldUnfollow ? "none" : "pending",
       },
     }));
 
     try {
-      if (currentStatus === "accepted") {
+      if (shouldUnfollow) {
         await feedApi.unfollowUser(userId);
         setFollowMap((prev) => ({
           ...prev,
@@ -494,9 +496,7 @@ const SearchScreen = () => {
                 isPending && { opacity: 0.85 },
               ]}
               activeOpacity={0.8}
-              disabled={isPending}
               onPress={(e) => {
-                if (isPending) return;
                 e.stopPropagation();
                 handleFollow(u.id, fState.status as "none" | "pending" | "accepted");
               }}

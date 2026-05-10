@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
+import { useFeedStore } from "../../store/feedStore";
 import { FeedStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
 import CommentModal from "../../components/CommentModal";
@@ -126,6 +127,15 @@ const UserProfileScreen = () => {
     }, [fetchData])
   );
 
+  // Sync follow button when feedStore changes (e.g. unfollow from a feed post)
+  const feedPostUser = useFeedStore((s) => s.posts.find((p) => p.user.id === userId)?.user);
+  const feedSuggestedUser = useFeedStore((s) => s.suggestedUsers.find((u) => u.id === userId));
+  useEffect(() => {
+    const storeUser = feedPostUser || feedSuggestedUser;
+    if (!storeUser) return;
+    setFollowStatus(storeUser.followStatus ?? "none");
+  }, [feedPostUser, feedSuggestedUser]);
+
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
     fetchData();
@@ -133,23 +143,48 @@ const UserProfileScreen = () => {
 
   // ── Follow / Unfollow ─────────────────────────────────────────────────────
   const handleFollowToggle = async () => {
-    if (isFollowLoading || followStatus === "pending") return;
+    if (isFollowLoading) return;
     setIsFollowLoading(true);
     const prev = followStatus;
-    if (prev === "accepted") {
+    if (prev === "accepted" || prev === "pending") {
       setFollowStatus("none");
-      setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+      if (prev === "accepted") {
+        setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+      }
       try {
         await feedApi.unfollowUser(userId);
+        useFeedStore.setState((state) => ({
+          posts: state.posts.map((p) =>
+            p.user.id === userId
+              ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+              : p
+          ),
+          suggestedUsers: state.suggestedUsers.map((u) =>
+            u.id === userId ? { ...u, isFollowing: false, followStatus: "none" } : u
+          ),
+        }));
       } catch {
         setFollowStatus(prev);
-        setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
+        if (prev === "accepted") {
+          setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
+        }
       }
     } else {
       setFollowStatus("pending");
       try {
         const result = await feedApi.followUser(userId);
-        setFollowStatus(result.status as "pending" | "accepted");
+        const newStatus = result.status as "none" | "pending" | "accepted";
+        setFollowStatus(newStatus);
+        useFeedStore.setState((state) => ({
+          posts: state.posts.map((p) =>
+            p.user.id === userId
+              ? { ...p, user: { ...p.user, isFollowing: result.status === "accepted", followStatus: newStatus } }
+              : p
+          ),
+          suggestedUsers: state.suggestedUsers.map((u) =>
+            u.id === userId ? { ...u, isFollowing: result.status === "accepted", followStatus: newStatus } : u
+          ),
+        }));
       } catch {
         setFollowStatus("none");
       }
@@ -648,14 +683,13 @@ const UserProfileScreen = () => {
           {/* Follow + three dots */}
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, marginTop: 16, gap: 10 }}>
             <TouchableOpacity
-              onPress={followStatus === "pending" ? undefined : handleFollowToggle}
-              disabled={isFollowLoading || followStatus === "pending"}
+              onPress={handleFollowToggle}
+              disabled={isFollowLoading}
               activeOpacity={0.85}
               style={{
                 flex: 1, paddingVertical: 12, borderRadius: 14,
                 backgroundColor: followStatus === "none" ? "#194132" : "#e5e7eb",
                 alignItems: "center", justifyContent: "center",
-                opacity: followStatus === "pending" ? 0.85 : 1,
               }}
             >
               {isFollowLoading

@@ -769,10 +769,9 @@ const FeedScreen = () => {
 
         {!isOwn && item.user.followStatus !== "accepted" && (
           <TouchableOpacity
-            onPress={item.user.followStatus === "pending" ? undefined : () => toggleFollow(item.user.id)}
+            onPress={() => toggleFollow(item.user.id)}
             activeOpacity={0.6}
             className="mr-3"
-            disabled={item.user.followStatus === "pending"}
           >
             <Text
               className={`text-sm font-semibold ${item.user.followStatus === "pending" ? "text-gray-400" : "text-primary-700"}`}
