@@ -7,6 +7,7 @@ type ActiveView =
   | "dashboard"
   | "users"
   | "content"
+  | "recipes"
   | "reports"
   | "settings"
   | "notifications"
@@ -23,6 +24,7 @@ const navItems = [
 
 const managementItems = [
   { label: "Users", icon: "people", view: "users" as ActiveView },
+  { label: "Recipes", icon: "menu_book", view: "recipes" as ActiveView },
   {
     label: "Content Moderation",
     icon: "restaurant_menu",
