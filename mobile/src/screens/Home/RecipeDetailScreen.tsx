@@ -16,6 +16,7 @@ import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../../api/uploadApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
@@ -714,23 +715,7 @@ const RecipeDetailScreen = () => {
             <Text className="text-2xl font-bold text-gray-900 mb-2">{post.title}</Text>
           )}
 
-          {/* ── TIME + PAX — directly below title ── */}
-          {(post.cookingTime || post.servings) && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 16, marginBottom: 12 }}>
-              {!!post.cookingTime && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <Ionicons name="time-outline" size={15} color="#6b7280" />
-                  <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{post.cookingTime} min</Text>
-                </View>
-              )}
-              {!!post.servings && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <Ionicons name="people-outline" size={15} color="#6b7280" />
-                  <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{post.servings} pax</Text>
-                </View>
-              )}
-            </View>
-          )}
+          <RecipeMetaRow cookingTime={post.cookingTime} servings={post.servings} marginBottom={12} />
 
           {post.tags && post.tags.length > 0 && (
             <ScrollView

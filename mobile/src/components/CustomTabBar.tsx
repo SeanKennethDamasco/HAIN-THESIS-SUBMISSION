@@ -64,6 +64,8 @@ const getIcon = (
     : { icon: "home", label: "" };
 };
 
+const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail"]);
+
 const CustomTabBar = ({
   state,
   descriptors,
@@ -93,7 +95,6 @@ const CustomTabBar = ({
   const isNotificationsScreen =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
-  const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail"]);
   const hideForNotificationDetail =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "PostFeed" &&

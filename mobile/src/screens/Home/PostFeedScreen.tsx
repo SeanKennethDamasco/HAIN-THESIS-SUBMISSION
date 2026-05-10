@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
@@ -514,22 +515,7 @@ const PostFeedScreen = () => {
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
               </TouchableOpacity>
             )}
-            {(item.cookingTime || item.servings) && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 20, marginBottom: 10 }}>
-                {!!item.cookingTime && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <Ionicons name="time-outline" size={15} color="#6b7280" />
-                    <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{item.cookingTime} min</Text>
-                  </View>
-                )}
-                {!!item.servings && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <Ionicons name="people-outline" size={15} color="#6b7280" />
-                    <Text style={{ fontSize: 14, color: "#6b7280", fontWeight: "500" }}>{item.servings} pax</Text>
-                  </View>
-                )}
-              </View>
-            )}
+            <RecipeMetaRow cookingTime={item.cookingTime} servings={item.servings} paddingHorizontal={20} marginBottom={10} />
             {item.tags && item.tags.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
                 {item.tags.map((tag, i) => (

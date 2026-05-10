@@ -1366,18 +1366,19 @@ const instructionsCountSql = (columnRef) => `
     END;
     $$ LANGUAGE plpgsql;
   `);
-  await run(`DROP TRIGGER IF EXISTS trg_sync_follower_counts ON user_followers`);
   await run(`
-    CREATE TRIGGER trg_sync_follower_counts
+    CREATE OR REPLACE TRIGGER trg_sync_follower_counts
     AFTER INSERT OR UPDATE OR DELETE ON user_followers
     FOR EACH ROW EXECUTE FUNCTION sync_follower_counts()
   `);
 
-  // --- backfill: sync existing rows into the cached columns ---
+  // --- backfill: sync only rows where cached counts don't match live counts ---
   await run(`
     UPDATE users u SET
       followers_count = (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted'),
       following_count = (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
+    WHERE u.followers_count IS DISTINCT FROM (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted')
+       OR u.following_count IS DISTINCT FROM (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
   `);
 })();
 
