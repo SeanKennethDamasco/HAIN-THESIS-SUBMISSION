@@ -437,7 +437,6 @@ const FeedScreen = () => {
       mediaTypes: ImagePicker.MediaTypeOptions.All,
       allowsEditing: false,
       quality: 0.85,
-      copyToCacheDirectory: true,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
@@ -566,22 +565,36 @@ const FeedScreen = () => {
     const target = activeDropdownRef.current;
     if (!target) return;
     setActiveDropdown(null);
+
+    const prevStatus = target.user.followStatus;
+    const prevIsFollowing = target.user.isFollowing;
+
+    // Optimistic update — all posts by this user update immediately
+    useFeedStore.setState((state) => ({
+      posts: state.posts.map((p) =>
+        p.user.id === target.user.id
+          ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+          : p
+      ),
+      suggestedUsers: state.suggestedUsers.map((u) =>
+        u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
+      ),
+    }));
+
     try {
-      const result = await feedApi.unfollowUser(target.user.id);
-      if (!result.deleted) {
-        throw new Error("Unfollow row not deleted");
-      }
+      await feedApi.unfollowUser(target.user.id);
+    } catch {
+      // Rollback on error
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.user.id === target.user.id
-            ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+            ? { ...p, user: { ...p.user, isFollowing: prevIsFollowing, followStatus: prevStatus } }
             : p
         ),
         suggestedUsers: state.suggestedUsers.map((u) =>
-          u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
+          u.id === target.user.id ? { ...u, isFollowing: prevIsFollowing, followStatus: prevStatus } : u
         ),
       }));
-    } catch {
       Alert.alert("Error", "Failed to unfollow. Please try again.");
     }
   };
@@ -1681,20 +1694,41 @@ const FeedScreen = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  className="flex-row items-center px-5 py-4"
-                  onPress={handleUnfollow}
-                >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
-                    <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-gray-800">Unfollow</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {activeDropdown?.user.name}&apos;s posts
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                {activeDropdown?.user.followStatus === "none" ? (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4"
+                    onPress={() => {
+                      const target = activeDropdownRef.current;
+                      setActiveDropdown(null);
+                      if (target) toggleFollow(target.user.id);
+                    }}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
+                      <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-primary-700">Follow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Follow {activeDropdown?.user.name}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4"
+                    onPress={handleUnfollow}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
+                      <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-gray-800">Unfollow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Stop seeing {activeDropdown?.user.name}&apos;s posts
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
               </>
             )}
 

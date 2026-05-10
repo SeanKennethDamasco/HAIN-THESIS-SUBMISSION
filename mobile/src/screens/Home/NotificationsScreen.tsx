@@ -719,13 +719,13 @@ const NotificationsScreen = () => {
         );
       }
 
-      if (!isRead) {
-        return (
-          <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
-            <TouchableOpacity
-              style={{
-                flex: 1, paddingVertical: 10, borderRadius: 12,
-                backgroundColor: "#1B4332", alignItems: "center",
+      // Always show Accept/Decline for pending follow requests
+      return (
+        <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
+          <TouchableOpacity
+            style={{
+              flex: 1, paddingVertical: 10, borderRadius: 12,
+              backgroundColor: "#1B4332", alignItems: "center",
               opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
@@ -735,12 +735,15 @@ const NotificationsScreen = () => {
               handleAcceptFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Confirm</Text>
+            {followActionLoadingId === notif.id
+              ? <ActivityIndicator size="small" color="#fff" />
+              : <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Accept</Text>
+            }
           </TouchableOpacity>
-            <TouchableOpacity
-              style={{
-                flex: 1, paddingVertical: 10, borderRadius: 12,
-                backgroundColor: "#f3f4f6", alignItems: "center",
+          <TouchableOpacity
+            style={{
+              flex: 1, paddingVertical: 10, borderRadius: 12,
+              backgroundColor: "#f3f4f6", alignItems: "center",
               opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
@@ -750,13 +753,10 @@ const NotificationsScreen = () => {
               handleDeclineFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Delete</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Decline</Text>
           </TouchableOpacity>
-          </View>
-        );
-      }
-
-      return null;
+        </View>
+      );
     }
 
     if (type === "MEAL_REMINDER") {

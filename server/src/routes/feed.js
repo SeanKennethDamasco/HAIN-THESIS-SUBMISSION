@@ -1269,16 +1269,8 @@ const instructionsCountSql = (columnRef) => `
       )
   `);
 
-  // --- user_blocks ---
-  await run(`
-    CREATE TABLE IF NOT EXISTS user_blocks (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      blocker_id UUID NOT NULL,
-      blocked_id UUID NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(blocker_id, blocked_id)
-    )
-  `);
+  // --- blocked_users column on users table ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_users UUID[] DEFAULT '{}'`);
 
   // --- user_reports (table already exists, no-op) ---
   await run(`
@@ -1343,16 +1335,8 @@ const instructionsCountSql = (columnRef) => `
   `);
   await run(`CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`);
 
-  // --- user_mutes ---
-  await run(`
-    CREATE TABLE IF NOT EXISTS user_mutes (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      muter_id UUID NOT NULL,
-      muted_id UUID NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(muter_id, muted_id)
-    )
-  `);
+  // --- muted_users column on users table ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_users UUID[] DEFAULT '{}'`);
 })();
 
 /**
@@ -1398,10 +1382,15 @@ router.get("/", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
-        AND NOT EXISTS(
-          SELECT 1 FROM user_mutes um
-          WHERE um.muter_id = $1 AND um.muted_id = p.user_id
-        )
+        AND NOT (p.user_id = ANY(
+          SELECT unnest(muted_users) FROM users WHERE user_id = $1
+        ))
+        AND NOT (p.user_id = ANY(
+          SELECT unnest(blocked_users) FROM users WHERE user_id = $1
+        ))
+        AND NOT (p.user_id IN (
+          SELECT user_id FROM users WHERE $1::uuid = ANY(blocked_users)
+        ))
         AND (
           p.user_id = $1
           OR COALESCE(p.visibility, 'public') = 'public'
@@ -1970,7 +1959,7 @@ router.post("/users/:id/block", authMiddleware, async (req, res) => {
     }
 
     await query(
-      `INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      `UPDATE users SET blocked_users = array_append(blocked_users, $2::uuid) WHERE user_id = $1 AND NOT ($2::uuid = ANY(blocked_users))`,
       [blockerId, blockedId]
     );
 
@@ -3879,8 +3868,8 @@ router.get("/profile/stats", authMiddleware, async (req, res) => {
     const result = await query(
       `
       SELECT
-        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1) as followers_count,
-        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1) as following_count,
+        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') as followers_count,
+        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1 AND status = 'accepted') as following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') as posts_count
       `,
       [userId]
@@ -3978,7 +3967,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/users/:id/follow
- * Creates a pending follow request and notifies the target user.
+ * Sends a follow request (pending until the target user accepts).
  */
 router.post("/users/:id/follow", authMiddleware, async (req, res) => {
   try {
@@ -3992,16 +3981,12 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     }
 
     const targetUserResult = await query(
-      `SELECT COALESCE(follow_requests_required, FALSE) AS follow_requests_required
-       FROM users
-       WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
+      `SELECT user_id FROM users WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
       [followingId]
     );
     if (targetUserResult.rowCount === 0) {
       return res.status(404).json({ error: "User not found." });
     }
-
-    const requiresApproval = Boolean(targetUserResult.rows[0].follow_requests_required);
 
     // Get sender's display name for the notification message
     const senderResult = await query(
@@ -4019,16 +4004,6 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     if (existing.rowCount > 0) {
       const existingStatus = existing.rows[0].status;
       if (existingStatus === "pending") {
-        const refreshedData = {
-          sender_id: followerId,
-          sender_name: senderName,
-          follower_id: followerId,
-          following_id: followingId,
-          current_follow_status: "pending",
-          requires_approval: requiresApproval,
-          request_refreshed_at: new Date().toISOString(),
-        };
-
         cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_REQUEST);
         scheduleFollowNotification({
           fromUserId: followerId,
@@ -4038,67 +4013,46 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
           message: `${senderName} wants to follow you.`,
           senderId: followerId,
           requiredStatus: "pending",
-          data: refreshedData,
+          data: {
+            sender_id: followerId,
+            sender_name: senderName,
+            follower_id: followerId,
+            following_id: followingId,
+            current_follow_status: "pending",
+            request_refreshed_at: new Date().toISOString(),
+          },
         });
-
         return res.json({ status: "pending", refreshed: true });
       }
-
       console.log(`[FOLLOW] Existing row found with status=${existingStatus}, skipping insert`);
       return res.json({ status: existingStatus });
     }
 
-    const nextStatus = requiresApproval ? "pending" : "accepted";
-
     await query(
-      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, $3)`,
-      [followerId, followingId, nextStatus]
+      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, 'pending')`,
+      [followerId, followingId]
     );
-    console.log(`[FOLLOW] Inserted ${nextStatus} follow`);
+    console.log(`[FOLLOW] Inserted pending follow request`);
 
-    if (requiresApproval) {
-      scheduleFollowNotification({
-        fromUserId: followerId,
-        toUserId: followingId,
-        type: NotificationType.FOLLOW_REQUEST,
-        title: "New Follow Request",
-        message: `${senderName} wants to follow you.`,
-        senderId: followerId,
-        requiredStatus: "pending",
-        data: {
-          sender_id: followerId,
-          sender_name: senderName,
-          sender_avatar: sender?.profile_image_url || null,
-          follower_id: followerId,
-          following_id: followingId,
-          current_follow_status: nextStatus,
-          requires_approval: true,
-        },
-      });
-      console.log(`[FOLLOW] Follow request scheduled for user=${followingId}`);
-    } else {
-      scheduleFollowNotification({
-        fromUserId: followerId,
-        toUserId: followingId,
-        type: NotificationType.FOLLOW_NEW,
-        title: "New Follower",
-        message: `${senderName} followed you.`,
-        senderId: followerId,
-        requiredStatus: "accepted",
-        data: {
-          sender_id: followerId,
-          sender_name: senderName,
-          sender_avatar: sender?.profile_image_url || null,
-          follower_id: followerId,
-          following_id: followingId,
-          current_follow_status: nextStatus,
-          requires_approval: false,
-        },
-      });
-      console.log(`[FOLLOW] Direct follow scheduled for user=${followingId}`);
-    }
+    scheduleFollowNotification({
+      fromUserId: followerId,
+      toUserId: followingId,
+      type: NotificationType.FOLLOW_REQUEST,
+      title: "New Follow Request",
+      message: `${senderName} wants to follow you.`,
+      senderId: followerId,
+      requiredStatus: "pending",
+      data: {
+        sender_id: followerId,
+        sender_name: senderName,
+        sender_avatar: sender?.profile_image_url || null,
+        follower_id: followerId,
+        following_id: followingId,
+        current_follow_status: "pending",
+      },
+    });
 
-    return res.json({ status: nextStatus });
+    return res.json({ status: "pending" });
   } catch (err) {
     console.error("Follow user error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -4203,7 +4157,9 @@ router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
       [followerId, userId]
     );
 
-    await clearFollowNotifications({ followerId, followingId: userId });
+    clearFollowNotifications({ followerId, followingId: userId }).catch((err) =>
+      console.error("clearFollowNotifications error (non-fatal):", err)
+    );
 
     return res.json({ message: "Follow request declined.", deleted: result.rowCount > 0 });
   } catch (err) {
@@ -4225,7 +4181,9 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
       [followerId, followingId]
     );
 
-    await clearFollowNotifications({ followerId, followingId });
+    clearFollowNotifications({ followerId, followingId }).catch((err) =>
+      console.error("clearFollowNotifications error (non-fatal):", err)
+    );
 
     return res.json({ message: "User unfollowed.", deleted: result.rowCount > 0 });
   } catch (err) {
@@ -4323,10 +4281,9 @@ router.get("/users/following/list", authMiddleware, async (req, res) => {
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
         COALESCE(u.subscription_tier, 'free') as subscription_tier,
-        EXISTS(
-          SELECT 1 FROM user_mutes um
-          WHERE um.muter_id = $1 AND um.muted_id = u.user_id
-        ) as is_muted
+        (u.user_id = ANY(
+          SELECT unnest(muted_users) FROM users WHERE user_id = $1
+        )) as is_muted
       FROM users u
       JOIN user_followers uf ON uf.following_id = u.user_id
       WHERE uf.follower_id = $1
@@ -4379,7 +4336,7 @@ router.post("/users/:id/mute", authMiddleware, async (req, res) => {
     const muterId = req.user.user_id;
     const mutedId = req.params.id;
     await query(
-      `INSERT INTO user_mutes (muter_id, muted_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      `UPDATE users SET muted_users = array_append(muted_users, $2::uuid) WHERE user_id = $1 AND NOT ($2::uuid = ANY(muted_users))`,
       [muterId, mutedId]
     );
     return res.json({ message: "User muted." });
@@ -4398,7 +4355,7 @@ router.delete("/users/:id/mute", authMiddleware, async (req, res) => {
     const muterId = req.user.user_id;
     const mutedId = req.params.id;
     await query(
-      `DELETE FROM user_mutes WHERE muter_id = $1 AND muted_id = $2`,
+      `UPDATE users SET muted_users = array_remove(muted_users, $2::uuid) WHERE user_id = $1`,
       [muterId, mutedId]
     );
     return res.json({ message: "User unmuted." });
@@ -4619,13 +4576,15 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') AS followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') AS posts_count,
-        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status
+        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status,
+        (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)      AS follows_you_status
       `,
       [targetId, currentUserId]
     );
 
     const row = result.rows[0];
     const followStatus = row.follow_status || "none";
+    const followsYou = row.follows_you_status === "accepted";
 
     return res.json({
       followersCount: parseInt(row.followers_count),
@@ -4633,6 +4592,7 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
       postsCount:     parseInt(row.posts_count),
       isFollowing:    followStatus === "accepted",
       followStatus,
+      followsYou,
     });
   } catch (err) {
     console.error("Get user stats error:", err);

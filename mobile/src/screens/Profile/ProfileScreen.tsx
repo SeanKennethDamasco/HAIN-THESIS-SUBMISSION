@@ -142,8 +142,11 @@ const ProfileScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
-      // Sync like/bookmark state from feedStore on every focus so the heart
-      // buttons reflect actions done in the feed without a full re-fetch
+      // Re-fetch stats so follower/following count stays accurate after
+      // follow/unfollow actions done in FollowersFollowingScreen
+      feedApi.getProfileStats().then(setStats).catch(() => {});
+
+      // Sync like/bookmark state from feedStore on every focus
       const feedStorePosts = useFeedStore.getState().posts;
       if (feedStorePosts.length > 0) {
         setPosts((prev) =>
@@ -334,7 +337,6 @@ const ProfileScreen = () => {
       mediaTypes: ImagePicker.MediaTypeOptions.All,
       allowsEditing: false,
       quality: 0.85,
-      copyToCacheDirectory: true,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];

@@ -500,6 +500,7 @@ export const feedApi = {
     postsCount: number;
     isFollowing: boolean;
     followStatus: "none" | "pending" | "accepted";
+    followsYou: boolean;
   }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/stats`);
     return response.data;

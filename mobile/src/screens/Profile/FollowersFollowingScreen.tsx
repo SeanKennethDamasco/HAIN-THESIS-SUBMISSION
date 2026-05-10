@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   View, Text, FlatList, Image, TextInput, TouchableOpacity,
   ActivityIndicator, Modal, Animated,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
+import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi } from "../../api/feedApi";
 import { ProfileStackParamList } from "../../navigation/types";
@@ -73,7 +73,7 @@ export default function FollowersFollowingScreen() {
     finally { setLoading(false); }
   }, [isReadOnly, targetUserId]);
 
-  useEffect(() => { load(); }, [load]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   // Show/hide 3-dot bottom sheet
   const openMenu = (item: Following) => {

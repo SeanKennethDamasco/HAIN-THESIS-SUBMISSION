@@ -49,7 +49,9 @@ const UserProfileScreen = () => {
   });
 
   const [followStatus, setFollowStatus] = useState<"none" | "pending" | "accepted">("none");
+  const [followsYou, setFollowsYou] = useState(false);
   const [isFollowLoading, setIsFollowLoading] = useState(false);
+  const [isRemovingFollower, setIsRemovingFollower] = useState(false);
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -108,6 +110,7 @@ const UserProfileScreen = () => {
         postsCount: userStats.postsCount,
       });
       setFollowStatus(userStats.followStatus);
+      setFollowsYou(userStats.followsYou ?? false);
       setPosts(userPosts);
     } catch (err) {
       console.error("UserProfileScreen fetch error:", err);
@@ -130,7 +133,7 @@ const UserProfileScreen = () => {
 
   // ── Follow / Unfollow ─────────────────────────────────────────────────────
   const handleFollowToggle = async () => {
-    if (isFollowLoading) return;
+    if (isFollowLoading || followStatus === "pending") return;
     setIsFollowLoading(true);
     const prev = followStatus;
     if (prev === "accepted") {
@@ -146,14 +149,32 @@ const UserProfileScreen = () => {
       setFollowStatus("pending");
       try {
         const result = await feedApi.followUser(userId);
-        const newStatus = result.status as "pending" | "accepted";
-        setFollowStatus(newStatus);
-        if (newStatus === "accepted") setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
+        setFollowStatus(result.status as "pending" | "accepted");
       } catch {
         setFollowStatus("none");
       }
     }
     setIsFollowLoading(false);
+  };
+
+  // ── Remove follower ───────────────────────────────────────────────────────
+  const handleRemoveFollower = async () => {
+    if (isRemovingFollower) return;
+    setShowOptionsMenu(false);
+    setIsRemovingFollower(true);
+    const prevFollowsYou = followsYou;
+    const prevFollowersCount = stats.followersCount;
+    setFollowsYou(false);
+    setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+    try {
+      await feedApi.removeFollower(userId);
+    } catch {
+      setFollowsYou(prevFollowsYou);
+      setStats((s) => ({ ...s, followersCount: prevFollowersCount }));
+      Alert.alert("Error", "Could not remove follower.");
+    } finally {
+      setIsRemovingFollower(false);
+    }
   };
 
   // ── Report user ───────────────────────────────────────────────────────────
@@ -301,15 +322,17 @@ const UserProfileScreen = () => {
 
   const handleUnfollowFromPost = useCallback(async () => {
     setPostOptions(null);
+    const prevCount = stats.followersCount;
     setFollowStatus("none");
     setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
     try {
       await feedApi.unfollowUser(userId);
     } catch {
       setFollowStatus("accepted");
+      setStats((s) => ({ ...s, followersCount: prevCount }));
       Alert.alert("Error", "Could not unfollow.");
     }
-  }, [userId]);
+  }, [userId, stats.followersCount]);
 
   const handleBlockFromPost = useCallback(async () => {
     setPostOptions(null);
@@ -586,6 +609,11 @@ const UserProfileScreen = () => {
               <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>{displayName}</Text>
               <UserBadge subscriptionTier={guestProfile?.subscription_tier} size={18} />
             </View>
+            {followsYou && (
+              <View style={{ backgroundColor: "#f3f4f6", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 3, marginTop: 5 }}>
+                <Text style={{ fontSize: 12, color: "#6b7280", fontWeight: "600" }}>Follows you</Text>
+              </View>
+            )}
             {displayBio
               ? <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{displayBio}</Text>
               : null
@@ -704,6 +732,26 @@ const UserProfileScreen = () => {
                 <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 2 }}>Report {displayName} to our team</Text>
               </View>
             </TouchableOpacity>
+
+            {/* Remove Follower (only visible if they follow you) */}
+            {followsYou && (
+              <TouchableOpacity
+                style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                onPress={handleRemoveFollower}
+                disabled={isRemovingFollower}
+              >
+                <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                  {isRemovingFollower
+                    ? <ActivityIndicator size="small" color="#374151" />
+                    : <Ionicons name="person-remove-outline" size={22} color="#374151" />
+                  }
+                </View>
+                <View>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>Remove Follower</Text>
+                  <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 2 }}>Remove {displayName} from your followers</Text>
+                </View>
+              </TouchableOpacity>
+            )}
 
             {/* Block User */}
             <TouchableOpacity
