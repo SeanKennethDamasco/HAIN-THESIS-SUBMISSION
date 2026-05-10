@@ -4456,7 +4456,7 @@ router.get("/notifications", authMiddleware, async (req, res) => {
       readAt: row.read_at,
       senderId: row.sender_id || null,
       senderAvatar: row.sender_avatar || null,
-      createdAt: row.created_at,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
     })));
   } catch (err) {
     console.error("Get notifications error:", err);
