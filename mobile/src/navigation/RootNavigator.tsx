@@ -151,7 +151,7 @@ export const RootNavigator = () => {
               <Stack.Screen
                 name="GroceryItem"
                 component={EditGroceryItemScreen}
-                options={{ title: "Edit Grocery Item", headerShown: true }}
+                options={{ headerShown: false }}
               />
               <Stack.Screen
                 name="GenerateMealPlan"

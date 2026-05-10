@@ -137,7 +137,11 @@ export type RootStackParamList = {
   VerifyEmail: undefined;
   PantryItem: { itemId?: string };
   GroceryList: undefined;
-  GroceryItem: { itemId?: string };
+  GroceryItem: {
+    folderId: string;
+    folderName: string;
+    folderCategory: string;
+  };
   GenerateMealPlan: undefined;
   SuggestionDetail: SuggestionDetailParams;
   CookingAssistant: {

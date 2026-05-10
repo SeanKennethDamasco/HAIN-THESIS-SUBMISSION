@@ -83,7 +83,7 @@ router.post("/", async (req, res) => {
            is_purchased   = FALSE,
            updated_at     = NOW()
          WHERE grocery_item_id = $6`,
-        [quantity || null, unit || null, estimated_cost || null, notes || null, priority || "normal", groceryItemId]
+        [quantity || null, unit || null, estimated_cost || null, notes || null, priority ?? 1, groceryItemId]
       );
     } else {
       // Insert new row
@@ -93,7 +93,7 @@ router.post("/", async (req, res) => {
          VALUES
            (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
          RETURNING grocery_item_id`,
-        [req.user.user_id, ingredientId, quantity || null, unit || null, estimated_cost || null, notes || null, priority || "normal"]
+        [req.user.user_id, ingredientId, quantity || null, unit || null, estimated_cost || null, notes || null, priority ?? 1]
       );
       groceryItemId = inserted.rows[0].grocery_item_id;
     }
@@ -122,7 +122,7 @@ router.post("/", async (req, res) => {
     res.status(201).json(joined.rows[0]);
   } catch (err) {
     console.error("POST /grocery error:", err);
-    res.status(500).json({ error: "Failed to add grocery item." });
+    res.status(500).json({ error: "Failed to add grocery item.", _debug: err.message });
   }
 });
 

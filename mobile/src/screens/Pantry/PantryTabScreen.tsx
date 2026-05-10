@@ -27,6 +27,8 @@ import { useNavigation, NavigationProp } from "@react-navigation/native";
 import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
+import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
+import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
 import type { PantryItem } from "../../api/pantryApi";
 import { feedApi, OfficialRecipe } from "../../api/feedApi";
 
@@ -61,38 +63,12 @@ const VARIANT_LABELS: Record<VariantType, string> = {
 
 // ─── Grocery Types & Constants ───────────────────────────────────────────────
 
-type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
-
-type GroceryCategory = {
-  label: string;
-  icon: MCIcon;
-};
-
-type GroceryFolder = {
-  id: string;
-  name: string;
-  itemCount: number;
-  category: string;
-  icon: MCIcon;
-};
+// GroceryFolder is imported from groceryStore.
+// GROCERY_CATEGORIES and CategoryIcon are imported from constants/groceryCategories.
 
 const FOLDER_ICON_BG = "rgba(194, 98, 42, 0.12)";
 const FOLDER_ICON_COLOR = "#c2622a";
 const DELETE_THRESHOLD = 0.5;
-
-const GROCERY_CATEGORIES: GroceryCategory[] = [
-  { label: "Meat & Poultry",      icon: "food-steak"            },
-  { label: "Fruits",              icon: "food-apple"            },
-  { label: "Vegetables",          icon: "carrot"                },
-  { label: "Seafoods",            icon: "fish"                  },
-  { label: "Dairy",               icon: "cheese"                },
-  { label: "Meals & Recipe",      icon: "silverware-fork-knife" },
-  { label: "Pasta",               icon: "pasta"                 },
-  { label: "Shop",                icon: "store"                 },
-  { label: "Bread & Grains",      icon: "baguette"              },
-  { label: "Condiments & Sauces", icon: "bottle-tonic"          },
-  { label: "No Category",         icon: "cart-outline"          },
-];
 
 // ─── SwipeableFolderCard ─────────────────────────────────────────────────────
 
@@ -191,11 +167,7 @@ const SwipeableFolderCard: React.FC<{
                 marginRight: 14,
               }}
             >
-              <MaterialCommunityIcons
-                name={item.icon}
-                size={30}
-                color={FOLDER_ICON_COLOR}
-              />
+              <CategoryIcon label={item.category} size={30} color={FOLDER_ICON_COLOR} />
             </View>
 
             <View style={{ flex: 1 }}>
@@ -259,7 +231,14 @@ const PantryTabScreen = () => {
 
   useEffect(() => {
     loadItems();
+    loadFolders().then(() => syncFolderCounts());
   }, []);
+
+  useEffect(() => {
+    if (activeTab === "shoplist") {
+      syncFolderCounts();
+    }
+  }, [activeTab]);
 
   const tabIndex = TABS.findIndex((t) => t.key === activeTab);
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -317,11 +296,17 @@ const PantryTabScreen = () => {
   const [showBestBeforePicker, setShowBestBeforePicker] = useState(false);
 
   // ─── Grocery state ───────────────────────────────────────────────────────
-  const [groceryFolders, setGroceryFolders] = useState<GroceryFolder[]>([]);
+  const {
+    folders: groceryFolders,
+    loadFolders,
+    createFolder,
+    deleteFolder,
+    syncFolderCounts,
+  } = useGroceryStore();
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [folderNameError, setFolderNameError] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<GroceryCategory>(
+  const [selectedCategory, setSelectedCategory] = useState<GroceryCategoryDef>(
     GROCERY_CATEGORIES[0],
   );
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
@@ -422,7 +407,7 @@ const PantryTabScreen = () => {
     : groceryFolders;
 
   const handleDeleteFolder = (id: string) => {
-    setGroceryFolders((prev) => prev.filter((f) => f.id !== id));
+    deleteFolder(id);
   };
 
   const handleCloseCreateFolder = () => {
@@ -440,14 +425,12 @@ const PantryTabScreen = () => {
       setFolderNameError("Please enter a folder name");
       return;
     }
-    const newFolder: GroceryFolder = {
+    createFolder({
       id: Date.now().toString(),
       name: trimmed,
-      itemCount: 0,
       category: selectedCategory.label,
-      icon: selectedCategory.icon,
-    };
-    setGroceryFolders((prev) => [...prev, newFolder]);
+      icon: selectedCategory.label,
+    });
     handleCloseCreateFolder();
   };
 
@@ -476,7 +459,13 @@ const PantryTabScreen = () => {
             <SwipeableFolderCard
               key={item.id}
               item={item}
-              onPress={() => console.log("open folder:", item.id)}
+              onPress={() =>
+                navigation.navigate("GroceryItem", {
+                  folderId: item.id,
+                  folderName: item.name,
+                  folderCategory: item.category,
+                })
+              }
               onDelete={() => handleDeleteFolder(item.id)}
             />
           ))
@@ -487,7 +476,6 @@ const PantryTabScreen = () => {
 
   const renderIngredientGridCard = (item: PantryItem) => {
     const info = formatItemInfo(item);
-    const variantImg = getVariantImage(item.category);
     return (
       <TouchableOpacity
         key={item.pantry_id}
@@ -496,11 +484,7 @@ const PantryTabScreen = () => {
         onPress={() => openDetail(item)}
       >
         <View className="w-full h-24 bg-gray-100 rounded-xl mb-2 justify-center items-center overflow-hidden">
-          {variantImg ? (
-            <Image source={variantImg} style={{ width: 64, height: 64 }} resizeMode="contain" />
-          ) : (
-            <Ionicons name="fast-food-outline" size={40} color="#194132" />
-          )}
+          <CategoryIcon label={item.category ?? ""} size={40} color="#16a34a" />
         </View>
         <Text className="text-sm font-bold text-gray-800">{item.ingredient_name}</Text>
         {info ? <Text className="text-xs text-gray-500">{info}</Text> : null}
@@ -871,13 +855,8 @@ const PantryTabScreen = () => {
                   className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
                   onPress={() => setShowCategoryPicker(!showCategoryPicker)}
                 >
-                  <View className="flex-row items-center">
-                    <MaterialCommunityIcons
-                      name={selectedCategory.icon}
-                      size={20}
-                      color={FOLDER_ICON_COLOR}
-                      style={{ marginRight: 10 }}
-                    />
+                  <View className="flex-row items-center" style={{ gap: 10 }}>
+                    <CategoryIcon label={selectedCategory.label} size={20} color={FOLDER_ICON_COLOR} />
                     <Text className="text-base text-gray-800">{selectedCategory.label}</Text>
                   </View>
                   <Ionicons
@@ -899,12 +878,7 @@ const PantryTabScreen = () => {
                             setShowCategoryPicker(false);
                           }}
                         >
-                          <MaterialCommunityIcons
-                            name={cat.icon}
-                            size={18}
-                            color={FOLDER_ICON_COLOR}
-                            style={{ marginRight: 10 }}
-                          />
+                          <CategoryIcon label={cat.label} size={18} color={FOLDER_ICON_COLOR} />
                           <Text className={`text-sm ${isSelected ? "text-primary-700 font-semibold" : "text-gray-700"}`}>
                             {cat.label}
                           </Text>

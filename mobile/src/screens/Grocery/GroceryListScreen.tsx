@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
 
 if (
   Platform.OS === "android" &&
@@ -30,17 +31,12 @@ if (
 
 type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 
-type GroceryCategory = {
-  label: string;
-  icon: MCIcon;
-};
-
 type GroceryFolder = {
   id: string;
   name: string;
   itemCount: number;
   category: string;
-  icon: MCIcon;
+  icon: string;
 };
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -48,18 +44,6 @@ type GroceryFolder = {
 const FOLDER_ICON_BG = "rgba(194, 98, 42, 0.12)";
 const FOLDER_ICON_COLOR = "#c2622a";
 const DELETE_THRESHOLD = 0.5;
-
-const GROCERY_CATEGORIES: GroceryCategory[] = [
-  { label: "Meat & Poultry",      icon: "food-steak"            },
-  { label: "Vegetables",          icon: "tomato"                },
-  { label: "Seafood",             icon: "fish"                  },
-  { label: "Bakery & Grains",     icon: "baguette"              },
-  { label: "Dairy",               icon: "cheese"                },
-  { label: "Meals & Recipes",     icon: "silverware-fork-knife" },
-  { label: "Condiments & Sauces", icon: "bottle-tonic"          },
-  { label: "Shop",                icon: "store"                 },
-  { label: "No Category",         icon: "silverware-fork-knife" },
-];
 
 // ─── SwipeableFolderCard ─────────────────────────────────────────────────────
 
@@ -160,11 +144,7 @@ const SwipeableFolderCard: React.FC<{
                   marginRight: 14,
                 }}
               >
-                <MaterialCommunityIcons
-                  name={item.icon}
-                  size={30}
-                  color={FOLDER_ICON_COLOR}
-                />
+                <CategoryIcon label={item.category} size={30} color={FOLDER_ICON_COLOR} />
               </View>
 
               <View style={{ flex: 1 }}>
@@ -195,7 +175,7 @@ export default function GroceryListScreen() {
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [folderNameError, setFolderNameError] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<GroceryCategory>(
+  const [selectedCategory, setSelectedCategory] = useState<GroceryCategoryDef>(
     GROCERY_CATEGORIES[0],
   );
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
@@ -230,7 +210,7 @@ export default function GroceryListScreen() {
       name: trimmed,
       itemCount: 0,
       category: selectedCategory.label,
-      icon: selectedCategory.icon,
+      icon: selectedCategory.label,
     };
     setGroceryFolders((prev) => [...prev, newFolder]);
     handleCloseCreateFolder();
@@ -474,12 +454,7 @@ export default function GroceryListScreen() {
                   height: 48,
                 }}
               >
-                <MaterialCommunityIcons
-                  name={selectedCategory.icon}
-                  size={20}
-                  color={FOLDER_ICON_COLOR}
-                  style={{ marginRight: 10 }}
-                />
+                <CategoryIcon label={selectedCategory.label} size={20} color={FOLDER_ICON_COLOR} />
                 <Text style={{ flex: 1, fontSize: 14, color: "#111827" }}>
                   {selectedCategory.label}
                 </Text>
@@ -523,12 +498,7 @@ export default function GroceryListScreen() {
                           backgroundColor: isSelected ? "#f0faf5" : "#ffffff",
                         }}
                       >
-                        <MaterialCommunityIcons
-                          name={cat.icon}
-                          size={18}
-                          color={FOLDER_ICON_COLOR}
-                          style={{ marginRight: 10 }}
-                        />
+                        <CategoryIcon label={cat.label} size={18} color={FOLDER_ICON_COLOR} />
                         <Text
                           style={{
                             flex: 1,
