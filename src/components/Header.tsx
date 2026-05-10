@@ -11,6 +11,7 @@ const breadcrumbs: Record<string, { segments: string[] }> = {
   users: { segments: ["Admin", "Management", "Users"] },
   content: { segments: ["Admin", "Management", "Content Moderation"] },
   reports: { segments: ["Admin", "System", "Reports"] },
+  audit: { segments: ["Admin", "System", "Audit Logs"] },
   settings: { segments: ["Admin", "System", "Settings"] },
   notifications: { segments: ["Admin", "System", "Notifications"] },
 };

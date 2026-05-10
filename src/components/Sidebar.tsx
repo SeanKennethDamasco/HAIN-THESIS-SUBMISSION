@@ -3,7 +3,14 @@ import LogoutModal from "./LogoutModal";
 import { useAuth } from "../context/AuthContext";
 import hainLogo from "../assets/HAINLOGOHAIN.png";
 
-type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
+type ActiveView =
+  | "dashboard"
+  | "users"
+  | "content"
+  | "reports"
+  | "settings"
+  | "notifications"
+  | "audit";
 
 interface SidebarProps {
   activeView: string;
@@ -26,6 +33,7 @@ const managementItems = [
 
 const systemItems = [
   { label: "Reports", icon: "analytics", view: "reports" as ActiveView },
+  { label: "Audit Logs", icon: "fact_check", view: "audit" as ActiveView },
   { label: "Settings", icon: "settings", view: "settings" as ActiveView },
 ];
 

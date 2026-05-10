@@ -6,12 +6,20 @@ import ContentModeration from "../Admin/ContentModeration";
 import Reports from "../Admin/Reports";
 import Settings from "../Admin/Settings";
 import Notifications from "../Admin/Notifications";
+import AuditLogs from "../Admin/AuditLogs";
 import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
 
-type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings" | "notifications";
+type ActiveView =
+  | "dashboard"
+  | "users"
+  | "content"
+  | "reports"
+  | "settings"
+  | "notifications"
+  | "audit";
 type ReportView = "posts" | "recipes" | "comments" | "users";
 const ACTIVE_VIEW_STORAGE_KEY = "hain-admin-active-view";
 const activeViews: ActiveView[] = [
@@ -21,6 +29,7 @@ const activeViews: ActiveView[] = [
   "reports",
   "settings",
   "notifications",
+  "audit",
 ];
 
 const pageTitles: Record<string, string> = {
@@ -30,6 +39,7 @@ const pageTitles: Record<string, string> = {
   reports: "HAIN Admin - Reports",
   settings: "HAIN Admin - Settings",
   notifications: "HAIN Admin - Notifications",
+  audit: "HAIN Admin - Audit Logs",
 };
 
 const getSavedActiveView = (): ActiveView => {
@@ -109,6 +119,7 @@ const home = () => {
           )}
           {activeView === "settings" && <Settings />}
           {activeView === "notifications" && <Notifications />}
+          {activeView === "audit" && <AuditLogs />}
         </main>
       </div>
 
