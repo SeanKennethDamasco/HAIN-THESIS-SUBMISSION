@@ -13,6 +13,7 @@ import {
   invalidateSessionById,
   SESSION_INVALID_MESSAGE,
 } from "../auth/session";
+import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
 
@@ -75,6 +76,23 @@ router.post("/login", async (req: Request, res: Response) => {
       { expiresIn: "8h" },
     );
 
+    await logAdminAction(
+      {
+        adminId: admin.id,
+        module: "auth",
+        action: "login",
+        entityType: "admin",
+        entityId: admin.id,
+        description: `Admin ${admin.email} signed in.`,
+        metadata: {
+          email: admin.email,
+          sessionId,
+        },
+        ...getAuditRequestDetails(req),
+      },
+      client,
+    );
+
     await client.query("COMMIT");
     res.json({ token });
   } catch (err) {
@@ -93,6 +111,21 @@ router.post("/logout", verifyToken, async (req: Request, res: Response) => {
     if (sessionId) {
       await invalidateSessionById(sessionId);
     }
+
+    const adminUser = (req as any).user;
+    await logAdminAction({
+      adminId: adminUser?.id ?? null,
+      module: "auth",
+      action: "logout",
+      entityType: "admin",
+      entityId: adminUser?.id ?? null,
+      description: `Admin ${adminUser?.email ?? "unknown"} signed out.`,
+      metadata: {
+        email: adminUser?.email ?? null,
+        sessionId: adminUser?.sessionId ?? null,
+      },
+      ...getAuditRequestDetails(req),
+    });
 
     res.json({ success: true });
   } catch (err) {

@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import { PoolClient } from "pg";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
 
@@ -847,6 +848,25 @@ router.patch("/:reportId/review", verifyToken, async (req: Request, res: Respons
       [reportId, adminId],
     );
 
+    await logAdminAction(
+      {
+        adminId: Number(adminId),
+        module: "reports",
+        action: "start_review",
+        entityType: "report",
+        entityId: reportId,
+        description: `Started review for ${report.report_type} report ${reportId}.`,
+        metadata: {
+          reportId,
+          reportType: report.report_type,
+          previousStatus: report.status,
+          nextStatus: "under_review",
+        },
+        ...getAuditRequestDetails(req),
+      },
+      client,
+    );
+
     await client.query("COMMIT");
     res.json({ message: "Review started", report: updated.rows[0] });
   } catch (err) {
@@ -930,6 +950,27 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
         RETURNING *
       `,
       [reportId, resolution, resolutionNotes, adminId],
+    );
+
+    await logAdminAction(
+      {
+        adminId: Number(adminId),
+        module: "reports",
+        action: "resolve_report",
+        entityType: "report",
+        entityId: reportId,
+        description: `Resolved ${reportType} report ${reportId} as ${resolution}.`,
+        metadata: {
+          reportId,
+          reportType,
+          previousStatus: report.status,
+          nextStatus: "resolved",
+          resolution,
+          resolutionNotes,
+        },
+        ...getAuditRequestDetails(req),
+      },
+      client,
     );
 
     await client.query("COMMIT");

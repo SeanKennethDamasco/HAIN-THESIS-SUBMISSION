@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
 
@@ -31,6 +32,11 @@ const getTableColumns = async (tableName: string) => {
     [tableName],
   );
   return new Set(result.rows.map((row) => row.column_name as string));
+};
+
+const getPostAuditLabel = (post: { title?: string | null; id?: string | number | null }) => {
+  const trimmedTitle = post.title?.trim();
+  return trimmedTitle ? `"${trimmedTitle}"` : `#${post.id ?? "unknown"}`;
 };
 
 // GET: Lightweight pending queue version for auto-refresh checks
@@ -176,7 +182,8 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
 
 // PATCH: Accept, reject, or request revision for a pending post
 router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const adminId = (req as any).user?.id ?? null;
   const {
     newStatus: legacyStatus,
     status: bodyStatus,
@@ -254,6 +261,40 @@ router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => 
         [id, revision_notes ?? null],
       );
     }
+
+    const moduleName = type === "recipe" ? "recipes" : "moderation";
+    const actionName =
+      newStatus === "APPROVED"
+        ? "approve_post"
+        : newStatus === "REJECTED"
+          ? "reject_post"
+          : "request_revision";
+    const postAuditLabel = getPostAuditLabel({
+      title: typeof post.title === "string" ? post.title : null,
+      id,
+    });
+
+    await logAdminAction(
+      {
+        adminId,
+        module: moduleName,
+        action: actionName,
+        entityType: type === "recipe" ? "recipe_submission" : "post",
+        entityId: id,
+        description: `${type === "recipe" ? "Recipe" : "Post"} ${postAuditLabel} marked as ${newStatus}.`,
+        metadata: {
+          postId: id,
+          postType: type,
+          title: post.title,
+          previousStatus: post.status,
+          nextStatus: newStatus,
+          rejectionReason: rejection_reason ?? null,
+          revisionNotes: revision_notes ?? null,
+        },
+        ...getAuditRequestDetails(req),
+      },
+      client,
+    );
 
     await client.query("COMMIT");
     res.status(200).json({ id, type, status: newStatus });

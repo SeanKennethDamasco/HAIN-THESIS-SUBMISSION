@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
 
@@ -73,14 +74,17 @@ router.patch(
   "/:userId/restore",
   verifyToken,
   async (req: Request, res: Response) => {
-    const { userId } = req.params;
+    const userId = Array.isArray(req.params.userId)
+      ? req.params.userId[0]
+      : req.params.userId;
+    const adminId = (req as any).user?.id ?? null;
     try {
       const result = await pool.query(
         `UPDATE users 
        SET deletion_requested_at = NULL, 
            status = 'active' -- I-reset ang status sa active
        WHERE user_id = $1 AND deleted_at IS NULL
-       RETURNING user_id`,
+       RETURNING user_id, email, username, display_name`,
         [userId],
       );
 
@@ -89,6 +93,23 @@ router.patch(
           .status(404)
           .json({ message: "User not found or already deleted" });
       }
+
+      const restoredUser = result.rows[0];
+      await logAdminAction({
+        adminId,
+        module: "moderation",
+        action: "restore_account",
+        entityType: "user",
+        entityId: restoredUser.user_id,
+        description: `Restored deletion request for ${restoredUser.display_name || restoredUser.username || restoredUser.email}.`,
+        metadata: {
+          userId: restoredUser.user_id,
+          email: restoredUser.email,
+          username: restoredUser.username,
+          displayName: restoredUser.display_name,
+        },
+        ...getAuditRequestDetails(req),
+      });
 
       res.json({
         success: true,
@@ -111,7 +132,9 @@ router.post(
   "/:userId/moderate",
   verifyToken,
   async (req: Request, res: Response) => {
-    const { userId } = req.params;
+    const userId = Array.isArray(req.params.userId)
+      ? req.params.userId[0]
+      : req.params.userId;
     const { action, reason = null, suspendedUntil = null, banType = null } = req.body;
     const adminId = (req as any).user.id;
     const allowedActions = new Set(["suspend", "ban", "unban", "unsuspend"]);
@@ -127,7 +150,9 @@ router.post(
 
       // 1. Sync sa user_moderation table
       const userResult = await client.query(
-        "SELECT user_id FROM users WHERE user_id = $1 AND deleted_at IS NULL",
+        `SELECT user_id, email, username, display_name, status
+         FROM users
+         WHERE user_id = $1 AND deleted_at IS NULL`,
         [userId],
       );
 
@@ -140,6 +165,7 @@ router.post(
         "SELECT id FROM user_moderation WHERE user_id = $1",
         [userId],
       );
+      const targetUser = userResult.rows[0];
 
       if (existing.rows.length > 0) {
         await client.query(
@@ -187,8 +213,29 @@ router.post(
         `UPDATE users
          SET status = $1, is_active = $2
          WHERE user_id = $3
-         RETURNING user_id, status`,
+         RETURNING user_id, status, is_active`,
         [finalStatus, finalStatus === "active", userId],
+      );
+
+      await logAdminAction(
+        {
+          adminId,
+          module: "moderation",
+          action: `user_${action}`,
+          entityType: "user",
+          entityId: userId,
+          description: `Updated user ${targetUser.display_name || targetUser.username || targetUser.email} to ${finalStatus}.`,
+          metadata: {
+            userId,
+            previousStatus: targetUser.status,
+            nextStatus: finalStatus,
+            reason,
+            suspendedUntil: suspendedUntil || null,
+            banType: banType || null,
+          },
+          ...getAuditRequestDetails(req),
+        },
+        client,
       );
 
       await client.query("COMMIT");

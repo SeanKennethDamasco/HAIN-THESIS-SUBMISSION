@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
 
@@ -30,6 +31,23 @@ router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
        VALUES ('manual', 'success', 'passed', NOW(), NOW(), NOW())
        RETURNING *`,
     );
+
+    await logAdminAction({
+      adminId: (req as any).user?.id ?? null,
+      module: "backups",
+      action: "create_backup",
+      entityType: "system_backup",
+      entityId: result.rows[0]?.backup_id ?? null,
+      description: "Triggered a manual system backup.",
+      metadata: {
+        backupId: result.rows[0]?.backup_id ?? null,
+        backupType: result.rows[0]?.backup_type ?? null,
+        status: result.rows[0]?.status ?? null,
+        integrityStatus: result.rows[0]?.integrity_status ?? null,
+      },
+      ...getAuditRequestDetails(req),
+    });
+
     res.status(201).json({ backup: result.rows[0] });
   } catch (err) {
     console.error("Error creating backup:", err);
