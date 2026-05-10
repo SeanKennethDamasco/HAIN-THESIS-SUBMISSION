@@ -249,6 +249,7 @@ export async function createPostModerationNotification({
   adminRemarks = null,
   postType = "standard",
   submittedAt = null,
+  postTitle = null,
 }) {
   const payload = buildPostModerationPayload({
     currentStatus,
@@ -263,6 +264,10 @@ export async function createPostModerationNotification({
     current_status: String(currentStatus || "").toLowerCase(),
     post_type: postType || "standard",
   };
+
+  if (postTitle) {
+    data.post_title = postTitle;
+  }
 
   if (adminRemarks) {
     data.admin_remarks = adminRemarks;
@@ -283,6 +288,7 @@ export async function createPostModerationNotification({
   );
 
   if (existing.rowCount > 0) {
+    const notificationId = existing.rows[0].notification_id;
     await query(
       `UPDATE notifications
        SET title = $2,
@@ -291,22 +297,28 @@ export async function createPostModerationNotification({
            data = $5::jsonb,
            is_read = FALSE,
            read_at = NULL,
-           created_at = NOW()
+           created_at = timezone('Asia/Manila', now())
        WHERE notification_id = $1`,
       [
-        existing.rows[0].notification_id,
+        notificationId,
         payload.title,
         payload.message,
         notificationCategory(payload.type),
         JSON.stringify(data),
       ],
     );
-    return { notification_id: existing.rows[0].notification_id, type: payload.type };
+    await sendPushNotification({
+      userId,
+      title: payload.title,
+      message: payload.message,
+      data: { ...data, notification_id: notificationId, type: payload.type },
+    });
+    return { notification_id: notificationId, type: payload.type };
   }
 
   const result = await query(
-    `INSERT INTO notifications (user_id, type, category, title, message, data)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+    `INSERT INTO notifications (user_id, type, category, title, message, data, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, timezone('Asia/Manila', now()))
      RETURNING notification_id`,
     [
       userId,
@@ -318,7 +330,16 @@ export async function createPostModerationNotification({
     ],
   );
 
-  return result.rows[0] || null;
+  const notification = result.rows[0] || null;
+  if (notification) {
+    await sendPushNotification({
+      userId,
+      title: payload.title,
+      message: payload.message,
+      data: { ...data, notification_id: notification.notification_id, type: payload.type },
+    });
+  }
+  return notification;
 }
 
 export async function broadcastSystemInfo({ title, message, data = {} }) {
@@ -326,7 +347,8 @@ export async function broadcastSystemInfo({ title, message, data = {} }) {
     `INSERT INTO notifications (user_id, type, category, title, message, data)
      SELECT user_id, $1, 'system', $2, $3, $4::jsonb
      FROM users
-     WHERE deleted_at IS NULL`,
+     WHERE deleted_at IS NULL
+     RETURNING notification_id, user_id`,
     [
       NotificationType.SYSTEM_INFO,
       title || "Update from HAIN Devs",
@@ -334,6 +356,16 @@ export async function broadcastSystemInfo({ title, message, data = {} }) {
       JSON.stringify(data || {}),
     ],
   );
+
+  // Send push to each user in the background — fire-and-forget, don't block the response
+  for (const row of result.rows) {
+    sendPushNotification({
+      userId: row.user_id,
+      title: title || "Update from HAIN Devs",
+      message,
+      data: { ...data, notification_id: row.notification_id, type: NotificationType.SYSTEM_INFO },
+    }).catch((err) => console.error("Broadcast push error for user", row.user_id, err.message));
+  }
 
   return result.rowCount || 0;
 }
@@ -374,3 +406,47 @@ export async function ensureMealReminderNotifications(userId) {
     console.error("Meal reminder notification sync error:", err.message);
   }
 }
+
+// ─── One-time startup backfill ────────────────────────────────────────────────
+// Re-stamps all old notification message timestamps to Philippine time (Asia/Manila).
+// Idempotent — safe to run on every server start.
+(async () => {
+  const PH_TIME = `TO_CHAR(created_at AT TIME ZONE 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM')`;
+
+  try {
+    // Post moderation — regenerate full message from stored data + PH timestamp
+    await query(`
+      UPDATE notifications
+      SET message = CASE type
+        WHEN 'POST_UNDER_REVIEW' THEN
+          'Under Review: Wait for the admin to review your post. ' || ${PH_TIME}
+        WHEN 'POST_ACCEPTED' THEN
+          'Accepted: Your post was accepted! It is now visible to the community. Reviewed at ' || ${PH_TIME} || '.'
+        WHEN 'POST_REJECTED' THEN
+          'Rejected: Your post was rejected due to community guidelines. Reviewed at ' || ${PH_TIME} || '.'
+        WHEN 'POST_NEEDS_REVISION' THEN
+          'Needs Revision: Your post needs revision. Admin remarks: ' ||
+          COALESCE(NULLIF(TRIM(data->>'admin_remarks'), ''), 'No remarks provided.') ||
+          ' Reviewed at ' || ${PH_TIME} || '.'
+      END
+      WHERE type IN ('POST_UNDER_REVIEW', 'POST_ACCEPTED', 'POST_REJECTED', 'POST_NEEDS_REVISION')
+    `);
+
+    // Report / system notifications — replace any trailing "Reviewed at <...>" with PH time
+    await query(`
+      UPDATE notifications
+      SET message = REGEXP_REPLACE(
+        message,
+        'Reviewed at [^.]+\\.',
+        'Reviewed at ' || ${PH_TIME} || '.',
+        'g'
+      )
+      WHERE type IN ('REPORT_SENT', 'REPORT_ACTION', 'SYSTEM_INFO')
+        AND message LIKE '%Reviewed at%'
+    `);
+
+    console.log("[Notifications] Timestamp backfill to Philippine time complete.");
+  } catch (err) {
+    console.error("[Notifications] Timestamp backfill error:", err.message);
+  }
+})();

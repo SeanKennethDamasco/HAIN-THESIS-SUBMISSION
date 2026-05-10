@@ -9,6 +9,20 @@ import {
   ensureMealReminderNotifications,
 } from "../services/notificationService.js";
 
+// Converts any date value to a PH-time ISO string (UTC+8)
+function toPhISO(date) {
+  if (!date) return null;
+  const d = new Date(date);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const g = (t) => parts.find(p => p.type === t)?.value ?? '00';
+  return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}:${g('second')}+08:00`;
+}
+
 const router = express.Router();
 const likeNotificationTimers = new Map();
 const commentLikeNotificationTimers = new Map();
@@ -925,6 +939,7 @@ const instructionsCountSql = (columnRef) => `
   // --- recipes: mark source (official vs user-generated) ---
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS source VARCHAR(20) DEFAULT 'official'`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS user_post_id UUID`);
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS recipes_user_post_id_unique ON recipes (user_post_id) WHERE user_post_id IS NOT NULL`);
 
   // --- posts: updated_at for edit tracking ---
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
@@ -1356,7 +1371,7 @@ router.get("/", authMiddleware, async (req, res) => {
         COALESCE(p.post_type, 'standard') AS post_type,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.username,
         u.display_name,
@@ -1480,19 +1495,20 @@ router.post("/posts", authMiddleware, async (req, res) => {
       dietary_tags: dietary_tags ?? [],
     });
 
-    await createPostModerationNotification({
+    // Respond immediately — notification fires in the background
+    res.status(201).json({
+      id: createdPost.post_id,
+      status: "pending",
+      message: "Post submitted for review. It will appear in the feed once approved.",
+    });
+
+    createPostModerationNotification({
       userId,
       postId: createdPost.post_id,
       currentStatus: "pending",
       postType: safePostType,
       submittedAt: createdPost.created_at,
     }).catch((err) => console.error("post moderation notification error:", err));
-
-    return res.status(201).json({
-      id: createdPost.post_id,
-      status: "pending",
-      message: "Post submitted for review. It will appear in the feed once approved.",
-    });
   } catch (err) {
     console.error("Create post error:", err);
     return res.status(500).json({ error: err.message || "Internal server error." });
@@ -1532,8 +1548,8 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         p.food_category,
         p.allergens,
         p.dietary_tags,
-        p.created_at,
-        p.updated_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(p.updated_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS updated_at,
         COALESCE(p.likes_count, 0)    AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
@@ -1642,7 +1658,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         p.status, p.rejection_reason, p.admin_remarks, p.edit_attempts,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name,
         u.profile_image_url, COALESCE(u.is_verified, FALSE) AS is_verified,
         COALESCE(u.subscription_tier, 'free') AS subscription_tier,
@@ -1747,18 +1763,19 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
       substitutions: substitutions || [],
     });
 
-    await createPostModerationNotification({
+    // Respond immediately — notification fires in the background
+    res.json({
+      message: "Post resubmitted for review. This was your one edit chance.",
+      status: "pending",
+    });
+
+    createPostModerationNotification({
       userId,
       postId: result.post_id,
       currentStatus: "pending",
       postType: result.post_type || "standard",
       submittedAt: new Date().toISOString(),
     }).catch((err) => console.error("post moderation resubmit notification error:", err));
-
-    return res.json({
-      message: "Post resubmitted for review. This was your one edit chance.",
-      status: "pending",
-    });
   } catch (err) {
     console.error("Resubmit post error:", err);
     return res.status(400).json({ error: err.message });
@@ -1886,7 +1903,7 @@ router.patch("/posts/:id", authMiddleware, async (req, res) => {
       visibility:   updated.visibility,
       likesCount:   updated.likes_count ?? 0,
       commentsCount: updated.comments_count ?? 0,
-      createdAt:    updated.created_at,
+      createdAt:    toPhISO(updated.created_at),
     });
   } catch (err) {
     console.error("Edit post error:", err);
@@ -2202,8 +2219,8 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
       SELECT
         c.id,
         c.content,
-        c.created_at,
-        c.edited_at,
+        TO_CHAR(c.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(c.edited_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS edited_at,
         c.parent_comment_id,
         COALESCE(c.replies_count, 0) as replies_count,
         u.user_id,
@@ -2447,7 +2464,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
           repliesCount: 0,
           isEdited: false,
           editedAt: null,
-          createdAt: reply.created_at,
+          createdAt: toPhISO(reply.created_at),
           user: user ? {
             id: user.user_id,
             name: user.display_name || "Someone",
@@ -2535,7 +2552,7 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
         repliesCount: 0,
         isEdited: false,
         editedAt: null,
-        createdAt: comment.created_at,
+        createdAt: toPhISO(comment.created_at),
         user: user ? {
           id: user.user_id,
           name: user.display_name || "Someone",
@@ -2796,7 +2813,10 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
         ORDER BY depth DESC
         LIMIT 1
       )
-      SELECT c.id, c.content, c.created_at, c.edited_at, c.parent_comment_id,
+      SELECT c.id, c.content,
+        TO_CHAR(c.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(c.edited_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS edited_at,
+        c.parent_comment_id,
         COALESCE(c.replies_count, 0) as replies_count,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
@@ -2966,7 +2986,7 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
         repliesCount: 0,
         isEdited: false,
         editedAt: null,
-        createdAt: reply.created_at,
+        createdAt: toPhISO(reply.created_at),
         user: user ? {
           id: user.user_id,
           name: user.display_name || "Someone",
@@ -3077,7 +3097,7 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         p.tags,
         p.likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.username,
         u.display_name,
@@ -3406,7 +3426,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.display_name,
         u.first_name,
@@ -3676,7 +3696,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
         COALESCE(u.subscription_tier, 'free') AS subscription_tier,
@@ -3741,7 +3761,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
         COALESCE(u.subscription_tier, 'free') AS subscription_tier,
@@ -3842,7 +3862,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.username,
         u.first_name,
@@ -4168,7 +4188,10 @@ router.get("/notifications", authMiddleware, async (req, res) => {
     await ensureMealReminderNotifications(userId);
 
     const result = await query(
-      `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read, n.read_at, n.created_at, n.sender_id,
+      `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read,
+              TO_CHAR(n.read_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS read_at,
+              TO_CHAR(n.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+              n.sender_id,
               COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
        FROM notifications n
        LEFT JOIN users u ON n.sender_id = u.user_id
@@ -4408,7 +4431,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,
         COALESCE(p.post_type, 'standard')    AS post_type,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.first_name,
         u.last_name,

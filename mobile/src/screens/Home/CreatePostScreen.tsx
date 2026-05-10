@@ -204,6 +204,7 @@ const CreatePostScreen = () => {
       mediaTypes: ["images", "videos"],
       allowsEditing: false,
       quality: 0.8,
+      copyToCacheDirectory: true,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
@@ -354,7 +355,8 @@ const CreatePostScreen = () => {
         dietaryTags:  isRecipeMode && dietaryTags.length > 0 ? dietaryTags : null,
       });
 
-      await fetchFeed(true);
+      // Refresh feed in the background — don't block navigation if it fails
+      fetchFeed(true).catch(() => {});
       navigation.goBack();
     } catch (error) {
       console.error("Error creating post:", error);
