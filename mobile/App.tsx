@@ -20,7 +20,7 @@ const MODERATION_TYPES = new Set([
 ]);
 
 function AppNotificationBridge() {
-  const { showNotificationToast, showLaunchToast } = useNotificationToast();
+  const { showNotificationToast, showLaunchToast, resetLaunchToast } = useNotificationToast();
   const { isAuthenticated } = useAuthStore();
   const shownIdsRef = useRef<Set<string>>(new Set());
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
@@ -63,14 +63,16 @@ function AppNotificationBridge() {
 
       // Collect ALL new unread moderation notifications not yet shown
       const freshOnes = notifications.filter(
-        (n) => !n.isRead && MODERATION_TYPES.has(n.type) && !shownIdsRef.current.has(n.id)
+        (n) => !n.isRead && MODERATION_TYPES.has(n.type) && !shownIdsRef.current.has(String(n.id))
       );
 
       if (freshOnes.length > 0) {
-        // Mark every one as handled immediately so future polls don't re-trigger them
-        freshOnes.forEach((n) => shownIdsRef.current.add(n.id));
+        // Mark every one as handled immediately so future polls don't re-trigger them.
+        // Use String() to match the format trackAndShow uses, preventing the same
+        // notification from showing twice (once from push, once from the poll).
+        freshOnes.forEach((n) => shownIdsRef.current.add(String(n.id)));
 
-        if (freshOnes.length > 3) {
+        if (freshOnes.length >= 2) {
           // Too many to show one-by-one — group into a single summary toast
           const counts: Record<string, number> = {};
           freshOnes.forEach((n) => {
@@ -109,7 +111,13 @@ function AppNotificationBridge() {
       const wasBackground =
         appStateRef.current === "background" || appStateRef.current === "inactive";
       appStateRef.current = nextState;
-      if (nextState === "active" && wasBackground) checkOnce();
+      if (nextState === "active" && wasBackground) {
+        // Reset so the launch toast can show again after returning from background.
+        // Priority is still guaranteed: checkOnce queues moderation toasts first,
+        // then calls showLaunchToast — the context defers it until the queue drains.
+        resetLaunchToast();
+        checkOnce();
+      }
     };
 
     const sub = AppState.addEventListener("change", handleAppStateChange);

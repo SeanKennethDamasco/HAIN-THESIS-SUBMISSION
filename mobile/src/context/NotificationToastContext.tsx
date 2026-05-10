@@ -50,6 +50,7 @@ interface NotificationToastContextValue {
   showLaunchToast: (count: number) => void;
   showPostSubmittedToast: () => void;
   setToastEnabled: (enabled: boolean) => void;
+  resetLaunchToast: () => void;
 }
 
 // ─── Category Classification ──────────────────────────────────────────────────
@@ -436,7 +437,10 @@ export function NotificationToastProvider({
         toValue: -200,
         duration: 300,
         useNativeDriver: true,
-      }).start(() => {
+      }).start(({ finished }) => {
+        // If another animateOut interrupted this one, finished is false.
+        // Skip the callback — the winning animation will handle cleanup.
+        if (!finished) return;
         isShowingRef.current = false;
         onDone?.();
       });
@@ -478,11 +482,24 @@ export function NotificationToastProvider({
     isActionToastRef.current = false;
     const next = toastQueueRef.current.shift();
     if (next) {
-      setTimeout(() => _show(next), 800);
+      setTimeout(() => {
+        // A foreground push may have started showing during the 800ms pause.
+        // Put the item back so its processQueueRef call picks it up when done.
+        if (isShowingRef.current) {
+          toastQueueRef.current.unshift(next);
+          return;
+        }
+        _show(next);
+      }, 800);
     } else if (deferredLaunchCountRef.current > 0) {
       const count = deferredLaunchCountRef.current;
       deferredLaunchCountRef.current = 0;
       setTimeout(() => {
+        // Guard: re-defer if something appeared during the 800ms pause.
+        if (isShowingRef.current || toastQueueRef.current.length > 0) {
+          if (deferredLaunchCountRef.current === 0) deferredLaunchCountRef.current = count;
+          return;
+        }
         socialCountRef.current = count;
         setToastState({
           message: `You have ${count} new notification${count > 1 ? "s" : ""}`,
@@ -492,10 +509,22 @@ export function NotificationToastProvider({
           navigationTarget: null,
           showBorder: false,
         });
+        // Mark as showing now so any incoming Category B toast sees it and goes
+        // to the third branch (queue + dismiss) rather than calling _show directly.
         isShowingRef.current = true;
-        animateIn();
-        playSound();
-        resetDismissTimer();
+        // RAF double-check: if a moderation push arrived between the guard above
+        // and this frame (and was queued via the third branch), abort the slide-in
+        // entirely so the launch toast never visually pops before being dismissed.
+        requestAnimationFrame(() => {
+          if (toastQueueRef.current.length > 0 || isActionToastRef.current) {
+            isShowingRef.current = false;
+            if (deferredLaunchCountRef.current === 0) deferredLaunchCountRef.current = count;
+            return;
+          }
+          animateIn();
+          playSound();
+          resetDismissTimer();
+        });
       }, 800);
     }
   };
@@ -561,8 +590,14 @@ export function NotificationToastProvider({
         // automatically display when the current toast finishes
         toastQueueRef.current.push(item);
       } else {
-        // A social toast is showing — push to queue and dismiss social immediately
-        // so the more important Category B toast appears without delay
+        // A social/launch toast is showing — push to queue and dismiss it immediately
+        // so the more important Category B toast appears without delay.
+        // Preserve the social count so the launch toast re-appears after the queue
+        // drains (processQueueRef picks it up from deferredLaunchCountRef).
+        if (socialCountRef.current > 0 && deferredLaunchCountRef.current === 0) {
+          deferredLaunchCountRef.current = socialCountRef.current;
+          socialCountRef.current = 0;
+        }
         toastQueueRef.current.push(item);
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         animateOut(() => processQueueRef.current());
@@ -609,36 +644,30 @@ export function NotificationToastProvider({
   );
 
   // Public: called from checkOnce in App.tsx after moderation toasts are queued.
-  // Because _show sets isActionToastRef synchronously before returning, by the
-  // time this is called the flag is already true — defer is guaranteed.
+  // Always routes through deferredLaunchCountRef so Category B toasts (moderation,
+  // post-submitted, push notifications) always take visual priority — the launch
+  // toast never animates in directly and will never race with a moderation toast.
   const showLaunchToast = useCallback(
     (count: number) => {
       if (count <= 0) return;
-      if (launchToastShownRef.current) return; // already shown this session
+      if (launchToastShownRef.current) return; // already shown this foreground session
       launchToastShownRef.current = true;
-      // If moderation toasts are showing or queued, defer —
-      // processQueueRef will show this after the queue drains
-      if (isActionToastRef.current || toastQueueRef.current.length > 0) {
-        deferredLaunchCountRef.current = count;
-        return;
+      // Store the count and let processQueueRef show it when the queue is clear.
+      // If nothing is showing right now, kick processQueueRef immediately —
+      // it will apply the standard 800 ms inter-toast pause before displaying.
+      deferredLaunchCountRef.current = count;
+      if (!isShowingRef.current && toastQueueRef.current.length === 0) {
+        processQueueRef.current();
       }
-      socialCountRef.current = count;
-      const message = `You have ${count} new notification${count > 1 ? "s" : ""}`;
-      setToastState({
-        message,
-        accentColor: "#194132",
-        iconName: null,
-        isInformational: false,
-        navigationTarget: null,
-        showBorder: false,
-      });
-      isShowingRef.current = true;
-      animateIn();
-      playSound();
-      resetDismissTimer();
     },
-    [animateIn, playSound, resetDismissTimer]
+    []
   );
+
+  // Public: resets the per-foreground-session guard so the launch toast can
+  // show again after the app returns from background.
+  const resetLaunchToast = useCallback(() => {
+    launchToastShownRef.current = false;
+  }, []);
 
   // Public: called after post submission — informational, no navigation, 5s duration
   const showPostSubmittedToast = useCallback(() => {
@@ -717,7 +746,7 @@ export function NotificationToastProvider({
 
   return (
     <NotificationToastContext.Provider
-      value={{ showNotificationToast, showLaunchToast, showPostSubmittedToast, setToastEnabled }}
+      value={{ showNotificationToast, showLaunchToast, showPostSubmittedToast, setToastEnabled, resetLaunchToast }}
     >
       {children}
 
