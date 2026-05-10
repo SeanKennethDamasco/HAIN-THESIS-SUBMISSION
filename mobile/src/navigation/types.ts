@@ -63,6 +63,15 @@ export type FeedStackParamList = {
     adminRemarks?: string | null;
   };
   OfficialRecipeDetail: { recipeId: string; title?: string };
+  CookingAssistant: {
+    name: string;
+    instructions: string[];
+    food_image?: string;
+    matched_ingredients: string[];
+    missing_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
+  };
   RecipeDetail: {
     postId: string;
     openComments?: boolean;

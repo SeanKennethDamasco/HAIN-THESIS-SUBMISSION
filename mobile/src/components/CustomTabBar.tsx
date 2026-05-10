@@ -14,6 +14,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useAuthStore } from "../store/authStore";
 import { useFabStore } from "../store/fabStore";
+import { rootNavigationRef } from "../navigation/RootNavigator";
 
 const { width } = Dimensions.get("window");
 
@@ -93,12 +94,14 @@ const CustomTabBar = ({
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
   const hideForRecipeDetail = activeNestedRouteName === "RecipeDetail";
+  const hideForCookingAssistant = activeNestedRouteName === "CookingAssistant";
+  const hideForOfficialRecipeDetail = activeNestedRouteName === "OfficialRecipeDetail";
   const hideForNotificationDetail =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "PostFeed" &&
     Boolean((activeNestedRoute?.params as any)?.hideTabBar || (activeNestedRoute?.params as any)?.fromNotification);
 
-  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || hideForRecipeDetail || hideForNotificationDetail) return null;
+  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || hideForRecipeDetail || hideForNotificationDetail || hideForCookingAssistant || hideForOfficialRecipeDetail) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 
@@ -220,8 +223,10 @@ const CustomTabBar = ({
                 backgroundColor="#fff"
                 iconColor="#194132"
                 labelColor="#111827"
-                onPress={() => {}}
-                disabled
+                onPress={() => {
+                  setIsFabMenuOpen(false);
+                  rootNavigationRef.current?.navigate("InoAssistant" as never);
+                }}
               />
             </View>
           </View>
