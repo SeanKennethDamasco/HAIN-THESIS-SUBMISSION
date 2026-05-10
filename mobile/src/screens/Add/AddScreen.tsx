@@ -1,12 +1,11 @@
 import React from "react";
 import { View, Text, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useFabStore } from "../../store/fabStore";
+import { rootNavigationRef } from "../../navigation/RootNavigator";
 
 const AddScreen = () => {
-  const navigation = useNavigation();
-
   const options = [
     {
       icon: "create-outline" as const,
@@ -14,14 +13,22 @@ const AddScreen = () => {
       description: "Share a post or recipe with the community",
       color: "bg-primary-500",
       onPress: () =>
-        (navigation as any).getParent()?.navigate("FeedTab", { screen: "CreatePost" }),
+        rootNavigationRef.current?.navigate("Main" as never, {
+          screen: "FeedTab",
+          params: { screen: "CreatePost" },
+        } as never),
     },
     {
       icon: "cube-outline" as const,
       title: "Add Pantry Item",
       description: "Track ingredients in your pantry",
       color: "bg-secondary-500",
-      onPress: () => navigation.getParent()?.navigate("PantryItem" as never),
+      onPress: () => {
+        useFabStore.getState().fire("RecipesTab");
+        rootNavigationRef.current?.navigate("Main" as never, {
+          screen: "RecipesTab",
+        } as never);
+      },
     },
     {
       icon: "calendar-outline" as const,
@@ -29,14 +36,17 @@ const AddScreen = () => {
       description: "Plan your meals for the week",
       color: "bg-amber-500",
       onPress: () =>
-        navigation.getParent()?.navigate("GenerateMealPlan" as never),
+        rootNavigationRef.current?.navigate("Main" as never, {
+          screen: "MealPlanTab",
+          params: { screen: "MealPlanPlanner" },
+        } as never),
     },
     {
       icon: "cart-outline" as const,
       title: "Grocery List",
       description: "Manage your grocery list",
       color: "bg-blue-500",
-      onPress: () => navigation.getParent()?.navigate("GroceryList" as never),
+      onPress: () => rootNavigationRef.current?.navigate("GroceryList" as never),
     },
   ];
 

@@ -16,6 +16,7 @@ import CustomTabBar from "../components/CustomTabBar";
 import FeedScreen from "../screens/Home/FeedScreen";
 import NotificationsScreen from "../screens/Home/NotificationsScreen";
 import CreatePostScreen from "../screens/Home/CreatePostScreen";
+import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import PostFeedScreen from "../screens/Home/PostFeedScreen";
 import OfficialRecipeDetailScreen from "../screens/Home/OfficialRecipeDetailScreen";
 import RecipeDetailScreen from "../screens/Home/RecipeDetailScreen";
@@ -49,6 +50,8 @@ import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
 import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
+import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
+import AddScreen from "../screens/Add/AddScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const FeedStack = createNativeStackNavigator<FeedStackParamList>();
@@ -64,9 +67,11 @@ const FeedStackNavigator = () => (
     <FeedStack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="PostFeed" component={PostFeedScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="OfficialRecipeDetail" component={OfficialRecipeDetailScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="CookingAssistant" component={CookingAssistantScreen} options={{ headerShown: false }} />
   </FeedStack.Navigator>
 );
 
@@ -187,6 +192,8 @@ const ProfileStackNavigator = () => {
         component={TermsAndPrivacyScreen}
         options={{ headerShown: false }}
       />
+      <ProfileStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
     </ProfileStack.Navigator>
   );
 };
@@ -220,7 +227,7 @@ export const MainNavigator = () => {
         />
         <Tab.Screen
           name="AddTab"
-          component={EmptyScreen}
+          component={AddScreen}
           options={{ tabBarLabel: "Add" }}
         />
         <Tab.Screen

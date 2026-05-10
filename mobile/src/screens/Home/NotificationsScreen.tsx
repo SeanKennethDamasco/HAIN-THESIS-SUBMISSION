@@ -18,26 +18,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, AppNotification } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
-
-// ─── Helpers ────────────────────────────────────────────────────────────────
-
-function formatTimeAgo(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / 60000);
-  if (diffInMinutes < 1) return "Just now";
-  if (diffInMinutes < 60) return `${diffInMinutes} min${diffInMinutes === 1 ? "" : "s"} ago`;
-  const diffInHours = Math.floor(diffInMinutes / 60);
-  if (diffInHours < 24) return `${diffInHours} hr${diffInHours === 1 ? "" : "s"} ago`;
-  const diffInDays = Math.floor(diffInHours / 24);
-  if (diffInDays < 7) return `${diffInDays} day${diffInDays === 1 ? "" : "s"} ago`;
-
-  return new Intl.DateTimeFormat("en-PH", {
-    month: "short",
-    day: "numeric",
-    timeZone: "Asia/Manila",
-  }).format(date);
-}
+import { formatTimeAgo } from "../../utils/date";
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
 
@@ -306,8 +287,15 @@ const NotificationsScreen = () => {
   const [hoveredNotificationId, setHoveredNotificationId] = useState<string | null>(null);
   const [followRequestStates, setFollowRequestStates] = useState<Record<string, "pending" | "follow_back" | "following" | "requested">>({});
   const [followActionLoadingId, setFollowActionLoadingId] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+
+  // Re-render timestamps every 10 s so formatTimeAgo() stays accurate without a manual refresh
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 10_000);
+    return () => clearInterval(id);
+  }, []);
 
   // ── Data fetching ─────────────────────────────────────────────────────────
 
@@ -731,13 +719,13 @@ const NotificationsScreen = () => {
         );
       }
 
-      if (!isRead) {
-        return (
-          <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
-            <TouchableOpacity
-              style={{
-                flex: 1, paddingVertical: 10, borderRadius: 12,
-                backgroundColor: "#1B4332", alignItems: "center",
+      // Always show Accept/Decline for pending follow requests
+      return (
+        <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
+          <TouchableOpacity
+            style={{
+              flex: 1, paddingVertical: 10, borderRadius: 12,
+              backgroundColor: "#1B4332", alignItems: "center",
               opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
@@ -747,12 +735,15 @@ const NotificationsScreen = () => {
               handleAcceptFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Confirm</Text>
+            {followActionLoadingId === notif.id
+              ? <ActivityIndicator size="small" color="#fff" />
+              : <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Accept</Text>
+            }
           </TouchableOpacity>
-            <TouchableOpacity
-              style={{
-                flex: 1, paddingVertical: 10, borderRadius: 12,
-                backgroundColor: "#f3f4f6", alignItems: "center",
+          <TouchableOpacity
+            style={{
+              flex: 1, paddingVertical: 10, borderRadius: 12,
+              backgroundColor: "#f3f4f6", alignItems: "center",
               opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
@@ -762,13 +753,10 @@ const NotificationsScreen = () => {
               handleDeclineFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Delete</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#4b5563" }}>Decline</Text>
           </TouchableOpacity>
-          </View>
-        );
-      }
-
-      return null;
+        </View>
+      );
     }
 
     if (type === "MEAL_REMINDER") {
@@ -1027,6 +1015,7 @@ const NotificationsScreen = () => {
         <FlatList
           data={filteredNotifications}
           keyExtractor={(item) => item.id}
+          extraData={tick}
           contentContainerStyle={{ flexGrow: 1 }}
           refreshControl={
             <RefreshControl

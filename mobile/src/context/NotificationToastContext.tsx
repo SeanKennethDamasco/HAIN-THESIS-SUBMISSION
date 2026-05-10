@@ -351,7 +351,7 @@ function getCategoryBConfig(
       message: body || "Post Status: Your post has been reviewed.",
       accentColor: "#194132",
       iconName: "shield-checkmark-outline",
-      navigationTarget,
+      navigationTarget: null,
       isInformational: false,
     };
   }

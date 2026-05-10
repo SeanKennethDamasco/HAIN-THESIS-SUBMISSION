@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
@@ -509,11 +510,12 @@ const PostFeedScreen = () => {
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
-                className="px-5 mt-2 mb-2"
+                className="px-5 mt-2 mb-1"
               >
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
               </TouchableOpacity>
             )}
+            <RecipeMetaRow cookingTime={item.cookingTime} servings={item.servings} paddingHorizontal={20} marginBottom={10} />
             {item.tags && item.tags.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
                 {item.tags.map((tag, i) => (

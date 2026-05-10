@@ -12,18 +12,16 @@ import {
   Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { FeedStackParamList, RootStackParamList } from "../../navigation/types";
+import { FeedStackParamList } from "../../navigation/types";
 import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
 import { groceryApi } from "../../api/groceryApi";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type RouteP  = RouteProp<FeedStackParamList, "OfficialRecipeDetail">;
-type RootNav = NativeStackNavigationProp<RootStackParamList>;
 type FeedNav = NativeStackNavigationProp<FeedStackParamList>;
 
 interface IngredientState {
@@ -39,10 +37,8 @@ const HERO_H = 300;
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 const OfficialRecipeDetailScreen = () => {
-  const insets      = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
+  const insets = useSafeAreaInsets();
   const feedNav = useNavigation<FeedNav>();
-  const rootNav = useNavigation<RootNav>();
   const route   = useRoute<RouteP>();
   const { recipeId } = route.params;
 
@@ -133,7 +129,7 @@ const OfficialRecipeDetailScreen = () => {
 
   const handleCook = () => {
     if (!recipe) return;
-    rootNav.navigate("CookingAssistant", {
+    feedNav.navigate("CookingAssistant", {
       name:                recipe.title,
       instructions:        Array.isArray(recipe.instructions) ? recipe.instructions : [],
       food_image:          recipe.image,
@@ -206,7 +202,7 @@ const OfficialRecipeDetailScreen = () => {
       {/* ── Scrollable content ── */}
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Title + cuisine */}
@@ -288,14 +284,16 @@ const OfficialRecipeDetailScreen = () => {
         )}
       </ScrollView>
 
-      {/* ── Cook Button — always visible, directly in layout ── */}
-      <TouchableOpacity
-        onPress={handleCook}
-        activeOpacity={0.88}
-        style={[styles.cookBtn, { marginHorizontal: 20, marginTop: 12, marginBottom: tabBarHeight + 12 }]}
-      >
-        <Text style={styles.cookText}>Cook</Text>
-      </TouchableOpacity>
+      {/* ── Cook Button — fixed at bottom ── */}
+      <View style={[styles.cookBar, { paddingBottom: insets.bottom + 20 }]}>
+        <TouchableOpacity
+          onPress={handleCook}
+          activeOpacity={0.85}
+          style={styles.cookBtn}
+        >
+          <Text style={styles.cookText}>Cook</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* ── Centered Action Modal ── */}
       <Modal
@@ -461,19 +459,20 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
 
+  cookBar: {
+    position: "absolute", bottom: 0, left: 0, right: 0,
+    paddingHorizontal: 20, paddingTop: 16,
+    backgroundColor: "#fff",
+    borderTopWidth: 1, borderTopColor: "#f3f4f6",
+  },
   cookBtn: {
     backgroundColor: BRAND,
-    borderRadius: 30,
-    paddingVertical: 17,
+    borderRadius: 999,
+    paddingVertical: 16,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: BRAND,
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
   },
-  cookText: { color: "#fff", fontSize: 17, fontWeight: "800" },
+  cookText: { color: "#fff", fontSize: 16, fontWeight: "700" },
 
   // Centered modal
   modalOverlay: {

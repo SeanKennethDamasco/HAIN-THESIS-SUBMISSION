@@ -44,6 +44,7 @@ export type FeedStackParamList = {
   Notifications: undefined;
   CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };
+  FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
   PostFeed: {
     postId: string;
     query?: string;
@@ -62,6 +63,15 @@ export type FeedStackParamList = {
     adminRemarks?: string | null;
   };
   OfficialRecipeDetail: { recipeId: string; title?: string };
+  CookingAssistant: {
+    name: string;
+    instructions: string[];
+    food_image?: string;
+    matched_ingredients: string[];
+    missing_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
+  };
   RecipeDetail: {
     postId: string;
     openComments?: boolean;
@@ -125,6 +135,8 @@ export type ProfileStackParamList = {
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   TermsAndPrivacy: undefined;
+  FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
+  UserProfile: { userId: string };
 };
 
 export type SuggestionDetailParams = {

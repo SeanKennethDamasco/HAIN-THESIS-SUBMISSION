@@ -60,7 +60,7 @@ function formatTime(secs: number): string {
 const CookingAssistantScreen = () => {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProps>();
-  const { name, instructions, food_image, matched_ingredients, ingredients, servings } = params;
+  const { name, instructions, food_image, matched_ingredients, ingredients, servings } = params ?? {};
 
   const [currentStep, setCurrentStep] = useState(0);
   const [tipsCache, setTipsCache] = useState<Record<number, string>>({});

@@ -13,6 +13,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   TextInput,
+  Animated,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -27,6 +28,7 @@ import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
+import { formatTimeAgo } from "../../utils/date";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -73,6 +75,10 @@ const ProfileScreen = () => {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const insets = useSafeAreaInsets();
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const flatListRef = useRef<any>(null);
+  const PROFILE_INFO_HEIGHT = 210; // avatar + name + bio + stats
+  const TABS_HEIGHT = 44;
 
   // Report modal
   const [showReportModal, setShowReportModal] = useState(false);
@@ -136,8 +142,11 @@ const ProfileScreen = () => {
 
   useFocusEffect(
     useCallback(() => {
-      // Sync like/bookmark state from feedStore on every focus so the heart
-      // buttons reflect actions done in the feed without a full re-fetch
+      // Re-fetch stats so follower/following count stays accurate after
+      // follow/unfollow actions done in FollowersFollowingScreen
+      feedApi.getProfileStats().then(setStats).catch(() => {});
+
+      // Sync like/bookmark state from feedStore on every focus
       const feedStorePosts = useFeedStore.getState().posts;
       if (feedStorePosts.length > 0) {
         setPosts((prev) =>
@@ -160,16 +169,6 @@ const ProfileScreen = () => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
     if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}K`;
     return count.toString();
-  };
-
-  const formatTimeAgo = (dateString: string): string => {
-    const now = new Date();
-    const date = new Date(dateString);
-    const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
-    if (diffInMinutes < 1) return "Just now";
-    if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
-    if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
-    return `${Math.floor(diffInMinutes / 1440)}d ago`;
   };
 
   const isOwnPost = (userId: string) => user?.user_id === userId;
@@ -338,7 +337,6 @@ const ProfileScreen = () => {
       mediaTypes: ImagePicker.MediaTypeOptions.All,
       allowsEditing: false,
       quality: 0.85,
-      copyToCacheDirectory: true,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
@@ -838,77 +836,49 @@ const ProfileScreen = () => {
   };
 
   // ── Profile header ─────────────────────────────────────────────────────────
-  const ProfileHeader = () => (
-    <View>
-      {/* Top buttons */}
-      <View className="flex-row items-center justify-end gap-3 mx-6 mt-2">
-        <TouchableOpacity
-          onPress={() => (navigation as any).navigate("Update")}
-          className="bg-[#1B4332] rounded-xl"
-        >
-          <Text className="text-white px-8 py-3">Edit Profile</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => (navigation as any).navigate("AccountProfile")}
-          className="bg-[#DEE1E2] rounded-full p-4"
-        >
-          <Image source={require("../../../assets/images/settings.png")} className="h-6 w-6" />
-        </TouchableOpacity>
-      </View>
+  // Fixed top bar
+  const TopBar = (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: "#fff" }}>
+      <Text style={{ fontSize: 30, fontWeight: "700", color: "#194132" }}>Profile</Text>
+      <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
+        <Image source={require("../../../assets/images/settings.png")} style={{ width: 24, height: 24 }} />
+      </TouchableOpacity>
+    </View>
+  );
 
-      {/* Profile Info */}
-      <View className="items-center mt-6">
-        <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg">
-          {user?.profile_image_url ? (
-            <Image source={{ uri: user.profile_image_url }} className="w-full h-full rounded-full" />
-          ) : (
-            <Text className="text-4xl font-bold text-white">
-              {user?.username?.charAt(0).toUpperCase() || "U"}
-            </Text>
-          )}
-        </View>
-        <View className="flex-row items-center">
-          <Text className="font-medium text-xl">{user?.display_name}</Text>
-          <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
-        </View>
-        {user?.bio ? <Text className="text-gray-500 mt-1">{user.bio}</Text> : null}
-      </View>
+  // Collapsible header animations
+  const headerTranslate = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT],
+    outputRange: [0, -PROFILE_INFO_HEIGHT],
+    extrapolate: "clamp",
+  });
+  const headerOpacity = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT * 0.55],
+    outputRange: [1, 0],
+    extrapolate: "clamp",
+  });
+  // Tabs slide up until they stick just below the TopBar
+  const tabsTranslate = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT],
+    outputRange: [PROFILE_INFO_HEIGHT, 0],
+    extrapolate: "clamp",
+  });
 
-      {/* Stats Row */}
-      <View className="flex-row justify-center items-center mt-6 mb-4 gap-10">
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.followersCount)}</Text>
-          <Text className="text-sm text-gray-400">Followers</Text>
-        </View>
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.followingCount)}</Text>
-          <Text className="text-sm text-gray-400">Following</Text>
-        </View>
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.postsCount)}</Text>
-          <Text className="text-sm text-gray-400">Posts</Text>
-        </View>
-      </View>
 
-      {/* Tabs */}
-      <View className="flex-row border-b border-gray-200">
-        <TouchableOpacity
-          className={`flex-1 items-center py-3 ${activeTab === "posts" ? "border-b-2 border-[#E8763A]" : ""}`}
-          onPress={() => setActiveTab("posts")}
-        >
-          <Text className={`text-base font-medium ${activeTab === "posts" ? "text-[#E8763A]" : "text-gray-400"}`}>
-            Posts
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          className={`flex-1 items-center py-3 ${activeTab === "saved" ? "border-b-2 border-[#E8763A]" : ""}`}
-          onPress={() => setActiveTab("saved")}
-        >
-          <Text className={`text-base font-medium ${activeTab === "saved" ? "text-[#E8763A]" : "text-gray-400"}`}>
-            Saved Recipes
-          </Text>
-        </TouchableOpacity>
-      </View>
+  const Tabs = (
+    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#e5e7eb", backgroundColor: "#fff" }}>
+      <TouchableOpacity
+        style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "posts" ? "#E8763A" : "transparent" }}
+        onPress={() => setActiveTab("posts")}
+      >
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "posts" ? "700" : "500", color: activeTab === "posts" ? "#E8763A" : "#9ca3af" }}>Posts</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "saved" ? "#E8763A" : "transparent" }}
+        onPress={() => setActiveTab("saved")}
+      >
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "saved" ? "700" : "500", color: activeTab === "saved" ? "#E8763A" : "#9ca3af" }}>Saved Recipes</Text>
+      </TouchableOpacity>
     </View>
   );
 
@@ -922,41 +892,128 @@ const ProfileScreen = () => {
 
   return (
     <SafeAreaView className="flex-1 bg-white">
-      {/* Fixed Profile Header */}
-      <ProfileHeader />
+      {TopBar}
 
-      {/* Scrollable Posts */}
-      <FlatList
-        data={currentPosts}
-        renderItem={renderPostCard}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 100 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            colors={["#194132"]}
-            tintColor="#194132"
-          />
-        }
-        ListEmptyComponent={
-          <View className="items-center justify-center py-16 px-8">
-            <Ionicons
-              name={activeTab === "posts" ? "document-text-outline" : "bookmark-outline"}
-              size={64}
-              color="#d1d5db"
-            />
-            <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
-              {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
-            </Text>
-            <Text className="text-sm text-gray-300 mt-2 text-center">
-              {activeTab === "posts"
-                ? "Create your first post to share with others"
-                : "Bookmark recipes from the feed to see them here"}
-            </Text>
+      {/* Scrollable area with absolute header overlays */}
+      <View style={{ flex: 1 }}>
+        {/* Collapsible profile info — slides up and fades as you scroll */}
+        <Animated.View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: PROFILE_INFO_HEIGHT,
+            backgroundColor: "#fff",
+            zIndex: 5,
+            transform: [{ translateY: headerTranslate }],
+            opacity: headerOpacity,
+          }}
+        >
+          {/* profile pic with pencil */}
+          <View style={{ alignItems: "center", marginTop: 4 }}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => (navigation as any).navigate("Update")}
+              style={{ position: "relative" }}
+            >
+              <View style={{ width: 90, height: 90, borderRadius: 45, backgroundColor: "#194132", overflow: "hidden" }}>
+                {user?.profile_image_url
+                  ? <Image source={{ uri: user.profile_image_url }} style={{ width: "100%", height: "100%" }} />
+                  : <Text style={{ fontSize: 36, fontWeight: "700", color: "#fff", textAlign: "center", lineHeight: 90 }}>
+                      {user?.username?.charAt(0).toUpperCase() || "U"}
+                    </Text>
+                }
+              </View>
+              <View style={{ position: "absolute", bottom: 0, right: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: "#E8763A", alignItems: "center", justifyContent: "center", elevation: 3 }}>
+                <Ionicons name="pencil" size={14} color="#fff" />
+              </View>
+            </TouchableOpacity>
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}>
+              <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>{user?.display_name}</Text>
+              <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
+            </View>
+            {user?.bio ? <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{user.bio}</Text> : null}
           </View>
-        }
-      />
+          {/* Stats row */}
+          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 32 }}>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers" })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followersCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Followers</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "following" })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followingCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Following</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.postsCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Posts</Text>
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
+
+        {/* Tabs — slides up with profile info, then sticks below TopBar */}
+        <Animated.View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 6,
+            backgroundColor: "#fff",
+            transform: [{ translateY: tabsTranslate }],
+          }}
+        >
+          {Tabs}
+        </Animated.View>
+
+        <Animated.FlatList
+          ref={flatListRef}
+          data={currentPosts}
+          renderItem={renderPostCard}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingTop: PROFILE_INFO_HEIGHT + TABS_HEIGHT, paddingBottom: 100 }}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+          scrollEventThrottle={16}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+              colors={["#194132"]}
+              tintColor="#194132"
+            />
+          }
+          ListEmptyComponent={
+            <View className="items-center justify-center py-16 px-8">
+              <Ionicons
+                name={activeTab === "posts" ? "document-text-outline" : "bookmark-outline"}
+                size={64}
+                color="#d1d5db"
+              />
+              <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
+                {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
+              </Text>
+              <Text className="text-sm text-gray-300 mt-2 text-center">
+                {activeTab === "posts"
+                  ? "Create your first post to share with others"
+                  : "Bookmark recipes from the feed to see them here"}
+              </Text>
+            </View>
+          }
+        />
+      </View>
 
       {/* ── Comments Modal ── */}
       {selectedPost && (

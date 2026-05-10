@@ -566,8 +566,8 @@ const instructionsCountSql = (columnRef) => `
       expo_push_token TEXT NOT NULL,
       device_platform VARCHAR(30),
       is_active BOOLEAN DEFAULT TRUE,
-      created_at TIMESTAMPTZ DEFAULT timezone('Asia/Manila', now()),
-      updated_at TIMESTAMPTZ DEFAULT timezone('Asia/Manila', now()),
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
       UNIQUE (user_id, expo_push_token)
     )
   `);
@@ -1269,16 +1269,8 @@ const instructionsCountSql = (columnRef) => `
       )
   `);
 
-  // --- user_blocks ---
-  await run(`
-    CREATE TABLE IF NOT EXISTS user_blocks (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      blocker_id UUID NOT NULL,
-      blocked_id UUID NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(blocker_id, blocked_id)
-    )
-  `);
+  // --- blocked_users column on users table ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_users UUID[] DEFAULT '{}'`);
 
   // --- user_reports (table already exists, no-op) ---
   await run(`
@@ -1342,6 +1334,52 @@ const instructionsCountSql = (columnRef) => `
     )
   `);
   await run(`CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`);
+
+  // --- muted_users column on users table ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_users UUID[] DEFAULT '{}'`);
+
+  // --- followers_count / following_count: trigger to keep cached columns in sync ---
+  await run(`
+    CREATE OR REPLACE FUNCTION sync_follower_counts()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.status = 'accepted' THEN
+          UPDATE users SET followers_count = followers_count + 1 WHERE user_id = NEW.following_id;
+          UPDATE users SET following_count = following_count + 1 WHERE user_id = NEW.follower_id;
+        END IF;
+      ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.status != 'accepted' AND NEW.status = 'accepted' THEN
+          UPDATE users SET followers_count = followers_count + 1 WHERE user_id = NEW.following_id;
+          UPDATE users SET following_count = following_count + 1 WHERE user_id = NEW.follower_id;
+        ELSIF OLD.status = 'accepted' AND NEW.status != 'accepted' THEN
+          UPDATE users SET followers_count = GREATEST(0, followers_count - 1) WHERE user_id = OLD.following_id;
+          UPDATE users SET following_count = GREATEST(0, following_count - 1) WHERE user_id = OLD.follower_id;
+        END IF;
+      ELSIF TG_OP = 'DELETE' THEN
+        IF OLD.status = 'accepted' THEN
+          UPDATE users SET followers_count = GREATEST(0, followers_count - 1) WHERE user_id = OLD.following_id;
+          UPDATE users SET following_count = GREATEST(0, following_count - 1) WHERE user_id = OLD.follower_id;
+        END IF;
+      END IF;
+      RETURN COALESCE(NEW, OLD);
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`
+    CREATE OR REPLACE TRIGGER trg_sync_follower_counts
+    AFTER INSERT OR UPDATE OR DELETE ON user_followers
+    FOR EACH ROW EXECUTE FUNCTION sync_follower_counts()
+  `);
+
+  // --- backfill: sync only rows where cached counts don't match live counts ---
+  await run(`
+    UPDATE users u SET
+      followers_count = (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted'),
+      following_count = (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
+    WHERE u.followers_count IS DISTINCT FROM (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted')
+       OR u.following_count IS DISTINCT FROM (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
+  `);
 })();
 
 /**
@@ -1387,6 +1425,15 @@ router.get("/", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+        AND NOT (p.user_id = ANY(
+          SELECT unnest(muted_users) FROM users WHERE user_id = $1
+        ))
+        AND NOT (p.user_id = ANY(
+          SELECT unnest(blocked_users) FROM users WHERE user_id = $1
+        ))
+        AND NOT (p.user_id IN (
+          SELECT user_id FROM users WHERE $1::uuid = ANY(blocked_users)
+        ))
         AND (
           p.user_id = $1
           OR COALESCE(p.visibility, 'public') = 'public'
@@ -1955,7 +2002,7 @@ router.post("/users/:id/block", authMiddleware, async (req, res) => {
     }
 
     await query(
-      `INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      `UPDATE users SET blocked_users = array_append(blocked_users, $2::uuid) WHERE user_id = $1 AND NOT ($2::uuid = ANY(blocked_users))`,
       [blockerId, blockedId]
     );
 
@@ -2678,7 +2725,7 @@ router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, 
        updated AS (
          UPDATE post_comments
          SET is_active = FALSE,
-             updated_at = timezone('Asia/Manila', now())
+             updated_at = NOW()
          WHERE id IN (SELECT id FROM comment_tree)
          RETURNING id
        )
@@ -2772,7 +2819,7 @@ router.patch("/posts/:postId/comments/:commentId", authMiddleware, async (req, r
     if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
 
     const result = await query(
-      `UPDATE post_comments SET content = $1, edited_at = timezone('Asia/Manila', now())
+      `UPDATE post_comments SET content = $1, edited_at = NOW()
        WHERE id = $2 AND post_id = $3 AND user_id = $4 AND COALESCE(is_active, TRUE) = TRUE
        RETURNING id, content, edited_at, parent_comment_id`,
       [content.trim(), commentId, postId, userId]
@@ -3144,6 +3191,50 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
     return res.json(posts);
   } catch (err) {
     console.error("Get bookmarks error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.get("/users/followers", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
+        EXISTS(
+          SELECT 1 FROM user_followers uf2
+          WHERE uf2.follower_id = $1 AND uf2.following_id = u.user_id AND uf2.status = 'accepted'
+        ) as is_following_back,
+        (u.last_login_at > now() - interval '30 minutes') as is_online
+      FROM users u
+      JOIN user_followers uf ON uf.follower_id = u.user_id
+      WHERE uf.following_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [userId]
+    );
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+      isFollowingBack: row.is_following_back,
+      isOnline: row.is_online === true,
+    }));
+    return res.json(users);
+  } catch (err) {
+    console.error("Get followers error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -3820,8 +3911,8 @@ router.get("/profile/stats", authMiddleware, async (req, res) => {
     const result = await query(
       `
       SELECT
-        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1) as followers_count,
-        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1) as following_count,
+        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') as followers_count,
+        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1 AND status = 'accepted') as following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') as posts_count
       `,
       [userId]
@@ -3919,7 +4010,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/users/:id/follow
- * Creates a pending follow request and notifies the target user.
+ * Sends a follow request (pending until the target user accepts).
  */
 router.post("/users/:id/follow", authMiddleware, async (req, res) => {
   try {
@@ -3933,16 +4024,12 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     }
 
     const targetUserResult = await query(
-      `SELECT COALESCE(follow_requests_required, FALSE) AS follow_requests_required
-       FROM users
-       WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
+      `SELECT user_id FROM users WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
       [followingId]
     );
     if (targetUserResult.rowCount === 0) {
       return res.status(404).json({ error: "User not found." });
     }
-
-    const requiresApproval = Boolean(targetUserResult.rows[0].follow_requests_required);
 
     // Get sender's display name for the notification message
     const senderResult = await query(
@@ -3960,16 +4047,6 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
     if (existing.rowCount > 0) {
       const existingStatus = existing.rows[0].status;
       if (existingStatus === "pending") {
-        const refreshedData = {
-          sender_id: followerId,
-          sender_name: senderName,
-          follower_id: followerId,
-          following_id: followingId,
-          current_follow_status: "pending",
-          requires_approval: requiresApproval,
-          request_refreshed_at: new Date().toISOString(),
-        };
-
         cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_REQUEST);
         scheduleFollowNotification({
           fromUserId: followerId,
@@ -3979,67 +4056,46 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
           message: `${senderName} wants to follow you.`,
           senderId: followerId,
           requiredStatus: "pending",
-          data: refreshedData,
+          data: {
+            sender_id: followerId,
+            sender_name: senderName,
+            follower_id: followerId,
+            following_id: followingId,
+            current_follow_status: "pending",
+            request_refreshed_at: new Date().toISOString(),
+          },
         });
-
         return res.json({ status: "pending", refreshed: true });
       }
-
       console.log(`[FOLLOW] Existing row found with status=${existingStatus}, skipping insert`);
       return res.json({ status: existingStatus });
     }
 
-    const nextStatus = requiresApproval ? "pending" : "accepted";
-
     await query(
-      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, $3)`,
-      [followerId, followingId, nextStatus]
+      `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, 'pending')`,
+      [followerId, followingId]
     );
-    console.log(`[FOLLOW] Inserted ${nextStatus} follow`);
+    console.log(`[FOLLOW] Inserted pending follow request`);
 
-    if (requiresApproval) {
-      scheduleFollowNotification({
-        fromUserId: followerId,
-        toUserId: followingId,
-        type: NotificationType.FOLLOW_REQUEST,
-        title: "New Follow Request",
-        message: `${senderName} wants to follow you.`,
-        senderId: followerId,
-        requiredStatus: "pending",
-        data: {
-          sender_id: followerId,
-          sender_name: senderName,
-          sender_avatar: sender?.profile_image_url || null,
-          follower_id: followerId,
-          following_id: followingId,
-          current_follow_status: nextStatus,
-          requires_approval: true,
-        },
-      });
-      console.log(`[FOLLOW] Follow request scheduled for user=${followingId}`);
-    } else {
-      scheduleFollowNotification({
-        fromUserId: followerId,
-        toUserId: followingId,
-        type: NotificationType.FOLLOW_NEW,
-        title: "New Follower",
-        message: `${senderName} followed you.`,
-        senderId: followerId,
-        requiredStatus: "accepted",
-        data: {
-          sender_id: followerId,
-          sender_name: senderName,
-          sender_avatar: sender?.profile_image_url || null,
-          follower_id: followerId,
-          following_id: followingId,
-          current_follow_status: nextStatus,
-          requires_approval: false,
-        },
-      });
-      console.log(`[FOLLOW] Direct follow scheduled for user=${followingId}`);
-    }
+    scheduleFollowNotification({
+      fromUserId: followerId,
+      toUserId: followingId,
+      type: NotificationType.FOLLOW_REQUEST,
+      title: "New Follow Request",
+      message: `${senderName} wants to follow you.`,
+      senderId: followerId,
+      requiredStatus: "pending",
+      data: {
+        sender_id: followerId,
+        sender_name: senderName,
+        sender_avatar: sender?.profile_image_url || null,
+        follower_id: followerId,
+        following_id: followingId,
+        current_follow_status: "pending",
+      },
+    });
 
-    return res.json({ status: nextStatus });
+    return res.json({ status: "pending" });
   } catch (err) {
     console.error("Follow user error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -4144,7 +4200,9 @@ router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
       [followerId, userId]
     );
 
-    await clearFollowNotifications({ followerId, followingId: userId });
+    clearFollowNotifications({ followerId, followingId: userId }).catch((err) =>
+      console.error("clearFollowNotifications error (non-fatal):", err)
+    );
 
     return res.json({ message: "Follow request declined.", deleted: result.rowCount > 0 });
   } catch (err) {
@@ -4166,11 +4224,186 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
       [followerId, followingId]
     );
 
-    await clearFollowNotifications({ followerId, followingId });
+    clearFollowNotifications({ followerId, followingId }).catch((err) =>
+      console.error("clearFollowNotifications error (non-fatal):", err)
+    );
 
     return res.json({ message: "User unfollowed.", deleted: result.rowCount > 0 });
   } catch (err) {
     console.error("Unfollow user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/followers
+ * Get followers of any user (public read)
+ */
+router.get("/users/:id/followers", authMiddleware, async (req, res) => {
+  try {
+    const targetUserId = req.params.id;
+    const result = await query(
+      `SELECT
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier
+      FROM users u
+      JOIN user_followers uf ON uf.follower_id = u.user_id
+      WHERE uf.following_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [targetUserId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+    })));
+  } catch (err) {
+    console.error("Get user followers error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/following
+ * Get users that any user is following (public read)
+ */
+router.get("/users/:id/following", authMiddleware, async (req, res) => {
+  try {
+    const targetUserId = req.params.id;
+    const result = await query(
+      `SELECT
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [targetUserId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+    })));
+  } catch (err) {
+    console.error("Get user following error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/following/list
+ * Full list of users the current user is following (for Connections screen)
+ */
+router.get("/users/following/list", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
+        (u.user_id = ANY(
+          SELECT unnest(muted_users) FROM users WHERE user_id = $1
+        )) as is_muted
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [userId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+      isMuted: row.is_muted === true,
+    })));
+  } catch (err) {
+    console.error("Get following list error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/follower
+ * Remove a user from your own followers list
+ */
+router.delete("/users/:id/follower", authMiddleware, async (req, res) => {
+  try {
+    const currentUserId = req.user.user_id;
+    const followerToRemove = req.params.id;
+    await query(
+      `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
+      [followerToRemove, currentUserId]
+    );
+    return res.json({ message: "Follower removed." });
+  } catch (err) {
+    console.error("Remove follower error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/users/:id/mute
+ * Mute a user (their posts stop appearing in feed)
+ */
+router.post("/users/:id/mute", authMiddleware, async (req, res) => {
+  try {
+    const muterId = req.user.user_id;
+    const mutedId = req.params.id;
+    await query(
+      `UPDATE users SET muted_users = array_append(muted_users, $2::uuid) WHERE user_id = $1 AND NOT ($2::uuid = ANY(muted_users))`,
+      [muterId, mutedId]
+    );
+    return res.json({ message: "User muted." });
+  } catch (err) {
+    console.error("Mute user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/mute
+ * Unmute a user
+ */
+router.delete("/users/:id/mute", authMiddleware, async (req, res) => {
+  try {
+    const muterId = req.user.user_id;
+    const mutedId = req.params.id;
+    await query(
+      `UPDATE users SET muted_users = array_remove(muted_users, $2::uuid) WHERE user_id = $1`,
+      [muterId, mutedId]
+    );
+    return res.json({ message: "User unmuted." });
+  } catch (err) {
+    console.error("Unmute user error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -4189,8 +4422,8 @@ router.get("/notifications", authMiddleware, async (req, res) => {
 
     const result = await query(
       `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read,
-              TO_CHAR(n.read_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS read_at,
-              TO_CHAR(n.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+              n.read_at,
+              n.created_at,
               n.sender_id,
               COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
        FROM notifications n
@@ -4244,7 +4477,7 @@ router.patch("/notifications/read-all", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     await query(
-      `UPDATE notifications SET is_read = TRUE, read_at = timezone('Asia/Manila', now())
+      `UPDATE notifications SET is_read = TRUE, read_at = NOW()
        WHERE user_id = $1 AND is_read = FALSE`,
       [userId]
     );
@@ -4263,7 +4496,7 @@ router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const notifId = req.params.id;
     await query(
-      `UPDATE notifications SET is_read = TRUE, read_at = timezone('Asia/Manila', now())
+      `UPDATE notifications SET is_read = TRUE, read_at = NOW()
        WHERE notification_id = $1 AND user_id = $2`,
       [notifId, userId]
     );
@@ -4288,12 +4521,12 @@ router.post("/notifications/push-token", authMiddleware, async (req, res) => {
 
     await query(
       `INSERT INTO user_push_tokens (user_id, expo_push_token, device_platform, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, TRUE, timezone('Asia/Manila', now()), timezone('Asia/Manila', now()))
+       VALUES ($1, $2, $3, TRUE, NOW(), NOW())
        ON CONFLICT (user_id, expo_push_token)
        DO UPDATE SET
          device_platform = EXCLUDED.device_platform,
          is_active = TRUE,
-         updated_at = timezone('Asia/Manila', now())`,
+         updated_at = NOW()`,
       [userId, token, platform || null],
     );
 
@@ -4386,13 +4619,15 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') AS followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') AS posts_count,
-        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status
+        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status,
+        (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)      AS follows_you_status
       `,
       [targetId, currentUserId]
     );
 
     const row = result.rows[0];
     const followStatus = row.follow_status || "none";
+    const followsYou = row.follows_you_status === "accepted";
 
     return res.json({
       followersCount: parseInt(row.followers_count),
@@ -4400,6 +4635,7 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
       postsCount:     parseInt(row.posts_count),
       isFollowing:    followStatus === "accepted",
       followStatus,
+      followsYou,
     });
   } catch (err) {
     console.error("Get user stats error:", err);
