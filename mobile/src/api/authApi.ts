@@ -244,6 +244,18 @@ export const authApi = {
   },
 
   /**
+   * Get the current user's subscription tier, limits, and live usage counts.
+   */
+  getLimits: async (): Promise<{
+    tier: string;
+    limits: Record<string, number | null>;
+    usage: Record<string, number>;
+  }> => {
+    const response = await ApiClient.get("/auth/limits");
+    return response.data;
+  },
+
+  /**
    * Logout user
    */
   logout: async (): Promise<void> => {
