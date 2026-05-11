@@ -4667,6 +4667,26 @@ router.get("/notifications", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     await ensureMealReminderNotifications(userId);
+    const { limit = 50, before, period, category } = req.query;
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const params = [userId, parsedLimit];
+    const notificationClauses = [];
+
+    if (period === "earlier") {
+      notificationClauses.push(
+        "AND (n.created_at AT TIME ZONE 'Asia/Manila')::date < (NOW() AT TIME ZONE 'Asia/Manila')::date"
+      );
+    }
+
+    if (["social", "system", "meal", "account"].includes(category)) {
+      params.push(category);
+      notificationClauses.push(`AND n.category = $${params.length}`);
+    }
+
+    if (before) {
+      params.push(before);
+      notificationClauses.push(`AND n.created_at < $${params.length}::timestamptz`);
+    }
 
     const result = await query(
       `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read,
@@ -4677,9 +4697,10 @@ router.get("/notifications", authMiddleware, async (req, res) => {
        FROM notifications n
        LEFT JOIN users u ON n.sender_id = u.user_id
        WHERE n.user_id = $1
+       ${notificationClauses.join("\n       ")}
        ORDER BY n.created_at DESC
-       LIMIT 50`,
-      [userId]
+       LIMIT $2`,
+      params
     );
 
     return res.json(result.rows.map((row) => ({

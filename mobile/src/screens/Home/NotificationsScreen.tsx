@@ -1,8 +1,8 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { compareDesc, isValid, parseISO } from "date-fns";
 import { feedApi, AppNotification } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
@@ -277,6 +278,50 @@ const NotifAvatar = ({
 
 const POLL_INTERVAL_MS = 5_000;
 const MESSAGE_PREVIEW_LINES = 3;
+const NOTIFICATIONS_PAGE_SIZE = 20;
+const EARLIER_INITIAL_COUNT = 3;
+const EARLIER_PAGE_SIZE = 10;
+const MANILA_TIME_ZONE = "Asia/Manila";
+
+const manilaDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: MANILA_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const parseNotificationDate = (value: string) => {
+  const parsed = parseISO(value);
+  if (isValid(parsed)) return parsed;
+  const fallback = new Date(value);
+  return isValid(fallback) ? fallback : new Date(0);
+};
+
+const getManilaDateKey = (date: Date) => {
+  const parts = manilaDateFormatter.formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value || "";
+  const month = parts.find((part) => part.type === "month")?.value || "";
+  const day = parts.find((part) => part.type === "day")?.value || "";
+  return `${year}-${month}-${day}`;
+};
+
+const getOldestNotification = (items: AppNotification[]) =>
+  [...items].sort((a, b) =>
+    compareDesc(parseNotificationDate(a.createdAt), parseNotificationDate(b.createdAt))
+  )[items.length - 1];
+
+const getNotificationCategoryParam = (tab: TabKey) =>
+  tab === "all" ? undefined : tab;
+
+type NotificationPaginationState = Record<TabKey, { hasMore: boolean; exhausted: boolean }>;
+
+const createInitialPaginationState = (): NotificationPaginationState => ({
+  all: { hasMore: false, exhausted: false },
+  social: { hasMore: false, exhausted: false },
+  system: { hasMore: false, exhausted: false },
+  meal: { hasMore: false, exhausted: false },
+  account: { hasMore: false, exhausted: false },
+});
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();
@@ -285,6 +330,11 @@ const NotificationsScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("all");
+  const [earlierVisibleCount, setEarlierVisibleCount] = useState(EARLIER_INITIAL_COUNT);
+  const [paginationByTab, setPaginationByTab] = useState<NotificationPaginationState>(
+    createInitialPaginationState
+  );
+  const [isLoadingPreviousNotifications, setIsLoadingPreviousNotifications] = useState(false);
   const [hoveredNotificationId, setHoveredNotificationId] = useState<string | null>(null);
   const [followRequestStates, setFollowRequestStates] = useState<Record<string, "pending" | "follow_back" | "following" | "requested">>({});
   const [followActionLoadingId, setFollowActionLoadingId] = useState<string | null>(null);
@@ -299,6 +349,10 @@ const NotificationsScreen = () => {
     const id = setInterval(() => setTick((t) => t + 1), 10_000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    setEarlierVisibleCount(EARLIER_INITIAL_COUNT);
+  }, [activeTab]);
 
   // Sync follow-back button state when feedStore follow status changes externally
   // (e.g. user navigates to a profile and unfollows from there)
@@ -329,11 +383,37 @@ const NotificationsScreen = () => {
   const loadNotifications = useCallback(async (silent = false) => {
     if (!isAuthenticated) return;
     try {
-      const data = await feedApi.getNotifications({ preferCache: false, refresh: true });
-      setNotifications(data);
+      const data = await feedApi.getNotifications({
+        preferCache: false,
+        refresh: true,
+        limit: NOTIFICATIONS_PAGE_SIZE + 1,
+      });
+      const latestPage = data.slice(0, NOTIFICATIONS_PAGE_SIZE);
+      const hasMore = data.length > NOTIFICATIONS_PAGE_SIZE;
+
+      setNotifications((current) => {
+        if (!silent || current.length === 0) return latestPage;
+        const latestIds = new Set(latestPage.map((notification) => notification.id));
+        return [
+          ...latestPage,
+          ...current.filter((notification) => !latestIds.has(notification.id)),
+        ];
+      });
+      if (!silent) {
+        setPaginationByTab((state) => ({
+          ...state,
+          all: { hasMore, exhausted: false },
+        }));
+      }
+      if (!silent) {
+        setEarlierVisibleCount(EARLIER_INITIAL_COUNT);
+      }
     } catch (error) {
       console.error("Notifications load error:", error);
-      setNotifications([]);
+      if (!silent) {
+        setNotifications([]);
+        setPaginationByTab(createInitialPaginationState());
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -377,6 +457,54 @@ const NotificationsScreen = () => {
     setIsRefreshing(true);
     await loadNotifications();
   }, [loadNotifications]);
+
+  const loadPreviousNotifications = useCallback(async () => {
+    if (isLoadingPreviousNotifications) return;
+
+    const categoryParam = getNotificationCategoryParam(activeTab);
+    const relevantNotifications = notifications.filter((notification) => {
+      if (!categoryParam) return true;
+      const cat = notification.category || getCategory(notification.type);
+      return cat === categoryParam;
+    });
+    const oldestNotification = getOldestNotification(relevantNotifications);
+    if (!oldestNotification) return;
+
+    setIsLoadingPreviousNotifications(true);
+    try {
+      const olderNotifications = await feedApi.getNotifications({
+        preferCache: false,
+        refresh: true,
+        limit: EARLIER_PAGE_SIZE + 1,
+        before: oldestNotification.createdAt,
+        category: categoryParam,
+      });
+      const page = olderNotifications.slice(0, EARLIER_PAGE_SIZE);
+      if (olderNotifications.length === 0) {
+        setPaginationByTab((state) => ({
+          ...state,
+          [activeTab]: { hasMore: false, exhausted: true },
+        }));
+      }
+      setNotifications((current) => {
+        const existingIds = new Set(current.map((notification) => notification.id));
+        const uniqueOlder = page.filter((notification) => !existingIds.has(notification.id));
+        return [...current, ...uniqueOlder];
+      });
+      setEarlierVisibleCount((count) => count + EARLIER_PAGE_SIZE);
+      setPaginationByTab((state) => ({
+        ...state,
+        [activeTab]: {
+          hasMore: olderNotifications.length > EARLIER_PAGE_SIZE,
+          exhausted: olderNotifications.length <= EARLIER_PAGE_SIZE,
+        },
+      }));
+    } catch (error) {
+      console.error("Load previous notifications error:", error);
+    } finally {
+      setIsLoadingPreviousNotifications(false);
+    }
+  }, [activeTab, isLoadingPreviousNotifications, notifications]);
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
@@ -703,14 +831,110 @@ const NotificationsScreen = () => {
   // ── Derived ───────────────────────────────────────────────────────────────
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const activePagination = paginationByTab[activeTab];
 
-  const filteredNotifications = notifications.filter((n) => {
-    if (activeTab === "all") return true;
-    const cat = n.category || getCategory(n.type);
-    return cat === activeTab;
-  });
+  const notificationSectionData = useMemo(() => {
+    const todayKey = getManilaDateKey(new Date());
+    const today: AppNotification[] = [];
+    const earlier: AppNotification[] = [];
+
+    notifications
+      .filter((n) => {
+        if (activeTab === "all") return true;
+        const cat = n.category || getCategory(n.type);
+        return cat === activeTab;
+      })
+      .sort((a, b) => compareDesc(parseNotificationDate(a.createdAt), parseNotificationDate(b.createdAt)))
+      .forEach((notification) => {
+        const notificationDate = parseNotificationDate(notification.createdAt);
+        if (getManilaDateKey(notificationDate) === todayKey) {
+          today.push(notification);
+        } else {
+          earlier.push(notification);
+        }
+      });
+
+    const sections = [
+      ...(today.length > 0 ? [{ title: "Today", data: today }] : []),
+      ...(earlier.length > 0 ? [{ title: "Earlier", data: earlier.slice(0, earlierVisibleCount) }] : []),
+    ];
+
+    return {
+      sections,
+      earlierTotal: earlier.length,
+      earlierRemaining: Math.max(earlier.length - earlierVisibleCount, 0),
+      hasFilteredNotifications: today.length > 0 || earlier.length > 0,
+    };
+  }, [
+    activeTab,
+    earlierVisibleCount,
+    notifications,
+  ]);
 
   // ── Render helpers ────────────────────────────────────────────────────────
+
+  const handleSeePreviousNotifications = useCallback(() => {
+    loadPreviousNotifications();
+  }, [loadPreviousNotifications]);
+
+  const renderPreviousNotificationsButton = useCallback(() => {
+    if (!notificationSectionData.hasFilteredNotifications) return null;
+
+    const shouldShowButton =
+      activePagination.hasMore ||
+      (activeTab !== "all" && !activePagination.exhausted);
+
+    if (!shouldShowButton) {
+      return activePagination.exhausted ? (
+        <View style={{ alignItems: "center", paddingTop: 20, paddingBottom: 36 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: "#9ca3af" }}>
+            You're at the end of the notifications
+          </Text>
+        </View>
+      ) : null;
+    }
+
+    return (
+      <View
+        style={{
+          alignItems: "center",
+          paddingTop: 24,
+          paddingBottom: 40,
+          paddingHorizontal: 20,
+        }}
+      >
+        <TouchableOpacity
+          activeOpacity={0.78}
+          disabled={isLoadingPreviousNotifications}
+          onPress={handleSeePreviousNotifications}
+          style={{
+            minWidth: 250,
+            paddingVertical: 12,
+            paddingHorizontal: 24,
+            borderRadius: 99,
+            backgroundColor: "#dceee5",
+            alignItems: "center",
+            opacity: isLoadingPreviousNotifications ? 0.7 : 1,
+          }}
+        >
+          {isLoadingPreviousNotifications ? (
+            <ActivityIndicator size="small" color="#1B4332" />
+          ) : (
+            <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B4332" }}>
+              See previous notifications
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    );
+  }, [
+    activePagination.exhausted,
+    activePagination.hasMore,
+    activeTab,
+    handleSeePreviousNotifications,
+    isLoadingPreviousNotifications,
+    notificationSectionData.hasFilteredNotifications,
+  ]);
 
   const renderActionButtons = (notif: AppNotification) => {
     const { isRead } = notif;
@@ -1091,11 +1315,12 @@ const NotificationsScreen = () => {
           <ActivityIndicator size="large" color="#1B4332" />
         </View>
       ) : (
-        <FlatList
-          data={filteredNotifications}
+        <SectionList
+          sections={notificationSectionData.sections}
           keyExtractor={(item) => item.id}
           extraData={tick}
           contentContainerStyle={{ flexGrow: 1 }}
+          stickySectionHeadersEnabled={false}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -1120,6 +1345,29 @@ const NotificationsScreen = () => {
             </View>
           }
           renderItem={renderItem}
+          ListFooterComponent={renderPreviousNotificationsButton}
+          renderSectionHeader={({ section }) => (
+            <View
+              style={{
+                paddingHorizontal: 20,
+                paddingTop: section.title === "Today" ? 18 : 26,
+                paddingBottom: 8,
+                backgroundColor: "#ffffff",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "800",
+                  color: "#1B4332",
+                  letterSpacing: 0.3,
+                  textTransform: "uppercase",
+                }}
+              >
+                {section.title}
+              </Text>
+            </View>
+          )}
         />
       )}
     </SafeAreaView>

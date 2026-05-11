@@ -348,18 +348,38 @@ export const feedApi = {
     return response.data;
   },
 
-  getNotifications: async (options?: { preferCache?: boolean; refresh?: boolean }): Promise<AppNotification[]> => {
+  getNotifications: async (options?: {
+    preferCache?: boolean;
+    refresh?: boolean;
+    limit?: number;
+    before?: string | null;
+    period?: "earlier";
+    category?: "social" | "system" | "meal" | "account";
+  }): Promise<AppNotification[]> => {
     const preferCache = options?.preferCache ?? true;
     const refresh = options?.refresh ?? false;
+    const limit = options?.limit;
+    const before = options?.before;
+    const period = options?.period;
+    const category = options?.category;
     const hasFreshCache = notificationsCache && Date.now() - notificationsCacheAt < NOTIFICATIONS_CACHE_TTL_MS;
 
-    if (preferCache && hasFreshCache && !refresh) {
+    if (preferCache && hasFreshCache && !refresh && !before && !limit) {
       return notificationsCache as AppNotification[];
     }
 
-    const response = await ApiClient.get<AppNotification[]>("/feed/notifications");
-    notificationsCache = response.data;
-    notificationsCacheAt = Date.now();
+    const response = await ApiClient.get<AppNotification[]>("/feed/notifications", {
+      params: {
+        ...(limit ? { limit } : {}),
+        ...(before ? { before } : {}),
+        ...(period ? { period } : {}),
+        ...(category ? { category } : {}),
+      },
+    });
+    if (!before) {
+      notificationsCache = response.data;
+      notificationsCacheAt = Date.now();
+    }
     return response.data;
   },
 
