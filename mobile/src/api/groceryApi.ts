@@ -9,17 +9,16 @@ export interface GroceryItem {
   estimated_cost:  number | null;
   is_purchased:    boolean;
   notes:           string | null;
-  priority:        string | null;
+  priority:        number | null;
   created_at:      string;
 }
 
 export interface AddGroceryItemData {
-  name:           string;
-  quantity?:      string;
-  unit?:          string;
-  estimated_cost?: number;
-  notes?:         string;
-  priority?:      "low" | "normal" | "high";
+  name:      string;
+  category?: string;
+  quantity?: string;
+  unit?:     string;
+  notes?:    string;
 }
 
 export const groceryApi = {
@@ -37,8 +36,8 @@ export const groceryApi = {
     await ApiClient.delete(`/grocery/${id}`);
   },
 
-  markAsPurchased: async (id: string, actual_cost?: number): Promise<void> => {
-    await ApiClient.patch(`/grocery/${id}/purchase`, { actual_cost });
+  markAsPurchased: async (id: string): Promise<void> => {
+    await ApiClient.patch(`/grocery/${id}/purchase`, {});
   },
 };
 

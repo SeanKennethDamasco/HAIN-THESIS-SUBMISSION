@@ -1,24 +1,1393 @@
-import React from "react";
-import { View, Text } from "react-native";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  LayoutAnimation,
+  UIManager,
+  ActivityIndicator,
+  Animated,
+  PanResponder,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import {
+  useNavigation,
+  useRoute,
+  NavigationProp,
+  RouteProp,
+} from "@react-navigation/native";
+import { RootStackParamList } from "../../navigation/types";
+import { usePantryStore } from "../../store/pantryStore";
+import { parseGroceryMeta } from "../../store/groceryStore";
+import {
+  PANTRY_CATEGORIES,
+  CategoryIcon,
+  GROCERY_TO_PANTRY_CATEGORY,
+  NEEDS_PANTRY_CATEGORY_SELECTION,
+} from "../../constants/groceryCategories";
+import {
+  groceryApi,
+  GroceryItem as APIGroceryItem,
+} from "../../api/groceryApi";
+import DateTimePicker from "@react-native-community/datetimepicker";
 
-const EditGroceryItemScreen = () => {
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type ItemState = "unchecked" | "checked" | "added";
+
+const UNIT_OPTIONS = [
+  "kg", "g", "ml", "L", "cups", "tbsp", "tsp", "oz", "lbs",
+] as const;
+type UnitType = (typeof UNIT_OPTIONS)[number];
+
+type GroceryItem = {
+  id: string;
+  name: string;
+  category: string;
+  quantity: string;
+  unit: UnitType;
+  bestBefore: string;
+  bestBeforeDate: Date;
+  count: number;
+  state: ItemState;
+};
+
+type PantryModalItem = {
+  id: string;
+  name: string;
+  category: string;
+  quantity: string;
+  unit: UnitType;
+  bestBefore: string;
+  bestBeforeDate: Date;
+  showDatePicker: boolean;
+  showUnitPicker: boolean;
+  showCategoryPicker: boolean;
+};
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
+
+const DELETE_THRESHOLD = 0.5;
+const FOLDER_ICON_COLOR = "#c2622a";
+
+// ─── Food Validation ──────────────────────────────────────────────────────────
+// Block clearly non-food items. Check runs client-side before any API call.
+
+const NON_FOOD_KEYWORDS = [
+  // Hygiene / personal care
+  "soap", "shampoo", "conditioner", "lotion", "moisturizer", "perfume",
+  "cologne", "deodorant", "toothbrush", "toothpaste", "mouthwash", "razor",
+  "feminine pad", "diaper", "sanitary",
+  // Cleaning
+  "detergent", "bleach", "fabric softener", "dishwashing", "cleaning",
+  "disinfectant", "floor wax", "toilet bowl", "feather duster", "broom",
+  "mop", "sponge", "scrubber",
+  // Electronics / appliances
+  "phone", "charger", "laptop", "computer", "tablet", "earphone", "speaker",
+  "battery", "bulb", "cable", "electronics",
+  // Clothing / accessories
+  "shirt", "pants", "dress", "shorts", "underwear", "socks", "shoes",
+  "sandals", "jacket", "hat", "bag", "belt", "wallet",
+  // Stationery / misc
+  "pen", "pencil", "notebook", "paper", "book", "scissors", "tape",
+  "glue", "folder",
+];
+
+const isFoodItem = (name: string): boolean => {
+  const lower = name.toLowerCase().trim();
+  return !NON_FOOD_KEYWORDS.some((kw) => lower.includes(kw));
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Format quantity string: "355.000" → "355", "2.500" → "2.5", "2.75" → "2.75" */
+const formatQty = (q: string): string => {
+  const n = parseFloat(q);
+  if (isNaN(n)) return q;
+  return String(parseFloat(n.toFixed(3)));
+};
+
+const toValidUnit = (unit: string | null | undefined): UnitType => {
+  if (unit && (UNIT_OPTIONS as readonly string[]).includes(unit)) {
+    return unit as UnitType;
+  }
+  return "g";
+};
+
+/**
+ * Map a backend GroceryItem to the local UI GroceryItem type.
+ * Category is resolved from notes.category first, then API category, then fallback.
+ * is_purchased: true  → state "added"  (stays visible in ADDED TO PANTRY — Rule 3)
+ * is_purchased: false → state "unchecked"
+ */
+const mapApiItem = (
+  apiItem: APIGroceryItem,
+  fallbackCategory: string,
+): GroceryItem => {
+  const meta = parseGroceryMeta(apiItem.notes);
+  return {
+    id: apiItem.grocery_item_id,
+    name: apiItem.ingredient_name,
+    category: meta.category || apiItem.category || fallbackCategory,
+    quantity: apiItem.quantity ?? "",
+    unit: toValidUnit(apiItem.unit),
+    bestBefore: "",
+    bestBeforeDate: new Date(),
+    count: 1,
+    state: apiItem.is_purchased ? "added" : "unchecked",
+  };
+};
+
+// ─── SwipeableGroceryItem ─────────────────────────────────────────────────────
+
+type SwipeableGroceryItemProps = {
+  item: GroceryItem;
+  onToggle: (id: string) => void;
+  onStepCount: (id: string, delta: number) => void;
+  onDelete: (id: string) => void;
+  showDivider: boolean;
+};
+
+const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
+  item,
+  onToggle,
+  onStepCount,
+  onDelete,
+  showDivider,
+}) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const cardWidth = useRef(0);
+
+  const snapBack = () => {
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      friction: 7,
+      tension: 60,
+      restDisplacementThreshold: 0.1,
+      restSpeedThreshold: 0.1,
+    }).start();
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, gs) =>
+        Math.abs(gs.dx) > 10 && Math.abs(gs.dx) > Math.abs(gs.dy) * 2.5,
+      onPanResponderMove: (_e, gs) => {
+        if (gs.dx < 0) {
+          translateX.setValue(Math.max(gs.dx, -cardWidth.current));
+        }
+      },
+      onPanResponderRelease: (_e, gs) => {
+        if (gs.dx < -(cardWidth.current * DELETE_THRESHOLD)) {
+          Animated.timing(translateX, {
+            toValue: -cardWidth.current,
+            duration: 200,
+            useNativeDriver: true,
+          }).start(() => onDelete(item.id));
+        } else {
+          snapBack();
+        }
+      },
+      onPanResponderTerminate: () => snapBack(),
+    }),
+  ).current;
+
+  const isChecked = item.state === "checked";
+  const isAdded   = item.state === "added";
+
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["bottom"]}>
-      <View className="flex-1 justify-center items-center px-8">
-        <View className="w-20 h-20 rounded-full bg-blue-100 justify-center items-center mb-6">
-          <Ionicons name="create" size={40} color="#3b82f6" />
+    <View onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}>
+      <View style={{ overflow: "hidden" }}>
+        {/* Red delete zone */}
+        <View
+          style={{
+            position: "absolute",
+            top: 0, bottom: 0, left: 0, right: 0,
+            backgroundColor: "#ef4444",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            paddingRight: 24,
+          }}
+        >
+          <Ionicons name="trash-outline" size={22} color="#fff" />
         </View>
-        <Text className="text-2xl font-bold text-gray-800 mb-2">
-          Edit Grocery Item
-        </Text>
-        <Text className="text-base text-gray-500 text-center">
-          This screen will allow you to add or edit items in your grocery list.
-        </Text>
+
+        {/* Swipeable card */}
+        <Animated.View
+          style={{ transform: [{ translateX }], backgroundColor: "#fff" }}
+          {...panResponder.panHandlers}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              paddingHorizontal: 16,
+              paddingVertical: 14,
+            }}
+          >
+            {/* Checkbox / added indicator */}
+            {isAdded ? (
+              <View
+                style={{
+                  width: 22, height: 22, borderRadius: 6,
+                  backgroundColor: "#bbf7d0",
+                  alignItems: "center", justifyContent: "center",
+                  marginRight: 12,
+                }}
+              >
+                <Ionicons name="checkmark" size={13} color="#15803d" />
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={() => onToggle(item.id)}
+                style={{
+                  width: 22, height: 22, borderRadius: 6,
+                  borderWidth: 1.5,
+                  borderColor: "#c2622a",
+                  backgroundColor: isChecked ? "#c2622a" : "#fff",
+                  alignItems: "center", justifyContent: "center",
+                  marginRight: 12,
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                {isChecked && <Ionicons name="checkmark" size={13} color="#fff" />}
+              </TouchableOpacity>
+            )}
+
+            {/* Name */}
+            <TouchableOpacity
+              onPress={() => !isAdded && onToggle(item.id)}
+              style={{ flex: 1, marginRight: 8 }}
+              activeOpacity={isAdded ? 1 : 0.7}
+            >
+              <Text
+                style={{
+                  fontSize: 15,
+                  color: isAdded || isChecked ? "#9ca3af" : "#1f2937",
+                  textDecorationLine: isAdded || isChecked ? "line-through" : "none",
+                }}
+                numberOfLines={1}
+              >
+                {item.name}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Quantity + unit (only if set) */}
+            {item.quantity ? (
+              <Text
+                style={{
+                  fontSize: 13,
+                  color: isAdded || isChecked ? "#9ca3af" : "#6b7280",
+                  marginRight: 8,
+                }}
+              >
+                {formatQty(item.quantity)}{item.unit}
+              </Text>
+            ) : null}
+
+            {/* Right: count stepper or Added ✓ */}
+            {isAdded ? (
+              <Text style={{ fontSize: 12, color: "#16a34a" }}>Added ✓</Text>
+            ) : (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  borderWidth: 1,
+                  borderColor: "#e5e7eb",
+                  borderRadius: 999,
+                  overflow: "hidden",
+                }}
+              >
+                <TouchableOpacity
+                  onPress={() => onStepCount(item.id, -1)}
+                  style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={{ fontSize: 14, color: "#6b7280", lineHeight: 16 }}>−</Text>
+                </TouchableOpacity>
+                <Text
+                  style={{
+                    fontSize: 13, fontWeight: "600", color: "#1f2937",
+                    minWidth: 16, textAlign: "center",
+                  }}
+                >
+                  {item.count}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => onStepCount(item.id, 1)}
+                  style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={{ fontSize: 14, color: "#6b7280", lineHeight: 16 }}>+</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </Animated.View>
       </View>
-    </SafeAreaView>
+
+      {showDivider && (
+        <View style={{ height: 1, backgroundColor: "#f3f4f6", marginHorizontal: 16 }} />
+      )}
+    </View>
   );
 };
 
-export default EditGroceryItemScreen;
+// ─── Main Component ───────────────────────────────────────────────────────────
+
+export default function EditGroceryItemScreen() {
+  const route      = useRoute<RouteProp<RootStackParamList, "GroceryItem">>();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const { folderId, folderName, folderCategory } = route.params;
+  const { addItemsBatch, isLoading: isPantryLoading } = usePantryStore();
+
+  const [items, setItems]               = useState<GroceryItem[]>([]);
+  const [isLoadingItems, setIsLoading]  = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const uncheckedItems = items.filter((i) => i.state === "unchecked");
+  const checkedItems   = items.filter((i) => i.state === "checked");
+  const addedItems     = items.filter((i) => i.state === "added");
+  const hasChecked     = checkedItems.length > 0;
+
+  const [showAddItemModal,     setShowAddItemModal]     = useState(false);
+  const [showAddToPantryModal, setShowAddToPantryModal] = useState(false);
+  const [showResetConfirm,     setShowResetConfirm]     = useState(false);
+
+  // ── Add Item modal state ───────────────────────────────────────────────────
+  const [newItemName,           setNewItemName]           = useState("");
+  const [newItemNameError,      setNewItemNameError]      = useState("");
+  const [newItemQuantity,       setNewItemQuantity]       = useState("");
+  const [newItemUnit,           setNewItemUnit]           = useState<UnitType>("g");
+  const [showNewItemUnitPicker, setShowNewItemUnitPicker] = useState(false);
+  const [newItemCount,          setNewItemCount]          = useState(1);
+
+  // ── Add to Pantry modal state ──────────────────────────────────────────────
+  const [pantryItems, setPantryItems]   = useState<PantryModalItem[]>([]);
+  const iosDatePickerItemId             = useRef<string | null>(null);
+
+  // ─── Load items from backend ───────────────────────────────────────────────
+
+  const loadGroceryItems = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const apiItems = await groceryApi.getGroceryItems();
+      // Filter by folderId stored in notes JSON — this is the authoritative link.
+      const filtered = apiItems.filter(
+        (item) => parseGroceryMeta(item.notes).folderId === folderId,
+      );
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(250, "easeInEaseOut", "opacity"),
+      );
+      setItems(filtered.map((a) => mapApiItem(a, folderCategory)));
+    } catch {
+      Alert.alert("Error", "Failed to load grocery items.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [folderId, folderCategory]);
+
+  useEffect(() => {
+    loadGroceryItems();
+  }, [loadGroceryItems]);
+
+  // ─── Handlers ─────────────────────────────────────────────────────────────
+
+  const handleToggleItem = (id: string) => {
+    LayoutAnimation.configureNext(
+      LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+    );
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        if (item.state === "unchecked") return { ...item, state: "checked" };
+        if (item.state === "checked")   return { ...item, state: "unchecked" };
+        return item;
+      }),
+    );
+  };
+
+  const handleStepCount = (id: string, delta: number) => {
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, count: Math.max(1, item.count + delta) } : item,
+      ),
+    );
+  };
+
+  /**
+   * Optimistically removes item from UI, then deletes from backend.
+   * If the API call fails, re-syncs from backend so the item reappears.
+   */
+  const handleDeleteItem = (id: string) => {
+    LayoutAnimation.configureNext(
+      LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+    );
+    setItems((prev) => prev.filter((item) => item.id !== id));
+    groceryApi.deleteGroceryItem(id).catch(() => {
+      Alert.alert("Error", "Failed to delete item.");
+      loadGroceryItems();
+    });
+  };
+
+  const handleReset = () => {
+    setItems((prev) => prev.map((item) => ({ ...item, state: "unchecked" })));
+    setShowResetConfirm(false);
+  };
+
+  const handleAddToPantry = () => {
+    if (!hasChecked) return;
+    setPantryItems(
+      checkedItems.map((item) => {
+        // Map the grocery category to its pantry equivalent.
+        // null → user must choose (Shop, Meals & Recipe, No Category).
+        const pantryCategory =
+          GROCERY_TO_PANTRY_CATEGORY[item.category] ?? null;
+        return {
+          id: item.id,
+          name: item.name,
+          category: pantryCategory ?? "",   // "" triggers required-selection UI
+          quantity: item.quantity || String(item.count),
+          unit: item.unit,
+          bestBefore: "",
+          bestBeforeDate: new Date(),
+          showDatePicker: false,
+          showUnitPicker: false,
+          showCategoryPicker: false,
+        };
+      }),
+    );
+    setShowAddToPantryModal(true);
+  };
+
+  const handleConfirmAddToPantry = async () => {
+    // Validate: every item must have a pantry category selected.
+    const missing = pantryItems.find((i) => !i.category);
+    if (missing) {
+      Alert.alert(
+        "Category Required",
+        `Please select a pantry category for "${missing.name}" before continuing.`,
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      // 1. Build the batch payload — one entry per pantry item.
+      const pantryPayloads = pantryItems.map((pItem) => ({
+        name: pItem.name,
+        category: pItem.category || undefined,
+        quantity: pItem.quantity || undefined,
+        unit: pItem.quantity ? pItem.unit : undefined,
+        expiryDate: pItem.bestBefore
+          ? pItem.bestBeforeDate.toISOString().split("T")[0]
+          : undefined,
+      }));
+
+      // 2. Create all pantry items with a single server refresh at the end.
+      //    This avoids N intermediate refreshes and the isLoading flicker
+      //    that caused transient duplicate pantry_id key warnings.
+      await addItemsBatch(pantryPayloads);
+
+      // 3. Mark all grocery items as purchased in parallel (independent calls).
+      await Promise.all(pantryItems.map((pItem) => groceryApi.markAsPurchased(pItem.id)));
+
+      // 4. Move checked items to "added" — they stay visible (Rule 3).
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+      );
+      setItems((prev) =>
+        prev.map((item) =>
+          item.state === "checked" ? { ...item, state: "added" } : item,
+        ),
+      );
+      setShowAddToPantryModal(false);
+      Alert.alert("Success", "Items added to pantry!");
+    } catch {
+      Alert.alert("Error", "Failed to add some items. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const updatePantryItem = (id: string, patch: Partial<PantryModalItem>) => {
+    setPantryItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const closeAddItemModal = () => {
+    setShowAddItemModal(false);
+    setNewItemName("");
+    setNewItemNameError("");
+    setNewItemQuantity("");
+    setNewItemUnit("g");
+    setShowNewItemUnitPicker(false);
+    setNewItemCount(1);
+  };
+
+  const handleConfirmAddItem = async () => {
+    const trimmed = newItemName.trim();
+    if (!trimmed) {
+      setNewItemNameError("Please enter an item name");
+      return;
+    }
+    if (!isFoodItem(trimmed)) {
+      setNewItemNameError("Only food items are allowed in Grocery List");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        name: trimmed,
+        category: folderCategory !== "No Category" ? folderCategory : undefined,
+        quantity: newItemQuantity.trim() || undefined,
+        unit: newItemQuantity.trim() ? newItemUnit : undefined,
+        // folderId and category stored in notes for folder-item linking
+        notes: JSON.stringify({ folderId, category: folderCategory }),
+      };
+      console.log("ADD GROCERY PAYLOAD", payload);
+      const created = await groceryApi.addGroceryItem(payload);
+      LayoutAnimation.configureNext(
+        LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+      );
+      const newItem = mapApiItem(created, folderCategory);
+      setItems((prev) => [...prev, { ...newItem, count: newItemCount }]);
+      closeAddItemModal();
+    } catch (err: any) {
+      console.error("ADD GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
+      Alert.alert("Error", "Failed to add item. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // ─── Section renderer ──────────────────────────────────────────────────────
+
+  const renderSection = (
+    label: string,
+    sectionItems: GroceryItem[],
+    isFirst: boolean,
+  ) => {
+    if (sectionItems.length === 0) return null;
+    return (
+      <View key={label} style={{ marginTop: isFirst ? 0 : 20 }}>
+        <Text
+          style={{
+            fontSize: 11, fontWeight: "700", color: "#9ca3af",
+            letterSpacing: 0.8, marginBottom: 6, textTransform: "uppercase",
+          }}
+        >
+          {label}
+        </Text>
+        <View style={{ height: 1, backgroundColor: "#e5e7eb", marginBottom: 12 }} />
+        <View
+          style={{
+            backgroundColor: "#fff",
+            borderRadius: 16,
+            overflow: "hidden",
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.06,
+            shadowRadius: 8,
+            elevation: 2,
+          }}
+        >
+          {sectionItems.map((item, index) => (
+            <SwipeableGroceryItem
+              key={item.id}
+              item={item}
+              onToggle={handleToggleItem}
+              onStepCount={handleStepCount}
+              onDelete={handleDeleteItem}
+              showDivider={index < sectionItems.length - 1}
+            />
+          ))}
+        </View>
+      </View>
+    );
+  };
+
+  // ─── Add Item Modal ────────────────────────────────────────────────────────
+
+  const renderAddItemModal = () => (
+    <Modal
+      visible={showAddItemModal}
+      animationType="slide"
+      onRequestClose={closeAddItemModal}
+    >
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }} edges={["top", "bottom"]}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          {/* Header */}
+          <View
+            style={{
+              flexDirection: "row", alignItems: "center",
+              paddingHorizontal: 20, paddingVertical: 14,
+              borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+            }}
+          >
+            <TouchableOpacity
+              onPress={closeAddItemModal}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Ionicons name="close" size={26} color="#374151" />
+            </TouchableOpacity>
+            <View style={{ flex: 1, alignItems: "center" }}>
+              <Text style={{ fontSize: 17, fontWeight: "700", color: "#1f2937" }}>
+                Add Item
+              </Text>
+            </View>
+            <View style={{ width: 26 }} />
+          </View>
+
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: 120 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Name */}
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 }}>
+                Item Name
+              </Text>
+              <TextInput
+                style={{
+                  backgroundColor: "#f9fafb", borderRadius: 10,
+                  borderWidth: 1, borderColor: newItemNameError ? "#ef4444" : "#e5e7eb",
+                  paddingHorizontal: 12, height: 42, fontSize: 14, color: "#1f2937",
+                }}
+                placeholder="e.g. Pork, Garlic, Soy Sauce"
+                placeholderTextColor="#9ca3af"
+                value={newItemName}
+                onChangeText={(v) => {
+                  setNewItemName(v);
+                  if (newItemNameError) setNewItemNameError("");
+                }}
+                autoFocus
+                returnKeyType="next"
+              />
+              {newItemNameError ? (
+                <Text style={{ fontSize: 12, color: "#ef4444", marginTop: 4 }}>
+                  {newItemNameError}
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Quantity + Unit */}
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 }}>
+                Quantity{" "}
+                <Text style={{ fontWeight: "400", color: "#9ca3af" }}>(optional)</Text>
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <TextInput
+                  style={{
+                    flex: 1, backgroundColor: "#f9fafb", borderRadius: 10,
+                    borderWidth: 1, borderColor: "#e5e7eb",
+                    paddingHorizontal: 12, height: 42, fontSize: 14, color: "#1f2937",
+                  }}
+                  placeholder="Quantity"
+                  placeholderTextColor="#9ca3af"
+                  value={newItemQuantity}
+                  onChangeText={setNewItemQuantity}
+                  keyboardType="numeric"
+                  returnKeyType="done"
+                />
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: "#f9fafb", borderRadius: 10,
+                    borderWidth: 1, borderColor: "#e5e7eb",
+                    paddingHorizontal: 12, height: 42, width: 90,
+                    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                  }}
+                  onPress={() => setShowNewItemUnitPicker((v) => !v)}
+                >
+                  <Text style={{ fontSize: 14, color: "#1f2937" }}>{newItemUnit}</Text>
+                  <Ionicons
+                    name={showNewItemUnitPicker ? "chevron-up" : "chevron-down"}
+                    size={14} color="#6b7280"
+                  />
+                </TouchableOpacity>
+              </View>
+              {showNewItemUnitPicker && (
+                <View
+                  style={{
+                    backgroundColor: "#fff", borderRadius: 10,
+                    borderWidth: 1, borderColor: "#e5e7eb",
+                    marginTop: 6, overflow: "hidden",
+                  }}
+                >
+                  {UNIT_OPTIONS.map((unit) => (
+                    <TouchableOpacity
+                      key={unit}
+                      style={{
+                        paddingHorizontal: 16, paddingVertical: 10,
+                        borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+                        backgroundColor: newItemUnit === unit ? "#fff7ed" : "#fff",
+                      }}
+                      onPress={() => { setNewItemUnit(unit); setShowNewItemUnitPicker(false); }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 14,
+                          color: newItemUnit === unit ? "#c2622a" : "#374151",
+                          fontWeight: newItemUnit === unit ? "600" : "400",
+                        }}
+                      >
+                        {unit}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            {/* Count stepper */}
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 }}>
+                Count
+              </Text>
+              <View
+                style={{
+                  flexDirection: "row", alignItems: "center", alignSelf: "flex-start",
+                  borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 999, overflow: "hidden",
+                }}
+              >
+                <TouchableOpacity
+                  onPress={() => setNewItemCount((c) => Math.max(1, c - 1))}
+                  style={{ paddingHorizontal: 12, paddingVertical: 6 }}
+                >
+                  <Text style={{ fontSize: 16, color: "#6b7280", lineHeight: 20 }}>−</Text>
+                </TouchableOpacity>
+                <Text
+                  style={{
+                    fontSize: 15, fontWeight: "700", color: "#1f2937",
+                    minWidth: 28, textAlign: "center",
+                  }}
+                >
+                  {newItemCount}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setNewItemCount((c) => c + 1)}
+                  style={{ paddingHorizontal: 12, paddingVertical: 6 }}
+                >
+                  <Text style={{ fontSize: 16, color: "#6b7280", lineHeight: 20 }}>+</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </ScrollView>
+
+          {/* Add button */}
+          <View
+            style={{
+              paddingHorizontal: 20, paddingBottom: 16, paddingTop: 8,
+              borderTopWidth: 1, borderTopColor: "#f3f4f6",
+            }}
+          >
+            <TouchableOpacity
+              onPress={handleConfirmAddItem}
+              disabled={isSubmitting}
+              style={{
+                backgroundColor: "#c2622a", borderRadius: 999,
+                paddingVertical: 16, alignItems: "center",
+                opacity: isSubmitting ? 0.7 : 1,
+              }}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>Add Item</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+
+  // ─── Add to Pantry Modal ──────────────────────────────────────────────────
+
+  const renderAddToPantryModal = () => (
+    <Modal
+      visible={showAddToPantryModal}
+      animationType="slide"
+      onRequestClose={() => setShowAddToPantryModal(false)}
+    >
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }} edges={["top", "bottom"]}>
+        {/* Header */}
+        <View
+          style={{
+            flexDirection: "row", alignItems: "center",
+            paddingHorizontal: 20, paddingVertical: 14,
+            borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => setShowAddToPantryModal(false)}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Ionicons name="close" size={26} color="#374151" />
+          </TouchableOpacity>
+          <View style={{ flex: 1, alignItems: "center" }}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: "#1f2937" }}>
+              Add to Pantry
+            </Text>
+            <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>
+              {pantryItems.length} item{pantryItems.length !== 1 ? "s" : ""}
+            </Text>
+          </View>
+          <View style={{ width: 26 }} />
+        </View>
+
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {pantryItems.map((pItem, index) => (
+            <View key={pItem.id}>
+              {index > 0 && (
+                <View style={{ height: 1, backgroundColor: "#f3f4f6", marginVertical: 16 }} />
+              )}
+              <View
+                style={{
+                  backgroundColor: "#fff", borderRadius: 12,
+                  borderWidth: 1, borderColor: "#f3f4f6", padding: 16,
+                }}
+              >
+                {/* Item name */}
+                <Text style={{ fontSize: 15, fontWeight: "700", color: "#1f2937", marginBottom: 12 }}>
+                  {pItem.name}
+                </Text>
+
+                {/* Category dropdown */}
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: "#6b7280", marginBottom: 6 }}>
+                    Category
+                  </Text>
+                  <TouchableOpacity
+                    style={{
+                      backgroundColor: "#f9fafb", borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: !pItem.category ? "#ef4444" : "#e5e7eb",
+                      paddingHorizontal: 12, height: 42,
+                      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                    }}
+                    onPress={() =>
+                      updatePantryItem(pItem.id, {
+                        showCategoryPicker: !pItem.showCategoryPicker,
+                        showUnitPicker: false,
+                        showDatePicker: false,
+                      })
+                    }
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      {pItem.category ? (
+                        <>
+                          <CategoryIcon label={pItem.category} size={16} color={FOLDER_ICON_COLOR} />
+                          <Text style={{ fontSize: 14, color: "#1f2937" }}>{pItem.category}</Text>
+                        </>
+                      ) : (
+                        <Text style={{ fontSize: 14, color: "#9ca3af" }}>Select pantry category</Text>
+                      )}
+                    </View>
+                    <Ionicons
+                      name={pItem.showCategoryPicker ? "chevron-up" : "chevron-down"}
+                      size={14} color="#6b7280"
+                    />
+                  </TouchableOpacity>
+                  {!pItem.category && !pItem.showCategoryPicker && (
+                    <Text style={{ fontSize: 11, color: "#ef4444", marginTop: 3 }}>
+                      Required — please choose a pantry category
+                    </Text>
+                  )}
+                  {pItem.showCategoryPicker && (
+                    <View
+                      style={{
+                        backgroundColor: "#fff", borderRadius: 10,
+                        borderWidth: 1, borderColor: "#e5e7eb",
+                        marginTop: 6, overflow: "hidden",
+                      }}
+                    >
+                      {PANTRY_CATEGORIES.map((cat) => {
+                        const isSelected = cat.label === pItem.category;
+                        return (
+                          <TouchableOpacity
+                            key={cat.label}
+                            style={{
+                              flexDirection: "row", alignItems: "center",
+                              paddingHorizontal: 16, paddingVertical: 10,
+                              borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+                              backgroundColor: isSelected ? "#f0fdf4" : "#fff",
+                              gap: 10,
+                            }}
+                            onPress={() =>
+                              updatePantryItem(pItem.id, {
+                                category: cat.label,
+                                showCategoryPicker: false,
+                              })
+                            }
+                          >
+                            <CategoryIcon label={cat.label} size={16} color={FOLDER_ICON_COLOR} />
+                            <Text
+                              style={{
+                                fontSize: 14,
+                                color: isSelected ? "#16a34a" : "#374151",
+                                fontWeight: isSelected ? "600" : "400",
+                              }}
+                            >
+                              {cat.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+
+                {/* Quantity + Unit */}
+                <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12, gap: 8 }}>
+                  <TextInput
+                    style={{
+                      flex: 1, backgroundColor: "#f9fafb", borderRadius: 10,
+                      borderWidth: 1, borderColor: "#e5e7eb",
+                      paddingHorizontal: 12, height: 42, fontSize: 14, color: "#1f2937",
+                    }}
+                    placeholder="Quantity"
+                    placeholderTextColor="#9ca3af"
+                    value={pItem.quantity}
+                    onChangeText={(v) => updatePantryItem(pItem.id, { quantity: v })}
+                    keyboardType="numeric"
+                  />
+                  <TouchableOpacity
+                    style={{
+                      backgroundColor: "#f9fafb", borderRadius: 10,
+                      borderWidth: 1, borderColor: "#e5e7eb",
+                      paddingHorizontal: 12, height: 42, width: 90,
+                      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                    }}
+                    onPress={() =>
+                      updatePantryItem(pItem.id, {
+                        showUnitPicker: !pItem.showUnitPicker,
+                        showDatePicker: false,
+                        showCategoryPicker: false,
+                      })
+                    }
+                  >
+                    <Text style={{ fontSize: 14, color: "#1f2937" }}>{pItem.unit}</Text>
+                    <Ionicons
+                      name={pItem.showUnitPicker ? "chevron-up" : "chevron-down"}
+                      size={14} color="#6b7280"
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Unit dropdown */}
+                {pItem.showUnitPicker && (
+                  <View
+                    style={{
+                      backgroundColor: "#fff", borderRadius: 10,
+                      borderWidth: 1, borderColor: "#e5e7eb",
+                      marginBottom: 12, overflow: "hidden",
+                    }}
+                  >
+                    {UNIT_OPTIONS.map((unit) => (
+                      <TouchableOpacity
+                        key={unit}
+                        style={{
+                          paddingHorizontal: 16, paddingVertical: 10,
+                          borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+                          backgroundColor: pItem.unit === unit ? "#fff7ed" : "#fff",
+                        }}
+                        onPress={() => updatePantryItem(pItem.id, { unit, showUnitPicker: false })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 14,
+                            color: pItem.unit === unit ? "#c2622a" : "#374151",
+                            fontWeight: pItem.unit === unit ? "600" : "400",
+                          }}
+                        >
+                          {unit}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+
+                {/* Best Before */}
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: "#f9fafb", borderRadius: 10,
+                    borderWidth: 1, borderColor: "#e5e7eb",
+                    paddingHorizontal: 12, height: 42,
+                    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                  }}
+                  onPress={() => {
+                    if (Platform.OS === "ios") {
+                      iosDatePickerItemId.current = pItem.id;
+                    }
+                    updatePantryItem(pItem.id, {
+                      showDatePicker: !pItem.showDatePicker,
+                      showUnitPicker: false,
+                      showCategoryPicker: false,
+                    });
+                  }}
+                >
+                  <Text style={{ fontSize: 14, color: pItem.bestBefore ? "#1f2937" : "#9ca3af" }}>
+                    {pItem.bestBefore || "Best Before"}
+                  </Text>
+                  <Ionicons name="calendar-outline" size={18} color="#6b7280" />
+                </TouchableOpacity>
+
+                {/* Android inline date picker */}
+                {pItem.showDatePicker && Platform.OS === "android" && (
+                  <DateTimePicker
+                    value={pItem.bestBeforeDate}
+                    mode="date"
+                    minimumDate={new Date()}
+                    onChange={(_e, date) => {
+                      if (date) {
+                        updatePantryItem(pItem.id, {
+                          bestBeforeDate: date,
+                          bestBefore: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+                          showDatePicker: false,
+                        });
+                      } else {
+                        updatePantryItem(pItem.id, { showDatePicker: false });
+                      }
+                    }}
+                  />
+                )}
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+
+        {/* iOS date picker modal */}
+        {Platform.OS === "ios" && (
+          <Modal
+            visible={pantryItems.some((i) => i.showDatePicker)}
+            transparent
+            animationType="slide"
+          >
+            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.3)" }}>
+              <TouchableOpacity
+                style={{ flex: 1 }}
+                activeOpacity={1}
+                onPress={() =>
+                  setPantryItems((prev) => prev.map((i) => ({ ...i, showDatePicker: false })))
+                }
+              />
+              <View
+                style={{
+                  backgroundColor: "#fff",
+                  borderTopLeftRadius: 16, borderTopRightRadius: 16,
+                  paddingBottom: 30,
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
+                    paddingHorizontal: 20, paddingVertical: 12,
+                    borderBottomWidth: 1, borderBottomColor: "#e5e7eb",
+                  }}
+                >
+                  <TouchableOpacity
+                    onPress={() =>
+                      setPantryItems((prev) => prev.map((i) => ({ ...i, showDatePicker: false })))
+                    }
+                  >
+                    <Text style={{ fontSize: 16, color: "#6b7280" }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: "#1f2937" }}>
+                    Best Before
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const activeId = iosDatePickerItemId.current;
+                      if (!activeId) return;
+                      const active = pantryItems.find((i) => i.id === activeId);
+                      if (!active) return;
+                      updatePantryItem(activeId, {
+                        bestBefore: active.bestBeforeDate.toLocaleDateString("en-US", {
+                          month: "short", day: "numeric",
+                        }),
+                        showDatePicker: false,
+                      });
+                    }}
+                  >
+                    <Text style={{ fontSize: 16, fontWeight: "600", color: "#194132" }}>Done</Text>
+                  </TouchableOpacity>
+                </View>
+                {(() => {
+                  const activeItem = pantryItems.find((i) => i.showDatePicker);
+                  if (!activeItem) return null;
+                  return (
+                    <DateTimePicker
+                      value={activeItem.bestBeforeDate}
+                      mode="date"
+                      display="spinner"
+                      minimumDate={new Date()}
+                      textColor="#000000"
+                      themeVariant="light"
+                      onChange={(_e, date) => {
+                        if (date) updatePantryItem(activeItem.id, { bestBeforeDate: date });
+                      }}
+                      style={{ alignSelf: "center" }}
+                    />
+                  );
+                })()}
+              </View>
+            </View>
+          </Modal>
+        )}
+
+        {/* Add All to Pantry button */}
+        <View style={{ position: "absolute", bottom: 32, left: 20, right: 20 }}>
+          <TouchableOpacity
+            onPress={handleConfirmAddToPantry}
+            disabled={isSubmitting || isPantryLoading}
+            style={{
+              backgroundColor: "#c2622a", borderRadius: 999,
+              paddingVertical: 16, alignItems: "center",
+              opacity: isSubmitting || isPantryLoading ? 0.7 : 1,
+            }}
+          >
+            {isSubmitting || isPantryLoading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
+                Add All to Pantry
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+
+  // ─── Reset Confirm Modal ──────────────────────────────────────────────────
+
+  const renderResetConfirmModal = () => (
+    <Modal
+      visible={showResetConfirm}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setShowResetConfirm(false)}
+    >
+      <View
+        style={{
+          flex: 1, backgroundColor: "rgba(0,0,0,0.4)",
+          justifyContent: "center", alignItems: "center",
+        }}
+      >
+        <View
+          style={{
+            backgroundColor: "#fff", borderRadius: 20,
+            padding: 24, marginHorizontal: 24, width: "100%",
+          }}
+        >
+          <Text style={{ fontSize: 17, fontWeight: "700", color: "#1f2937", marginBottom: 8 }}>
+            Reset List?
+          </Text>
+          <Text style={{ fontSize: 14, color: "#6b7280", lineHeight: 20, marginBottom: 20 }}>
+            All items will be unchecked. Items already added to pantry will also be reset.
+          </Text>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <TouchableOpacity
+              onPress={() => setShowResetConfirm(false)}
+              style={{
+                flex: 1, backgroundColor: "#f3f4f6",
+                borderRadius: 12, paddingVertical: 13, alignItems: "center",
+              }}
+            >
+              <Text style={{ fontSize: 15, fontWeight: "600", color: "#374151" }}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleReset}
+              style={{
+                flex: 1, backgroundColor: "#c2622a",
+                borderRadius: 12, paddingVertical: 13, alignItems: "center",
+              }}
+            >
+              <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Reset</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
+  // ─── Screen Layout ────────────────────────────────────────────────────────
+
+  const visibleSections = [
+    { label: "TO BUY",          sectionItems: uncheckedItems },
+    { label: "READY TO ADD",    sectionItems: checkedItems   },
+    { label: "ADDED TO PANTRY", sectionItems: addedItems     },
+  ].filter((s) => s.sectionItems.length > 0);
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#f9fafb" }} edges={["top", "bottom"]}>
+      {/* ── Header ── */}
+      <View
+        style={{
+          backgroundColor: "#fff",
+          borderBottomWidth: 1, borderBottomColor: "#e5e7eb",
+          paddingTop: 40, paddingBottom: 14, paddingHorizontal: 20,
+        }}
+      >
+        {/* Top row: back / title / action icons */}
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <View style={{ width: 80, alignItems: "flex-start", justifyContent: "center" }}>
+            <TouchableOpacity
+              onPress={() => navigation.goBack()}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Ionicons name="chevron-back" size={28} color="#374151" />
+            </TouchableOpacity>
+          </View>
+
+          <Text
+            style={{
+              flex: 1, textAlign: "center",
+              fontSize: 20, fontWeight: "700", color: "#194132",
+            }}
+            numberOfLines={1}
+          >
+            {folderName}
+          </Text>
+
+          <View
+            style={{
+              width: 80, flexDirection: "row",
+              alignItems: "center", justifyContent: "flex-end", gap: 8,
+            }}
+          >
+            <TouchableOpacity
+              onPress={() => setShowResetConfirm(true)}
+              style={{
+                width: 34, height: 34, borderRadius: 17,
+                backgroundColor: "#f3f4f6",
+                alignItems: "center", justifyContent: "center",
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="refresh-outline" size={17} color="#194132" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setShowAddItemModal(true)}
+              style={{
+                width: 34, height: 34, borderRadius: 17,
+                backgroundColor: "#f3f4f6",
+                alignItems: "center", justifyContent: "center",
+              }}
+            >
+              <Ionicons name="add" size={21} color="#194132" />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Category subtitle — centered below title */}
+        <Text
+          style={{
+            fontSize: 12, color: "#166534", fontWeight: "600",
+            marginTop: 4, textAlign: "center",
+          }}
+        >
+          {folderCategory}
+        </Text>
+      </View>
+
+      {/* ── Content ── */}
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: 16, paddingTop: 16,
+          paddingBottom: 120, flexGrow: 1,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {isLoadingItems ? (
+          <View style={{ paddingTop: 80, alignItems: "center" }}>
+            <ActivityIndicator size="large" color="#c2622a" />
+            <Text style={{ fontSize: 14, color: "#9ca3af", marginTop: 12 }}>
+              Loading items...
+            </Text>
+          </View>
+        ) : items.length === 0 ? (
+          <View style={{ paddingTop: 80, alignItems: "center" }}>
+            <MaterialCommunityIcons
+              name="format-list-checks"
+              size={72}
+              color="#d1d5db"
+              style={{ marginBottom: 16 }}
+            />
+            <Text style={{ fontSize: 15, color: "#9ca3af", textAlign: "center" }}>
+              No items yet
+            </Text>
+            <Text style={{ fontSize: 13, color: "#c4c4c4", textAlign: "center", marginTop: 4 }}>
+              Tap + to add items to this folder
+            </Text>
+          </View>
+        ) : (
+          visibleSections.map((section, index) =>
+            renderSection(section.label, section.sectionItems, index === 0),
+          )
+        )}
+      </ScrollView>
+
+      {/* ── Add to Pantry bottom button (always visible) ── */}
+      <View style={{ position: "absolute", bottom: 32, left: 20, right: 20 }}>
+        <TouchableOpacity
+          onPress={handleAddToPantry}
+          activeOpacity={hasChecked ? 0.8 : 1}
+          style={{
+            backgroundColor: "#c2622a",
+            borderRadius: 999,
+            paddingVertical: 16,
+            alignItems: "center",
+            opacity: hasChecked ? 1 : 0.38,
+            shadowColor: "#c2622a",
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: hasChecked ? 0.35 : 0,
+            shadowRadius: 8,
+            elevation: hasChecked ? 6 : 0,
+          }}
+        >
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
+            Add to Pantry
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {renderAddItemModal()}
+      {renderAddToPantryModal()}
+      {renderResetConfirmModal()}
+    </SafeAreaView>
+  );
+}

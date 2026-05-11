@@ -67,6 +67,7 @@ export default function UpdateProfileScreen() {
       );
       return;
     }
+    
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -144,7 +145,7 @@ export default function UpdateProfileScreen() {
           <Ionicons name="chevron-back" size={26} color="#194132" />
         </TouchableOpacity>
         <View style={{ position: "absolute", left: 0, right: 0, alignItems: "center" }} pointerEvents="none">
-          <Text className="text-xl font-bold text-[#194132]">Edit Profile</Text>
+          <Text className="text-lg font-bold text-[#194132]">Edit Profile</Text>
         </View>
         <TouchableOpacity
           onPress={handleSave}
@@ -157,7 +158,7 @@ export default function UpdateProfileScreen() {
             <ActivityIndicator size="small" color="white" />
           ) : (
             <Text
-              className={`font-semibold text-base ${
+              className={`font-semibold text-sm ${
                 isLoading || isUploadingImage || !isChanged ? "text-gray-500" : "text-white"
               }`}
             >
@@ -202,7 +203,7 @@ export default function UpdateProfileScreen() {
                 )}
               </View>
             </TouchableOpacity>
-            <Text className="mt-3 text-base text-gray-500">
+            <Text className="mt-3 text-sm text-gray-500">
               {isUploadingImage ? "Uploading..." : "Tap to change photo"}
             </Text>
           </View>
@@ -211,7 +212,7 @@ export default function UpdateProfileScreen() {
           <View className="px-5 gap-5">
             {/* Display Name */}
             <View>
-              <Text className="text-base font-semibold text-gray-700 mb-2">
+              <Text className="text-sm font-semibold text-gray-700 mb-2">
                 Display Name <Text className="text-red-500">*</Text>
               </Text>
               <View className="flex-row items-center bg-white rounded-xl border border-gray-200 px-4 shadow-sm">
@@ -230,7 +231,7 @@ export default function UpdateProfileScreen() {
 
             {/* Bio */}
             <View>
-              <Text className="text-base font-semibold text-gray-700 mb-2">Bio</Text>
+              <Text className="text-sm font-semibold text-gray-700 mb-2">Bio</Text>
               <View className="bg-white rounded-xl border border-gray-200 px-4 py-3 shadow-sm">
                 <TextInput
                   className="text-base text-gray-800"
@@ -244,7 +245,7 @@ export default function UpdateProfileScreen() {
                   editable={!isLoading}
                   maxLength={160}
                 />
-                <Text className="text-sm text-gray-400 text-right mt-1">
+                <Text className="text-xs text-gray-400 text-right mt-1">
                   {bio.length}/160
                 </Text>
               </View>
@@ -252,7 +253,7 @@ export default function UpdateProfileScreen() {
 
             {/* Gender Dropdown */}
             <View>
-              <Text className="text-base font-semibold text-gray-700 mb-2">Gender</Text>
+              <Text className="text-sm font-semibold text-gray-700 mb-2">Gender</Text>
               <TouchableOpacity
                 onPress={() => setGenderModalVisible((v) => !v)}
                 disabled={isLoading}
@@ -312,7 +313,7 @@ export default function UpdateProfileScreen() {
 
             {/* Read-only info */}
             <View className="bg-white mb-20 rounded-xl border border-gray-100 px-4 py-4 shadow-sm gap-3">
-              <Text className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-1">
+              <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
                 Account Info
               </Text>
               <InfoRow icon="at-outline" label="Username" value={user?.username ?? ""} />
@@ -342,8 +343,8 @@ function InfoRow({
   return (
     <View className="flex-row items-center">
       <Ionicons name={icon} size={18} color="#9ca3af" />
-      <Text className="text-base text-gray-400 ml-3 w-24">{label}</Text>
-      <Text className="flex-1 text-base text-gray-700 font-medium" numberOfLines={1}>
+      <Text className="text-sm text-gray-400 ml-3 w-24">{label}</Text>
+      <Text className="flex-1 text-sm text-gray-700 font-medium" numberOfLines={1}>
         {value}
       </Text>
     </View>

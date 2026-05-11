@@ -30,8 +30,9 @@ export interface User {
   gender: string | null;
   address: string | null;
   interests: string[] | null;
-  food_preferences: string[] | null;
-  dietary_restrictions: string[] | null;  // ← add this
+  disliked_foods: string[];
+  allergens: string[];
+  dietary_restrictions: string[] | null;
   bio: string | null;
   profile_image_url: string | null;
   subscription_tier: string;
@@ -69,10 +70,12 @@ export interface CompleteProfileData {
   gender?: string;
   interests?: string[];
   foodPreferences?: string[];
+  dislikedFoods?: string[];
+  allergens?: string[];
   displayName?: string;
   bio?: string;
   profileImageUrl?: string;
-  dietaryRestrictions?: string[];  // ← add this
+  dietaryRestrictions?: string[];
 }
 
 export const authApi = {

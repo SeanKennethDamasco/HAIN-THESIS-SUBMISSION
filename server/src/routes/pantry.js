@@ -86,17 +86,12 @@ router.post("/", async (req, res) => {
       ingredientId = ingredientResult.rows[0].ingredient_id;
     }
 
-    // 3. Upsert into user_pantry
+    // 3. Insert a new pantry row — each addition gets its own pantry_id.
+    //    Duplicates (same ingredient name) are fully supported; every row
+    //    is independently addressable by its pantry_id.
     const upsertResult = await query(
       `INSERT INTO user_pantry (pantry_id, user_id, ingredient_id, quantity, unit, expiry_date, notes)
        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6)
-       ON CONFLICT (user_id, ingredient_id)
-       DO UPDATE SET
-         quantity = EXCLUDED.quantity,
-         unit = EXCLUDED.unit,
-         expiry_date = EXCLUDED.expiry_date,
-         notes = EXCLUDED.notes,
-         updated_at = NOW()
        RETURNING pantry_id, created_at`,
       [
         req.user.user_id,

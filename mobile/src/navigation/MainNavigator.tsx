@@ -42,7 +42,9 @@ import UserProfileScreen from "../screens/Profile/UserProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import InterestsScreen from "../screens/Profile/InterestsScreen";
-import FoodPreference from "../screens/Profile/FoodPreference";
+import FoodRestrictions from "../screens/Profile/FoodRestrictions";
+import AllergensScreen from "../screens/Profile/AllergensScreen";
+import DislikedFoodsScreen from "../screens/Profile/DislikedFoodsScreen";
 import AccountProfileSettings from "../screens/Profile/AccountProfileSettings";
 import ChangePasswordScreen from "../screens/Profile/ChangePasswordScreen";
 import DeleteAccountScreen from "../screens/Profile/DeleteAccountScreen";
@@ -51,7 +53,10 @@ import HelpSupportScreen from "../screens/Profile/HelpSupportScreen";
 import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
-import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
+import TermsAndPrivacyScreen, {
+  TermsOfServiceScreen,
+  PrivacyPolicyScreen,
+} from "../screens/Profile/TermsAndPrivacyScreen";
 import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
 import AddScreen from "../screens/Add/AddScreen";
 
@@ -146,8 +151,20 @@ const ProfileStackNavigator = () => {
       />
 
       <ProfileStack.Screen
-        name="FoodPreference"
-        component={FoodPreference}
+        name="FoodRestrictions"
+        component={FoodRestrictions}
+        options={{ headerShown: false }}
+      />
+
+      <ProfileStack.Screen
+        name="AllergensScreen"
+        component={AllergensScreen}
+        options={{ headerShown: false }}
+      />
+
+      <ProfileStack.Screen
+        name="DislikedFoodsScreen"
+        component={DislikedFoodsScreen}
         options={{ headerShown: false }}
       />
 
@@ -194,6 +211,16 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="TermsAndPrivacy"
         component={TermsAndPrivacyScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="TermsOfServiceScreen"
+        component={TermsOfServiceScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="PrivacyPolicyScreen"
+        component={PrivacyPolicyScreen}
         options={{ headerShown: false }}
       />
       <ProfileStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />

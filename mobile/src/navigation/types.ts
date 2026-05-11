@@ -127,7 +127,9 @@ export type ProfileStackParamList = {
   Settings: undefined;
   Update: undefined;
   Interests: undefined;
-  FoodPreference: undefined;
+  FoodRestrictions: undefined;
+  AllergensScreen: undefined;
+  DislikedFoodsScreen: undefined;
   AccountProfile: undefined;
   ChangePassword: undefined;
   DeleteAccount: undefined;
@@ -137,6 +139,8 @@ export type ProfileStackParamList = {
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   TermsAndPrivacy: undefined;
+  TermsOfServiceScreen: undefined;
+  PrivacyPolicyScreen: undefined;
   FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
   UserProfile: { userId: string };
 };
@@ -167,7 +171,11 @@ export type RootStackParamList = {
   VerifyEmail: undefined;
   PantryItem: { itemId?: string };
   GroceryList: undefined;
-  GroceryItem: { itemId?: string };
+  GroceryItem: {
+    folderId: string;
+    folderName: string;
+    folderCategory: string;
+  };
   GenerateMealPlan: undefined;
   SuggestionDetail: SuggestionDetailParams;
   CookingAssistant: {
