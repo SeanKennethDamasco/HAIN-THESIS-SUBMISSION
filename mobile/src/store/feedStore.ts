@@ -6,7 +6,14 @@ import {
   CreatePostData,
 } from "../api/feedApi";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
+
+const getOldestCreatedAt = (posts: FeedPost[]) =>
+  posts.reduce<string | null>((oldest, post) => {
+    if (!post.createdAt) return oldest;
+    if (!oldest) return post.createdAt;
+    return new Date(post.createdAt).getTime() < new Date(oldest).getTime() ? post.createdAt : oldest;
+  }, null);
 
 interface FeedState {
   posts: FeedPost[];
@@ -16,12 +23,12 @@ interface FeedState {
   isRefreshing: boolean;
   isLoadingMore: boolean;
   hasMore: boolean;
-  offset: number;
+  feedCursor: string | null;
   error: string | null;
   postJustSubmitted: boolean;
 
   // Actions
-  fetchFeed: (refresh?: boolean) => Promise<void>;
+  fetchFeed: (refresh?: boolean, options?: { randomize?: boolean }) => Promise<void>;
   loadMorePosts: () => Promise<void>;
   fetchSuggestedUsers: () => Promise<void>;
   fetchFollowingUsers: () => Promise<void>;
@@ -47,19 +54,16 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   isRefreshing: false,
   isLoadingMore: false,
   hasMore: true,
-  offset: 0,
+  feedCursor: null,
   error: null,
   postJustSubmitted: false,
   reportedCommentIds: new Set<string>(),
 
-  fetchFeed: async (refresh = false) => {
-    set({ isLoading: !refresh, isRefreshing: refresh, error: null });
+  fetchFeed: async (refresh = false, options) => {
+    set({ isLoading: !refresh, isRefreshing: refresh, feedCursor: null, error: null });
     try {
-      // Fetch a larger batch on refresh so the weighted-random pool is big enough
-      // to feel varied. Offset-based pagination doesn't work reliably with random
-      // ordering, so we disable load-more after a refresh.
-      const fetchSize = refresh ? PAGE_SIZE * 3 : PAGE_SIZE;
-      const posts = await feedApi.getFeed(fetchSize, 0);
+      const posts = await feedApi.getFeed(PAGE_SIZE, null, options);
+      const nextCursor = getOldestCreatedAt(posts);
       // Merge with current store state: prefer the store's isLiked/isBookmarked
       // over the server snapshot, which may have been captured before the user's
       // most recent like/bookmark action completed on the DB.
@@ -87,8 +91,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       });
       set({
         posts: merged,
-        offset: posts.length,
-        hasMore: !refresh && posts.length === PAGE_SIZE,
+        feedCursor: nextCursor,
+        hasMore: posts.length === PAGE_SIZE,
         isLoading: false,
         isRefreshing: false,
       });
@@ -102,12 +106,12 @@ export const useFeedStore = create<FeedState>((set, get) => ({
   },
 
   loadMorePosts: async () => {
-    const { isLoadingMore, hasMore, offset } = get();
-    if (isLoadingMore || !hasMore) return;
+    const { isLoading, isRefreshing, isLoadingMore, hasMore, feedCursor } = get();
+    if (isLoading || isRefreshing || isLoadingMore || !hasMore || !feedCursor) return;
 
     set({ isLoadingMore: true });
     try {
-      const newPosts = await feedApi.getFeed(PAGE_SIZE, offset);
+      const newPosts = await feedApi.getFeed(PAGE_SIZE, feedCursor);
       set((state) => {
         const existingIds = new Set(state.posts.map((p) => p.id));
         const uniqueNew = newPosts
@@ -128,9 +132,10 @@ export const useFeedStore = create<FeedState>((set, get) => ({
                 }
               : p;
           });
+        const nextCursor = getOldestCreatedAt(newPosts) || state.feedCursor;
         return {
           posts: [...state.posts, ...uniqueNew],
-          offset: state.offset + newPosts.length,
+          feedCursor: nextCursor,
           hasMore: newPosts.length === PAGE_SIZE,
           isLoadingMore: false,
         };
@@ -192,7 +197,6 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       await feedApi.deletePost(postId);
       set((state) => ({
         posts: state.posts.filter((post) => post.id !== postId),
-        offset: state.offset - 1,
       }));
     } catch (error: any) {
       set({
@@ -281,9 +285,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
 
     const wasFollowing = targetUser.isFollowing;
     const wasPending = targetUser.followStatus === "pending";
-    if (wasPending) return;
 
-    const newStatus = wasFollowing ? "none" : "pending";
+    const newStatus = wasFollowing || wasPending ? "none" : "pending";
     set((state) => ({
       suggestedUsers: state.suggestedUsers.map((u) =>
         u.id === userId
@@ -309,7 +312,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     }));
 
     try {
-      if (wasFollowing) {
+      if (wasFollowing || wasPending) {
         const result = await feedApi.unfollowUser(userId);
         if (!result.deleted) {
           throw new Error("Unfollow row not deleted");

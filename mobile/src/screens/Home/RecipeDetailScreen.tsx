@@ -690,9 +690,26 @@ const RecipeDetailScreen = () => {
                 </Text>
                 <UserBadge subscriptionTier={post.user.subscription_tier} />
               </View>
-              <Text className="text-sm text-gray-400 mt-0.5">
-                {formatTimeAgo(post.createdAt)}
-              </Text>
+              <View className="flex-row items-center mt-0.5">
+                <Text className="text-sm text-gray-400">{formatTimeAgo(post.createdAt)}</Text>
+                {post.visibility && (
+                  <>
+                    <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                    <Image
+                      source={
+                        post.visibility === "followers"
+                          ? require("../../../assets/images/followers-thin.png")
+                          : post.visibility === "private"
+                          ? require("../../../assets/images/lock-thin.png")
+                          : require("../../../assets/images/globe-thin.png")
+                      }
+                      style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                      resizeMode="contain"
+                    />
+                    <Text className="text-sm text-gray-400 ml-1 capitalize">{post.visibility}</Text>
+                  </>
+                )}
+              </View>
             </View>
           </TouchableOpacity>
 
@@ -1043,24 +1060,45 @@ const RecipeDetailScreen = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
-                  onPress={handleUnfollow}
-                >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
-                    <Image
-                      source={require("../../../assets/images/remove-user-feed.png")}
-                      style={{ width: 22, height: 22 }}
-                      resizeMode="contain"
-                    />
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-gray-800">Unfollow</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {post.user.name}&apos;s posts
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                {post.user.followStatus === "none" ? (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                    onPress={() => { setShowOptions(false); setTimeout(() => handleFollow(), 200); }}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
+                      <Image
+                        source={require("../../../assets/images/remove-user-feed.png")}
+                        style={{ width: 22, height: 22, tintColor: "#194132" }}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-primary-800">Follow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Follow {post.user.name}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                    onPress={handleUnfollow}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
+                      <Image
+                        source={require("../../../assets/images/remove-user-feed.png")}
+                        style={{ width: 22, height: 22 }}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-gray-800">Unfollow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Stop seeing {post.user.name}&apos;s posts
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   className="flex-row items-center px-5 py-4"

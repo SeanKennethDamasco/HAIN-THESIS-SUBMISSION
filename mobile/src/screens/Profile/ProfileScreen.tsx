@@ -515,7 +515,7 @@ const ProfileScreen = () => {
   // ── Post card ──────────────────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
       (item.instructions && item.instructions.length > 0) ||
       (item.steps && item.steps.length > 0)
@@ -895,7 +895,7 @@ const ProfileScreen = () => {
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
         {/* Collapsible profile info — slides up and fades as you scroll */}
         <Animated.View
           style={{

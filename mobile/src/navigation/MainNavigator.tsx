@@ -21,6 +21,8 @@ import PostFeedScreen from "../screens/Home/PostFeedScreen";
 import OfficialRecipeDetailScreen from "../screens/Home/OfficialRecipeDetailScreen";
 import RecipeDetailScreen from "../screens/Home/RecipeDetailScreen";
 import SearchScreen from "../screens/Home/SearchScreen";
+import SearchAllPostsScreen from "../screens/Home/SearchAllPostsScreen";
+import SearchAllHainScreen from "../screens/Home/SearchAllHainScreen";
 import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 // import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
 // import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
@@ -72,6 +74,8 @@ const FeedStackNavigator = () => (
     <FeedStack.Screen name="OfficialRecipeDetail" component={OfficialRecipeDetailScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="CookingAssistant" component={CookingAssistantScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="SearchAllPosts" component={SearchAllPostsScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="SearchAllHain" component={SearchAllHainScreen} options={{ headerShown: false }} />
   </FeedStack.Navigator>
 );
 

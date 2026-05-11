@@ -199,9 +199,17 @@ export const feedApi = {
     return response.data;
   },
 
-  getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
+  getFeed: async (
+    limit = 15,
+    before?: string | null,
+    options?: { randomize?: boolean }
+  ): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed", {
-      params: { limit, offset },
+      params: {
+        limit,
+        ...(before ? { before } : {}),
+        ...(options?.randomize ? { order: "random" } : {}),
+      },
     });
     return response.data;
   },
@@ -340,18 +348,38 @@ export const feedApi = {
     return response.data;
   },
 
-  getNotifications: async (options?: { preferCache?: boolean; refresh?: boolean }): Promise<AppNotification[]> => {
+  getNotifications: async (options?: {
+    preferCache?: boolean;
+    refresh?: boolean;
+    limit?: number;
+    before?: string | null;
+    period?: "earlier";
+    category?: "social" | "system" | "meal" | "account";
+  }): Promise<AppNotification[]> => {
     const preferCache = options?.preferCache ?? true;
     const refresh = options?.refresh ?? false;
+    const limit = options?.limit;
+    const before = options?.before;
+    const period = options?.period;
+    const category = options?.category;
     const hasFreshCache = notificationsCache && Date.now() - notificationsCacheAt < NOTIFICATIONS_CACHE_TTL_MS;
 
-    if (preferCache && hasFreshCache && !refresh) {
+    if (preferCache && hasFreshCache && !refresh && !before && !limit) {
       return notificationsCache as AppNotification[];
     }
 
-    const response = await ApiClient.get<AppNotification[]>("/feed/notifications");
-    notificationsCache = response.data;
-    notificationsCacheAt = Date.now();
+    const response = await ApiClient.get<AppNotification[]>("/feed/notifications", {
+      params: {
+        ...(limit ? { limit } : {}),
+        ...(before ? { before } : {}),
+        ...(period ? { period } : {}),
+        ...(category ? { category } : {}),
+      },
+    });
+    if (!before) {
+      notificationsCache = response.data;
+      notificationsCacheAt = Date.now();
+    }
     return response.data;
   },
 
@@ -458,6 +486,21 @@ export const feedApi = {
 
   getOfficialRecipe: async (recipeId: string): Promise<OfficialRecipe> => {
     const response = await ApiClient.get<OfficialRecipe>(`/meals/${recipeId}`);
+    return response.data;
+  },
+
+  discoverUsers: async (limit = 15): Promise<(SearchUser & { mutualCount: number; username: string; suggested: true })[]> => {
+    const response = await ApiClient.get(`/feed/users/discover?limit=${limit}`);
+    return response.data.map((u: any) => ({ ...u, score: 0, suggested: true as const }));
+  },
+
+  discoverPosts: async (limit = 10): Promise<SearchPost[]> => {
+    const response = await ApiClient.get(`/feed/posts/discover?limit=${limit}`);
+    return response.data;
+  },
+
+  discoverHainRecipes: async (limit = 8): Promise<OfficialRecipe[]> => {
+    const response = await ApiClient.get(`/feed/hain/discover?limit=${limit}`);
     return response.data;
   },
 
