@@ -4,6 +4,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFabStore } from "../../store/fabStore";
 import { rootNavigationRef } from "../../navigation/RootNavigator";
+import { RootStackParamList } from "../../navigation/types";
+
+type RootRouteName = keyof RootStackParamList;
 
 const AddScreen = () => {
   const options = [
@@ -13,10 +16,10 @@ const AddScreen = () => {
       description: "Share a post or recipe with the community",
       color: "bg-primary-500",
       onPress: () =>
-        rootNavigationRef.current?.navigate("Main" as never, {
+        rootNavigationRef.current?.navigate("Main", {
           screen: "FeedTab",
           params: { screen: "CreatePost" },
-        } as never),
+        }),
     },
     {
       icon: "cube-outline" as const,
@@ -25,9 +28,10 @@ const AddScreen = () => {
       color: "bg-secondary-500",
       onPress: () => {
         useFabStore.getState().fire("RecipesTab");
-        rootNavigationRef.current?.navigate("Main" as never, {
+        rootNavigationRef.current?.navigate("Main", {
           screen: "RecipesTab",
-        } as never);
+          params: { screen: "RecipeList" },
+        });
       },
     },
     {
@@ -36,17 +40,17 @@ const AddScreen = () => {
       description: "Plan your meals for the week",
       color: "bg-amber-500",
       onPress: () =>
-        rootNavigationRef.current?.navigate("Main" as never, {
+        rootNavigationRef.current?.navigate("Main", {
           screen: "MealPlanTab",
           params: { screen: "MealPlanPlanner" },
-        } as never),
+        }),
     },
     {
       icon: "cart-outline" as const,
       title: "Grocery List",
       description: "Manage your grocery list",
       color: "bg-blue-500",
-      onPress: () => rootNavigationRef.current?.navigate("GroceryList" as never),
+      onPress: () => rootNavigationRef.current?.navigate("GroceryList" satisfies RootRouteName),
     },
   ];
 
