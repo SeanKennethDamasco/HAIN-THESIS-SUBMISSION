@@ -64,7 +64,7 @@ const getIcon = (
     : { icon: "home", label: "" };
 };
 
-const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail"]);
+const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail", "Search"]);
 
 const CustomTabBar = ({
   state,

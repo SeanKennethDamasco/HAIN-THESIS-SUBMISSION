@@ -690,9 +690,26 @@ const RecipeDetailScreen = () => {
                 </Text>
                 <UserBadge subscriptionTier={post.user.subscription_tier} />
               </View>
-              <Text className="text-sm text-gray-400 mt-0.5">
-                {formatTimeAgo(post.createdAt)}
-              </Text>
+              <View className="flex-row items-center mt-0.5">
+                <Text className="text-sm text-gray-400">{formatTimeAgo(post.createdAt)}</Text>
+                {post.visibility && (
+                  <>
+                    <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                    <Image
+                      source={
+                        post.visibility === "followers"
+                          ? require("../../../assets/images/followers-thin.png")
+                          : post.visibility === "private"
+                          ? require("../../../assets/images/lock-thin.png")
+                          : require("../../../assets/images/globe-thin.png")
+                      }
+                      style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                      resizeMode="contain"
+                    />
+                    <Text className="text-sm text-gray-400 ml-1 capitalize">{post.visibility}</Text>
+                  </>
+                )}
+              </View>
             </View>
           </TouchableOpacity>
 

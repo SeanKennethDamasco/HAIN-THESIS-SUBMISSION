@@ -461,7 +461,26 @@ const UserProfileScreen = () => {
             <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
             <UserBadge subscriptionTier={item.user.subscription_tier} />
           </View>
-          <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+          <View className="flex-row items-center mt-0.5">
+            <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+            {item.visibility && (
+              <>
+                <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                <Image
+                  source={
+                    item.visibility === "followers"
+                      ? require("../../../assets/images/followers-thin.png")
+                      : item.visibility === "private"
+                      ? require("../../../assets/images/lock-thin.png")
+                      : require("../../../assets/images/globe-thin.png")
+                  }
+                  style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                  resizeMode="contain"
+                />
+                <Text className="text-sm text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+              </>
+            )}
+          </View>
         </View>
         <TouchableOpacity
           onPress={() => setPostOptions(item)}

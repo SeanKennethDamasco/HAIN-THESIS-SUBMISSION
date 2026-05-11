@@ -45,7 +45,7 @@ const PostFeedScreen = () => {
   } = route.params;
 
   const { user: currentUser } = useAuthStore();
-  const { toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
+  const { toggleBookmark, toggleFollow } = useFeedStore();
 
   const [focalPost, setFocalPost]     = useState<FeedPost | null>(null);
   const [relatedPosts, setRelatedPosts] = useState<FeedPost[]>([]);
@@ -274,6 +274,34 @@ const PostFeedScreen = () => {
     setRelatedPosts((prev) => prev.map((p) => p.id === postId ? updater(p) : p));
   };
 
+  // ── Like handler (works even when post is not in feedStore) ──────────────
+  const handleToggleLike = async (item: FeedPost) => {
+    const id = item.id;
+    const wasLiked = item.isLiked;
+    // Optimistic update in local state
+    updateLocalPost(id, (p) => ({
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    }));
+    try {
+      const result = wasLiked
+        ? await feedApi.unlikePost(id)
+        : await feedApi.likePost(id);
+      // Confirm with server values
+      updateLocalPost(id, (p) => ({ ...p, isLiked: result.isLiked, likesCount: result.likesCount }));
+      // Keep feedStore in sync if the post also lives there
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        ),
+      }));
+    } catch {
+      // Rollback on failure
+      updateLocalPost(id, (p) => ({ ...p, isLiked: wasLiked, likesCount: item.likesCount }));
+    }
+  };
+
   // ── Comments ─────────────────────────────────────────────────────────────
   const openComments = (post: FeedPost) => {
     if (singlePostOnly) {
@@ -409,7 +437,26 @@ const PostFeedScreen = () => {
                 </View>
               )}
             </View>
-            <Text className="text-sm text-gray-400 mt-0.5">{formatTimeAgo(item.createdAt)}</Text>
+            <View className="flex-row items-center mt-0.5">
+              <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              {item.visibility && (
+                <>
+                  <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                  <Image
+                    source={
+                      item.visibility === "followers"
+                        ? require("../../../assets/images/followers-thin.png")
+                        : item.visibility === "private"
+                        ? require("../../../assets/images/lock-thin.png")
+                        : require("../../../assets/images/globe-thin.png")
+                    }
+                    style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                    resizeMode="contain"
+                  />
+                  <Text className="text-sm text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+                </>
+              )}
+            </View>
           </View>
         </TouchableOpacity>
 
@@ -452,7 +499,7 @@ const PostFeedScreen = () => {
       <View className="flex-row items-center px-5 pt-4 pb-6">
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => toggleLike(item.id)}
+          onPress={() => handleToggleLike(item)}
           activeOpacity={0.6}
         >
           <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={24} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
