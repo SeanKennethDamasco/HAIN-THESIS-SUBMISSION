@@ -1,5 +1,31 @@
 import pool from "../../db.js";
 
+const normalizeInstructionText = (value) =>
+  String(value ?? "")
+    .trim()
+    .split(/\r?\n+/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
+        .replace(/^\s*[-*•]\s*/, "")
+        .trim()
+    )
+    .filter(Boolean);
+
+const normalizeInstructionsArray = (instructions) => {
+  const values = Array.isArray(instructions)
+    ? instructions
+    : (instructions ? [instructions] : []);
+
+  return values.flatMap((item) =>
+    normalizeInstructionText(
+      typeof item === "string"
+        ? item
+        : item?.text ?? item?.step ?? item?.instruction ?? item
+    )
+  );
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TASK A — Atomic Post Creation (status: 'pending')
 // ─────────────────────────────────────────────────────────────────────────────
@@ -31,9 +57,11 @@ export async function createPost({
   const substitutionsData = ingredientsArr
     .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
     .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
-  const instructionsArr = Array.isArray(instructions)
-    ? instructions.map(String)
-    : (instructions ? [String(instructions)] : []);
+  const instructionsArr = normalizeInstructionsArray(instructions);
+  const safeTitle =
+    post_type === "recipe"
+      ? String(title ?? description ?? "").trim() || "Untitled Recipe"
+      : (title ?? null);
 
   const client = await pool.connect();
   try {
@@ -56,7 +84,7 @@ export async function createPost({
       ) RETURNING id, user_id, post_type, title, created_at`,
       [
         user_id,
-        title        || null,
+        safeTitle,
         description  || null,
         image_url    || null,
         video_url    || null,
@@ -86,7 +114,7 @@ export async function createPost({
       post_id,
       user_id,
       post_type: post_type || "standard",
-      title: title || description || null,
+      title: safeTitle,
       created_at: postResult.rows[0].created_at,
     };
 
@@ -127,9 +155,8 @@ export async function resubmitPost({
   const substitutionsData = ingredientsArr
     .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
     .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
-  const instructionsArr = Array.isArray(instructions)
-    ? instructions.map(String)
-    : (instructions ? [String(instructions)] : []);
+  const instructionsArr = normalizeInstructionsArray(instructions);
+  const safeTitle = String(title ?? description ?? "").trim() || "Untitled Recipe";
 
   // Single atomic UPDATE — validates auth, status, and edit_attempts in the WHERE clause.
   // If rowCount === 0 the post either doesn't exist, belongs to another user,
@@ -163,7 +190,7 @@ export async function resubmitPost({
       AND (rejection_reason IS NOT NULL OR admin_remarks IS NOT NULL)
     RETURNING id, post_type`,
     [
-      title        || null,
+      safeTitle,
       description  || null,
       image_url    || null,
       video_url    || null,
@@ -192,7 +219,7 @@ export async function resubmitPost({
     post_id,
     user_id,
     post_type: result.rows[0].post_type || "standard",
-    title: title || description || null,
+    title: safeTitle,
   };
 }
 
@@ -263,7 +290,7 @@ export async function approvePost(post_id) {
           post.cooking_time != null ? String(post.cooking_time) : null,
           post.servings     != null ? Number(post.servings)     : null,
           JSON.stringify(post.ingredients   ?? []),
-          Array.isArray(post.instructions) ? post.instructions : [],
+          normalizeInstructionsArray(post.instructions),
           JSON.stringify(post.meal_type     ?? []),
           JSON.stringify(post.course_type   ?? []),
           JSON.stringify(post.food_category ?? []),
