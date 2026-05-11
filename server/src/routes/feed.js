@@ -351,6 +351,76 @@ const instructionsCountSql = (columnRef) => `
   )
 `;
 
+const normalizeInstructionTextSql = (expr) => `
+  REGEXP_REPLACE(
+    REGEXP_REPLACE(TRIM(COALESCE(${expr}::text, '')), '^\\s*(?:step\\s*)?\\d+[\\.)]\\s*', '', 'i'),
+    '^\\s*[-*•]\\s*',
+    '',
+    'i'
+  )
+`;
+
+const normalizeInstructionsArraySql = (expr) => `
+  COALESCE(
+    (
+      WITH raw_items AS (
+        SELECT
+          value,
+          ord
+        FROM jsonb_array_elements_text(
+          CASE
+            WHEN ${expr} IS NULL THEN '[]'::jsonb
+            WHEN jsonb_typeof(to_jsonb(${expr})) = 'array' THEN to_jsonb(${expr})
+            ELSE jsonb_build_array(to_jsonb(${expr}))
+          END
+        ) WITH ORDINALITY AS t(value, ord)
+      ),
+      split_items AS (
+        SELECT
+          trim(step) AS step,
+          ord * 1000 + step_ord AS pos
+        FROM raw_items
+        CROSS JOIN LATERAL unnest(string_to_array(value, E'\n')) WITH ORDINALITY AS s(step, step_ord)
+      )
+      SELECT array_agg(step ORDER BY first_pos)
+      FROM (
+        SELECT NULLIF(BTRIM(${normalizeInstructionTextSql("step")}), '') AS step,
+               MIN(pos) AS first_pos
+        FROM split_items
+        GROUP BY 1
+      ) dedup
+      WHERE step IS NOT NULL
+    ),
+    ARRAY[]::TEXT[]
+  )
+`;
+
+const normalizeInstructionPayload = (instructions) => {
+  const values = Array.isArray(instructions)
+    ? instructions
+    : (instructions ? [instructions] : []);
+
+  return values.flatMap((item) => {
+    const raw = String(
+      typeof item === "string"
+        ? item
+        : item?.text ?? item?.step ?? item?.instruction ?? item ?? ""
+    ).trim();
+
+    if (!raw) return [];
+
+    return raw
+      .split(/\r?\n+/)
+      .map((line) =>
+        line
+          .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
+          .replace(/^\s*[-*•]\s*/, "")
+          .trim()
+      )
+      .filter(Boolean);
+  });
+};
+
 // Ensure all required tables and columns exist
 (async () => {
   // Run each migration independently so one failure doesn't block the rest
@@ -1408,13 +1478,13 @@ router.get("/", authMiddleware, async (req, res) => {
         p.description,
         p.image_url,
         p.video_url,
+        COALESCE(p.post_type, 'standard') AS post_type,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        COALESCE(p.post_type, 'standard') AS post_type,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
         TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS.US+08:00') AS created_at,
@@ -1431,6 +1501,7 @@ router.get("/", authMiddleware, async (req, res) => {
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
         ${beforeClause}
@@ -1516,12 +1587,14 @@ router.post("/posts", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const {
       title, description, image, video, tags,
-      ingredients, instructions, visibility,
+      ingredients, instructions, methods, visibility,
       post_type,
       cuisine, cooking_time, servings,
       meal_type, course_type, food_category,
       allergens, dietary_tags, substitutions,
     } = req.body;
+
+    const rawInstructions = instructions ?? methods;
 
     if (!title && !description) {
       return res.status(400).json({ error: "A title or caption is required." });
@@ -1529,10 +1602,13 @@ router.post("/posts", authMiddleware, async (req, res) => {
 
     const safeVisibility = ["public", "followers", "private"].includes(visibility) ? visibility : "public";
     const safePostType   = post_type === "recipe" ? "recipe" : "standard";
+    const safeTitle      = safePostType === "recipe"
+      ? String(title ?? description ?? "").trim() || "Untitled Recipe"
+      : (title || null);
 
     const createdPost = await createPost({
       user_id:      userId,
-      title:        title        || null,
+      title:        safeTitle,
       description:  description  || null,
       image_url:    image        || null,
       video_url:    video        || null,
@@ -1540,7 +1616,7 @@ router.post("/posts", authMiddleware, async (req, res) => {
       visibility:   safeVisibility,
       tags:         Array.isArray(tags) ? tags : [],
       ingredients:  Array.isArray(ingredients) ? ingredients : [],
-      instructions: Array.isArray(instructions) && instructions.length > 0 ? instructions : null,
+      instructions: normalizeInstructionPayload(rawInstructions),
       cuisine:      cuisine      || null,
       cooking_time: cooking_time != null ? Number(cooking_time) : null,
       servings:     servings     != null ? Number(servings)     : null,
@@ -1594,8 +1670,8 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         p.admin_remarks,
         p.edit_attempts,
         p.tags,
-        p.ingredients,
-        p.instructions,
+        COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         p.cuisine,
         p.cooking_time,
         p.servings,
@@ -1620,6 +1696,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         COALESCE(u.subscription_tier, 'free') AS subscription_tier
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.user_id = $1
         AND p.is_active = TRUE
       ORDER BY p.created_at DESC
@@ -1707,10 +1784,11 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
+        COALESCE(p.post_type, 'standard') AS post_type,
         p.status, p.rejection_reason, p.admin_remarks, p.edit_attempts,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
@@ -1723,6 +1801,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.id = $2 AND p.is_active = TRUE`,
       [userId, postId]
     );
@@ -1753,6 +1832,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
       likesCount:   row.likes_count,
       commentsCount: row.comments_count,
       visibility:   row.visibility,
+      postType:     row.post_type,
       isLiked:      row.is_liked,
       isBookmarked: row.is_bookmarked,
       createdAt:    row.created_at,
@@ -1914,6 +1994,7 @@ router.patch("/posts/:id", authMiddleware, async (req, res) => {
     let updated;
     if (isRecipePost) {
       const ingredientsJson = Array.isArray(ingredients) ? JSON.stringify(ingredients) : null;
+      const normalizedInstructions = normalizeInstructionPayload(instructions);
       const { mediaSet, mediaParams, nextIdx } = buildMediaClauses(5);
       const mediaClause = mediaSet.length > 0 ? `, ${mediaSet.join(", ")}` : "";
       const result = await query(
@@ -1923,7 +2004,7 @@ router.patch("/posts/:id", authMiddleware, async (req, res) => {
          WHERE id = $${nextIdx} AND user_id = $${nextIdx + 1}
          RETURNING id, title, description, image_url, video_url, tags,
                    ingredients, instructions, visibility, likes_count, comments_count, created_at`,
-        [title ?? null, description ?? null, ingredientsJson, instructions ?? null, ...mediaParams, postId, userId]
+        [title ?? null, description ?? null, ingredientsJson, normalizedInstructions, ...mediaParams, postId, userId]
       );
       updated = result.rows[0];
 
@@ -1931,7 +2012,7 @@ router.patch("/posts/:id", authMiddleware, async (req, res) => {
       await query(
         `UPDATE recipes SET title = $1, ingredients = $2::jsonb, instructions = $3::text[]
          WHERE user_post_id = $4`,
-        [title ?? existing.title, ingredientsJson, instructions ?? null, postId]
+        [title ?? existing.title, ingredientsJson, normalizedInstructions, postId]
       );
     } else {
       const { mediaSet, mediaParams, nextIdx } = buildMediaClauses(2);
@@ -3754,9 +3835,10 @@ router.get("/search", authMiddleware, async (req, res) => {
         p.description,
         p.image_url,
         p.video_url,
+        COALESCE(p.post_type, 'standard') AS post_type,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        ${instructionsAsTextArraySql("p.instructions")} AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -4026,7 +4108,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(NULLIF(${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -4103,7 +4185,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(NULLIF(${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -4207,7 +4289,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -4223,6 +4305,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.user_id = $1
         AND p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
@@ -4237,6 +4320,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
       description: row.description ?? null,
       image: row.image_url ?? null,
       video: row.video_url ?? null,
+      postType: row.post_type,
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
@@ -4949,7 +5033,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[])    AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
+        ${mergeTextArraysSql("r.instructions", instructionsAsTextArraySql("p.instructions"))} AS instructions,
         COALESCE(p.likes_count, 0)           AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,
@@ -4968,6 +5052,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)    AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.user_id = $2
         AND p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
