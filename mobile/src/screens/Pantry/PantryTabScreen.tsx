@@ -474,8 +474,30 @@ const PantryTabScreen = () => {
             : "Discover popular Filipino recipes"}
         </Text>
 
-        {/* AI suggestions limit indicator */}
-        {aiLimit !== null && (
+        {/* AI suggestions usage card - always visible */}
+        {aiLimit === null ? (
+          <View
+            style={{
+              backgroundColor: "#f0fdf4",
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 14,
+              borderWidth: 1,
+              borderColor: "#bbf7d0",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <Ionicons name="flash" size={14} color="#194132" />
+            <Text style={{ fontSize: 13, fontWeight: "600", color: "#111827" }}>
+              Unlimited AI suggestions
+            </Text>
+            <View style={{ marginLeft: "auto" as any, backgroundColor: "#194132", borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 }}>
+              <Text style={{ fontSize: 10, fontWeight: "700", color: "#fff" }}>PRO</Text>
+            </View>
+          </View>
+        ) : (
           <View
             style={{
               backgroundColor: aiAtLimit ? "#fef2f2" : aiNearLimit ? "#fffbeb" : "#f0fdf4",

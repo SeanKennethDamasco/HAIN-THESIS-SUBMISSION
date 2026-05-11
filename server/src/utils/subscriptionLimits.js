@@ -86,9 +86,26 @@ export async function initFeatureUsageTable() {
       created_at  TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  // Add meta column if the table was created before it was defined
+  await query(`ALTER TABLE feature_usage ADD COLUMN IF NOT EXISTS meta TEXT`);
   await query(`
     CREATE INDEX IF NOT EXISTS feature_usage_user_feature_time
     ON feature_usage (user_id, feature, created_at)
+  `);
+
+  // Ensure user_pantry has the unique constraint needed for ON CONFLICT upsert
+  await query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'user_pantry_user_ingredient_unique'
+      ) THEN
+        ALTER TABLE user_pantry
+        ADD CONSTRAINT user_pantry_user_ingredient_unique
+        UNIQUE (user_id, ingredient_id);
+      END IF;
+    END$$
   `);
 }
 

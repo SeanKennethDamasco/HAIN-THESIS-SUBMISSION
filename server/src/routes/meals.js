@@ -307,23 +307,40 @@ router.post("/suggest", async (req, res) => {
       // Match pantry items against recipe ingredients (including Tagalog ↔ English)
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
-        return (
-          allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri)) ||
-          [...pantryExpanded].some((pe) =>
-            recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
-          )
+
+        // Direct match: pantry item name appears in recipe ingredients
+        if (allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri))) {
+          return true;
+        }
+
+        // Tagalog ↔ English match: only use Tagalog equivalents for THIS specific pantry item
+        const tagalogEquivs = Object.entries(tagalogToEnglish)
+          .filter(([, english]) => p.includes(english) || english.includes(p))
+          .map(([tagalog]) => tagalog);
+
+        return tagalogEquivs.some((te) =>
+          recipeIngsLower.some((ri) => ri.includes(te) || te.includes(ri)),
         );
       });
 
       const missing = recipeIngs.filter((ri) => {
-        const riNorm = tagalogToEnglish[ri.toLowerCase()] || ri.toLowerCase();
-        return !pantryLower.some(
-          (p) =>
-            riNorm.includes(p) ||
-            p.includes(riNorm) ||
-            ri.toLowerCase().includes(p) ||
-            p.includes(ri.toLowerCase()),
-        );
+        const riLower = ri.toLowerCase();
+        // Translate recipe ingredient to English if it's Tagalog
+        const riNorm = tagalogToEnglish[riLower] || riLower;
+
+        return !pantryLower.some((p) => {
+          // Direct match (either direction)
+          if (riNorm.includes(p) || p.includes(riNorm) || riLower.includes(p) || p.includes(riLower)) {
+            return true;
+          }
+          // Reverse Tagalog match: pantry item may be English, recipe ingredient may be Tagalog
+          // e.g. pantry has "soy sauce", recipe has "toyo" → toyo→"soy sauce" already handled above
+          // e.g. pantry has "toyo" (Tagalog), recipe has "soy sauce" (English)
+          const pantryTagalogs = Object.entries(tagalogToEnglish)
+            .filter(([, eng]) => p.includes(eng) || eng.includes(p))
+            .map(([tag]) => tag);
+          return pantryTagalogs.some((pt) => riLower.includes(pt) || pt.includes(riLower));
+        });
       });
 
       // Build structured ingredients list with amounts
@@ -471,8 +488,8 @@ router.post("/suggest", async (req, res) => {
     // Strip internal filter fields before sending to client
     const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, ...rest }) => rest);
 
-    // Track this usage (fire-and-forget)
-    trackUsage(req.user.user_id, "ai_suggestions").catch(() => {});
+    // Track usage before responding so getLimits immediately reflects the new count
+    await trackUsage(req.user.user_id, "ai_suggestions").catch(() => {});
 
     res.json({ suggestions: cleanSuggestions });
   } catch (err) {
