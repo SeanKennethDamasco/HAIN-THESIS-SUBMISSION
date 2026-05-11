@@ -515,7 +515,7 @@ const ProfileScreen = () => {
   // ── Post card ──────────────────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
       (item.instructions && item.instructions.length > 0) ||
       (item.steps && item.steps.length > 0)

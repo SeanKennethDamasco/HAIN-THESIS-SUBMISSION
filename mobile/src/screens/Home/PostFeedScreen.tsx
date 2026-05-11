@@ -400,7 +400,7 @@ const PostFeedScreen = () => {
   // ── Render post card ──────────────────────────────────────────────────────
   const renderPostCard = ({ item, index }: { item: FeedPost; index: number }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
       (item.instructions && item.instructions.length > 0) ||
       (item.steps && item.steps.length > 0)

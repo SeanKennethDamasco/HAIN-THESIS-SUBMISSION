@@ -239,7 +239,7 @@ export async function approvePost(post_id) {
           $12::jsonb, $13::jsonb, $14::jsonb,
           'user', 'approved', NOW(), NOW()
         )
-        ON CONFLICT (user_post_id) DO UPDATE SET
+        ON CONFLICT (user_post_id) WHERE user_post_id IS NOT NULL DO UPDATE SET
           title         = EXCLUDED.title,
           food_image    = EXCLUDED.food_image,
           cuisine       = EXCLUDED.cuisine,
