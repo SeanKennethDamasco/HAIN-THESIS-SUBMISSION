@@ -2,6 +2,7 @@ import express from "express";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { createPost, resubmitPost } from "../services/postService.js";
+import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import {
   NotificationType,
   createNotification,
@@ -2149,6 +2150,26 @@ router.post("/posts/:id/bookmark", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const postId = req.params.id;
+
+    // ── Subscription limit: saved recipes ────────────────────────────────
+    const tier = await getUserTier(userId);
+    const limits = getLimits(tier);
+    if (limits.bookmarks !== Infinity) {
+      const countResult = await query(
+        `SELECT COUNT(*) AS count FROM post_bookmarks WHERE user_id = $1`,
+        [userId],
+      );
+      const currentCount = parseInt(countResult.rows[0]?.count || "0");
+      if (currentCount >= limits.bookmarks) {
+        return res.status(403).json({
+          error: `Saved recipes limit reached (${limits.bookmarks}). Upgrade to save more.`,
+          limit_reached: true,
+          limit: limits.bookmarks,
+          feature: "bookmarks",
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────
 
     await query(
       `INSERT INTO post_bookmarks (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
@@ -4359,16 +4380,13 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     const followBackAvailable = Boolean(followBackResult.rows[0]?.follow_back_available);
 
     const followResult = await query(
-      `UPDATE user_followers
-       SET status = 'accepted'
-       WHERE follower_id = $1 AND following_id = $2
+      `INSERT INTO user_followers (follower_id, following_id, status)
+       VALUES ($1, $2, 'accepted')
+       ON CONFLICT (follower_id, following_id)
+       DO UPDATE SET status = 'accepted'
        RETURNING status`,
       [followerId, userId]
     );
-
-    if (followResult.rowCount === 0) {
-      return res.status(404).json({ error: "Follow request not found." });
-    }
 
     // Mark the incoming follow_request notification as read
     await query(
