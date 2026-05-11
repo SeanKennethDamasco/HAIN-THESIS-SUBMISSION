@@ -215,11 +215,6 @@ const PantryTabScreen = () => {
     fetchMealSuggestions,
   } = usePantryStore();
 
-<<<<<<< Lorene/WorkBranch
-  useEffect(() => {
-    loadItems();
-    loadFolders().then(() => syncFolderCounts());
-=======
   // Subscription limits state
   const [userTier, setUserTier] = useState<string>("free");
   const [limitsData, setLimitsData] = useState<{
@@ -251,7 +246,6 @@ const PantryTabScreen = () => {
       setLimitsData({ limits: data.limits, usage: data.usage });
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
->>>>>>> main
   }, []);
 
   useEffect(() => {
@@ -542,6 +536,35 @@ const PantryTabScreen = () => {
             <Text className="text-base font-bold text-gray-800">Ingredients</Text>
             <Text className="text-sm text-gray-500">{pantryItems.length} items</Text>
           </View>
+
+          {/* Pantry limit indicator */}
+          {pantryLimit !== null && (
+            <View style={{ marginBottom: 14 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 5 }}>
+                <Text style={{ fontSize: 12, fontWeight: "500", color: pantryAtLimit ? "#ef4444" : pantryNearLimit ? "#d97706" : "#6b7280" }}>
+                  {pantryAtLimit
+                    ? "Pantry full — upgrade to add more"
+                    : `${pantryUsed} / ${pantryLimit} pantry slots used`}
+                </Text>
+                {userTier === "free" && (
+                  <View style={{ backgroundColor: "#fef3c7", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 }}>
+                    <Text style={{ fontSize: 10, color: "#92400e", fontWeight: "700", letterSpacing: 0.5 }}>FREE PLAN</Text>
+                  </View>
+                )}
+              </View>
+              <View style={{ height: 5, backgroundColor: "#e5e7eb", borderRadius: 99, overflow: "hidden" }}>
+                <View
+                  style={{
+                    height: 5,
+                    width: `${pantryPct * 100}%` as any,
+                    backgroundColor: pantryAtLimit ? "#ef4444" : pantryNearLimit ? "#f59e0b" : "#194132",
+                    borderRadius: 99,
+                  }}
+                />
+              </View>
+            </View>
+          )}
+
           {filteredPantryItems.length > 0 ? (
             <View className="flex-row flex-wrap" style={{ justifyContent: "space-between" }}>
               {filteredPantryItems.map((item) => (
@@ -558,67 +581,13 @@ const PantryTabScreen = () => {
                   : "No ingredients added yet"}
               </Text>
             </View>
-<<<<<<< Lorene/WorkBranch
           )}
         </View>
-=======
-
-            {/* Pantry limit indicator */}
-            {pantryLimit !== null && (
-              <View style={{ marginBottom: 14 }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 5 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: pantryAtLimit ? "#ef4444" : pantryNearLimit ? "#d97706" : "#6b7280" }}>
-                    {pantryAtLimit
-                      ? "Pantry full — upgrade to add more"
-                      : `${pantryUsed} / ${pantryLimit} pantry slots used`}
-                  </Text>
-                  {userTier === "free" && (
-                    <View style={{ backgroundColor: "#fef3c7", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 }}>
-                      <Text style={{ fontSize: 10, color: "#92400e", fontWeight: "700", letterSpacing: 0.5 }}>FREE PLAN</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={{ height: 5, backgroundColor: "#e5e7eb", borderRadius: 99, overflow: "hidden" }}>
-                  <View
-                    style={{
-                      height: 5,
-                      width: `${pantryPct * 100}%` as any,
-                      backgroundColor: pantryAtLimit ? "#ef4444" : pantryNearLimit ? "#f59e0b" : "#194132",
-                      borderRadius: 99,
-                    }}
-                  />
-                </View>
-              </View>
-            )}
-            {filteredPantryItems.length > 0 ? (
-              <View
-                className="flex-row flex-wrap"
-                style={{ justifyContent: "space-between" }}
-              >
-                {filteredPantryItems.map(renderIngredientGridCard)}
-              </View>
-            ) : (
-              <View className="bg-gray-50 rounded-xl p-6 items-center">
-                <Text className="text-sm text-gray-400">
-                  {searchQuery.trim() ? `No ingredients matching "${searchQuery}"` : "No ingredients added yet"}
-                </Text>
-              </View>
-            )}
-          </View>
-        </>
->>>>>>> main
       )}
     </ScrollView>
   );
 
   const onRefreshMeals = async () => {
-<<<<<<< Lorene/WorkBranch
-    if (pantryItems.length === 0) {
-      Alert.alert("Empty Pantry", "Add some ingredients to your pantry first to get meal suggestions.");
-      return;
-    }
-=======
->>>>>>> main
     await fetchMealSuggestions();
     // Refresh usage counts after a suggestion call
     authApi.getLimits().then((data) => {
@@ -642,10 +611,6 @@ const PantryTabScreen = () => {
       }
     >
       <View className="px-5 mt-4">
-<<<<<<< Lorene/WorkBranch
-        <Text className="text-base font-bold text-gray-800">Suggested Meals</Text>
-        <Text className="text-sm text-gray-500 mb-4">Based on your pantry ingredients</Text>
-=======
         <Text className="text-base font-bold text-gray-800">
           Suggested Meals
         </Text>
@@ -654,7 +619,6 @@ const PantryTabScreen = () => {
             ? "Based on your pantry ingredients"
             : "Discover popular Filipino recipes"}
         </Text>
->>>>>>> main
 
         {/* AI suggestions usage card - always visible */}
         {aiLimit === null ? (
@@ -1143,12 +1107,8 @@ const PantryTabScreen = () => {
             behavior={Platform.OS === "ios" ? "padding" : "height"}
             className="flex-1"
           >
-<<<<<<< Lorene/WorkBranch
-            <View className="flex-row items-center justify-between px-5 pb-3 border-b border-gray-100">
-=======
             {/* Modal Header */}
             <View className="px-6 pb-5 border-b border-gray-100">
->>>>>>> main
               <TouchableOpacity
                 onPress={() => setShowAddModal(false)}
                 hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
@@ -1167,10 +1127,6 @@ const PantryTabScreen = () => {
                   <Ionicons name="close" size={20} color="#374151" />
                 </View>
               </TouchableOpacity>
-<<<<<<< Lorene/WorkBranch
-              <Text className="text-lg font-bold text-gray-800">
-                {activeTab === "pantry" ? "Add to Pantry" : "Add Item"}
-=======
               <Text style={{ fontSize: 26, fontWeight: "700", color: "#111827" }}>
                 {activeTab === "shoplist" ? "Add to Grocery" : "Add to Pantry"}
               </Text>
@@ -1178,7 +1134,6 @@ const PantryTabScreen = () => {
                 {activeTab === "shoplist"
                   ? "Add an item to your grocery list."
                   : "Add an ingredient to your pantry."}
->>>>>>> main
               </Text>
             </View>
 
@@ -1187,13 +1142,6 @@ const PantryTabScreen = () => {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-<<<<<<< Lorene/WorkBranch
-              <Text className="text-sm text-gray-500 mb-5">
-                Add an ingredient to your pantry.
-              </Text>
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-gray-800 mb-1">Name</Text>
-=======
               {/* Item Name */}
               <View className="mb-6">
                 <View className="flex-row items-center mb-2">
@@ -1202,7 +1150,6 @@ const PantryTabScreen = () => {
                     Ingredient Name
                   </Text>
                 </View>
->>>>>>> main
                 <TextInput
                   style={{
                     backgroundColor: "#f9fafb",
@@ -1221,123 +1168,6 @@ const PantryTabScreen = () => {
                   autoFocus
                 />
               </View>
-<<<<<<< Lorene/WorkBranch
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-gray-800 mb-1">Servings</Text>
-                <TextInput
-                  className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 text-base text-gray-800"
-                  placeholder="e.g. 2"
-                  placeholderTextColor="#9ca3af"
-                  value={newItemServings}
-                  onChangeText={setNewItemServings}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-gray-800 mb-1">Quantity</Text>
-                <View className="flex-row gap-3">
-                  <TextInput
-                    className="flex-1 bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 text-base text-gray-800"
-                    placeholder="e.g. 500"
-                    placeholderTextColor="#9ca3af"
-                    value={newItemQuantity}
-                    onChangeText={setNewItemQuantity}
-                    keyboardType="numeric"
-                  />
-                  <TouchableOpacity
-                    className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
-                    style={{ width: 100 }}
-                    onPress={() => setShowUnitPicker(!showUnitPicker)}
-                  >
-                    <Text className="text-base text-gray-800">{newItemUnit}</Text>
-                    <Ionicons
-                      name={showUnitPicker ? "chevron-up" : "chevron-down"}
-                      size={16}
-                      color="#6b7280"
-                    />
-                  </TouchableOpacity>
-                </View>
-                {showUnitPicker && (
-                  <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
-                    {UNIT_OPTIONS.map((unit) => (
-                      <TouchableOpacity
-                        key={unit}
-                        className={`px-4 py-3 border-b border-gray-100 ${newItemUnit === unit ? "bg-primary-50" : ""}`}
-                        onPress={() => { setNewItemUnit(unit); setShowUnitPicker(false); }}
-                      >
-                        <Text className={`text-sm ${newItemUnit === unit ? "text-primary-700 font-semibold" : "text-gray-700"}`}>
-                          {unit}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-              </View>
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-gray-800 mb-1">Best Before</Text>
-                <TouchableOpacity
-                  className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
-                  onPress={() => setShowBestBeforePicker(true)}
-                >
-                  <Text className={`text-base ${newItemBestBefore ? "text-gray-800" : "text-gray-400"}`}>
-                    {newItemBestBefore || "Select date"}
-                  </Text>
-                  <Ionicons name="calendar-outline" size={20} color="#6b7280" />
-                </TouchableOpacity>
-              </View>
-              {showBestBeforePicker && Platform.OS === "android" && (
-                <DateTimePicker
-                  value={bestBeforeDate}
-                  mode="date"
-                  minimumDate={new Date()}
-                  onChange={(_e, date) => {
-                    setShowBestBeforePicker(false);
-                    if (date) {
-                      setBestBeforeDate(date);
-                      setNewItemBestBefore(date.toLocaleDateString("en-US", { month: "short", day: "numeric" }));
-                    }
-                  }}
-                />
-              )}
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-gray-800 mb-1">Category</Text>
-                <TouchableOpacity
-                  className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
-                  onPress={() => setShowPantryCategoryPicker(!showPantryCategoryPicker)}
-                >
-                  <View className="flex-row items-center" style={{ gap: 10 }}>
-                    <CategoryIcon label={newItemPantryCategory} size={24} context="pantry" color="#16a34a" />
-                    <Text className="text-base text-gray-800">{newItemPantryCategory}</Text>
-                  </View>
-                  <Ionicons
-                    name={showPantryCategoryPicker ? "chevron-up" : "chevron-down"}
-                    size={16}
-                    color="#6b7280"
-                  />
-                </TouchableOpacity>
-                {showPantryCategoryPicker && (
-                  <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
-                    {PANTRY_CATEGORIES.map((cat) => (
-                      <TouchableOpacity
-                        key={cat.label}
-                        className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${newItemPantryCategory === cat.label ? "bg-primary-50" : ""}`}
-                        style={{ gap: 10 }}
-                        onPress={() => { setNewItemPantryCategory(cat.label); setShowPantryCategoryPicker(false); }}
-                      >
-                        <CategoryIcon label={cat.label} size={22} context="pantry" color="#16a34a" />
-                        <Text className={`text-sm ${newItemPantryCategory === cat.label ? "text-primary-700 font-semibold" : "text-gray-700"}`}>
-                          {cat.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-              </View>
-              <View style={{ height: 100 }} />
-            </ScrollView>
-
-            <View className="px-5 pb-6 pt-3 border-t border-gray-100">
-=======
 
               {activeTab !== "shoplist" && (
                 <>
@@ -1503,26 +1333,17 @@ const PantryTabScreen = () => {
                         alignItems: "center",
                         justifyContent: "space-between",
                       }}
-                      onPress={() => setShowVariantPicker(!showVariantPicker)}
+                      onPress={() => setShowPantryCategoryPicker(!showPantryCategoryPicker)}
                     >
-                      <View className="flex-row items-center">
-                        <Image
-                          source={VARIANT_IMAGES[newItemVariant]}
-                          style={{ width: 26, height: 26, marginRight: 12 }}
-                          resizeMode="contain"
-                        />
-                        <Text style={{ fontSize: 16, color: "#111827" }}>
-                          {VARIANT_LABELS[newItemVariant]}
-                        </Text>
-                      </View>
+                      <Text style={{ fontSize: 16, color: "#111827" }}>{newItemPantryCategory}</Text>
                       <Ionicons
-                        name={showVariantPicker ? "chevron-up" : "chevron-down"}
+                        name={showPantryCategoryPicker ? "chevron-up" : "chevron-down"}
                         size={18}
                         color="#6b7280"
                       />
                     </TouchableOpacity>
 
-                    {showVariantPicker && (
+                    {showPantryCategoryPicker && (
                       <View
                         style={{
                           backgroundColor: "#fff",
@@ -1533,36 +1354,29 @@ const PantryTabScreen = () => {
                           overflow: "hidden",
                         }}
                       >
-                        {VARIANT_OPTIONS.map((v) => (
+                        {PANTRY_CATEGORIES.map((cat) => (
                           <TouchableOpacity
-                            key={v}
+                            key={cat.label}
                             style={{
                               paddingHorizontal: 16,
                               paddingVertical: 14,
                               borderBottomWidth: 1,
                               borderBottomColor: "#f3f4f6",
-                              flexDirection: "row",
-                              alignItems: "center",
-                              backgroundColor: newItemVariant === v ? "#f0fdf4" : "#fff",
+                              backgroundColor: newItemPantryCategory === cat.label ? "#f0fdf4" : "#fff",
                             }}
                             onPress={() => {
-                              setNewItemVariant(v);
-                              setShowVariantPicker(false);
+                              setNewItemPantryCategory(cat.label);
+                              setShowPantryCategoryPicker(false);
                             }}
                           >
-                            <Image
-                              source={VARIANT_IMAGES[v]}
-                              style={{ width: 26, height: 26, marginRight: 12 }}
-                              resizeMode="contain"
-                            />
                             <Text
                               style={{
                                 fontSize: 16,
-                                color: newItemVariant === v ? "#194132" : "#374151",
-                                fontWeight: newItemVariant === v ? "600" : "400",
+                                color: newItemPantryCategory === cat.label ? "#194132" : "#374151",
+                                fontWeight: newItemPantryCategory === cat.label ? "600" : "400",
                               }}
                             >
-                              {VARIANT_LABELS[v]}
+                              {cat.label}
                             </Text>
                           </TouchableOpacity>
                         ))}
@@ -1585,7 +1399,6 @@ const PantryTabScreen = () => {
                 borderTopColor: "#f3f4f6",
               }}
             >
->>>>>>> main
               <TouchableOpacity
                 style={{
                   backgroundColor: "#194132",
@@ -1602,16 +1415,12 @@ const PantryTabScreen = () => {
                 {isLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-<<<<<<< Lorene/WorkBranch
-                  <Text className="text-white text-base font-semibold">Add Item</Text>
-=======
                   <>
                     <Ionicons name="add-circle-outline" size={22} color="#fff" />
                     <Text style={{ color: "#fff", fontSize: 17, fontWeight: "700" }}>
                       Add Item
                     </Text>
                   </>
->>>>>>> main
                 )}
               </TouchableOpacity>
             </View>

@@ -21,11 +21,7 @@ const AddScreen = () => {
       description: "Share a post or recipe with the community",
       color: "bg-primary-500",
       onPress: () =>
-<<<<<<< Lorene/WorkBranch
         nav()?.navigate("Main", {
-=======
-        rootNavigationRef.current?.navigate("Main", {
->>>>>>> main
           screen: "FeedTab",
           params: { screen: "CreatePost" },
         }),
@@ -37,14 +33,8 @@ const AddScreen = () => {
       color: "bg-secondary-500",
       onPress: () => {
         useFabStore.getState().fire("RecipesTab");
-<<<<<<< Lorene/WorkBranch
         nav()?.navigate("Main", {
           screen: "RecipesTab",
-=======
-        rootNavigationRef.current?.navigate("Main", {
-          screen: "RecipesTab",
-          params: { screen: "RecipeList" },
->>>>>>> main
         });
       },
     },
@@ -54,11 +44,7 @@ const AddScreen = () => {
       description: "Plan your meals for the week",
       color: "bg-amber-500",
       onPress: () =>
-<<<<<<< Lorene/WorkBranch
         nav()?.navigate("Main", {
-=======
-        rootNavigationRef.current?.navigate("Main", {
->>>>>>> main
           screen: "MealPlanTab",
           params: { screen: "MealPlanPlanner" },
         }),
@@ -68,11 +54,7 @@ const AddScreen = () => {
       title: "Grocery List",
       description: "Manage your grocery list",
       color: "bg-blue-500",
-<<<<<<< Lorene/WorkBranch
       onPress: () => nav()?.navigate("GroceryList"),
-=======
-      onPress: () => rootNavigationRef.current?.navigate("GroceryList" satisfies RootRouteName),
->>>>>>> main
     },
   ];
 
