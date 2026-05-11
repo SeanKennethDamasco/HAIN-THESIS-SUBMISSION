@@ -6,30 +6,44 @@ import ContentModeration from "../Admin/ContentModeration";
 import Reports from "../Admin/Reports";
 import Settings from "../Admin/Settings";
 import Notifications from "../Admin/Notifications";
+import AuditLogs from "../Admin/AuditLogs";
+import Recipes from "../Admin/Recipes";
 import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
 
-type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings" | "notifications";
+type ActiveView =
+  | "dashboard"
+  | "users"
+  | "content"
+  | "recipes"
+  | "reports"
+  | "settings"
+  | "notifications"
+  | "audit";
 type ReportView = "posts" | "recipes" | "comments" | "users";
 const ACTIVE_VIEW_STORAGE_KEY = "hain-admin-active-view";
 const activeViews: ActiveView[] = [
   "dashboard",
   "users",
   "content",
+  "recipes",
   "reports",
   "settings",
   "notifications",
+  "audit",
 ];
 
 const pageTitles: Record<string, string> = {
   dashboard: "HAIN Admin - Overview",
   users: "HAIN Admin - Users",
   content: "HAIN Admin - Content Moderation",
+  recipes: "HAIN Admin - Recipes",
   reports: "HAIN Admin - Reports",
   settings: "HAIN Admin - Settings",
   notifications: "HAIN Admin - Notifications",
+  audit: "HAIN Admin - Audit Logs",
 };
 
 const getSavedActiveView = (): ActiveView => {
@@ -101,6 +115,7 @@ const home = () => {
           {activeView === "content" && (
             <ContentModeration initialType={contentInitialType} />
           )}
+          {activeView === "recipes" && <Recipes />}
           {activeView === "reports" && (
             <Reports
               initialView={reportsInitialView}
@@ -109,6 +124,7 @@ const home = () => {
           )}
           {activeView === "settings" && <Settings />}
           {activeView === "notifications" && <Notifications />}
+          {activeView === "audit" && <AuditLogs />}
         </main>
       </div>
 

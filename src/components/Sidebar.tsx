@@ -3,7 +3,15 @@ import LogoutModal from "./LogoutModal";
 import { useAuth } from "../context/AuthContext";
 import hainLogo from "../assets/HAINLOGOHAIN.png";
 
-type ActiveView = "dashboard" | "users" | "content" | "reports" | "settings";
+type ActiveView =
+  | "dashboard"
+  | "users"
+  | "content"
+  | "recipes"
+  | "reports"
+  | "settings"
+  | "notifications"
+  | "audit";
 
 interface SidebarProps {
   activeView: string;
@@ -16,6 +24,7 @@ const navItems = [
 
 const managementItems = [
   { label: "Users", icon: "people", view: "users" as ActiveView },
+  { label: "Recipes", icon: "menu_book", view: "recipes" as ActiveView },
   {
     label: "Content Moderation",
     icon: "restaurant_menu",
@@ -26,6 +35,7 @@ const managementItems = [
 
 const systemItems = [
   { label: "Reports", icon: "analytics", view: "reports" as ActiveView },
+  { label: "Audit Logs", icon: "fact_check", view: "audit" as ActiveView },
   { label: "Settings", icon: "settings", view: "settings" as ActiveView },
 ];
 
