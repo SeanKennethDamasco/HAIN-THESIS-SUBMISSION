@@ -4380,16 +4380,13 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     const followBackAvailable = Boolean(followBackResult.rows[0]?.follow_back_available);
 
     const followResult = await query(
-      `UPDATE user_followers
-       SET status = 'accepted'
-       WHERE follower_id = $1 AND following_id = $2
+      `INSERT INTO user_followers (follower_id, following_id, status)
+       VALUES ($1, $2, 'accepted')
+       ON CONFLICT (follower_id, following_id)
+       DO UPDATE SET status = 'accepted'
        RETURNING status`,
       [followerId, userId]
     );
-
-    if (followResult.rowCount === 0) {
-      return res.status(404).json({ error: "Follow request not found." });
-    }
 
     // Mark the incoming follow_request notification as read
     await query(
