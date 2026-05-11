@@ -5,6 +5,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFabStore } from "../../store/fabStore";
 import { rootNavigationRef } from "../../navigation/RootNavigator";
 
+// Cast to any for cross-navigator imperative navigation — rootNavigationRef is
+// typed as RootStackParamList but nested tab+stack params don't satisfy its
+// overloads without verbose generic threading. Behaviour is unchanged.
+const nav = () => rootNavigationRef.current as any;
+
 const AddScreen = () => {
   const options = [
     {
@@ -13,10 +18,10 @@ const AddScreen = () => {
       description: "Share a post or recipe with the community",
       color: "bg-primary-500",
       onPress: () =>
-        rootNavigationRef.current?.navigate("Main" as never, {
+        nav()?.navigate("Main", {
           screen: "FeedTab",
           params: { screen: "CreatePost" },
-        } as never),
+        }),
     },
     {
       icon: "cube-outline" as const,
@@ -25,9 +30,9 @@ const AddScreen = () => {
       color: "bg-secondary-500",
       onPress: () => {
         useFabStore.getState().fire("RecipesTab");
-        rootNavigationRef.current?.navigate("Main" as never, {
+        nav()?.navigate("Main", {
           screen: "RecipesTab",
-        } as never);
+        });
       },
     },
     {
@@ -36,17 +41,17 @@ const AddScreen = () => {
       description: "Plan your meals for the week",
       color: "bg-amber-500",
       onPress: () =>
-        rootNavigationRef.current?.navigate("Main" as never, {
+        nav()?.navigate("Main", {
           screen: "MealPlanTab",
           params: { screen: "MealPlanPlanner" },
-        } as never),
+        }),
     },
     {
       icon: "cart-outline" as const,
       title: "Grocery List",
       description: "Manage your grocery list",
       color: "bg-blue-500",
-      onPress: () => rootNavigationRef.current?.navigate("GroceryList" as never),
+      onPress: () => nav()?.navigate("GroceryList"),
     },
   ];
 
