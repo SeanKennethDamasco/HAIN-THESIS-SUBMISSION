@@ -199,9 +199,17 @@ export const feedApi = {
     return response.data;
   },
 
-  getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
+  getFeed: async (
+    limit = 15,
+    before?: string | null,
+    options?: { randomize?: boolean }
+  ): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed", {
-      params: { limit, offset },
+      params: {
+        limit,
+        ...(before ? { before } : {}),
+        ...(options?.randomize ? { order: "random" } : {}),
+      },
     });
     return response.data;
   },

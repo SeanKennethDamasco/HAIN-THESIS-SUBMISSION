@@ -1390,10 +1390,17 @@ const instructionsCountSql = (columnRef) => `
 router.get("/", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
-    const { limit = 20, offset = 0 } = req.query;
+    const { limit = 15, before, order } = req.query;
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 15, 1), 50);
+    const shouldRandomize = order === "random" && !before;
+
+    const params = [userId, parsedLimit];
+    const beforeClause = before ? `AND p.created_at < $3::timestamptz` : "";
+    if (before) params.push(before);
 
     const result = await query(
       `
+      WITH latest_posts AS (
       SELECT
         p.id,
         p.title,
@@ -1409,7 +1416,7 @@ router.get("/", authMiddleware, async (req, res) => {
         COALESCE(p.post_type, 'standard') AS post_type,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
-        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS.US+08:00') AS created_at,
         u.user_id,
         u.username,
         u.display_name,
@@ -1425,6 +1432,7 @@ router.get("/", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+        ${beforeClause}
         AND NOT (p.user_id = ANY(
           SELECT unnest(muted_users) FROM users WHERE user_id = $1
         ))
@@ -1445,13 +1453,13 @@ router.get("/", authMiddleware, async (req, res) => {
             )
           )
         )
-      ORDER BY (
-        RANDOM() * 0.4
-        + GREATEST(0.0, 1.0 - EXTRACT(EPOCH FROM (NOW() - COALESCE(p.reviewed_at, p.created_at))) / 604800.0) * 0.6
-      ) DESC
-      LIMIT $2 OFFSET $3
+      ORDER BY p.created_at DESC
+      LIMIT $2
+      )
+      SELECT * FROM latest_posts
+      ORDER BY ${shouldRandomize ? "RANDOM()" : "created_at DESC"}
       `,
-      [userId, parseInt(limit), parseInt(offset)]
+      params
     );
 
     const posts = result.rows.map((row) => ({

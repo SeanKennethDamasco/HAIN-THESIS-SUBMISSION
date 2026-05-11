@@ -255,7 +255,7 @@ const FeedScreen = () => {
       duration: 200,
       useNativeDriver: false,
     }).start();
-    await fetchFeed(true);
+    await fetchFeed(true, { randomize: true });
   }, [fetchFeed, createPostAnim]);
 
   const saveRecentSearch = useCallback(async (q: string) => {
