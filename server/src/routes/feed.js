@@ -3817,7 +3817,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(p.post_type, 'standard') AS post_type,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
+        ${instructionsAsTextArraySql("p.instructions")} AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
