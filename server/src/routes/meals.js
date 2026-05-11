@@ -2,6 +2,14 @@ import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { Pinecone } from "@pinecone-database/pinecone";
+import {
+  getUserTier,
+  getLimits,
+  checkWeeklyLimit,
+  checkMonthlyLimit,
+  checkDistinctLimit,
+  trackUsage,
+} from "../utils/subscriptionLimits.js";
 
 const router = Router();
 
@@ -161,27 +169,59 @@ router.post("/suggest", async (req, res) => {
   try {
     const { region } = req.body;
 
-    // 1. Fetch the user's pantry ingredients
-    const pantryResult = await query(
-      `SELECT i.name_en
-       FROM user_pantry up
-       JOIN ingredients i ON i.ingredient_id = up.ingredient_id
-       WHERE up.user_id = $1`,
-      [req.user.user_id],
-    );
+    // 1. Fetch the user's pantry ingredients AND user profile (food preferences + dietary restrictions)
+    const [pantryResult, userProfileResult] = await Promise.all([
+      query(
+        `SELECT i.name_en
+         FROM user_pantry up
+         JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+         WHERE up.user_id = $1`,
+        [req.user.user_id],
+      ),
+      query(
+        `SELECT dietary_restrictions, food_preferences FROM users WHERE user_id = $1`,
+        [req.user.user_id],
+      ),
+    ]);
 
     const ingredientNames = pantryResult.rows.map((r) => r.name_en);
-
-    if (ingredientNames.length === 0) {
-      return res.status(400).json({
-        error: "Your pantry is empty. Add some ingredients first.",
-      });
-    }
+    const userProfile = userProfileResult.rows[0] || {};
+    // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
+    // food_preferences     = specific foods to AVOID (Shrimp, Peanuts, Beef, etc.)
+    const userDietaryRestrictions = Array.isArray(userProfile.dietary_restrictions)
+      ? userProfile.dietary_restrictions
+      : [];
+    const userFoodsToAvoid = Array.isArray(userProfile.food_preferences)
+      ? userProfile.food_preferences.map((f) => f.toLowerCase())
+      : [];
 
     console.log("User pantry ingredients:", ingredientNames);
+    console.log("User dietary restrictions:", userDietaryRestrictions);
+    console.log("User foods to avoid:", userFoodsToAvoid);
 
-    // 2. Embed the user's pantry ingredients
-    const pantryText = `Filipino recipe with these main ingredients: ${ingredientNames.join(" and ")}`;
+    // ── Subscription limit: weekly AI suggestions ─────────────────────────
+    const tier = await getUserTier(req.user.user_id);
+    const weeklyCheck = await checkWeeklyLimit(
+      req.user.user_id,
+      tier,
+      "ai_suggestions",
+      "ai_suggestions_per_week",
+    );
+    if (!weeklyCheck.allowed) {
+      return res.status(403).json({
+        error: `Weekly AI suggestion limit reached (${weeklyCheck.cap}/week). Upgrade for more.`,
+        limit_reached: true,
+        limit: weeklyCheck.cap,
+        used: weeklyCheck.used,
+        feature: "ai_suggestions",
+      });
+    }
+    // ─────────────────────────────────────────────────────────────────────
+
+    // 2. Embed the user's pantry ingredients (or generic Filipino query if pantry is empty)
+    const pantryText = ingredientNames.length > 0
+      ? `Filipino recipe with these main ingredients: ${ingredientNames.join(" and ")}`
+      : "Popular traditional Filipino cuisine recipes";
     const pantryEmbedding = await getEmbedding(pantryText);
 
     // 3. Vector search Pinecone — ONLY Filipino cuisine
@@ -190,7 +230,7 @@ router.post("/suggest", async (req, res) => {
 
     const matchedRecipes = await searchRecipesPinecone(
       pantryEmbedding,
-      15,
+      20,
       filters,
     );
 
@@ -267,23 +307,40 @@ router.post("/suggest", async (req, res) => {
       // Match pantry items against recipe ingredients (including Tagalog ↔ English)
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
-        return (
-          allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri)) ||
-          [...pantryExpanded].some((pe) =>
-            recipeIngsLower.some((ri) => ri.includes(pe) || pe.includes(ri)),
-          )
+
+        // Direct match: pantry item name appears in recipe ingredients
+        if (allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri))) {
+          return true;
+        }
+
+        // Tagalog ↔ English match: only use Tagalog equivalents for THIS specific pantry item
+        const tagalogEquivs = Object.entries(tagalogToEnglish)
+          .filter(([, english]) => p.includes(english) || english.includes(p))
+          .map(([tagalog]) => tagalog);
+
+        return tagalogEquivs.some((te) =>
+          recipeIngsLower.some((ri) => ri.includes(te) || te.includes(ri)),
         );
       });
 
       const missing = recipeIngs.filter((ri) => {
-        const riNorm = tagalogToEnglish[ri.toLowerCase()] || ri.toLowerCase();
-        return !pantryLower.some(
-          (p) =>
-            riNorm.includes(p) ||
-            p.includes(riNorm) ||
-            ri.toLowerCase().includes(p) ||
-            p.includes(ri.toLowerCase()),
-        );
+        const riLower = ri.toLowerCase();
+        // Translate recipe ingredient to English if it's Tagalog
+        const riNorm = tagalogToEnglish[riLower] || riLower;
+
+        return !pantryLower.some((p) => {
+          // Direct match (either direction)
+          if (riNorm.includes(p) || p.includes(riNorm) || riLower.includes(p) || p.includes(riLower)) {
+            return true;
+          }
+          // Reverse Tagalog match: pantry item may be English, recipe ingredient may be Tagalog
+          // e.g. pantry has "soy sauce", recipe has "toyo" → toyo→"soy sauce" already handled above
+          // e.g. pantry has "toyo" (Tagalog), recipe has "soy sauce" (English)
+          const pantryTagalogs = Object.entries(tagalogToEnglish)
+            .filter(([, eng]) => p.includes(eng) || eng.includes(p))
+            .map(([tag]) => tag);
+          return pantryTagalogs.some((pt) => riLower.includes(pt) || pt.includes(riLower));
+        });
       });
 
       // Build structured ingredients list with amounts
@@ -313,19 +370,83 @@ router.post("/suggest", async (req, res) => {
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
         ingredients: structuredIngredients,
         instructions: Array.isArray(r.instructions) ? r.instructions : [],
+        // Internal fields used for preference filtering (stripped before response)
+        _allergens: Array.isArray(r.allergens) ? r.allergens : [],
+        _dietaryTags: Array.isArray(r.dietary_tags) ? r.dietary_tags : [],
       };
     });
 
-    // 5. Filter out recipes with ZERO matched ingredients
-    const withMatches = suggestions.filter((s) => s.match_count > 0);
+    // 5. Apply user preference filters
 
-    // 6. Sort by most matched ingredients, then by similarity score
+    // Dietary restriction → dietary_tags mapping
+    const dietaryTagMap = {
+      vegetarian: "Vegetarian",
+      vegan: "Vegan",
+      "low-carb": "Low-Carb",
+      "dairy-free": "Dairy-Free",
+      "soy-free": "Soy-Free",
+      "gluten-free": "Gluten-Free",
+      pescatarian: "Pescatarian",
+      halal: "Halal",
+    };
+
+    let filtered = suggestions;
+
+    // 5a. Filter out recipes containing foods the user wants to avoid
+    if (userFoodsToAvoid.length > 0) {
+      filtered = filtered.filter((s) => {
+        const allergens = Array.isArray(s._allergens)
+          ? s._allergens.map((a) => a.toLowerCase())
+          : [];
+        const ingredientList = s.ingredients.map((i) =>
+          (i.name || "").toLowerCase(),
+        );
+        const allTerms = [...allergens, ...ingredientList];
+        return !userFoodsToAvoid.some((avoid) =>
+          allTerms.some((term) => term.includes(avoid) || avoid.includes(term)),
+        );
+      });
+    }
+
+    // 5b. Filter based on user's dietary restrictions (require matching dietary_tags)
+    if (userDietaryRestrictions.length > 0) {
+      const requiredTags = userDietaryRestrictions
+        .map((r) => dietaryTagMap[r.toLowerCase()] || r)
+        .filter(Boolean);
+
+      if (requiredTags.length > 0) {
+        filtered = filtered.filter((s) => {
+          const recipeTags = Array.isArray(s._dietaryTags)
+            ? s._dietaryTags.map((t) => t.toLowerCase())
+            : [];
+          return requiredTags.every((tag) =>
+            recipeTags.some(
+              (rt) => rt.includes(tag.toLowerCase()) || tag.toLowerCase().includes(rt),
+            ),
+          );
+        });
+      }
+    }
+
+    // 6. If pantry has items, filter out recipes with ZERO matched ingredients
+    const withMatches = ingredientNames.length > 0
+      ? filtered.filter((s) => s.match_count > 0)
+      : filtered;
+
+    // 7. Sort by most matched ingredients, then by similarity score
     withMatches.sort((a, b) => {
       if (b.match_count !== a.match_count) return b.match_count - a.match_count;
       return (b.similarity_score || 0) - (a.similarity_score || 0);
     });
 
-    const finalSuggestions = withMatches.slice(0, 6);
+    // Use preference-filtered pool first, fall back to unfiltered if too few results
+    const finalPool = withMatches.length >= 3 ? withMatches : (
+      ingredientNames.length > 0
+        ? suggestions.filter((s) => s.match_count > 0)
+        : suggestions
+    );
+
+    const finalSuggestions = finalPool.slice(0, 10);
 
     // 7. (Optional) Use AI only for better descriptions — but recipe list is locked
     try {
@@ -364,7 +485,13 @@ router.post("/suggest", async (req, res) => {
       })),
     );
 
-    res.json({ suggestions: finalSuggestions });
+    // Strip internal filter fields before sending to client
+    const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, ...rest }) => rest);
+
+    // Track usage before responding so getLimits immediately reflects the new count
+    await trackUsage(req.user.user_id, "ai_suggestions").catch(() => {});
+
+    res.json({ suggestions: cleanSuggestions });
   } catch (err) {
     console.error("POST /meals/suggest error:", err);
     res.status(500).json({ error: "Failed to generate meal suggestions." });
@@ -492,6 +619,29 @@ router.post("/plan", async (req, res) => {
     if (!entries || entries.length === 0) {
       return res.status(400).json({ error: "No entries provided." });
     }
+
+    // ── Subscription limit: dishes per meal slot ───────────────────────────
+    const tier = await getUserTier(req.user.user_id);
+    const limits = getLimits(tier);
+    const slotCap = limits.meal_slot_dishes;
+    if (slotCap !== Infinity) {
+      // Count entries per (date + meal_type) slot
+      const slotCounts = {};
+      for (const e of entries) {
+        const key = `${e.scheduled_date}|${(e.meal_type || "").toLowerCase()}`;
+        slotCounts[key] = (slotCounts[key] || 0) + 1;
+      }
+      const overLimit = Object.entries(slotCounts).find(([, count]) => count > slotCap);
+      if (overLimit) {
+        return res.status(403).json({
+          error: `Free accounts can only assign ${slotCap} dish per meal slot. Upgrade for more.`,
+          limit_reached: true,
+          limit: slotCap,
+          feature: "meal_slot_dishes",
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────
 
     // Derive dates from entries if not provided
     const dates = entries.map((e) => e.scheduled_date).sort();
@@ -678,6 +828,49 @@ router.get("/youtube-video", async (req, res) => {
   } catch (err) {
     console.error("GET /meals/youtube-video error:", err);
     res.status(500).json({ error: "Failed to fetch YouTube video." });
+  }
+});
+
+/**
+ * POST /meals/start-cooking
+ * Called when a user opens the step-by-step cooking mode for a recipe.
+ * Enforces the "View cooking instructions for up to 5 recipes" free tier limit.
+ */
+router.post("/start-cooking", async (req, res) => {
+  try {
+    const { recipe_id, recipe_title } = req.body;
+    if (!recipe_id) {
+      return res.status(400).json({ error: "recipe_id is required." });
+    }
+
+    const tier = await getUserTier(req.user.user_id);
+    const check = await checkDistinctLimit(
+      req.user.user_id,
+      tier,
+      "cook_instruction",
+      "cooking_instruction_recipes",
+      recipe_id,
+    );
+
+    if (!check.allowed) {
+      return res.status(403).json({
+        error: `Free accounts can view cooking instructions for up to ${check.cap} recipes. Upgrade to cook unlimited recipes.`,
+        limit_reached: true,
+        limit: check.cap,
+        used: check.used,
+        feature: "cooking_instruction_recipes",
+      });
+    }
+
+    // Track this recipe (no-op if already tracked for this user)
+    if (!check.alreadySeen) {
+      trackUsage(req.user.user_id, "cook_instruction", recipe_id).catch(() => {});
+    }
+
+    return res.json({ allowed: true, recipe_id, recipe_title });
+  } catch (err) {
+    console.error("POST /meals/start-cooking error:", err);
+    return res.status(500).json({ error: "Internal server error." });
   }
 });
 

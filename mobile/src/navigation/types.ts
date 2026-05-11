@@ -72,6 +72,8 @@ export type FeedStackParamList = {
     ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
     servings?: number;
   };
+  SearchAllPosts: { query: string };
+  SearchAllHain:  { query: string };
   RecipeDetail: {
     postId: string;
     openComments?: boolean;

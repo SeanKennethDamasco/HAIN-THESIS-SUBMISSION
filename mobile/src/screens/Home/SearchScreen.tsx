@@ -38,7 +38,7 @@ type Nav = NativeStackNavigationProp<FeedStackParamList>;
 // ─── Section / Item types ─────────────────────────────────────────────────────
 type SectionItem =
   | { kind: "recent";   text: string }
-  | { kind: "user";     data: SearchUser }
+  | { kind: "user";     data: SearchUser; suggested?: boolean }
   | { kind: "recipe";   data: SearchPost }
   | { kind: "official"; data: OfficialRecipe }
   | { kind: "empty" };
@@ -47,6 +47,7 @@ interface SearchSection {
   title: string;
   key: string;
   data: SectionItem[];
+  totalCount: number;
 }
 
 // ─── Keyword highlight ────────────────────────────────────────────────────────
@@ -91,10 +92,32 @@ const SearchScreen = () => {
   const [hasSearched, setHasSearched] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [discoveredUsers, setDiscoveredUsers]   = useState<SearchUser[]>([]);
+  const [discoveredPosts, setDiscoveredPosts]   = useState<SearchPost[]>([]);
+  const [discoveredHain, setDiscoveredHain]     = useState<OfficialRecipe[]>([]);
 
   // Track optimistic follow state per user id
   const [followMap, setFollowMap] = useState<Record<string, { isFollowing: boolean; status: string }>>({});
   const followInFlight = useRef(new Set<string>());
+
+  // People-intent keywords (EN + FIL)
+  const PEOPLE_KEYWORDS = useMemo(() => new Set([
+    "people", "person", "persons", "user", "users", "friend", "friends",
+    "someone", "anyone", "who", "follow", "followers", "following",
+    "tao", "mga tao", "sino", "kanino", "lahat", "mga", "account",
+  ]), []);
+
+  // Food-intent keywords (EN + FIL)
+  const FOOD_KEYWORDS = useMemo(() => new Set([
+    "food", "foods", "eat", "eating", "recipe", "recipes", "dish", "dishes",
+    "meal", "meals", "cook", "cooking", "yummy", "delicious", "tasty",
+    "hungry", "hunger", "busog", "gutom", "kain", "kumain", "pagkain",
+    "lutuin", "luto", "masarap", "ulam", "meryenda", "snack", "lunch",
+    "dinner", "breakfast", "almusal", "tanghalian", "hapunan",
+  ]), []);
+
+  const POSTS_PREVIEW    = 6;
+  const OFFICIAL_PREVIEW = 7;
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef      = useRef<TextInput>(null);
@@ -142,6 +165,7 @@ const SearchScreen = () => {
     const trimmed = q.trim();
     if (trimmed.length < 2) {
       setResults(null);
+      setDiscoveredUsers([]);
       setHasSearched(false);
       setSearchError(null);
       return;
@@ -149,13 +173,44 @@ const SearchScreen = () => {
     setIsSearching(true);
     setHasSearched(true);
     setSearchError(null);
+
+    const lower         = trimmed.toLowerCase();
+    const isPeopleQuery = PEOPLE_KEYWORDS.has(lower);
+    const isFoodQuery   = FOOD_KEYWORDS.has(lower);
+
     try {
-      const data = await feedApi.search(trimmed);
+      const [data, discUsers, discPosts, discHain] = await Promise.all([
+        feedApi.search(trimmed),
+        isPeopleQuery ? feedApi.discoverUsers(20).catch(() => [])      : Promise.resolve([]),
+        isFoodQuery   ? feedApi.discoverPosts(10).catch(() => [])      : Promise.resolve([]),
+        isFoodQuery   ? feedApi.discoverHainRecipes(8).catch(() => []) : Promise.resolve([]),
+      ]);
+
       setResults(data);
-      // Seed follow map from fresh API data
+
+      // People: real matches first, fill with discovered (no duplicates)
+      if (isPeopleQuery) {
+        const existingIds = new Set(data.users.map((u) => u.id));
+        setDiscoveredUsers(discUsers.filter((u) => !existingIds.has(u.id)) as SearchUser[]);
+      } else {
+        setDiscoveredUsers([]);
+      }
+
+      // Posts: real matches first, fill with discovered (no duplicates)
+      if (isFoodQuery) {
+        const existingPostIds = new Set(data.posts.map((p) => p.id));
+        setDiscoveredPosts((discPosts as SearchPost[]).filter((p) => !existingPostIds.has(p.id)));
+        const existingHainIds = new Set(data.officialRecipes.map((r) => r.id));
+        setDiscoveredHain((discHain as OfficialRecipe[]).filter((r) => !existingHainIds.has(r.id)));
+      } else {
+        setDiscoveredPosts([]);
+        setDiscoveredHain([]);
+      }
+
+      // Seed follow map
       setFollowMap((prev) => {
         const next = { ...prev };
-        for (const u of data.users) {
+        for (const u of [...data.users, ...discUsers]) {
           if (!(u.id in next)) {
             next[u.id] = { isFollowing: u.isFollowing, status: u.followStatus };
           }
@@ -165,6 +220,9 @@ const SearchScreen = () => {
       saveRecentSearch(trimmed);
     } catch (err: any) {
       setResults(null);
+      setDiscoveredUsers([]);
+      setDiscoveredPosts([]);
+      setDiscoveredHain([]);
       const msg =
         err?.response?.data?.error ||
         err?.message ||
@@ -174,7 +232,7 @@ const SearchScreen = () => {
     } finally {
       setIsSearching(false);
     }
-  }, [saveRecentSearch]);
+  }, [saveRecentSearch, PEOPLE_KEYWORDS, FOOD_KEYWORDS]);
 
   // ── 1. 500ms debounce while typing ───────────────────────────────────────
   const handleChangeText = useCallback((text: string) => {
@@ -213,17 +271,19 @@ const SearchScreen = () => {
     if (followInFlight.current.has(userId)) return;
     followInFlight.current.add(userId);
 
+    const shouldUnfollow = currentStatus === "accepted" || currentStatus === "pending";
+
     // Optimistic update
     setFollowMap((prev) => ({
       ...prev,
       [userId]: {
-        isFollowing: currentStatus === "accepted",
-        status: currentStatus === "accepted" ? "accepted" : "pending",
+        isFollowing: false,
+        status: shouldUnfollow ? "none" : "pending",
       },
     }));
 
     try {
-      if (currentStatus === "accepted") {
+      if (shouldUnfollow) {
         await feedApi.unfollowUser(userId);
         setFollowMap((prev) => ({
           ...prev,
@@ -259,20 +319,25 @@ const SearchScreen = () => {
   const sections = useMemo((): SearchSection[] => {
     // Show recent when bar is empty / not searched
     if (!hasSearched || !results) {
-      if (recentSearches.length === 0) return [{ title: "", key: "welcome", data: [{ kind: "empty" }] }];
+      if (recentSearches.length === 0) return [{ title: "", key: "welcome", data: [{ kind: "empty" }], totalCount: 0 }];
       return [{
         title: "Recent Searches",
         key: "recent",
         data: recentSearches.map((text) => ({ kind: "recent" as const, text })),
+        totalCount: recentSearches.length,
       }];
     }
 
     const hasUsers    = results.users.length > 0;
     const hasPosts    = results.posts.length > 0;
     const hasOfficial = results.officialRecipes.length > 0;
+    const hasAny      = hasUsers || hasPosts || hasOfficial
+                      || discoveredUsers.length > 0
+                      || discoveredPosts.length > 0
+                      || discoveredHain.length > 0;
 
-    if (!hasUsers && !hasPosts && !hasOfficial) {
-      return [{ title: "", key: "empty", data: [{ kind: "empty" }] }];
+    if (!hasAny) {
+      return [{ title: "", key: "empty", data: [{ kind: "empty" }], totalCount: 0 }];
     }
 
     const q = query.trim().toLowerCase();
@@ -288,34 +353,51 @@ const SearchScreen = () => {
       return as.localeCompare(bs);
     };
 
-    // 6. People section
-    const peopleSection: SearchSection | null = hasUsers ? {
+    // 6. People section — real matches first, then discovered suggestions
+    const matchedPeople = hasUsers
+      ? [...results.users].sort((a, b) => prefixFirst(a.name, b.name)).map((u) => ({ kind: "user" as const, data: u, suggested: false }))
+      : [];
+    const suggestedPeople = discoveredUsers.map((u) => ({ kind: "user" as const, data: u, suggested: true }));
+    const allPeople = [...matchedPeople, ...suggestedPeople];
+    const peopleSection: SearchSection | null = allPeople.length > 0 ? {
       title: "People",
       key: "people",
-      data: [...results.users]
-        .sort((a, b) => prefixFirst(a.name, b.name))
-        .map((u) => ({ kind: "user" as const, data: u })),
+      totalCount: allPeople.length,
+      data: allPeople,
     } : null;
 
-    // 4. Recipes: score → likes (popularity) → prefix/alpha
-    const userPostsSection: SearchSection | null = hasPosts ? {
-      title: "Recipes",
-      key: "recipes",
-      data: [...results.posts]
-        .sort((a, b) => {
+    // 4. Posts — real matches first, then discovered fill (no duplicates)
+    const sortedRealPosts = hasPosts
+      ? [...results.posts].sort((a, b) => {
           if (b.score !== a.score) return b.score - a.score;
           if (b.likesCount !== a.likesCount) return b.likesCount - a.likesCount;
           return prefixFirst(a.title, b.title);
         })
-        .map((p) => ({ kind: "recipe" as const, data: p })),
+      : [];
+    const mergedPosts = [
+      ...sortedRealPosts,
+      ...discoveredPosts,
+    ].map((p) => ({ kind: "recipe" as const, data: p }));
+    const userPostsSection: SearchSection | null = mergedPosts.length > 0 ? {
+      title: "Posts",
+      key: "recipes",
+      totalCount: mergedPosts.length,
+      data: mergedPosts.slice(0, POSTS_PREVIEW),
     } : null;
 
-    const officialSection: SearchSection | null = hasOfficial ? {
+    // HAIN Library — real matches first, then discovered fill
+    const sortedRealHain = hasOfficial
+      ? [...results.officialRecipes].sort((a, b) => prefixFirst(a.title, b.title))
+      : [];
+    const mergedHain = [
+      ...sortedRealHain,
+      ...discoveredHain,
+    ].map((r) => ({ kind: "official" as const, data: r }));
+    const officialSection: SearchSection | null = mergedHain.length > 0 ? {
       title: "HAIN Library",
       key: "official",
-      data: [...results.officialRecipes]
-        .sort((a, b) => prefixFirst(a.title, b.title))
-        .map((r) => ({ kind: "official" as const, data: r })),
+      totalCount: mergedHain.length,
+      data: mergedHain.slice(0, OFFICIAL_PREVIEW),
     } : null;
 
     // 6. Entity order: People first if they score highest
@@ -330,7 +412,7 @@ const SearchScreen = () => {
     }
     if (officialSection) out.push(officialSection);
     return out;
-  }, [hasSearched, results, recentSearches, query]);
+  }, [hasSearched, results, recentSearches, query, discoveredUsers, discoveredPosts, discoveredHain]);
 
   // ── Item renderer ─────────────────────────────────────────────────────────
   const renderItem = useCallback(({ item }: { item: SectionItem }) => {
@@ -433,10 +515,11 @@ const SearchScreen = () => {
 
     // ── 6. People card ───────────────────────────────────────────────────────
     if (item.kind === "user") {
-      const u       = item.data;
-      const isMe    = u.id === me?.user_id;
-      const fState  = followMap[u.id] ?? { isFollowing: u.isFollowing, status: u.followStatus };
-      const isPending = fState.status === "pending";
+      const u           = item.data;
+      const isSuggested = item.suggested === true;
+      const isMe        = u.id === me?.user_id;
+      const fState      = followMap[u.id] ?? { isFollowing: u.isFollowing, status: u.followStatus };
+      const isPending   = fState.status === "pending";
       const isFollowing = fState.isFollowing;
 
       return (
@@ -480,7 +563,7 @@ const SearchScreen = () => {
               </Text>
             ) : (
               <Text style={styles.userSnippet}>
-                {isFollowing ? "Following" : "Suggested for you"}
+                {isFollowing ? "Following" : isSuggested ? "Suggested for you" : ""}
               </Text>
             )}
           </View>
@@ -494,9 +577,7 @@ const SearchScreen = () => {
                 isPending && { opacity: 0.85 },
               ]}
               activeOpacity={0.8}
-              disabled={isPending}
               onPress={(e) => {
-                if (isPending) return;
                 e.stopPropagation();
                 handleFollow(u.id, fState.status as "none" | "pending" | "accepted");
               }}
@@ -518,6 +599,45 @@ const SearchScreen = () => {
     // ── 6. Recipe (user post) card ───────────────────────────────────────────
     if (item.kind === "recipe") {
       const p = item.data;
+      const isStandard = !p.isRecipePost;
+
+      // ── Standard post card — avatar + name + caption ─────────────────────
+      if (isStandard) {
+        return (
+          <TouchableOpacity
+            style={styles.recipeCard}
+            activeOpacity={0.75}
+            onPress={() => navigation.navigate("RecipeDetail", { postId: p.id })}
+          >
+            <View style={styles.avatarThumb}>
+              {p.user.avatar ? (
+                <Image source={{ uri: p.user.avatar }} style={styles.avatarThumbImg} resizeMode="cover" />
+              ) : (
+                <Ionicons name="person" size={24} color="#d1d5db" />
+              )}
+            </View>
+            <View style={styles.recipeInfo}>
+              <HighlightText
+                text={p.user.name}
+                highlight={query}
+                style={styles.standardPosterName}
+                numberOfLines={1}
+              />
+              {!!p.description && (
+                <HighlightText
+                  text={p.description}
+                  highlight={query}
+                  style={styles.standardCaption}
+                  numberOfLines={1}
+                />
+              )}
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+          </TouchableOpacity>
+        );
+      }
+
+      // ── Recipe post card — food image + title only ────────────────────────
       return (
         <TouchableOpacity
           style={styles.recipeCard}
@@ -540,25 +660,6 @@ const SearchScreen = () => {
               style={styles.recipeTitle}
               numberOfLines={1}
             />
-            <Text style={styles.recipeAuthor} numberOfLines={1}>
-              by {p.user.name}
-            </Text>
-            {/* 4. Popularity: likes + tags */}
-            <View style={styles.metaRow}>
-              <Ionicons name="heart" size={12} color="#ef4444" />
-              <Text style={styles.metaText}>{p.likesCount}</Text>
-              {p.commentsCount > 0 && (
-                <>
-                  <Ionicons name="chatbubble-outline" size={11} color="#9ca3af" style={{ marginLeft: 8 }} />
-                  <Text style={styles.metaText}>{p.commentsCount}</Text>
-                </>
-              )}
-              {p.tags && p.tags.length > 0 && (
-                <Text style={styles.tagText} numberOfLines={1}>
-                  {" · "}{p.tags.slice(0, 2).join(" · ")}
-                </Text>
-              )}
-            </View>
           </View>
           <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
         </TouchableOpacity>
@@ -584,17 +685,12 @@ const SearchScreen = () => {
             )}
           </View>
           <View style={styles.recipeInfo}>
-            <View style={styles.officialRow}>
-              <HighlightText
-                text={r.title}
-                highlight={query}
-                style={[styles.recipeTitle, { flex: 1 }]}
-                numberOfLines={1}
-              />
-              <View style={styles.hainBadge}>
-                <Text style={styles.hainBadgeText}>HAIN</Text>
-              </View>
-            </View>
+            <HighlightText
+              text={r.title}
+              highlight={query}
+              style={styles.recipeTitle}
+              numberOfLines={1}
+            />
             {(r.cuisine || r.region) && (
               <Text style={styles.recipeAuthor} numberOfLines={1}>
                 {[r.cuisine, r.region].filter(Boolean).join(" · ")}
@@ -618,6 +714,10 @@ const SearchScreen = () => {
   // ── Section header ────────────────────────────────────────────────────────
   const renderSectionHeader = useCallback(({ section }: { section: SearchSection }) => {
     if (!section.title || section.key === "empty") return null;
+
+    const preview    = section.key === "recipes" ? POSTS_PREVIEW : section.key === "official" ? OFFICIAL_PREVIEW : null;
+    const canViewAll = preview !== null && section.totalCount >= preview;
+
     return (
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionLabel}>{section.title}</Text>
@@ -626,14 +726,19 @@ const SearchScreen = () => {
             <Text style={styles.accentBtn}>Clear All</Text>
           </TouchableOpacity>
         )}
-        {(section.key === "people" || section.key === "recipes") && (
-          <TouchableOpacity>
-            <Text style={styles.accentBtn}>View All</Text>
+        {canViewAll && section.key === "recipes" && (
+          <TouchableOpacity onPress={() => navigation.navigate("SearchAllPosts", { query })}>
+            <Text style={styles.accentBtn}>View All ({section.totalCount})</Text>
+          </TouchableOpacity>
+        )}
+        {canViewAll && section.key === "official" && (
+          <TouchableOpacity onPress={() => navigation.navigate("SearchAllHain", { query })}>
+            <Text style={styles.accentBtn}>View All ({section.totalCount})</Text>
           </TouchableOpacity>
         )}
       </View>
     );
-  }, [clearAllRecentSearches]);
+  }, [clearAllRecentSearches, navigation, query]);
 
   const renderSeparator = useCallback(() => <View style={styles.separator} />, []);
 
@@ -836,6 +941,17 @@ const styles = StyleSheet.create({
   recipeInfo: { flex: 1 },
   recipeTitle: { fontSize: 15, fontWeight: "600", color: "#1f2937" },
   recipeAuthor: { fontSize: 13, color: "#9ca3af", marginTop: 2 },
+  avatarThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarThumbImg: { width: 56, height: 56, borderRadius: 28 },
+  standardPosterName: { fontSize: 14, fontWeight: "700", color: "#1f2937" },
+  standardCaption: { fontSize: 13, color: "#4b5563", marginTop: 2 },
   metaRow: { flexDirection: "row", alignItems: "center", marginTop: 3, gap: 3 },
   metaText: { fontSize: 12, color: "#9ca3af" },
   tagText: { fontSize: 12, color: "#d1d5db", flexShrink: 1 },

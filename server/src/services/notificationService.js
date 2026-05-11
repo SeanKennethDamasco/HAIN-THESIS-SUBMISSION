@@ -23,8 +23,35 @@ export const NotificationType = Object.freeze({
   DELETION_UPDATE: "DELETION_UPDATE",
 });
 
+const TYPE_ALIASES = Object.freeze({
+  follow_request: "FOLLOW_REQUEST",
+  follow_new: "FOLLOW_NEW",
+  follow_accept: "FOLLOW_SUCCESS",
+  like: "LIKE_POST",
+  post_like: "LIKE_POST",
+  comment: "COMMENT_POST",
+  post_comment: "COMMENT_POST",
+  comment_reply: "COMMENT_REPLY",
+  comment_like: "COMMENT_LIKE",
+  report_reviewing: "POST_UNDER_REVIEW",
+  post_hidden: "POST_REJECTED",
+  system: "SYSTEM_INFO",
+  system_announcement: "SYSTEM_INFO",
+  account_deletion_update: "DELETION_UPDATE",
+  help_center_update: "HELP_REPLY",
+  subscription_due: "SUBSCRIPTION_DUE",
+  meal_plan_today: "MEAL_REMINDER",
+  meal_prep_reminder: "MEAL_REMINDER",
+  meal_schedule: "MEAL_REMINDER",
+});
+
+function canonicalType(type) {
+  return TYPE_ALIASES[type] ?? type;
+}
+
 export function notificationCategory(type) {
-  switch (type) {
+  const t = canonicalType(type);
+  switch (t) {
     case NotificationType.LIKE_POST:
     case NotificationType.COMMENT_POST:
     case NotificationType.COMMENT_REPLY:
@@ -54,13 +81,15 @@ export function notificationCategory(type) {
 
 export async function createNotification({
   userId,
-  type,
+  type: rawType,
   title,
   message,
   data = {},
   senderId = null,
-  category = notificationCategory(type),
+  category,
 }) {
+  const type = canonicalType(rawType);
+  if (category === undefined) category = notificationCategory(type);
   if (!userId || !type) return null;
 
   const dedupeClauses = [];
@@ -71,7 +100,7 @@ export async function createNotification({
     dedupeClauses.push(`sender_id = $${dedupeParams.length}`);
   }
 
-  for (const key of ["post_id", "comment_id", "meal_item_id", "ticket_id", "report_id"]) {
+  for (const key of ["post_id", "comment_id", "meal_item_id", "ticket_id", "report_id", "follower_id"]) {
     if (data?.[key]) {
       dedupeParams.push(String(data[key]));
       dedupeClauses.push(`data->>'${key}' = $${dedupeParams.length}`);
@@ -119,20 +148,26 @@ export async function createNotification({
     }
   }
 
-  const result = await query(
-    `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
-     RETURNING notification_id`,
-    [
-      userId,
-      type,
-      category,
-      title || null,
-      message || null,
-      senderId,
-      JSON.stringify(data || {}),
-    ],
-  );
+  let result;
+  try {
+    result = await query(
+      `INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, NOW())
+       RETURNING notification_id`,
+      [
+        userId,
+        type,
+        category,
+        title || null,
+        message || null,
+        senderId,
+        JSON.stringify(data || {}),
+      ],
+    );
+  } catch (err) {
+    console.error(`[createNotification] INSERT failed — userId=${userId} type=${type} senderId=${senderId}:`, err.message);
+    return null;
+  }
 
   const notification = result.rows[0] || null;
   if (notification) {

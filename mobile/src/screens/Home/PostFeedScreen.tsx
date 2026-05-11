@@ -45,7 +45,7 @@ const PostFeedScreen = () => {
   } = route.params;
 
   const { user: currentUser } = useAuthStore();
-  const { toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
+  const { toggleBookmark, toggleFollow } = useFeedStore();
 
   const [focalPost, setFocalPost]     = useState<FeedPost | null>(null);
   const [relatedPosts, setRelatedPosts] = useState<FeedPost[]>([]);
@@ -151,6 +151,17 @@ const PostFeedScreen = () => {
     }
   };
 
+  const splitInstructionText = (text: string): string[] =>
+    text
+      .split(/\r?\n+/)
+      .map((line) =>
+        line
+          .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
+          .replace(/^\s*[-*•]\s*/, "")
+          .trim()
+      )
+      .filter(Boolean);
+
   const normalizeIngredients = (value: unknown): { name: string; amount: string }[] =>
     parseRecipeArray(value)
       .map((ing: any) => {
@@ -165,8 +176,22 @@ const PostFeedScreen = () => {
 
   const normalizeInstructions = (value: unknown): string[] =>
     parseRecipeArray(value)
-      .map((s: any) => (typeof s === "string" ? s.trim() : String(s?.text ?? s?.step ?? s ?? "").trim()))
+      .flatMap((s: any) =>
+        splitInstructionText(
+          typeof s === "string"
+            ? s
+            : String(s?.text ?? s?.step ?? s ?? "").trim()
+        )
+      )
       .filter((s) => s.length > 0);
+
+  const collectRecipeSteps = (...values: unknown[]): string[] => {
+    for (const value of values) {
+      const steps = normalizeInstructions(value);
+      if (steps.length > 0) return steps;
+    }
+    return [];
+  };
 
   const isOwnPost = (uid: string) => currentUser?.user_id === uid;
   const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
@@ -274,6 +299,34 @@ const PostFeedScreen = () => {
     setRelatedPosts((prev) => prev.map((p) => p.id === postId ? updater(p) : p));
   };
 
+  // ── Like handler (works even when post is not in feedStore) ──────────────
+  const handleToggleLike = async (item: FeedPost) => {
+    const id = item.id;
+    const wasLiked = item.isLiked;
+    // Optimistic update in local state
+    updateLocalPost(id, (p) => ({
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    }));
+    try {
+      const result = wasLiked
+        ? await feedApi.unlikePost(id)
+        : await feedApi.likePost(id);
+      // Confirm with server values
+      updateLocalPost(id, (p) => ({ ...p, isLiked: result.isLiked, likesCount: result.likesCount }));
+      // Keep feedStore in sync if the post also lives there
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        ),
+      }));
+    } catch {
+      // Rollback on failure
+      updateLocalPost(id, (p) => ({ ...p, isLiked: wasLiked, likesCount: item.likesCount }));
+    }
+  };
+
   // ── Comments ─────────────────────────────────────────────────────────────
   const openComments = (post: FeedPost) => {
     if (singlePostOnly) {
@@ -372,7 +425,7 @@ const PostFeedScreen = () => {
   // ── Render post card ──────────────────────────────────────────────────────
   const renderPostCard = ({ item, index }: { item: FeedPost; index: number }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
       (item.instructions && item.instructions.length > 0) ||
       (item.steps && item.steps.length > 0)
@@ -409,16 +462,34 @@ const PostFeedScreen = () => {
                 </View>
               )}
             </View>
-            <Text className="text-sm text-gray-400 mt-0.5">{formatTimeAgo(item.createdAt)}</Text>
+            <View className="flex-row items-center mt-0.5">
+              <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              {item.visibility && (
+                <>
+                  <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                  <Image
+                    source={
+                      item.visibility === "followers"
+                        ? require("../../../assets/images/followers-thin.png")
+                        : item.visibility === "private"
+                        ? require("../../../assets/images/lock-thin.png")
+                        : require("../../../assets/images/globe-thin.png")
+                    }
+                    style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                    resizeMode="contain"
+                  />
+                  <Text className="text-sm text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+                </>
+              )}
+            </View>
           </View>
         </TouchableOpacity>
 
         {!isOwn && item.user.followStatus !== "accepted" && (
           <TouchableOpacity
-            onPress={item.user.followStatus === "pending" ? undefined : () => toggleFollow(item.user.id)}
+            onPress={() => toggleFollow(item.user.id)}
             activeOpacity={0.6}
             className="mr-3"
-            disabled={item.user.followStatus === "pending"}
           >
             <Text className={`text-sm font-semibold ${item.user.followStatus === "pending" ? "text-gray-400" : "text-primary-700"}`}>
               {item.user.followStatus === "pending" ? "Requested" : "Follow"}
@@ -453,7 +524,7 @@ const PostFeedScreen = () => {
       <View className="flex-row items-center px-5 pt-4 pb-6">
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => toggleLike(item.id)}
+          onPress={() => handleToggleLike(item)}
           activeOpacity={0.6}
         >
           <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={24} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
@@ -553,13 +624,16 @@ const PostFeedScreen = () => {
             {/* ── Collapsible Ingredients & Steps ── */}
             {(() => {
               const ingredients   = normalizeIngredients((item as any).ingredients);
-              const instructions  = normalizeInstructions((item as any).instructions ?? (item as any).methods ?? (item as any).steps);
+              const steps         = collectRecipeSteps((item as any).steps, (item as any).methods, (item as any).instructions);
               const ingOpen       = expandedIngredients.has(item.id);
               const stepsOpen     = expandedSteps.has(item.id);
-              if (ingredients.length === 0 && instructions.length === 0) return null;
+              const shouldShowIngredients = isRecipePost || ingredients.length > 0;
+              const shouldShowSteps = isRecipePost || steps.length > 0;
+              const stepsLabel = `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
+              if (!shouldShowIngredients && !shouldShowSteps) return null;
               return (
                 <View style={{ paddingHorizontal: 20, marginTop: 16 }}>
-                  {ingredients.length > 0 && (
+                  {shouldShowIngredients && (
                     <View style={{ marginBottom: 4 }}>
                       <TouchableOpacity
                         style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10 }}
@@ -569,52 +643,65 @@ const PostFeedScreen = () => {
                         <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
                           <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Ingredients</Text>
                           <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>
-                            {item.servings ? `${item.servings} servings` : `${ingredients.length} items`}
+                            {`${ingredients.length} ${ingredients.length === 1 ? "ingredient" : "ingredients"}`}
                           </Text>
                         </View>
                         <Ionicons name={ingOpen ? "chevron-up" : "chevron-down"} size={20} color="#1f2937" />
                       </TouchableOpacity>
                       {ingOpen && (
                         <View style={{ paddingTop: 4 }}>
-                          {ingredients.map((ing, i) => (
-                            <View
-                              key={i}
-                              style={{
-                                flexDirection: "row", alignItems: "center", paddingVertical: 10,
-                                borderBottomWidth: i < ingredients.length - 1 ? 1 : 0,
-                                borderBottomColor: "#f3f4f6",
-                              }}
-                            >
-                              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#194132", marginRight: 12, flexShrink: 0 }} />
-                              <Text style={{ fontSize: 14, color: "#111827", flex: 1 }}>{ing.name}</Text>
-                              {!!ing.amount && <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>{ing.amount}</Text>}
-                            </View>
-                          ))}
+                          {ingredients.length > 0 ? (
+                            ingredients.map((ing, i) => (
+                              <View
+                                key={i}
+                                style={{
+                                  flexDirection: "row", alignItems: "center", paddingVertical: 10,
+                                  borderBottomWidth: i < ingredients.length - 1 ? 1 : 0,
+                                  borderBottomColor: "#f3f4f6",
+                                }}
+                              >
+                                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#194132", marginRight: 12, flexShrink: 0 }} />
+                                <Text style={{ fontSize: 14, color: "#111827", flex: 1 }}>{ing.name}</Text>
+                                {!!ing.amount && <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>{ing.amount}</Text>}
+                              </View>
+                            ))
+                          ) : (
+                            <Text style={{ fontSize: 14, color: "#9ca3af", paddingVertical: 10 }}>No ingredients added yet.</Text>
+                          )}
                         </View>
                       )}
                     </View>
                   )}
 
-                  {instructions.length > 0 && (
+                  {shouldShowSteps && (
                     <View style={{ marginBottom: 4 }}>
                       <TouchableOpacity
                         style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10 }}
                         onPress={() => setExpandedSteps(toggle(expandedSteps, item.id))}
                         activeOpacity={0.7}
                       >
-                        <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Instructions</Text>
+                        <View style={{ flexDirection: "row", alignItems: "flex-end", flex: 1, paddingRight: 12 }}>
+                          <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Steps</Text>
+                          <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>
+                            {stepsLabel}
+                          </Text>
+                        </View>
                         <Ionicons name={stepsOpen ? "chevron-up" : "chevron-down"} size={20} color="#1f2937" />
                       </TouchableOpacity>
                       {stepsOpen && (
                         <View style={{ paddingTop: 4 }}>
-                          {instructions.map((step, i) => (
-                            <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 10 }}>
-                              <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#194132", alignItems: "center", justifyContent: "center", marginRight: 12, flexShrink: 0 }}>
-                                <Text style={{ color: "white", fontSize: 12, fontWeight: "700" }}>{i + 1}</Text>
+                          {steps.length > 0 ? (
+                            steps.map((step, i) => (
+                              <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 10 }}>
+                                <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#194132", alignItems: "center", justifyContent: "center", marginRight: 12, flexShrink: 0 }}>
+                                  <Text style={{ color: "white", fontSize: 12, fontWeight: "700" }}>{i + 1}</Text>
+                                </View>
+                                <Text style={{ fontSize: 14, color: "#374151", flex: 1, lineHeight: 22, paddingTop: 3 }}>{step}</Text>
                               </View>
-                              <Text style={{ fontSize: 14, color: "#374151", flex: 1, lineHeight: 22, paddingTop: 3 }}>{step}</Text>
-                            </View>
-                          ))}
+                            ))
+                          ) : (
+                            <Text style={{ fontSize: 14, color: "#9ca3af", paddingVertical: 10 }}>No steps added yet.</Text>
+                          )}
                         </View>
                       )}
                     </View>

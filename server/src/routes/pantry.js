@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 
 const router = Router();
 
@@ -43,6 +44,26 @@ router.post("/", async (req, res) => {
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Ingredient name is required." });
     }
+
+    // ── Subscription limit: pantry item count ──────────────────────────────
+    const tier = await getUserTier(req.user.user_id);
+    const limits = getLimits(tier);
+    if (limits.pantry_items !== Infinity) {
+      const countResult = await query(
+        `SELECT COUNT(*) AS count FROM user_pantry WHERE user_id = $1`,
+        [req.user.user_id],
+      );
+      const currentCount = parseInt(countResult.rows[0]?.count || "0");
+      if (currentCount >= limits.pantry_items) {
+        return res.status(403).json({
+          error: `Pantry limit reached (${limits.pantry_items} items). Upgrade to add more.`,
+          limit_reached: true,
+          limit: limits.pantry_items,
+          feature: "pantry_items",
+        });
+      }
+    }
+    // ──────────────────────────────────────────────────────────────────────
 
     // 1. Find ingredient by name (case-insensitive)
     let ingredientResult = await query(

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
+import { useFeedStore } from "../../store/feedStore";
 import { FeedStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
 import CommentModal from "../../components/CommentModal";
@@ -63,7 +64,9 @@ const UserProfileScreen = () => {
   // ── Collapsible header animation ──────────────────────────────────────────
   const scrollY = useRef(new Animated.Value(0)).current;
   const flatListRef = useRef<any>(null);
-  const PROFILE_INFO_HEIGHT = 280;
+  const [profileInfoHeight, setProfileInfoHeight] = useState(0);
+  const postsOpacity = useRef(new Animated.Value(0)).current;
+  const headerMeasured = useRef(false);
 
   // ── Comment / Share / Media viewer state ─────────────────────────────────
   const [showComments, setShowComments]         = useState(false);
@@ -126,6 +129,28 @@ const UserProfileScreen = () => {
     }, [fetchData])
   );
 
+  // Sync follow button when feedStore changes (e.g. unfollow from a feed post)
+  const feedPostUser = useFeedStore((s) => s.posts.find((p) => p.user.id === userId)?.user);
+  const feedSuggestedUser = useFeedStore((s) => s.suggestedUsers.find((u) => u.id === userId));
+  useEffect(() => {
+    const storeUser = feedPostUser || feedSuggestedUser;
+    if (!storeUser) return;
+    setFollowStatus(storeUser.followStatus ?? "none");
+  }, [feedPostUser, feedSuggestedUser]);
+
+  // Fade posts in after header height is first measured so paddingTop is
+  // already correct before any content becomes visible — prevents layout jump.
+  useEffect(() => {
+    if (profileInfoHeight > 0 && !headerMeasured.current) {
+      headerMeasured.current = true;
+      Animated.timing(postsOpacity, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [profileInfoHeight]);
+
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
     fetchData();
@@ -133,23 +158,48 @@ const UserProfileScreen = () => {
 
   // ── Follow / Unfollow ─────────────────────────────────────────────────────
   const handleFollowToggle = async () => {
-    if (isFollowLoading || followStatus === "pending") return;
+    if (isFollowLoading) return;
     setIsFollowLoading(true);
     const prev = followStatus;
-    if (prev === "accepted") {
+    if (prev === "accepted" || prev === "pending") {
       setFollowStatus("none");
-      setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+      if (prev === "accepted") {
+        setStats((s) => ({ ...s, followersCount: Math.max(0, s.followersCount - 1) }));
+      }
       try {
         await feedApi.unfollowUser(userId);
+        useFeedStore.setState((state) => ({
+          posts: state.posts.map((p) =>
+            p.user.id === userId
+              ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+              : p
+          ),
+          suggestedUsers: state.suggestedUsers.map((u) =>
+            u.id === userId ? { ...u, isFollowing: false, followStatus: "none" } : u
+          ),
+        }));
       } catch {
         setFollowStatus(prev);
-        setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
+        if (prev === "accepted") {
+          setStats((s) => ({ ...s, followersCount: s.followersCount + 1 }));
+        }
       }
     } else {
       setFollowStatus("pending");
       try {
         const result = await feedApi.followUser(userId);
-        setFollowStatus(result.status as "pending" | "accepted");
+        const newStatus = result.status as "none" | "pending" | "accepted";
+        setFollowStatus(newStatus);
+        useFeedStore.setState((state) => ({
+          posts: state.posts.map((p) =>
+            p.user.id === userId
+              ? { ...p, user: { ...p.user, isFollowing: result.status === "accepted", followStatus: newStatus } }
+              : p
+          ),
+          suggestedUsers: state.suggestedUsers.map((u) =>
+            u.id === userId ? { ...u, isFollowing: result.status === "accepted", followStatus: newStatus } : u
+          ),
+        }));
       } catch {
         setFollowStatus("none");
       }
@@ -411,7 +461,26 @@ const UserProfileScreen = () => {
             <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
             <UserBadge subscriptionTier={item.user.subscription_tier} />
           </View>
-          <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+          <View className="flex-row items-center mt-0.5">
+            <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+            {item.visibility && (
+              <>
+                <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                <Image
+                  source={
+                    item.visibility === "followers"
+                      ? require("../../../assets/images/followers-thin.png")
+                      : item.visibility === "private"
+                      ? require("../../../assets/images/lock-thin.png")
+                      : require("../../../assets/images/globe-thin.png")
+                  }
+                  style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                  resizeMode="contain"
+                />
+                <Text className="text-sm text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+              </>
+            )}
+          </View>
         </View>
         <TouchableOpacity
           onPress={() => setPostOptions(item)}
@@ -546,13 +615,15 @@ const UserProfileScreen = () => {
   };
 
   // ── Collapsible header interpolations ────────────────────────────────────
+  // Use 1 as minimum to avoid invalid interpolation range when height is 0
+  const h = profileInfoHeight || 1;
   const headerTranslate = scrollY.interpolate({
-    inputRange: [0, PROFILE_INFO_HEIGHT],
-    outputRange: [0, -PROFILE_INFO_HEIGHT],
+    inputRange: [0, h],
+    outputRange: [0, -h],
     extrapolate: "clamp",
   });
   const headerOpacity = scrollY.interpolate({
-    inputRange: [0, PROFILE_INFO_HEIGHT * 0.55],
+    inputRange: [0, h * 0.6],
     outputRange: [1, 0],
     extrapolate: "clamp",
   });
@@ -582,19 +653,24 @@ const UserProfileScreen = () => {
         </TouchableOpacity>
       </View>
 
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
         {/* Collapsible profile info */}
         <Animated.View
           style={{
             position: "absolute",
             top: 0, left: 0, right: 0,
-            height: PROFILE_INFO_HEIGHT,
             backgroundColor: "#fff",
             zIndex: 5,
             transform: [{ translateY: headerTranslate }],
             opacity: headerOpacity,
           }}
         >
+          <View
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0 && h !== profileInfoHeight) setProfileInfoHeight(h);
+            }}
+          >
           {/* Avatar + name + bio */}
           <View style={{ alignItems: "center", marginTop: 8 }}>
             <View style={{ width: 90, height: 90, borderRadius: 45, backgroundColor: "#194132", overflow: "hidden", marginBottom: 12 }}>
@@ -638,7 +714,7 @@ const UserProfileScreen = () => {
             </TouchableOpacity>
             <TouchableOpacity
               style={{ alignItems: "center" }}
-              onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
+              onPress={() => flatListRef.current?.scrollToOffset({ offset: profileInfoHeight, animated: true })}
             >
               <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.postsCount)}</Text>
               <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Posts</Text>
@@ -648,14 +724,13 @@ const UserProfileScreen = () => {
           {/* Follow + three dots */}
           <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 24, marginTop: 16, gap: 10 }}>
             <TouchableOpacity
-              onPress={followStatus === "pending" ? undefined : handleFollowToggle}
-              disabled={isFollowLoading || followStatus === "pending"}
+              onPress={handleFollowToggle}
+              disabled={isFollowLoading}
               activeOpacity={0.85}
               style={{
                 flex: 1, paddingVertical: 12, borderRadius: 14,
                 backgroundColor: followStatus === "none" ? "#194132" : "#e5e7eb",
                 alignItems: "center", justifyContent: "center",
-                opacity: followStatus === "pending" ? 0.85 : 1,
               }}
             >
               {isFollowLoading
@@ -673,30 +748,33 @@ const UserProfileScreen = () => {
               <Ionicons name="ellipsis-horizontal" size={20} color="#374151" />
             </TouchableOpacity>
           </View>
+          </View>
         </Animated.View>
 
-        <Animated.FlatList
-          ref={flatListRef}
-          data={posts}
-          renderItem={renderPostCard}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingTop: PROFILE_INFO_HEIGHT, paddingBottom: 100 }}
-          onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-            { useNativeDriver: true }
-          )}
-          scrollEventThrottle={16}
-          refreshControl={
-            <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
-          }
-          ListEmptyComponent={
-            <View className="items-center justify-center py-16 px-8">
-              <Ionicons name="document-text-outline" size={64} color="#d1d5db" />
-              <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">No posts yet</Text>
-              <Text className="text-sm text-gray-300 mt-2 text-center">This user hasn&apos;t posted anything yet.</Text>
-            </View>
-          }
-        />
+        <Animated.View style={{ flex: 1, opacity: postsOpacity }}>
+          <Animated.FlatList
+            ref={flatListRef}
+            data={posts}
+            renderItem={renderPostCard}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={{ paddingTop: profileInfoHeight, paddingBottom: 100 }}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              { useNativeDriver: true }
+            )}
+            scrollEventThrottle={16}
+            refreshControl={
+              <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
+            }
+            ListEmptyComponent={
+              <View className="items-center justify-center py-16 px-8">
+                <Ionicons name="document-text-outline" size={64} color="#d1d5db" />
+                <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">No posts yet</Text>
+                <Text className="text-sm text-gray-300 mt-2 text-center">This user hasn&apos;t posted anything yet.</Text>
+              </View>
+            }
+          />
+        </Animated.View>
       </View>
 
       {/* ── Options Menu Modal ── */}

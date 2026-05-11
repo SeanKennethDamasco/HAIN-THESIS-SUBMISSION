@@ -179,6 +179,32 @@ const ProfileScreen = () => {
   const toggleCaption = (postId: string) =>
     setExpandedCaptions((prev) => { const n = new Set(prev); n.has(postId) ? n.delete(postId) : n.add(postId); return n; });
 
+  const splitInstructionText = (text: string): string[] =>
+    text
+      .split(/\r?\n+/)
+      .map((line) =>
+        line
+          .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
+          .replace(/^\s*[-*•]\s*/, "")
+          .trim()
+      )
+      .filter(Boolean);
+
+  const collectRecipeSteps = (...values: unknown[]): string[] => {
+    for (const value of values) {
+      if (!Array.isArray(value)) continue;
+      const steps = value.flatMap((step: any) =>
+        splitInstructionText(
+          typeof step === "string"
+            ? step
+            : String(step?.text ?? step?.step ?? step ?? "").trim()
+        )
+      ).filter((step) => step.length > 0);
+      if (steps.length > 0) return steps;
+    }
+    return [];
+  };
+
   // ── Like / Bookmark ────────────────────────────────────────────────────────
   const updateBothLists = (updater: (prev: FeedPost[]) => FeedPost[]) => {
     setPosts(updater);
@@ -321,11 +347,7 @@ const ProfileScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0
-        ? (post.instructions as string[])
-        : post.steps && post.steps.length > 0
-          ? (post.steps as string[])
-          : []
+      collectRecipeSteps((post as any).steps, (post as any).instructions, (post as any).methods)
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -515,7 +537,7 @@ const ProfileScreen = () => {
   // ── Post card ──────────────────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
       (item.instructions && item.instructions.length > 0) ||
       (item.steps && item.steps.length > 0)
@@ -895,7 +917,7 @@ const ProfileScreen = () => {
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
         {/* Collapsible profile info — slides up and fades as you scroll */}
         <Animated.View
           style={{

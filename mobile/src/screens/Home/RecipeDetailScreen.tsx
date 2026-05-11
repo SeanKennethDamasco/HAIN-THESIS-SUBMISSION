@@ -55,6 +55,17 @@ const parseRecipeArray = (value: unknown): unknown[] => {
   }
 };
 
+const splitInstructionText = (text: string): string[] =>
+  text
+    .split(/\r?\n+/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
+        .replace(/^\s*[-*•]\s*/, "")
+        .trim()
+    )
+    .filter(Boolean);
+
 const normalizeIngredients = (value: unknown): NormalizedIngredient[] =>
   parseRecipeArray(value)
     .map((ing: any) => {
@@ -75,8 +86,22 @@ const normalizeIngredients = (value: unknown): NormalizedIngredient[] =>
 
 const normalizeInstructions = (value: unknown): string[] =>
   parseRecipeArray(value)
-    .map((step: any) => (typeof step === "string" ? step.trim() : String(step?.text ?? step?.step ?? step ?? "").trim()))
+    .flatMap((step: any) =>
+      splitInstructionText(
+        typeof step === "string"
+          ? step
+          : String(step?.text ?? step?.step ?? step ?? "").trim()
+      )
+    )
     .filter((step) => step.length > 0);
+
+const collectRecipeSteps = (...values: unknown[]): string[] => {
+  for (const value of values) {
+    const steps = normalizeInstructions(value);
+    if (steps.length > 0) return steps;
+  }
+  return [];
+};
 
 const RecipeDetailScreen = () => {
   const route = useRoute<RecipeDetailRouteProp>();
@@ -521,11 +546,7 @@ const RecipeDetailScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0
-        ? (post.instructions as string[])
-        : post.steps && post.steps.length > 0
-          ? (post.steps as string[])
-          : []
+      collectRecipeSteps((post as any).steps, (post as any).instructions, (post as any).methods)
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setShowEditModal(true);
@@ -548,6 +569,7 @@ const RecipeDetailScreen = () => {
     setSavingEdit(true);
     try {
       const isRecipe =
+        post.postType === "recipe" ||
         (post.ingredients && post.ingredients.length > 0) ||
         (post.instructions && post.instructions.length > 0) ||
         (post.steps && post.steps.length > 0);
@@ -626,12 +648,18 @@ const RecipeDetailScreen = () => {
   if (!post) return null;
 
   const normalizedIngredients = normalizeIngredients((post as any).ingredients);
-  const normalizedInstructions = normalizeInstructions(
-    (post as any).instructions ?? (post as any).methods ?? (post as any).steps
+  const normalizedInstructions = collectRecipeSteps(
+    (post as any).steps,
+    (post as any).methods,
+    (post as any).instructions
   );
 
   const hasIngredients = normalizedIngredients.length > 0;
   const hasInstructions = normalizedInstructions.length > 0;
+  const isRecipePost = post.postType === "recipe" || hasIngredients || hasInstructions;
+  const shouldShowIngredients = isRecipePost || hasIngredients;
+  const shouldShowInstructions = isRecipePost || hasInstructions;
+  const stepsLabel = `${normalizedInstructions.length} ${normalizedInstructions.length === 1 ? "step" : "steps"}`;
 
   return (
     <View className="flex-1 bg-white">
@@ -690,9 +718,26 @@ const RecipeDetailScreen = () => {
                 </Text>
                 <UserBadge subscriptionTier={post.user.subscription_tier} />
               </View>
-              <Text className="text-sm text-gray-400 mt-0.5">
-                {formatTimeAgo(post.createdAt)}
-              </Text>
+              <View className="flex-row items-center mt-0.5">
+                <Text className="text-sm text-gray-400">{formatTimeAgo(post.createdAt)}</Text>
+                {post.visibility && (
+                  <>
+                    <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                    <Image
+                      source={
+                        post.visibility === "followers"
+                          ? require("../../../assets/images/followers-thin.png")
+                          : post.visibility === "private"
+                          ? require("../../../assets/images/lock-thin.png")
+                          : require("../../../assets/images/globe-thin.png")
+                      }
+                      style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                      resizeMode="contain"
+                    />
+                    <Text className="text-sm text-gray-400 ml-1 capitalize">{post.visibility}</Text>
+                  </>
+                )}
+              </View>
             </View>
           </TouchableOpacity>
 
@@ -780,7 +825,7 @@ const RecipeDetailScreen = () => {
 
         {/* ── RECIPE SECTIONS ── */}
         <View className="px-6 mt-2">
-          {hasIngredients && (
+          {shouldShowIngredients && (
             <View className="pb-2">
               <TouchableOpacity
                 className="flex-row items-center justify-between py-3"
@@ -789,12 +834,9 @@ const RecipeDetailScreen = () => {
               >
                 <View className="flex-row items-end flex-1 pr-3">
                   <Text className="text-2xl font-bold text-gray-900">Ingredients</Text>
-                  {!!post.servings && (
-                    <Text className="ml-3 text-base text-gray-400">{post.servings} Servings</Text>
-                  )}
-                  {!post.servings && (
-                    <Text className="ml-3 text-base text-gray-400">{normalizedIngredients.length} items</Text>
-                  )}
+                  <Text className="ml-3 text-base text-gray-400">
+                    {`${normalizedIngredients.length} ${normalizedIngredients.length === 1 ? "ingredient" : "ingredients"}`}
+                  </Text>
                 </View>
                 <Ionicons
                   name={ingredientsOpen ? "chevron-up" : "chevron-down"}
@@ -805,31 +847,38 @@ const RecipeDetailScreen = () => {
 
               {ingredientsOpen && (
                 <View className="pt-1">
-                  {normalizedIngredients.map((ing, i) => (
-                    <View
-                      key={i}
-                      className={`flex-row items-center py-4 ${i < normalizedIngredients.length - 1 ? "border-b border-gray-100" : ""}`}
-                    >
-                      <View className="w-2.5 h-2.5 rounded-full mr-4 shrink-0" style={{ backgroundColor: BRAND_GREEN }} />
-                      <Text className="text-base text-gray-900 flex-1">{ing.name}</Text>
-                      {!!ing.amount && (
-                        <Text className="text-sm text-gray-400 ml-3">{ing.amount}</Text>
-                      )}
-                    </View>
-                  ))}
+                  {hasIngredients ? (
+                    normalizedIngredients.map((ing, i) => (
+                      <View
+                        key={i}
+                        className={`flex-row items-center py-4 ${i < normalizedIngredients.length - 1 ? "border-b border-gray-100" : ""}`}
+                      >
+                        <View className="w-2.5 h-2.5 rounded-full mr-4 shrink-0" style={{ backgroundColor: BRAND_GREEN }} />
+                        <Text className="text-base text-gray-900 flex-1">{ing.name}</Text>
+                        {!!ing.amount && (
+                          <Text className="text-sm text-gray-400 ml-3">{ing.amount}</Text>
+                        )}
+                      </View>
+                    ))
+                  ) : (
+                    <Text className="text-base text-gray-400 py-4">No ingredients added yet.</Text>
+                  )}
                 </View>
               )}
             </View>
           )}
 
-          {hasInstructions && (
+          {shouldShowInstructions && (
             <View className="pt-2">
               <TouchableOpacity
                 className="flex-row items-center justify-between py-3"
                 onPress={() => setStepsOpen((prev) => !prev)}
                 activeOpacity={0.7}
               >
-                <Text className="text-2xl font-bold text-gray-900">Instructions</Text>
+                <View className="flex-row items-end flex-1 pr-3">
+                  <Text className="text-2xl font-bold text-gray-900">Steps</Text>
+                  <Text className="ml-3 text-base text-gray-400">{stepsLabel}</Text>
+                </View>
                 <Ionicons
                   name={stepsOpen ? "chevron-up" : "chevron-down"}
                   size={22}
@@ -839,17 +888,21 @@ const RecipeDetailScreen = () => {
 
               {stepsOpen && (
                 <View className="pt-1">
-                  {normalizedInstructions.map((step, i) => (
-                    <View key={i} className="flex-row items-start py-4">
-                      <View
-                        className="items-center justify-center rounded-full mr-4 shrink-0"
-                        style={{ width: 40, height: 40, backgroundColor: BRAND_GREEN }}
-                      >
-                        <Text style={{ color: "white", fontSize: 14, fontWeight: "700" }}>{i + 1}</Text>
+                  {hasInstructions ? (
+                    normalizedInstructions.map((step, i) => (
+                      <View key={i} className="flex-row items-start py-4">
+                        <View
+                          className="items-center justify-center rounded-full mr-4 shrink-0"
+                          style={{ width: 40, height: 40, backgroundColor: BRAND_GREEN }}
+                        >
+                          <Text style={{ color: "white", fontSize: 14, fontWeight: "700" }}>{i + 1}</Text>
+                        </View>
+                        <Text className="text-base text-gray-700 flex-1 leading-7 pt-0.5">{step}</Text>
                       </View>
-                      <Text className="text-base text-gray-700 flex-1 leading-7 pt-0.5">{step}</Text>
-                    </View>
-                  ))}
+                    ))
+                  ) : (
+                    <Text className="text-base text-gray-400 py-4">No steps added yet.</Text>
+                  )}
                 </View>
               )}
             </View>
@@ -1043,24 +1096,45 @@ const RecipeDetailScreen = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
-                  onPress={handleUnfollow}
-                >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
-                    <Image
-                      source={require("../../../assets/images/remove-user-feed.png")}
-                      style={{ width: 22, height: 22 }}
-                      resizeMode="contain"
-                    />
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-gray-800">Unfollow</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {post.user.name}&apos;s posts
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                {post.user.followStatus === "none" ? (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                    onPress={() => { setShowOptions(false); setTimeout(() => handleFollow(), 200); }}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
+                      <Image
+                        source={require("../../../assets/images/remove-user-feed.png")}
+                        style={{ width: 22, height: 22, tintColor: "#194132" }}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-primary-800">Follow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Follow {post.user.name}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                    onPress={handleUnfollow}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
+                      <Image
+                        source={require("../../../assets/images/remove-user-feed.png")}
+                        style={{ width: 22, height: 22 }}
+                        resizeMode="contain"
+                      />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-gray-800">Unfollow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Stop seeing {post.user.name}&apos;s posts
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   className="flex-row items-center px-5 py-4"
