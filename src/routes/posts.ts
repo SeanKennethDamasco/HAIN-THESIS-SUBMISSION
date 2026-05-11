@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import { PoolClient } from "pg";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
@@ -34,9 +35,194 @@ const getTableColumns = async (tableName: string) => {
   return new Set(result.rows.map((row) => row.column_name as string));
 };
 
+const getTableColumnMetadata = async (tableName: string) => {
+  const result = await pool.query(
+    `SELECT column_name, data_type, udt_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1`,
+    [tableName],
+  );
+
+  return new Map(
+    result.rows.map((row) => [
+      row.column_name as string,
+      {
+        dataType: row.data_type as string,
+        udtName: row.udt_name as string,
+      },
+    ]),
+  );
+};
+
 const getPostAuditLabel = (post: { title?: string | null; id?: string | number | null }) => {
   const trimmedTitle = post.title?.trim();
   return trimmedTitle ? `"${trimmedTitle}"` : `#${post.id ?? "unknown"}`;
+};
+
+const toNullableString = (value: unknown) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+  }
+  return String(value);
+};
+
+const toJsonStringOrNull = (value: unknown) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+  }
+
+  return JSON.stringify(value);
+};
+
+const toTextArrayOrNull = (value: unknown) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  if (Array.isArray(value)) {
+    const items = value.map((item) => String(item ?? "").trim()).filter(Boolean);
+    return items.length > 0 ? items : null;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        const items = parsed
+          .map((item) => String(item ?? "").trim())
+          .filter(Boolean);
+        return items.length > 0 ? items : null;
+      }
+    } catch {
+      // Fallback to plain text splitting below.
+    }
+
+    const items = trimmed
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return items.length > 0 ? items : [trimmed];
+  }
+
+  return [String(value)];
+};
+
+const syncApprovedRecipe = async (
+  client: PoolClient,
+  post: Record<string, any>,
+) => {
+  const recipeColumns = await getTableColumns("recipes");
+  const recipeColumnMetadata = await getTableColumnMetadata("recipes");
+  const recipePayload: Record<string, unknown> = {};
+  const substitutionsValue = post.substitutions ?? post.substitution ?? null;
+
+  const assignIfColumnExists = (
+    column: string,
+    value: unknown,
+    formatter?: (input: unknown) => unknown,
+  ) => {
+    if (!hasColumn(recipeColumns, column)) return;
+    const columnMetadata = recipeColumnMetadata.get(column);
+
+    if (formatter) {
+      recipePayload[column] = formatter(value);
+      return;
+    }
+
+    if (columnMetadata?.dataType === "ARRAY" || columnMetadata?.udtName === "_text") {
+      recipePayload[column] = toTextArrayOrNull(value);
+      return;
+    }
+
+    if (columnMetadata?.dataType === "jsonb") {
+      recipePayload[column] = toJsonStringOrNull(value);
+      return;
+    }
+
+    recipePayload[column] = value;
+  };
+
+  assignIfColumnExists("title", post.title, toNullableString);
+  assignIfColumnExists("ingredients", post.ingredients, toJsonStringOrNull);
+  assignIfColumnExists("instructions", post.instructions);
+  assignIfColumnExists("food_image", post.image_url, toNullableString);
+  assignIfColumnExists("source", "user_post", toNullableString);
+  assignIfColumnExists("cuisine", post.cuisine, toNullableString);
+  assignIfColumnExists("cooking_time", post.cooking_time, toNullableString);
+  assignIfColumnExists("servings", post.servings, toNullableString);
+  assignIfColumnExists("meal_type", post.meal_type, toJsonStringOrNull);
+  assignIfColumnExists("course_type", post.course_type, toJsonStringOrNull);
+  assignIfColumnExists("food_category", post.food_category, toJsonStringOrNull);
+  assignIfColumnExists("allergens", post.allergens, toJsonStringOrNull);
+  assignIfColumnExists("dietary_tags", post.dietary_tags, toJsonStringOrNull);
+  assignIfColumnExists("substitution", substitutionsValue, toJsonStringOrNull);
+  assignIfColumnExists("substitutions", substitutionsValue, toJsonStringOrNull);
+  assignIfColumnExists("user_post_id", post.id, toNullableString);
+  assignIfColumnExists("reviewed_at", { raw: "NOW()" });
+  assignIfColumnExists("updated_at", { raw: "NOW()" });
+  assignIfColumnExists("rejection_reason", null);
+
+  const payloadEntries = Object.entries(recipePayload);
+  if (payloadEntries.length === 0) {
+    return;
+  }
+
+  const hasUserPostId = hasColumn(recipeColumns, "user_post_id");
+  const existingRecipeId = hasUserPostId
+    ? (
+        await client.query(
+          `SELECT recipe_id FROM recipes WHERE user_post_id::text = $1 LIMIT 1`,
+          [String(post.id)],
+        )
+      ).rows[0]?.recipe_id
+    : null;
+
+  if (existingRecipeId) {
+    const values: any[] = [existingRecipeId];
+    const assignments = payloadEntries.map(([column, value]) => {
+      if (value && typeof value === "object" && "raw" in value) {
+        return `${column} = ${(value as { raw: string }).raw}`;
+      }
+
+      values.push(value);
+      return `${column} = $${values.length}`;
+    });
+
+    await client.query(
+      `UPDATE recipes SET ${assignments.join(", ")} WHERE recipe_id = $1`,
+      values,
+    );
+    return;
+  }
+
+  const fieldNames: string[] = [];
+  const placeholders: string[] = [];
+  const values: any[] = [];
+
+  for (const [column, value] of payloadEntries) {
+    fieldNames.push(column);
+    if (value && typeof value === "object" && "raw" in value) {
+      placeholders.push((value as { raw: string }).raw);
+    } else {
+      values.push(value);
+      placeholders.push(`$${values.length}`);
+    }
+  }
+
+  await client.query(
+    `INSERT INTO recipes (${fieldNames.join(", ")}) VALUES (${placeholders.join(", ")})`,
+    values,
+  );
 };
 
 // GET: Lightweight pending queue version for auto-refresh checks
@@ -221,34 +407,8 @@ router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => 
         [id],
       );
 
-      // Copy accepted recipe to the recipes dataset table
       if (type === "recipe") {
-        await client.query(
-          `INSERT INTO recipes (
-            title, ingredients, instructions, food_image, source,
-            cuisine, cooking_time, servings,
-            meal_type, course_type, food_category,
-            allergens, dietary_tags, substitution,
-            user_post_id, created_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())`,
-          [
-            post.title,
-            JSON.stringify(post.ingredients),
-            JSON.stringify(post.instructions),
-            post.image_url,
-            "user_post",
-            post.cuisine ?? null,
-            post.cooking_time?.toString() ?? null,
-            post.servings?.toString() ?? null,
-            JSON.stringify(post.meal_type),
-            JSON.stringify(post.course_type),
-            JSON.stringify(post.food_category),
-            JSON.stringify(post.allergens),
-            JSON.stringify(post.dietary_tags),
-            JSON.stringify(post.substitutions),
-            post.id,
-          ],
-        );
+        await syncApprovedRecipe(client, post);
       }
     } else if (newStatus === "REJECTED") {
       await client.query(
