@@ -455,7 +455,7 @@ export default function GroceryListScreen() {
                 }}
               >
                 <CategoryIcon label={selectedCategory.label} size={20} color={FOLDER_ICON_COLOR} />
-                <Text style={{ flex: 1, fontSize: 14, color: "#111827" }}>
+                <Text style={{ flex: 1, fontSize: 14, color: "#111827", marginLeft: 10 }}>
                   {selectedCategory.label}
                 </Text>
                 <Ionicons
@@ -505,6 +505,7 @@ export default function GroceryListScreen() {
                             fontSize: 14,
                             color: isSelected ? "#194132" : "#374151",
                             fontWeight: isSelected ? "600" : "400",
+                            marginLeft: 10,
                           }}
                         >
                           {cat.label}

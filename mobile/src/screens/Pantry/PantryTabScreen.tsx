@@ -28,7 +28,12 @@ import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
 import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
-import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
+import {
+  GROCERY_CATEGORIES,
+  PANTRY_CATEGORIES,
+  GroceryCategoryDef,
+  CategoryIcon,
+} from "../../constants/groceryCategories";
 import type { PantryItem } from "../../api/pantryApi";
 import { feedApi, OfficialRecipe } from "../../api/feedApi";
 
@@ -44,22 +49,7 @@ const UNIT_OPTIONS = [
 ] as const;
 type UnitType = (typeof UNIT_OPTIONS)[number];
 
-const VARIANT_OPTIONS = ["meat", "vegetable", "seafood", "condiments"] as const;
-type VariantType = (typeof VARIANT_OPTIONS)[number];
-
-const VARIANT_IMAGES: Record<VariantType, any> = {
-  meat: require("../../../assets/images/meat.png"),
-  vegetable: require("../../../assets/images/vegetable.png"),
-  seafood: require("../../../assets/images/seafood.png"),
-  condiments: require("../../../assets/images/condiments.png"),
-};
-
-const VARIANT_LABELS: Record<VariantType, string> = {
-  meat: "Meat",
-  vegetable: "Vegetable",
-  seafood: "Seafood",
-  condiments: "Condiments",
-};
+// Pantry category picker uses PANTRY_CATEGORIES from groceryCategories constants.
 
 // ─── Grocery Types & Constants ───────────────────────────────────────────────
 
@@ -198,11 +188,6 @@ const TABS = [
   { key: "shoplist" as TabType, label: "Grocery" },
 ];
 
-const getVariantImage = (category: string | null) => {
-  if (!category) return null;
-  const key = category.toLowerCase() as VariantType;
-  return VARIANT_IMAGES[key] || null;
-};
 
 const formatDate = (dateStr: string | null) => {
   if (!dateStr) return null;
@@ -289,8 +274,8 @@ const PantryTabScreen = () => {
   const [newItemQuantity, setNewItemQuantity] = useState("");
   const [newItemUnit, setNewItemUnit] = useState<UnitType>("kg");
   const [showUnitPicker, setShowUnitPicker] = useState(false);
-  const [newItemVariant, setNewItemVariant] = useState<VariantType>("meat");
-  const [showVariantPicker, setShowVariantPicker] = useState(false);
+  const [newItemPantryCategory, setNewItemPantryCategory] = useState(PANTRY_CATEGORIES[0].label);
+  const [showPantryCategoryPicker, setShowPantryCategoryPicker] = useState(false);
   const [newItemBestBefore, setNewItemBestBefore] = useState("");
   const [bestBeforeDate, setBestBeforeDate] = useState(new Date());
   const [showBestBeforePicker, setShowBestBeforePicker] = useState(false);
@@ -351,7 +336,7 @@ const PantryTabScreen = () => {
       if (newItemServings) notesObj.servings = newItemServings;
       await addItem({
         name: newItemName.trim(),
-        category: newItemVariant,
+        category: newItemPantryCategory,
         quantity: newItemQuantity || undefined,
         unit: newItemQuantity ? newItemUnit : undefined,
         expiryDate: newItemBestBefore
@@ -366,8 +351,8 @@ const PantryTabScreen = () => {
     setNewItemServings("");
     setNewItemQuantity("");
     setNewItemUnit("kg");
-    setNewItemVariant("meat");
-    setShowVariantPicker(false);
+    setNewItemPantryCategory(PANTRY_CATEGORIES[0].label);
+    setShowPantryCategoryPicker(false);
     setNewItemBestBefore("");
     setBestBeforeDate(new Date());
     setShowBestBeforePicker(false);
@@ -478,13 +463,12 @@ const PantryTabScreen = () => {
     const info = formatItemInfo(item);
     return (
       <TouchableOpacity
-        key={item.pantry_id}
         className="bg-white rounded-2xl border border-gray-200 p-3 mb-3"
         style={{ width: "48%" }}
         onPress={() => openDetail(item)}
       >
         <View className="w-full h-24 bg-gray-100 rounded-xl mb-2 justify-center items-center overflow-hidden">
-          <CategoryIcon label={item.category ?? ""} size={40} color="#16a34a" />
+          <CategoryIcon label={item.category ?? ""} size={40} context="pantry" color="#16a34a" />
         </View>
         <Text className="text-sm font-bold text-gray-800">{item.ingredient_name}</Text>
         {info ? <Text className="text-xs text-gray-500">{info}</Text> : null}
@@ -525,7 +509,11 @@ const PantryTabScreen = () => {
           </View>
           {filteredPantryItems.length > 0 ? (
             <View className="flex-row flex-wrap" style={{ justifyContent: "space-between" }}>
-              {filteredPantryItems.map(renderIngredientGridCard)}
+              {filteredPantryItems.map((item) => (
+                <React.Fragment key={item.pantry_id}>
+                  {renderIngredientGridCard(item)}
+                </React.Fragment>
+              ))}
             </View>
           ) : (
             <View className="bg-gray-50 rounded-xl p-6 items-center">
@@ -568,9 +556,9 @@ const PantryTabScreen = () => {
         <Text className="text-sm text-gray-500 mb-4">Based on your pantry ingredients</Text>
 
         {filteredMealSuggestions.length > 0 ? (
-          filteredMealSuggestions.map((meal, index) => (
+          filteredMealSuggestions.map((meal) => (
             <TouchableOpacity
-              key={`${meal.name}-${index}`}
+              key={meal.name}
               activeOpacity={0.9}
               className="mb-4"
               style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.18, shadowRadius: 1, elevation: 8, borderRadius: 24 }}
@@ -873,6 +861,7 @@ const PantryTabScreen = () => {
                         <TouchableOpacity
                           key={cat.label}
                           className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${isSelected ? "bg-primary-50" : ""}`}
+                          style={{ gap: 10 }}
                           onPress={() => {
                             setSelectedCategory(cat);
                             setShowCategoryPicker(false);
@@ -924,15 +913,12 @@ const PantryTabScreen = () => {
                   <Ionicons name="close" size={24} color="#374151" />
                 </TouchableOpacity>
                 <View className="w-full h-32 bg-gray-100 rounded-xl mb-4 justify-center items-center overflow-hidden">
-                  {getVariantImage(selectedItem.category) ? (
-                    <Image
-                      source={getVariantImage(selectedItem.category)!}
-                      style={{ width: 80, height: 80 }}
-                      resizeMode="contain"
-                    />
-                  ) : (
-                    <Ionicons name="fast-food-outline" size={48} color="#194132" />
-                  )}
+                  <CategoryIcon
+                    label={selectedItem.category ?? ""}
+                    size={80}
+                    context="pantry"
+                    color="#194132"
+                  />
                 </View>
                 <Text className="text-xl font-bold text-gray-800 mb-1">
                   {selectedItem.ingredient_name}
@@ -1100,37 +1086,30 @@ const PantryTabScreen = () => {
                 <Text className="text-sm font-semibold text-gray-800 mb-1">Category</Text>
                 <TouchableOpacity
                   className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
-                  onPress={() => setShowVariantPicker(!showVariantPicker)}
+                  onPress={() => setShowPantryCategoryPicker(!showPantryCategoryPicker)}
                 >
-                  <View className="flex-row items-center">
-                    <Image
-                      source={VARIANT_IMAGES[newItemVariant]}
-                      style={{ width: 24, height: 24, marginRight: 10 }}
-                      resizeMode="contain"
-                    />
-                    <Text className="text-base text-gray-800">{VARIANT_LABELS[newItemVariant]}</Text>
+                  <View className="flex-row items-center" style={{ gap: 10 }}>
+                    <CategoryIcon label={newItemPantryCategory} size={24} context="pantry" color="#16a34a" />
+                    <Text className="text-base text-gray-800">{newItemPantryCategory}</Text>
                   </View>
                   <Ionicons
-                    name={showVariantPicker ? "chevron-up" : "chevron-down"}
+                    name={showPantryCategoryPicker ? "chevron-up" : "chevron-down"}
                     size={16}
                     color="#6b7280"
                   />
                 </TouchableOpacity>
-                {showVariantPicker && (
+                {showPantryCategoryPicker && (
                   <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
-                    {VARIANT_OPTIONS.map((v) => (
+                    {PANTRY_CATEGORIES.map((cat) => (
                       <TouchableOpacity
-                        key={v}
-                        className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${newItemVariant === v ? "bg-primary-50" : ""}`}
-                        onPress={() => { setNewItemVariant(v); setShowVariantPicker(false); }}
+                        key={cat.label}
+                        className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${newItemPantryCategory === cat.label ? "bg-primary-50" : ""}`}
+                        style={{ gap: 10 }}
+                        onPress={() => { setNewItemPantryCategory(cat.label); setShowPantryCategoryPicker(false); }}
                       >
-                        <Image
-                          source={VARIANT_IMAGES[v]}
-                          style={{ width: 24, height: 24, marginRight: 10 }}
-                          resizeMode="contain"
-                        />
-                        <Text className={`text-sm ${newItemVariant === v ? "text-primary-700 font-semibold" : "text-gray-700"}`}>
-                          {VARIANT_LABELS[v]}
+                        <CategoryIcon label={cat.label} size={22} context="pantry" color="#16a34a" />
+                        <Text className={`text-sm ${newItemPantryCategory === cat.label ? "text-primary-700 font-semibold" : "text-gray-700"}`}>
+                          {cat.label}
                         </Text>
                       </TouchableOpacity>
                     ))}

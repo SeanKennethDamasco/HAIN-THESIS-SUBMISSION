@@ -46,6 +46,96 @@ export async function trackDailyActiveUser(userId) {
   }
 }
 
+/**
+ * Idempotent schema migrations — runs at server startup.
+ * Each migration is safe to run multiple times (IF EXISTS / DO NOTHING guards).
+ */
+export async function runMigrations() {
+  try {
+    // Migration 001: Allow multiple pantry entries for the same ingredient.
+    //
+    // The original schema had UNIQUE(user_id, ingredient_id) on user_pantry,
+    // which caused the POST /pantry route to silently UPSERT (merge) duplicate
+    // items instead of inserting them. Adding "Soy" twice would overwrite the
+    // first entry and return the same pantry_id — causing React duplicate-key
+    // warnings and confusing UI behaviour.
+    //
+    // We drop that constraint so each pantry row is independently addressable
+    // by its own pantry_id (which is always gen_random_uuid()).
+    await pool.query(`
+      DO $$
+      DECLARE
+        v_constraint text;
+      BEGIN
+        -- Find a UNIQUE constraint on user_pantry that covers both
+        -- user_id and ingredient_id (regardless of its exact name).
+        SELECT tc.constraint_name INTO v_constraint
+        FROM information_schema.table_constraints tc
+        WHERE tc.table_name    = 'user_pantry'
+          AND tc.constraint_type = 'UNIQUE'
+          AND tc.constraint_name IN (
+            SELECT kcu.constraint_name
+            FROM information_schema.key_column_usage kcu
+            WHERE kcu.table_name = 'user_pantry'
+              AND kcu.column_name = 'user_id'
+            INTERSECT
+            SELECT kcu.constraint_name
+            FROM information_schema.key_column_usage kcu
+            WHERE kcu.table_name = 'user_pantry'
+              AND kcu.column_name = 'ingredient_id'
+          )
+        LIMIT 1;
+
+        IF v_constraint IS NOT NULL THEN
+          EXECUTE 'ALTER TABLE user_pantry DROP CONSTRAINT ' || quote_ident(v_constraint);
+          RAISE NOTICE 'Migration 001: dropped unique constraint % from user_pantry', v_constraint;
+        END IF;
+      END $$;
+    `);
+
+    // Migration 002: Allow multiple grocery entries for the same ingredient.
+    //
+    // grocery_lists may have a UNIQUE(user_id, ingredient_id) constraint (implicit
+    // or explicit) that caused the POST /grocery route to detect an "existing" row
+    // and reuse its grocery_item_id — making duplicate items share the same id.
+    // This caused React duplicate-key warnings and checkbox state to bleed across
+    // identically-named items (e.g. two "Soy" items both toggling together).
+    await pool.query(`
+      DO $$
+      DECLARE
+        v_constraint text;
+      BEGIN
+        SELECT tc.constraint_name INTO v_constraint
+        FROM information_schema.table_constraints tc
+        WHERE tc.table_name    = 'grocery_lists'
+          AND tc.constraint_type = 'UNIQUE'
+          AND tc.constraint_name IN (
+            SELECT kcu.constraint_name
+            FROM information_schema.key_column_usage kcu
+            WHERE kcu.table_name = 'grocery_lists'
+              AND kcu.column_name = 'user_id'
+            INTERSECT
+            SELECT kcu.constraint_name
+            FROM information_schema.key_column_usage kcu
+            WHERE kcu.table_name = 'grocery_lists'
+              AND kcu.column_name = 'ingredient_id'
+          )
+        LIMIT 1;
+
+        IF v_constraint IS NOT NULL THEN
+          EXECUTE 'ALTER TABLE grocery_lists DROP CONSTRAINT ' || quote_ident(v_constraint);
+          RAISE NOTICE 'Migration 002: dropped unique constraint % from grocery_lists', v_constraint;
+        END IF;
+      END $$;
+    `);
+
+    console.log('Database migrations completed.');
+  } catch (err) {
+    // Migrations failing must not crash the server — log and continue.
+    console.error('Migration error (non-fatal):', err.message);
+  }
+}
+
 // Simple helper for queries with retry logic
 export async function query(text, params, retries = 2) {
   for (let attempt = 1; attempt <= retries; attempt++) {

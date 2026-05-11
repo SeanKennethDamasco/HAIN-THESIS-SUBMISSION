@@ -35,7 +35,10 @@ router.get("/", async (req, res) => {
   }
 });
 
-// POST /grocery — add item to grocery list (upsert by user + ingredient)
+// POST /grocery — add item to grocery list
+// Each addition always creates a new row with a unique grocery_item_id.
+// Duplicate ingredient names are fully supported — two "Soy" entries get
+// two distinct grocery_item_ids so React keys and checkbox state stay independent.
 router.post("/", async (req, res) => {
   try {
     const { name, quantity, unit, estimated_cost, notes, priority } = req.body;
@@ -44,7 +47,7 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "Ingredient name is required." });
     }
 
-    // 1. Find or create ingredient by name (same pattern as pantry)
+    // 1. Find or create ingredient by name (case-insensitive)
     let ingredientResult = await query(
       `SELECT ingredient_id FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
       [name.trim()]
@@ -63,42 +66,19 @@ router.post("/", async (req, res) => {
       ingredientId = ingredientResult.rows[0].ingredient_id;
     }
 
-    // 2. Check if item already exists for this user + ingredient
-    const existing = await query(
-      `SELECT grocery_item_id FROM grocery_lists WHERE user_id = $1 AND ingredient_id = $2`,
-      [req.user.user_id, ingredientId]
+    // 2. Always insert a new grocery row — never update an existing one.
+    //    This guarantees every item gets its own unique grocery_item_id,
+    //    making duplicate names safe for both React rendering and state management.
+    const inserted = await query(
+      `INSERT INTO grocery_lists
+         (grocery_item_id, user_id, ingredient_id, quantity, unit, estimated_cost, notes, priority)
+       VALUES
+         (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
+       RETURNING grocery_item_id`,
+      [req.user.user_id, ingredientId, quantity || null, unit || null, estimated_cost || null, notes || null, priority ?? 1]
     );
 
-    let groceryItemId;
-    if (existing.rows.length > 0) {
-      // Update existing row
-      groceryItemId = existing.rows[0].grocery_item_id;
-      await query(
-        `UPDATE grocery_lists SET
-           quantity       = $1,
-           unit           = $2,
-           estimated_cost = $3,
-           notes          = $4,
-           priority       = $5,
-           is_purchased   = FALSE,
-           updated_at     = NOW()
-         WHERE grocery_item_id = $6`,
-        [quantity || null, unit || null, estimated_cost || null, notes || null, priority ?? 1, groceryItemId]
-      );
-    } else {
-      // Insert new row
-      const inserted = await query(
-        `INSERT INTO grocery_lists
-           (grocery_item_id, user_id, ingredient_id, quantity, unit, estimated_cost, notes, priority)
-         VALUES
-           (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)
-         RETURNING grocery_item_id`,
-        [req.user.user_id, ingredientId, quantity || null, unit || null, estimated_cost || null, notes || null, priority ?? 1]
-      );
-      groceryItemId = inserted.rows[0].grocery_item_id;
-    }
-
-    const upsert = { rows: [{ grocery_item_id: groceryItemId }] };
+    const upsert = { rows: [{ grocery_item_id: inserted.rows[0].grocery_item_id }] };
 
     // 3. Return the full joined row
     const joined = await query(

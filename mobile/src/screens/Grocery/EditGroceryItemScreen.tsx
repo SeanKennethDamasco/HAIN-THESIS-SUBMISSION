@@ -27,7 +27,12 @@ import {
 import { RootStackParamList } from "../../navigation/types";
 import { usePantryStore } from "../../store/pantryStore";
 import { parseGroceryMeta } from "../../store/groceryStore";
-import { GROCERY_CATEGORIES, CategoryIcon } from "../../constants/groceryCategories";
+import {
+  PANTRY_CATEGORIES,
+  CategoryIcon,
+  GROCERY_TO_PANTRY_CATEGORY,
+  NEEDS_PANTRY_CATEGORY_SELECTION,
+} from "../../constants/groceryCategories";
 import {
   groceryApi,
   GroceryItem as APIGroceryItem,
@@ -80,6 +85,7 @@ type PantryModalItem = {
 type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 
 const DELETE_THRESHOLD = 0.5;
+const FOLDER_ICON_COLOR = "#c2622a";
 
 // ─── Food Validation ──────────────────────────────────────────────────────────
 // Block clearly non-food items. Check runs client-side before any API call.
@@ -353,7 +359,7 @@ export default function EditGroceryItemScreen() {
   const route      = useRoute<RouteProp<RootStackParamList, "GroceryItem">>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { folderId, folderName, folderCategory } = route.params;
-  const { addItem, isLoading: isPantryLoading }  = usePantryStore();
+  const { addItemsBatch, isLoading: isPantryLoading } = usePantryStore();
 
   const [items, setItems]               = useState<GroceryItem[]>([]);
   const [isLoadingItems, setIsLoading]  = useState(false);
@@ -452,43 +458,61 @@ export default function EditGroceryItemScreen() {
   const handleAddToPantry = () => {
     if (!hasChecked) return;
     setPantryItems(
-      checkedItems.map((item) => ({
-        id: item.id,
-        name: item.name,
-        category: item.category,
-        quantity: item.quantity || String(item.count),
-        unit: item.unit,
-        bestBefore: "",
-        bestBeforeDate: new Date(),
-        showDatePicker: false,
-        showUnitPicker: false,
-        showCategoryPicker: false,
-      })),
+      checkedItems.map((item) => {
+        // Map the grocery category to its pantry equivalent.
+        // null → user must choose (Shop, Meals & Recipe, No Category).
+        const pantryCategory =
+          GROCERY_TO_PANTRY_CATEGORY[item.category] ?? null;
+        return {
+          id: item.id,
+          name: item.name,
+          category: pantryCategory ?? "",   // "" triggers required-selection UI
+          quantity: item.quantity || String(item.count),
+          unit: item.unit,
+          bestBefore: "",
+          bestBeforeDate: new Date(),
+          showDatePicker: false,
+          showUnitPicker: false,
+          showCategoryPicker: false,
+        };
+      }),
     );
     setShowAddToPantryModal(true);
   };
 
   const handleConfirmAddToPantry = async () => {
+    // Validate: every item must have a pantry category selected.
+    const missing = pantryItems.find((i) => !i.category);
+    if (missing) {
+      Alert.alert(
+        "Category Required",
+        `Please select a pantry category for "${missing.name}" before continuing.`,
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      for (const pItem of pantryItems) {
-        // 1. Add to pantry
-        await addItem({
-          name: pItem.name,
-          category:
-            pItem.category === "No Category"
-              ? undefined
-              : pItem.category.toLowerCase(),
-          quantity: pItem.quantity || undefined,
-          unit: pItem.quantity ? pItem.unit : undefined,
-          expiryDate: pItem.bestBefore
-            ? pItem.bestBeforeDate.toISOString().split("T")[0]
-            : undefined,
-        });
-        // 2. Mark as purchased in grocery backend
-        await groceryApi.markAsPurchased(pItem.id);
-      }
-      // 3. Move checked items to "added" — they stay visible (Rule 3)
+      // 1. Build the batch payload — one entry per pantry item.
+      const pantryPayloads = pantryItems.map((pItem) => ({
+        name: pItem.name,
+        category: pItem.category || undefined,
+        quantity: pItem.quantity || undefined,
+        unit: pItem.quantity ? pItem.unit : undefined,
+        expiryDate: pItem.bestBefore
+          ? pItem.bestBeforeDate.toISOString().split("T")[0]
+          : undefined,
+      }));
+
+      // 2. Create all pantry items with a single server refresh at the end.
+      //    This avoids N intermediate refreshes and the isLoading flicker
+      //    that caused transient duplicate pantry_id key warnings.
+      await addItemsBatch(pantryPayloads);
+
+      // 3. Mark all grocery items as purchased in parallel (independent calls).
+      await Promise.all(pantryItems.map((pItem) => groceryApi.markAsPurchased(pItem.id)));
+
+      // 4. Move checked items to "added" — they stay visible (Rule 3).
       LayoutAnimation.configureNext(
         LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
       );
@@ -869,7 +893,8 @@ export default function EditGroceryItemScreen() {
                   <TouchableOpacity
                     style={{
                       backgroundColor: "#f9fafb", borderRadius: 10,
-                      borderWidth: 1, borderColor: "#e5e7eb",
+                      borderWidth: 1,
+                      borderColor: !pItem.category ? "#ef4444" : "#e5e7eb",
                       paddingHorizontal: 12, height: 42,
                       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
                     }}
@@ -882,14 +907,25 @@ export default function EditGroceryItemScreen() {
                     }
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <CategoryIcon label={pItem.category} size={16} color="#16a34a" />
-                      <Text style={{ fontSize: 14, color: "#1f2937" }}>{pItem.category}</Text>
+                      {pItem.category ? (
+                        <>
+                          <CategoryIcon label={pItem.category} size={16} color={FOLDER_ICON_COLOR} />
+                          <Text style={{ fontSize: 14, color: "#1f2937" }}>{pItem.category}</Text>
+                        </>
+                      ) : (
+                        <Text style={{ fontSize: 14, color: "#9ca3af" }}>Select pantry category</Text>
+                      )}
                     </View>
                     <Ionicons
                       name={pItem.showCategoryPicker ? "chevron-up" : "chevron-down"}
                       size={14} color="#6b7280"
                     />
                   </TouchableOpacity>
+                  {!pItem.category && !pItem.showCategoryPicker && (
+                    <Text style={{ fontSize: 11, color: "#ef4444", marginTop: 3 }}>
+                      Required — please choose a pantry category
+                    </Text>
+                  )}
                   {pItem.showCategoryPicker && (
                     <View
                       style={{
@@ -898,7 +934,7 @@ export default function EditGroceryItemScreen() {
                         marginTop: 6, overflow: "hidden",
                       }}
                     >
-                      {GROCERY_CATEGORIES.map((cat) => {
+                      {PANTRY_CATEGORIES.map((cat) => {
                         const isSelected = cat.label === pItem.category;
                         return (
                           <TouchableOpacity
@@ -907,7 +943,7 @@ export default function EditGroceryItemScreen() {
                               flexDirection: "row", alignItems: "center",
                               paddingHorizontal: 16, paddingVertical: 10,
                               borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
-                              backgroundColor: isSelected ? "#fff7ed" : "#fff",
+                              backgroundColor: isSelected ? "#f0fdf4" : "#fff",
                               gap: 10,
                             }}
                             onPress={() =>
@@ -917,11 +953,11 @@ export default function EditGroceryItemScreen() {
                               })
                             }
                           >
-                            <CategoryIcon label={cat.label} size={16} color="#16a34a" />
+                            <CategoryIcon label={cat.label} size={16} color={FOLDER_ICON_COLOR} />
                             <Text
                               style={{
                                 fontSize: 14,
-                                color: isSelected ? "#c2622a" : "#374151",
+                                color: isSelected ? "#16a34a" : "#374151",
                                 fontWeight: isSelected ? "600" : "400",
                               }}
                             >

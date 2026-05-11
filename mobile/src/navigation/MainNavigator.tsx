@@ -52,7 +52,10 @@ import HelpSupportScreen from "../screens/Profile/HelpSupportScreen";
 import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
-import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
+import TermsAndPrivacyScreen, {
+  TermsOfServiceScreen,
+  PrivacyPolicyScreen,
+} from "../screens/Profile/TermsAndPrivacyScreen";
 import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
 import AddScreen from "../screens/Add/AddScreen";
 
@@ -205,6 +208,16 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="TermsAndPrivacy"
         component={TermsAndPrivacyScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="TermsOfServiceScreen"
+        component={TermsOfServiceScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="PrivacyPolicyScreen"
+        component={PrivacyPolicyScreen}
         options={{ headerShown: false }}
       />
       <ProfileStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
