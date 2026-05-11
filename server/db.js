@@ -6,6 +6,11 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 
+// Force TIMESTAMP WITHOUT TIME ZONE (OID 1114) to be parsed as UTC.
+// Without this, pg interprets bare timestamps as local server time,
+// causing an 8-hour offset when the server runs in Asia/Manila (UTC+8).
+pg.types.setTypeParser(1114, (str) => new Date(str + "Z"));
+
 const { Pool } = pg;
 
 const pool = new Pool({
