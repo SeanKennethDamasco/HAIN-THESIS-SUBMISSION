@@ -12,6 +12,7 @@ import {
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../store/authStore";
 import { useFabStore } from "../store/fabStore";
 import { rootNavigationRef } from "../navigation/RootNavigator";
@@ -73,6 +74,7 @@ const CustomTabBar = ({
 }: BottomTabBarProps) => {
   const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
   const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
+  const insets = useSafeAreaInsets();
   const activeRoute = state.routes[state.index];
   const activeTabName = activeRoute?.name;
   const isProfileSubScreen =
@@ -121,7 +123,7 @@ const CustomTabBar = ({
     Z
   `;
 
-  const bottomPadding = Platform.OS === "ios" ? 24 : 12;
+  const bottomPadding = Platform.OS === "ios" ? 24 : Math.max(insets.bottom, 12);
   const totalHeight = TAB_BAR_HEIGHT + CURVE_DEPTH + bottomPadding;
 
   const renderTab = (route: (typeof tabRoutes)[0]) => {

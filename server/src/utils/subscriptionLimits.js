@@ -93,19 +93,11 @@ export async function initFeatureUsageTable() {
     ON feature_usage (user_id, feature, created_at)
   `);
 
-  // Ensure user_pantry has the unique constraint needed for ON CONFLICT upsert
+  // Drop the unique constraint if it exists — pantry allows multiple entries
+  // of the same ingredient (each row is independently addressable by pantry_id)
   await query(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'user_pantry_user_ingredient_unique'
-      ) THEN
-        ALTER TABLE user_pantry
-        ADD CONSTRAINT user_pantry_user_ingredient_unique
-        UNIQUE (user_id, ingredient_id);
-      END IF;
-    END$$
+    ALTER TABLE user_pantry
+    DROP CONSTRAINT IF EXISTS user_pantry_user_ingredient_unique
   `);
 }
 
