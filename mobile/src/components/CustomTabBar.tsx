@@ -13,6 +13,8 @@ import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useAuthStore } from "../store/authStore";
+import { useFabStore } from "../store/fabStore";
+import { rootNavigationRef } from "../navigation/RootNavigator";
 
 const { width } = Dimensions.get("window");
 
@@ -62,6 +64,8 @@ const getIcon = (
     : { icon: "home", label: "" };
 };
 
+const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail"]);
+
 const CustomTabBar = ({
   state,
   descriptors,
@@ -70,6 +74,7 @@ const CustomTabBar = ({
   const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
   const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
   const activeRoute = state.routes[state.index];
+  const activeTabName = activeRoute?.name;
   const isProfileSubScreen =
     activeRoute?.name === "ProfileTab" &&
     activeRoute?.state?.index !== undefined &&
@@ -90,13 +95,12 @@ const CustomTabBar = ({
   const isNotificationsScreen =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
-  const hideForRecipeDetail = activeNestedRouteName === "RecipeDetail";
   const hideForNotificationDetail =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "PostFeed" &&
     Boolean((activeNestedRoute?.params as any)?.hideTabBar || (activeNestedRoute?.params as any)?.fromNotification);
 
-  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || hideForRecipeDetail || hideForNotificationDetail) return null;
+  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || HIDE_NESTED_ROUTES.has(activeNestedRouteName ?? "") || hideForNotificationDetail) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 
@@ -178,7 +182,7 @@ const CustomTabBar = ({
   return (
     <>
       <Modal
-        visible={isFabMenuOpen}
+        visible={isFabMenuOpen && activeTabName === "FeedTab"}
         transparent
         statusBarTranslucent
         animationType="fade"
@@ -218,8 +222,10 @@ const CustomTabBar = ({
                 backgroundColor="#fff"
                 iconColor="#194132"
                 labelColor="#111827"
-                onPress={() => {}}
-                disabled
+                onPress={() => {
+                  setIsFabMenuOpen(false);
+                  rootNavigationRef.current?.navigate("InoAssistant" as never);
+                }}
               />
             </View>
           </View>
@@ -277,9 +283,19 @@ const CustomTabBar = ({
             elevation: 8,
           }}
           activeOpacity={0.85}
-          onPress={() => setIsFabMenuOpen((open) => !open)}
+          onPress={() => {
+            if (activeTabName === "FeedTab") {
+              setIsFabMenuOpen((open) => !open);
+            } else if (activeTabName === "RecipesTab") {
+              useFabStore.getState().fire("RecipesTab");
+            } else if (activeTabName === "MealPlanTab") {
+              useFabStore.getState().fire("MealPlanTab");
+            } else if (activeTabName === "ProfileTab") {
+              navigation.navigate("AddTab" as never);
+            }
+          }}
         >
-          <MaterialIcons name={isFabMenuOpen ? "close" : "add"} size={32} color="#fff" />
+          <MaterialIcons name={isFabMenuOpen && activeTabName === "FeedTab" ? "close" : "add"} size={32} color="#fff" />
         </TouchableOpacity>
       </View>
     </>

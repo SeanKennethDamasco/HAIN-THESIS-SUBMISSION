@@ -16,6 +16,7 @@ import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../../api/uploadApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
@@ -211,37 +212,43 @@ const RecipeDetailScreen = () => {
       switch (bannerType) {
         case "POST_UNDER_REVIEW":
           return {
-            title: "Under Review",
-            message: "Wait for the admin to review this post.",
-            bg: "#fef3c7",
-            border: "#fbbf24",
-            text: "#92400e",
+            icon: "time-outline" as const,
+            label: "Under Review",
+            message: "Your post is being reviewed by our admin team.",
+            bg: "#fffbeb",
+            iconColor: "#d97706",
+            labelColor: "#92400e",
+            messageColor: "#78350f",
           };
         case "POST_ACCEPTED":
           return {
-            title: "Accepted",
-            message: "Your post was accepted and is now visible to the community.",
-            bg: "#dcfce7",
-            border: "#16a34a",
-            text: "#166534",
+            icon: "checkmark-circle" as const,
+            label: "Post Approved",
+            message: "Your post is now live and visible to the community.",
+            bg: "#f0fdf4",
+            iconColor: "#16a34a",
+            labelColor: "#166534",
+            messageColor: "#14532d",
           };
         case "POST_REJECTED":
           return {
-            title: "Rejected",
+            icon: "close-circle" as const,
+            label: "Post Rejected",
             message: "Your post was rejected due to community guidelines.",
-            bg: "#fee2e2",
-            border: "#ef4444",
-            text: "#991b1b",
+            bg: "#fff1f2",
+            iconColor: "#dc2626",
+            labelColor: "#991b1b",
+            messageColor: "#7f1d1d",
           };
         case "POST_NEEDS_REVISION":
           return {
-            title: "Needs Revision",
-            message: adminRemarks?.trim()
-              ? `Admin remarks: ${adminRemarks.trim()}`
-              : "Please revise this post and submit again.",
-            bg: "#ffedd5",
-            border: "#f97316",
-            text: "#9a3412",
+            icon: "warning" as const,
+            label: "Needs Revision",
+            message: "Please revise and resubmit your post.",
+            bg: "#fff7ed",
+            iconColor: "#ea580c",
+            labelColor: "#9a3412",
+            messageColor: "#7c2d12",
           };
         default:
           return null;
@@ -250,27 +257,46 @@ const RecipeDetailScreen = () => {
 
     if (!config) return null;
 
+    const hasRemarks = bannerType === "POST_NEEDS_REVISION" && adminRemarks?.trim();
+
     return (
-      <View className="px-6 pt-2">
+      <View style={{ paddingHorizontal: 24, paddingTop: 12 }}>
         <View
-          className="rounded-2xl px-4 py-3"
           style={{
             backgroundColor: config.bg,
-            borderWidth: 1,
-            borderColor: config.border,
+            borderRadius: 16,
+            padding: 16,
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 12,
           }}
         >
-          <Text className="font-bold text-base" style={{ color: config.text }}>
-            {config.title}
-          </Text>
-          <Text className="text-sm mt-1" style={{ color: config.text }}>
-            {config.message}
-          </Text>
-          {postStatus && (
-            <Text className="text-xs mt-1 opacity-80" style={{ color: config.text }}>
-              Status: {postStatus}
+          <Ionicons name={config.icon} size={22} color={config.iconColor} style={{ marginTop: 1 }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: config.labelColor }}>
+              {config.label}
             </Text>
-          )}
+            <Text style={{ fontSize: 13, color: config.messageColor, marginTop: 2, lineHeight: 19 }}>
+              {config.message}
+            </Text>
+            {hasRemarks && (
+              <View
+                style={{
+                  marginTop: 10,
+                  backgroundColor: "#00000008",
+                  borderRadius: 8,
+                  padding: 10,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: config.labelColor, marginBottom: 2 }}>
+                  Admin Remarks
+                </Text>
+                <Text style={{ fontSize: 12, color: config.messageColor, lineHeight: 18 }}>
+                  {adminRemarks!.trim()}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
     );
@@ -683,11 +709,13 @@ const RecipeDetailScreen = () => {
           )}
         </View>
 
-        {/* ── TITLE + TAGS + DESCRIPTION ── */}
+        {/* ── TITLE + META + TAGS + DESCRIPTION ── */}
         <View className="px-6 pt-4">
           {!!post.title && (
-            <Text className="text-2xl font-bold text-gray-900 mb-3">{post.title}</Text>
+            <Text className="text-2xl font-bold text-gray-900 mb-2">{post.title}</Text>
           )}
+
+          <RecipeMetaRow cookingTime={post.cookingTime} servings={post.servings} marginBottom={12} />
 
           {post.tags && post.tags.length > 0 && (
             <ScrollView
@@ -707,24 +735,6 @@ const RecipeDetailScreen = () => {
             <Text className="text-base text-gray-700 leading-7">{post.description}</Text>
           )}
         </View>
-
-        {/* ── META ROW: cooking time / servings / difficulty ── */}
-        {(post.cookingTime || post.servings) && (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 24, paddingTop: 12, paddingBottom: 4, gap: 8 }}>
-            {!!post.cookingTime && (
-              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
-                <Ionicons name="time-outline" size={14} color="#6b7280" />
-                <Text style={{ fontSize: 13, color: "#374151", fontWeight: "500", marginLeft: 5 }}>{post.cookingTime} min</Text>
-              </View>
-            )}
-            {!!post.servings && (
-              <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#f3f4f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
-                <Ionicons name="people-outline" size={14} color="#6b7280" />
-                <Text style={{ fontSize: 13, color: "#374151", fontWeight: "500", marginLeft: 5 }}>{post.servings} pax</Text>
-              </View>
-            )}
-          </View>
-        )}
 
         {/* ── MEDIA: between description and ingredients ── */}
         {post.image ? (

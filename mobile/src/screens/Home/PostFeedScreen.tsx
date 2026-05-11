@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
@@ -177,37 +178,43 @@ const PostFeedScreen = () => {
       switch (bannerType) {
         case "POST_UNDER_REVIEW":
           return {
-            title: "Under Review",
-            message: "Wait for the admin to review this post.",
-            bg: "#fef3c7",
-            border: "#fbbf24",
-            text: "#92400e",
+            icon: "time-outline" as const,
+            label: "Under Review",
+            message: "Your post is being reviewed by our admin team.",
+            bg: "#fffbeb",
+            iconColor: "#d97706",
+            labelColor: "#92400e",
+            messageColor: "#78350f",
           };
         case "POST_ACCEPTED":
           return {
-            title: "Accepted",
-            message: "Your post was accepted and is now visible to the community.",
-            bg: "#dcfce7",
-            border: "#16a34a",
-            text: "#166534",
+            icon: "checkmark-circle" as const,
+            label: "Post Approved",
+            message: "Your post is now live and visible to the community.",
+            bg: "#f0fdf4",
+            iconColor: "#16a34a",
+            labelColor: "#166534",
+            messageColor: "#14532d",
           };
         case "POST_REJECTED":
           return {
-            title: "Rejected",
+            icon: "close-circle" as const,
+            label: "Post Rejected",
             message: "Your post was rejected due to community guidelines.",
-            bg: "#fee2e2",
-            border: "#ef4444",
-            text: "#991b1b",
+            bg: "#fff1f2",
+            iconColor: "#dc2626",
+            labelColor: "#991b1b",
+            messageColor: "#7f1d1d",
           };
         case "POST_NEEDS_REVISION":
           return {
-            title: "Needs Revision",
-            message: adminRemarks?.trim()
-              ? `Admin remarks: ${adminRemarks.trim()}`
-              : "Please revise this post and submit again.",
-            bg: "#ffedd5",
-            border: "#f97316",
-            text: "#9a3412",
+            icon: "warning" as const,
+            label: "Needs Revision",
+            message: "Please revise and resubmit your post.",
+            bg: "#fff7ed",
+            iconColor: "#ea580c",
+            labelColor: "#9a3412",
+            messageColor: "#7c2d12",
           };
         default:
           return null;
@@ -216,27 +223,46 @@ const PostFeedScreen = () => {
 
     if (!config) return null;
 
+    const hasRemarks = bannerType === "POST_NEEDS_REVISION" && adminRemarks?.trim();
+
     return (
-      <View className="px-4 pt-4">
+      <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
         <View
-          className="rounded-2xl px-4 py-3"
           style={{
             backgroundColor: config.bg,
-            borderWidth: 1,
-            borderColor: config.border,
+            borderRadius: 16,
+            padding: 16,
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 12,
           }}
         >
-          <Text className="font-bold text-base" style={{ color: config.text }}>
-            {config.title}
-          </Text>
-          <Text className="text-sm mt-1" style={{ color: config.text }}>
-            {config.message}
-          </Text>
-          {postStatus && (
-            <Text className="text-xs mt-1 opacity-80" style={{ color: config.text }}>
-              Status: {postStatus}
+          <Ionicons name={config.icon} size={22} color={config.iconColor} style={{ marginTop: 1 }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: config.labelColor }}>
+              {config.label}
             </Text>
-          )}
+            <Text style={{ fontSize: 13, color: config.messageColor, marginTop: 2, lineHeight: 19 }}>
+              {config.message}
+            </Text>
+            {hasRemarks && (
+              <View
+                style={{
+                  marginTop: 10,
+                  backgroundColor: "#00000008",
+                  borderRadius: 8,
+                  padding: 10,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: config.labelColor, marginBottom: 2 }}>
+                  Admin Remarks
+                </Text>
+                <Text style={{ fontSize: 12, color: config.messageColor, lineHeight: 18 }}>
+                  {adminRemarks!.trim()}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
     );
@@ -484,11 +510,12 @@ const PostFeedScreen = () => {
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
-                className="px-5 mt-2 mb-2"
+                className="px-5 mt-2 mb-1"
               >
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
               </TouchableOpacity>
             )}
+            <RecipeMetaRow cookingTime={item.cookingTime} servings={item.servings} paddingHorizontal={20} marginBottom={10} />
             {item.tags && item.tags.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
                 {item.tags.map((tag, i) => (

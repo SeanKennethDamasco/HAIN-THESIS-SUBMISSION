@@ -354,7 +354,8 @@ const CreatePostScreen = () => {
         dietaryTags:  isRecipeMode && dietaryTags.length > 0 ? dietaryTags : null,
       });
 
-      await fetchFeed(true);
+      // Refresh feed in the background — don't block navigation if it fails
+      fetchFeed(true).catch(() => {});
       navigation.goBack();
     } catch (error) {
       console.error("Error creating post:", error);

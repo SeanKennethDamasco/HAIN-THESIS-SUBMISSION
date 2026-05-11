@@ -23,9 +23,11 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { useNotificationToast } from "../../context/NotificationToastContext";
 import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
 import { useFabStore } from "../../store/fabStore";
+import { useUIStore } from "../../store/uiStore";
 import {
   FeedPost,
   FeedUser,
@@ -44,6 +46,7 @@ import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
+import { formatTimeAgo } from "../../utils/date";
 
 const FeedScreen = () => {
   const insets = useSafeAreaInsets();
@@ -66,6 +69,7 @@ const FeedScreen = () => {
   const { user: currentUser, loadUser } = useAuthStore();
   const fabTrigger = useFabStore((state) => state.trigger);
   const fabActiveTab = useFabStore((state) => state.activeTab);
+  const { showToast } = useUIStore();
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -85,53 +89,28 @@ const FeedScreen = () => {
 
   // Notifications state
   const [unreadCount, setUnreadCount] = useState(0);
-  const [toastMessage, setToastMessage] = useState("");
-  const toastAnim = useRef(new Animated.Value(-80)).current;
-
-  // Post submitted pending banner
-  const pendingBannerOpacity = useRef(new Animated.Value(0)).current;
-  const pendingBannerTranslateY = useRef(new Animated.Value(-16)).current;
-  const pendingBannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { showPostSubmittedToast, setToastEnabled } = useNotificationToast();
 
   // Fetch feed once on initial mount only
   useEffect(() => {
     loadData();
   }, []);
 
-  useEffect(() => {
-    if (!postJustSubmitted) return;
+  // Enable toast only while Food Feed is focused; disable when user switches tabs
+  useFocusEffect(
+    useCallback(() => {
+      setToastEnabled(true);
+      return () => setToastEnabled(false);
+    }, [setToastEnabled])
+  );
 
-    // Reset to start position
-    pendingBannerOpacity.setValue(0);
-    pendingBannerTranslateY.setValue(-16);
-
-    // Slide down + fade in together
-    Animated.parallel([
-      Animated.timing(pendingBannerOpacity, {
-        toValue: 1,
-        duration: 500,
-        useNativeDriver: true,
-      }),
-      Animated.timing(pendingBannerTranslateY, {
-        toValue: 0,
-        duration: 500,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    // After 55 s, fade out over 5 s then clear
-    pendingBannerTimer.current = setTimeout(() => {
-      Animated.timing(pendingBannerOpacity, {
-        toValue: 0,
-        duration: 5000,
-        useNativeDriver: true,
-      }).start(() => clearPostSubmittedBanner());
-    }, 5000);
-
-    return () => {
-      if (pendingBannerTimer.current) clearTimeout(pendingBannerTimer.current);
-    };
-  }, [postJustSubmitted]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!postJustSubmitted) return;
+      showPostSubmittedToast();
+      clearPostSubmittedBanner();
+    }, [postJustSubmitted])
+  );
 
   // Create-post bar hide/show on scroll
   const createPostAnim = useRef(new Animated.Value(1)).current;
@@ -228,25 +207,6 @@ const FeedScreen = () => {
     await Promise.all([fetchFeed(silent), fetchSuggestedUsers()]);
   }, [fetchFeed, fetchSuggestedUsers]);
 
-  const showToast = useCallback(
-    (message: string) => {
-      setToastMessage(message);
-      Animated.sequence([
-        Animated.timing(toastAnim, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.delay(3500),
-        Animated.timing(toastAnim, {
-          toValue: -80,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    },
-    [toastAnim],
-  );
 
   // ── Recent searches persistence ────────────────────────────────────────
   const RECENT_KEY = "hain_recent_searches";
@@ -259,15 +219,10 @@ const FeedScreen = () => {
   }, []);
 
   // Use the dedicated polling hook — handles focus, AppState, and cleanup
+  // Badge count only — launch toast is handled by checkOnce in App.tsx
+  // after moderation toasts are queued, so ordering is always guaranteed
   useNotificationPolling((count) => {
     setUnreadCount(count);
-    if (count > 0) {
-      showToast(
-        count === 1
-          ? "You have 1 new notification"
-          : `You have ${count} new notifications`,
-      );
-    }
   });
 
   useFocusEffect(
@@ -387,17 +342,6 @@ const FeedScreen = () => {
     setShowComments(true);
   };
 
-  const formatTimeAgo = (dateString: string): string => {
-    const now = new Date();
-    const date = new Date(dateString);
-    const diffInMinutes = Math.floor(
-      (now.getTime() - date.getTime()) / (1000 * 60),
-    );
-    if (diffInMinutes < 1) return "Just now";
-    if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
-    if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
-    return `${Math.floor(diffInMinutes / 1440)}d ago`;
-  };
 
   const formatCount = (count: number): string => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
@@ -621,22 +565,36 @@ const FeedScreen = () => {
     const target = activeDropdownRef.current;
     if (!target) return;
     setActiveDropdown(null);
+
+    const prevStatus = target.user.followStatus;
+    const prevIsFollowing = target.user.isFollowing;
+
+    // Optimistic update — all posts by this user update immediately
+    useFeedStore.setState((state) => ({
+      posts: state.posts.map((p) =>
+        p.user.id === target.user.id
+          ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+          : p
+      ),
+      suggestedUsers: state.suggestedUsers.map((u) =>
+        u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
+      ),
+    }));
+
     try {
-      const result = await feedApi.unfollowUser(target.user.id);
-      if (!result.deleted) {
-        throw new Error("Unfollow row not deleted");
-      }
+      await feedApi.unfollowUser(target.user.id);
+    } catch {
+      // Rollback on error
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.user.id === target.user.id
-            ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
+            ? { ...p, user: { ...p.user, isFollowing: prevIsFollowing, followStatus: prevStatus } }
             : p
         ),
         suggestedUsers: state.suggestedUsers.map((u) =>
-          u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
+          u.id === target.user.id ? { ...u, isFollowing: prevIsFollowing, followStatus: prevStatus } : u
         ),
       }));
-    } catch {
       Alert.alert("Error", "Failed to unfollow. Please try again.");
     }
   };
@@ -1094,74 +1052,6 @@ const FeedScreen = () => {
   // ─── Main Render ─────────────────────────────────────────────────────────
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
-      {/* Toast Banner */}
-      <Animated.View
-        style={{ transform: [{ translateY: toastAnim }] }}
-        className="absolute top-0 left-0 right-0 z-50 mx-4 mt-3"
-        pointerEvents="none"
-      >
-        <View className="bg-gray-900 rounded-2xl px-4 py-3 flex-row items-center shadow-lg">
-          <View className="w-7 h-7 rounded-full bg-primary-500 items-center justify-center mr-3">
-            <Ionicons name="notifications" size={14} color="white" />
-          </View>
-          <Text className="text-white text-sm font-medium flex-1">
-            {toastMessage}
-          </Text>
-        </View>
-      </Animated.View>
-
-      {/* Post Pending Approval Banner */}
-      {postJustSubmitted && (
-        <Animated.View
-          style={{
-            opacity: pendingBannerOpacity,
-            transform: [{ translateY: pendingBannerTranslateY }],
-            marginHorizontal: 16,
-            marginTop: 12,
-            marginBottom: 4,
-            zIndex: 40,
-          }}
-          pointerEvents="none"
-        >
-          <View
-            style={{
-              backgroundColor: "#194132",
-              borderRadius: 14,
-              paddingHorizontal: 16,
-              paddingVertical: 12,
-              flexDirection: "row",
-              alignItems: "center",
-              shadowColor: "#000",
-              shadowOpacity: 0.12,
-              shadowRadius: 8,
-              shadowOffset: { width: 0, height: 3 },
-              elevation: 4,
-            }}
-          >
-            <View
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                backgroundColor: "rgba(255,255,255,0.15)",
-                alignItems: "center",
-                justifyContent: "center",
-                marginRight: 12,
-              }}
-            >
-              <Ionicons name="time-outline" size={17} color="white" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: "white", fontWeight: "700", fontSize: 13 }}>
-                Post submitted for review
-              </Text>
-              <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 12, marginTop: 1 }}>
-                It will appear in the feed once approved by an admin.
-              </Text>
-            </View>
-          </View>
-        </Animated.View>
-      )}
 
       {/* ── Top Bar ── */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
@@ -1215,7 +1105,24 @@ const FeedScreen = () => {
               />
             </View>
             {unreadCount > 0 && (
-              <View className="absolute top-0 right-0 w-2 h-2 rounded-full bg-red-500" />
+              <View
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  right: 0,
+                  backgroundColor: "#ef4444",
+                  borderRadius: 9,
+                  minWidth: 16,
+                  height: 16,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  paddingHorizontal: 3,
+                }}
+              >
+                <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700", lineHeight: 16 }}>
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </Text>
+              </View>
             )}
           </TouchableOpacity>
         </View>
@@ -1787,20 +1694,41 @@ const FeedScreen = () => {
                   </View>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  className="flex-row items-center px-5 py-4"
-                  onPress={handleUnfollow}
-                >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
-                    <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
-                  </View>
-                  <View>
-                    <Text className="font-semibold text-gray-800">Unfollow</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
-                      Stop seeing {activeDropdown?.user.name}&apos;s posts
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                {activeDropdown?.user.followStatus === "none" ? (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4"
+                    onPress={() => {
+                      const target = activeDropdownRef.current;
+                      setActiveDropdown(null);
+                      if (target) toggleFollow(target.user.id);
+                    }}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
+                      <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-primary-700">Follow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Follow {activeDropdown?.user.name}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    className="flex-row items-center px-5 py-4"
+                    onPress={handleUnfollow}
+                  >
+                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
+                      <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                    </View>
+                    <View>
+                      <Text className="font-semibold text-gray-800">Unfollow</Text>
+                      <Text className="text-xs text-gray-400 mt-0.5">
+                        Stop seeing {activeDropdown?.user.name}&apos;s posts
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
               </>
             )}
 

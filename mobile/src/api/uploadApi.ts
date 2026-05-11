@@ -1,3 +1,4 @@
+import * as FileSystem from "expo-file-system/legacy";
 import { API_BASE_URL } from "./client";
 import { getAccessToken } from "./tokenStorage";
 
@@ -10,7 +11,9 @@ export interface UploadResponse {
 }
 
 function guessMimeType(uri: string, mediaType: "image" | "video"): string {
-  const ext = uri.split(".").pop()?.toLowerCase() ?? "";
+  // Use only the filename portion to avoid false matches on package name dots
+  const filename = uri.split("/").pop() ?? "";
+  const ext = filename.includes(".") ? filename.split(".").pop()?.toLowerCase() ?? "" : "";
   if (mediaType === "video") {
     if (ext === "mov") return "video/quicktime";
     return "video/mp4";
@@ -29,25 +32,21 @@ async function uploadFile(
 ): Promise<UploadResponse> {
   const token = await getAccessToken();
 
-  const formData = new FormData();
-  formData.append(fieldName, {
-    uri,
-    name: `upload.${uri.split(".").pop() ?? (mediaType === "video" ? "mp4" : "jpg")}`,
-    type: guessMimeType(uri, mediaType),
-  } as any);
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method: "POST",
+  // FileSystem.uploadAsync uses the native upload path and reliably handles
+  // Android file:// URIs — fetch + FormData can fail on certain Android versions
+  const result = await FileSystem.uploadAsync(`${API_BASE_URL}${endpoint}`, uri, {
+    httpMethod: "POST",
+    uploadType: 1, // FileSystemUploadType.MULTIPART
+    fieldName,
+    mimeType: guessMimeType(uri, mediaType),
     headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: formData,
   });
 
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Upload failed (${response.status}): ${body}`);
+  if (result.status < 200 || result.status >= 300) {
+    throw new Error(`Upload failed (${result.status}): ${result.body}`);
   }
 
-  return response.json();
+  return JSON.parse(result.body);
 }
 
 export const uploadApi = {

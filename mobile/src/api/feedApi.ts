@@ -381,9 +381,53 @@ export const feedApi = {
     return response.data;
   },
 
+  getFollowers: async (): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string; isFollowingBack: boolean; isOnline: boolean;
+  }>> => {
+    const response = await ApiClient.get("/feed/users/followers");
+    return response.data;
+  },
+
   getFollowingUsers: async (): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/following");
     return response.data;
+  },
+
+  getFollowingList: async (): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string; isMuted: boolean;
+  }>> => {
+    const response = await ApiClient.get("/feed/users/following/list");
+    return response.data;
+  },
+
+  getUserFollowers: async (userId: string): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string;
+  }>> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/followers`);
+    return response.data;
+  },
+
+  getUserFollowingList: async (userId: string): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string;
+  }>> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/following`);
+    return response.data;
+  },
+
+  removeFollower: async (userId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/users/${userId}/follower`);
+  },
+
+  muteUser: async (userId: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/mute`);
+  },
+
+  unmuteUser: async (userId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/users/${userId}/mute`);
   },
 
   search: async (query: string): Promise<SearchResults> => {
@@ -456,6 +500,7 @@ export const feedApi = {
     postsCount: number;
     isFollowing: boolean;
     followStatus: "none" | "pending" | "accepted";
+    followsYou: boolean;
   }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/stats`);
     return response.data;

@@ -25,23 +25,21 @@ export async function createPost({
   instructions,   // string[]
   substitutions,  // string[]
 }) {
+  // Transform data before acquiring a connection — keeps transaction as short as possible
+  const ingredientsArr = Array.isArray(ingredients) ? ingredients : [];
+  const cleanIngredients = ingredientsArr.map(({ substitutions: _subs, ...rest }) => rest);
+  const substitutionsData = ingredientsArr
+    .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
+    .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
+  const instructionsArr = Array.isArray(instructions)
+    ? instructions.map(String)
+    : (instructions ? [String(instructions)] : []);
+
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
-    // Separate substitutions from ingredients — store each in its own column
-    const ingredientsArr = Array.isArray(ingredients) ? ingredients : [];
-    const cleanIngredients = ingredientsArr.map(({ substitutions: _subs, ...rest }) => rest);
-    const substitutionsData = ingredientsArr
-      .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
-      .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
-
-    // Normalize instructions to a proper string array
-    const instructionsArr = Array.isArray(instructions)
-      ? instructions.map(String)
-      : (instructions ? [String(instructions)] : []);
-
-    // Step 1: Insert into posts
+    // Insert into posts
     const postResult = await client.query(
       `INSERT INTO posts (
         user_id, title, description, image_url, video_url,
@@ -123,100 +121,79 @@ export async function resubmitPost({
   instructions,
   substitutions,
 }) {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+  // Transform data before touching the DB — no connection held during CPU work
+  const ingredientsArr = Array.isArray(ingredients) ? ingredients : [];
+  const cleanIngredients = ingredientsArr.map(({ substitutions: _subs, ...rest }) => rest);
+  const substitutionsData = ingredientsArr
+    .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
+    .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
+  const instructionsArr = Array.isArray(instructions)
+    ? instructions.map(String)
+    : (instructions ? [String(instructions)] : []);
 
-    // Verify post belongs to user and is in a rejectable state
-    const check = await client.query(
-      `SELECT id, post_type, status, edit_attempts, rejection_reason, admin_remarks
-       FROM posts WHERE id = $1 AND user_id = $2`,
-      [post_id, user_id]
-    );
-
-    if (check.rowCount === 0) {
-      throw new Error("Post not found or not authorized.");
-    }
-
-    const post = check.rows[0];
-
-    const hasRevisionSignal = !!(post.rejection_reason || post.admin_remarks);
-    if (post.status?.toLowerCase() !== "revision" || !hasRevisionSignal || post.edit_attempts >= 1) {
-      throw new Error("This post cannot be resubmitted.");
-    }
-
-    // Separate substitutions from ingredients — store each in its own column
-    const ingredientsArr = Array.isArray(ingredients) ? ingredients : [];
-    const cleanIngredients = ingredientsArr.map(({ substitutions: _subs, ...rest }) => rest);
-    const substitutionsData = ingredientsArr
-      .filter(ing => ing && Array.isArray(ing.substitutions) && ing.substitutions.some(s => s && s.trim()))
-      .map(ing => ({ name: ing.name, substitutions: ing.substitutions.filter(s => s && s.trim()) }));
-
-    // Normalize instructions to a proper string array
-    const instructionsArr = Array.isArray(instructions)
-      ? instructions.map(String)
-      : (instructions ? [String(instructions)] : []);
-
-    // Update post: clear rejection, set resubmitted, increment edit_attempts
-    await client.query(
-      `UPDATE posts SET
-        title        = $1,
-        description  = $2,
-        image_url    = $3,
-        video_url    = $4,
-        cuisine      = $5,
-        cooking_time = $6,
-        servings     = $7,
-        meal_type    = $8::jsonb,
-        course_type  = $9::jsonb,
-        food_category = $10::jsonb,
-        allergens    = $11::jsonb,
-        dietary_tags = $12::jsonb,
-        ingredients  = $13::jsonb,
-        instructions = $14::TEXT[],
-        substitutions    = $15::jsonb,
-        status           = 'pending',
-        rejection_reason = NULL,
-        admin_remarks    = NULL,
-        edit_attempts    = edit_attempts + 1,
-        updated_at       = NOW()
-      WHERE id = $16`,
-      [
-        title        || null,
-        description  || null,
-        image_url    || null,
-        video_url    || null,
-        cuisine      || null,
-        cooking_time != null ? Number(cooking_time) : null,
-        servings     != null ? Number(servings)     : null,
-        JSON.stringify(meal_type     ?? []),
-        JSON.stringify(course_type   ?? []),
-        JSON.stringify(food_category ?? []),
-        JSON.stringify(allergens     ?? []),
-        JSON.stringify(dietary_tags  ?? []),
-        JSON.stringify(cleanIngredients),
-        instructionsArr,
-        JSON.stringify(substitutionsData),
-        post_id,
-      ]
-    );
-
-    await client.query("COMMIT");
-    return {
-      success: true,
+  // Single atomic UPDATE — validates auth, status, and edit_attempts in the WHERE clause.
+  // If rowCount === 0 the post either doesn't exist, belongs to another user,
+  // isn't in revision state, has no revision signal, or has already been resubmitted.
+  const result = await pool.query(
+    `UPDATE posts SET
+      title        = $1,
+      description  = $2,
+      image_url    = $3,
+      video_url    = $4,
+      cuisine      = $5,
+      cooking_time = $6,
+      servings     = $7,
+      meal_type    = $8::jsonb,
+      course_type  = $9::jsonb,
+      food_category = $10::jsonb,
+      allergens    = $11::jsonb,
+      dietary_tags = $12::jsonb,
+      ingredients  = $13::jsonb,
+      instructions = $14::TEXT[],
+      substitutions    = $15::jsonb,
+      status           = 'pending',
+      rejection_reason = NULL,
+      admin_remarks    = NULL,
+      edit_attempts    = edit_attempts + 1,
+      updated_at       = NOW()
+    WHERE id = $16
+      AND user_id = $17
+      AND LOWER(status) = 'revision'
+      AND edit_attempts < 1
+      AND (rejection_reason IS NOT NULL OR admin_remarks IS NOT NULL)
+    RETURNING id, post_type`,
+    [
+      title        || null,
+      description  || null,
+      image_url    || null,
+      video_url    || null,
+      cuisine      || null,
+      cooking_time != null ? Number(cooking_time) : null,
+      servings     != null ? Number(servings)     : null,
+      JSON.stringify(meal_type     ?? []),
+      JSON.stringify(course_type   ?? []),
+      JSON.stringify(food_category ?? []),
+      JSON.stringify(allergens     ?? []),
+      JSON.stringify(dietary_tags  ?? []),
+      JSON.stringify(cleanIngredients),
+      instructionsArr,
+      JSON.stringify(substitutionsData),
       post_id,
       user_id,
-      post_type: post.post_type || "standard",
-      title: title || description || null,
-    };
+    ]
+  );
 
-  } catch (err) {
-    await client.query("ROLLBACK");
-    console.error("[resubmitPost] Transaction rolled back:", err.message);
-    throw new Error(err.message);
-  } finally {
-    client.release();
+  if (result.rowCount === 0) {
+    throw new Error("Post not found, not authorized, or cannot be resubmitted.");
   }
+
+  return {
+    success: true,
+    post_id,
+    user_id,
+    post_type: result.rows[0].post_type || "standard",
+    title: title || description || null,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

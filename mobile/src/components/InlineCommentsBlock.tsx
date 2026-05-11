@@ -17,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 import { useFeedStore } from "../store/feedStore";
 import { USER_REPORT_REASONS } from "../constants/reportReasons";
+import { formatTimeAgo } from "../utils/date";
 
 type Props = {
   post: FeedPost | null;
@@ -30,24 +31,6 @@ type Props = {
   onSubmitDone?: () => void;
 };
 
-const formatTimeAgo = (dateStr: string): string => {
-  // Interpret the timestamp in PH time (UTC+8)
-  const date = new Date(dateStr);
-  const now = new Date();
-  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-  return new Intl.DateTimeFormat("en-PH", {
-    month: "short",
-    day: "numeric",
-    timeZone: "Asia/Manila",
-  }).format(date);
-};
 
 const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
   { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
