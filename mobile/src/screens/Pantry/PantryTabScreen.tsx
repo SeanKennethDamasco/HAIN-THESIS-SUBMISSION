@@ -26,6 +26,7 @@ import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
 import type { PantryItem, MealSuggestion } from "../../api/pantryApi";
 import { feedApi, OfficialRecipe } from "../../api/feedApi";
+import authApi from "../../api/authApi";
 
 // Enable LayoutAnimation on Android
 if (
@@ -114,9 +115,36 @@ const PantryTabScreen = () => {
     fetchMealSuggestions,
   } = usePantryStore();
 
+  // Subscription limits state
+  const [userTier, setUserTier] = useState<string>("free");
+  const [limitsData, setLimitsData] = useState<{
+    limits: Record<string, number | null>;
+    usage: Record<string, number>;
+  } | null>(null);
+
+  // Derived: pantry limit indicator
+  const pantryLimit = limitsData?.limits.pantry_items ?? (userTier === "free" ? 30 : null);
+  const pantryUsed = pantryItems.length;
+  const pantryPct = pantryLimit ? Math.min(pantryUsed / pantryLimit, 1) : 0;
+  const pantryNearLimit = pantryPct >= 0.8;
+  const pantryAtLimit = pantryLimit !== null && pantryUsed >= pantryLimit;
+
+  // Derived: AI suggestion limit indicator
+  const aiLimit = limitsData?.limits.ai_suggestions_per_week ?? (userTier === "free" ? 10 : null);
+  const aiUsed = limitsData?.usage.ai_suggestions_this_week ?? 0;
+  const aiPct = aiLimit ? Math.min(aiUsed / aiLimit, 1) : 0;
+  const aiRemaining = aiLimit !== null ? Math.max(aiLimit - aiUsed, 0) : null;
+  const aiNearLimit = aiPct >= 0.8;
+  const aiAtLimit = aiLimit !== null && aiUsed >= aiLimit;
+
   // Load pantry items on mount
   useEffect(() => {
     loadItems();
+    // Fetch subscription limits
+    authApi.getLimits().then((data) => {
+      setUserTier(data.tier);
+      setLimitsData({ limits: data.limits, usage: data.usage });
+    }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -364,6 +392,34 @@ const PantryTabScreen = () => {
                 {pantryItems.length} items
               </Text>
             </View>
+
+            {/* Pantry limit indicator */}
+            {pantryLimit !== null && (
+              <View style={{ marginBottom: 14 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 5 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "500", color: pantryAtLimit ? "#ef4444" : pantryNearLimit ? "#d97706" : "#6b7280" }}>
+                    {pantryAtLimit
+                      ? "Pantry full — upgrade to add more"
+                      : `${pantryUsed} / ${pantryLimit} pantry slots used`}
+                  </Text>
+                  {userTier === "free" && (
+                    <View style={{ backgroundColor: "#fef3c7", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 }}>
+                      <Text style={{ fontSize: 10, color: "#92400e", fontWeight: "700", letterSpacing: 0.5 }}>FREE PLAN</Text>
+                    </View>
+                  )}
+                </View>
+                <View style={{ height: 5, backgroundColor: "#e5e7eb", borderRadius: 99, overflow: "hidden" }}>
+                  <View
+                    style={{
+                      height: 5,
+                      width: `${pantryPct * 100}%` as any,
+                      backgroundColor: pantryAtLimit ? "#ef4444" : pantryNearLimit ? "#f59e0b" : "#194132",
+                      borderRadius: 99,
+                    }}
+                  />
+                </View>
+              </View>
+            )}
             {filteredPantryItems.length > 0 ? (
               <View
                 className="flex-row flex-wrap"
@@ -386,14 +442,12 @@ const PantryTabScreen = () => {
 
   // ─── Tab: Meals ───
   const onRefreshMeals = async () => {
-    if (pantryItems.length === 0) {
-      Alert.alert(
-        "Empty Pantry",
-        "Add some ingredients to your pantry first to get meal suggestions.",
-      );
-      return;
-    }
     await fetchMealSuggestions();
+    // Refresh usage counts after a suggestion call
+    authApi.getLimits().then((data) => {
+      setUserTier(data.tier);
+      setLimitsData({ limits: data.limits, usage: data.usage });
+    }).catch(() => {});
   };
 
   const renderMeals = () => (
@@ -414,9 +468,58 @@ const PantryTabScreen = () => {
         <Text className="text-base font-bold text-gray-800">
           Suggested Meals
         </Text>
-        <Text className="text-sm text-gray-500 mb-4">
-          Based on your pantry ingredients
+        <Text className="text-sm text-gray-500 mb-3">
+          {pantryItems.length > 0
+            ? "Based on your pantry ingredients"
+            : "Discover popular Filipino recipes"}
         </Text>
+
+        {/* AI suggestions limit indicator */}
+        {aiLimit !== null && (
+          <View
+            style={{
+              backgroundColor: aiAtLimit ? "#fef2f2" : aiNearLimit ? "#fffbeb" : "#f0fdf4",
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 14,
+              borderWidth: 1,
+              borderColor: aiAtLimit ? "#fecaca" : aiNearLimit ? "#fde68a" : "#bbf7d0",
+            }}
+          >
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 7 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Ionicons
+                  name="flash"
+                  size={14}
+                  color={aiAtLimit ? "#ef4444" : aiNearLimit ? "#f59e0b" : "#194132"}
+                />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: aiAtLimit ? "#ef4444" : "#111827" }}>
+                  {aiAtLimit
+                    ? "Weekly limit reached"
+                    : `${aiRemaining} AI suggestion${aiRemaining !== 1 ? "s" : ""} left`}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 12, color: "#6b7280" }}>
+                {aiUsed}/{aiLimit} this week
+              </Text>
+            </View>
+            <View style={{ height: 5, backgroundColor: "#e5e7eb", borderRadius: 99, overflow: "hidden" }}>
+              <View
+                style={{
+                  height: 5,
+                  width: `${aiPct * 100}%` as any,
+                  backgroundColor: aiAtLimit ? "#ef4444" : aiNearLimit ? "#f59e0b" : "#194132",
+                  borderRadius: 99,
+                }}
+              />
+            </View>
+            {aiAtLimit && (
+              <Text style={{ fontSize: 11, color: "#ef4444", marginTop: 6 }}>
+                Upgrade to Pro for unlimited AI suggestions
+              </Text>
+            )}
+          </View>
+        )}
 
         {filteredMealSuggestions.length > 0 ? (
           filteredMealSuggestions.map((meal, index) => (
@@ -874,43 +977,60 @@ const PantryTabScreen = () => {
             className="flex-1"
           >
             {/* Modal Header */}
-            <View className="flex-row items-center justify-between px-5 pb-3 border-b border-gray-100">
+            <View className="px-6 pb-5 border-b border-gray-100">
               <TouchableOpacity
                 onPress={() => setShowAddModal(false)}
                 hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
+                style={{ alignSelf: "flex-start", marginBottom: 16 }}
               >
-                <Ionicons name="close" size={26} color="#374151" />
+                <View
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 18,
+                    backgroundColor: "#f3f4f6",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="close" size={20} color="#374151" />
+                </View>
               </TouchableOpacity>
-              <Text className="text-lg font-bold text-gray-800">
-                Add{" "}
-                {activeTab === "shoplist"
-                  ? "to Grocery"
-                  : activeTab === "pantry"
-                    ? "to Pantry"
-                    : "Item"}
+              <Text style={{ fontSize: 26, fontWeight: "700", color: "#111827" }}>
+                {activeTab === "shoplist" ? "Add to Grocery" : "Add to Pantry"}
               </Text>
-              <View style={{ width: 26 }} />
-            </View>
-
-            <ScrollView
-              className="flex-1 px-5 pt-5"
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <Text className="text-sm text-gray-500 mb-5">
+              <Text style={{ fontSize: 15, color: "#6b7280", marginTop: 4 }}>
                 {activeTab === "shoplist"
                   ? "Add an item to your grocery list."
                   : "Add an ingredient to your pantry."}
               </Text>
+            </View>
 
+            <ScrollView
+              className="flex-1 px-6 pt-6"
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               {/* Item Name */}
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-gray-800 mb-1">
-                  Name
-                </Text>
+              <View className="mb-6">
+                <View className="flex-row items-center mb-2">
+                  <Ionicons name="restaurant-outline" size={18} color="#194132" style={{ marginRight: 7 }} />
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: "#111827" }}>
+                    Ingredient Name
+                  </Text>
+                </View>
                 <TextInput
-                  className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 text-base text-gray-800"
-                  placeholder="e.g. Adobo, Pork, Carrots"
+                  style={{
+                    backgroundColor: "#f9fafb",
+                    borderRadius: 14,
+                    borderWidth: 1.5,
+                    borderColor: "#e5e7eb",
+                    paddingHorizontal: 16,
+                    height: 56,
+                    fontSize: 16,
+                    color: "#111827",
+                  }}
+                  placeholder="e.g. Chicken, Carrots, Rice"
                   placeholderTextColor="#9ca3af"
                   value={newItemName}
                   onChangeText={setNewItemName}
@@ -920,73 +1040,89 @@ const PantryTabScreen = () => {
 
               {activeTab !== "shoplist" && (
                 <>
-                  {/* Servings */}
-                  <View className="mb-4">
-                    <Text className="text-sm font-semibold text-gray-800 mb-1">
-                      Servings
-                    </Text>
-                    <TextInput
-                      className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 text-base text-gray-800"
-                      placeholder="e.g. 2"
-                      placeholderTextColor="#9ca3af"
-                      value={newItemServings}
-                      onChangeText={setNewItemServings}
-                      keyboardType="numeric"
-                    />
-                  </View>
-
                   {/* Quantity + Unit */}
-                  <View className="mb-4">
-                    <Text className="text-sm font-semibold text-gray-800 mb-1">
-                      Quantity
-                    </Text>
+                  <View className="mb-6">
+                    <View className="flex-row items-center mb-2">
+                      <Ionicons name="scale-outline" size={18} color="#194132" style={{ marginRight: 7 }} />
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: "#111827" }}>
+                        Quantity
+                      </Text>
+                    </View>
                     <View className="flex-row gap-3">
-                      {/* Quantity number input */}
                       <TextInput
-                        className="flex-1 bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 text-base text-gray-800"
+                        style={{
+                          flex: 1,
+                          backgroundColor: "#f9fafb",
+                          borderRadius: 14,
+                          borderWidth: 1.5,
+                          borderColor: "#e5e7eb",
+                          paddingHorizontal: 16,
+                          height: 56,
+                          fontSize: 16,
+                          color: "#111827",
+                        }}
                         placeholder="e.g. 500"
                         placeholderTextColor="#9ca3af"
                         value={newItemQuantity}
                         onChangeText={setNewItemQuantity}
                         keyboardType="numeric"
                       />
-                      {/* Unit dropdown */}
                       <TouchableOpacity
-                        className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
-                        style={{ width: 100 }}
+                        style={{
+                          width: 110,
+                          backgroundColor: "#f9fafb",
+                          borderRadius: 14,
+                          borderWidth: 1.5,
+                          borderColor: "#e5e7eb",
+                          paddingHorizontal: 14,
+                          height: 56,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                        }}
                         onPress={() => setShowUnitPicker(!showUnitPicker)}
                       >
-                        <Text className="text-base text-gray-800">
-                          {newItemUnit}
-                        </Text>
+                        <Text style={{ fontSize: 16, color: "#111827" }}>{newItemUnit}</Text>
                         <Ionicons
                           name={showUnitPicker ? "chevron-up" : "chevron-down"}
-                          size={16}
+                          size={18}
                           color="#6b7280"
                         />
                       </TouchableOpacity>
                     </View>
 
-                    {/* Unit picker dropdown */}
                     {showUnitPicker && (
-                      <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
+                      <View
+                        style={{
+                          backgroundColor: "#fff",
+                          borderRadius: 14,
+                          borderWidth: 1.5,
+                          borderColor: "#e5e7eb",
+                          marginTop: 8,
+                          overflow: "hidden",
+                        }}
+                      >
                         {UNIT_OPTIONS.map((unit) => (
                           <TouchableOpacity
                             key={unit}
-                            className={`px-4 py-3 border-b border-gray-100 ${
-                              newItemUnit === unit ? "bg-primary-50" : ""
-                            }`}
+                            style={{
+                              paddingHorizontal: 16,
+                              paddingVertical: 14,
+                              borderBottomWidth: 1,
+                              borderBottomColor: "#f3f4f6",
+                              backgroundColor: newItemUnit === unit ? "#f0fdf4" : "#fff",
+                            }}
                             onPress={() => {
                               setNewItemUnit(unit);
                               setShowUnitPicker(false);
                             }}
                           >
                             <Text
-                              className={`text-sm ${
-                                newItemUnit === unit
-                                  ? "text-primary-700 font-semibold"
-                                  : "text-gray-700"
-                              }`}
+                              style={{
+                                fontSize: 16,
+                                color: newItemUnit === unit ? "#194132" : "#374151",
+                                fontWeight: newItemUnit === unit ? "600" : "400",
+                              }}
                             >
                               {unit}
                             </Text>
@@ -997,24 +1133,31 @@ const PantryTabScreen = () => {
                   </View>
 
                   {/* Best Before */}
-                  <View className="mb-4">
-                    <Text className="text-sm font-semibold text-gray-800 mb-1">
-                      Best Before
-                    </Text>
+                  <View className="mb-6">
+                    <View className="flex-row items-center mb-2">
+                      <Ionicons name="calendar-outline" size={18} color="#194132" style={{ marginRight: 7 }} />
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: "#111827" }}>
+                        Best Before
+                      </Text>
+                    </View>
                     <TouchableOpacity
-                      className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
+                      style={{
+                        backgroundColor: "#f9fafb",
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: "#e5e7eb",
+                        paddingHorizontal: 16,
+                        height: 56,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
                       onPress={() => setShowBestBeforePicker(true)}
                     >
-                      <Text
-                        className={`text-base ${newItemBestBefore ? "text-gray-800" : "text-gray-400"}`}
-                      >
+                      <Text style={{ fontSize: 16, color: newItemBestBefore ? "#111827" : "#9ca3af" }}>
                         {newItemBestBefore || "Select date"}
                       </Text>
-                      <Ionicons
-                        name="calendar-outline"
-                        size={20}
-                        color="#6b7280"
-                      />
+                      <Ionicons name="calendar-outline" size={22} color="#6b7280" />
                     </TouchableOpacity>
                   </View>
 
@@ -1039,40 +1182,68 @@ const PantryTabScreen = () => {
                     />
                   )}
 
-                  {/* Variant Dropdown */}
-                  <View className="mb-4">
-                    <Text className="text-sm font-semibold text-gray-800 mb-1">
-                      Category
-                    </Text>
+                  {/* Category Dropdown */}
+                  <View className="mb-6">
+                    <View className="flex-row items-center mb-2">
+                      <Ionicons name="grid-outline" size={18} color="#194132" style={{ marginRight: 7 }} />
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: "#111827" }}>
+                        Category
+                      </Text>
+                    </View>
                     <TouchableOpacity
-                      className="bg-gray-50 rounded-xl border border-gray-200 px-4 h-12 flex-row items-center justify-between"
+                      style={{
+                        backgroundColor: "#f9fafb",
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: "#e5e7eb",
+                        paddingHorizontal: 16,
+                        height: 56,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
                       onPress={() => setShowVariantPicker(!showVariantPicker)}
                     >
                       <View className="flex-row items-center">
                         <Image
                           source={VARIANT_IMAGES[newItemVariant]}
-                          style={{ width: 24, height: 24, marginRight: 10 }}
+                          style={{ width: 26, height: 26, marginRight: 12 }}
                           resizeMode="contain"
                         />
-                        <Text className="text-base text-gray-800">
+                        <Text style={{ fontSize: 16, color: "#111827" }}>
                           {VARIANT_LABELS[newItemVariant]}
                         </Text>
                       </View>
                       <Ionicons
                         name={showVariantPicker ? "chevron-up" : "chevron-down"}
-                        size={16}
+                        size={18}
                         color="#6b7280"
                       />
                     </TouchableOpacity>
 
                     {showVariantPicker && (
-                      <View className="bg-white rounded-xl border border-gray-200 mt-2 overflow-hidden">
+                      <View
+                        style={{
+                          backgroundColor: "#fff",
+                          borderRadius: 14,
+                          borderWidth: 1.5,
+                          borderColor: "#e5e7eb",
+                          marginTop: 8,
+                          overflow: "hidden",
+                        }}
+                      >
                         {VARIANT_OPTIONS.map((v) => (
                           <TouchableOpacity
                             key={v}
-                            className={`px-4 py-3 border-b border-gray-100 flex-row items-center ${
-                              newItemVariant === v ? "bg-primary-50" : ""
-                            }`}
+                            style={{
+                              paddingHorizontal: 16,
+                              paddingVertical: 14,
+                              borderBottomWidth: 1,
+                              borderBottomColor: "#f3f4f6",
+                              flexDirection: "row",
+                              alignItems: "center",
+                              backgroundColor: newItemVariant === v ? "#f0fdf4" : "#fff",
+                            }}
                             onPress={() => {
                               setNewItemVariant(v);
                               setShowVariantPicker(false);
@@ -1080,19 +1251,15 @@ const PantryTabScreen = () => {
                           >
                             <Image
                               source={VARIANT_IMAGES[v]}
-                              style={{
-                                width: 24,
-                                height: 24,
-                                marginRight: 10,
-                              }}
+                              style={{ width: 26, height: 26, marginRight: 12 }}
                               resizeMode="contain"
                             />
                             <Text
-                              className={`text-sm ${
-                                newItemVariant === v
-                                  ? "text-primary-700 font-semibold"
-                                  : "text-gray-700"
-                              }`}
+                              style={{
+                                fontSize: 16,
+                                color: newItemVariant === v ? "#194132" : "#374151",
+                                fontWeight: newItemVariant === v ? "600" : "400",
+                              }}
                             >
                               {VARIANT_LABELS[v]}
                             </Text>
@@ -1104,23 +1271,41 @@ const PantryTabScreen = () => {
                 </>
               )}
 
-              {/* Extra space so content isn't hidden behind button */}
-              <View style={{ height: 100 }} />
+              <View style={{ height: 120 }} />
             </ScrollView>
 
             {/* Fixed Bottom Button */}
-            <View className="px-5 pb-6 pt-3 border-t border-gray-100">
+            <View
+              style={{
+                paddingHorizontal: 24,
+                paddingBottom: Platform.OS === "ios" ? 36 : 24,
+                paddingTop: 16,
+                borderTopWidth: 1,
+                borderTopColor: "#f3f4f6",
+              }}
+            >
               <TouchableOpacity
-                className="bg-amber-500 rounded-xl py-4 items-center"
+                style={{
+                  backgroundColor: "#194132",
+                  borderRadius: 16,
+                  paddingVertical: 18,
+                  alignItems: "center",
+                  flexDirection: "row",
+                  justifyContent: "center",
+                  gap: 8,
+                }}
                 onPress={handleAddItem}
                 disabled={isLoading}
               >
                 {isLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <Text className="text-white text-base font-semibold">
-                    Add Item
-                  </Text>
+                  <>
+                    <Ionicons name="add-circle-outline" size={22} color="#fff" />
+                    <Text style={{ color: "#fff", fontSize: 17, fontWeight: "700" }}>
+                      Add Item
+                    </Text>
+                  </>
                 )}
               </TouchableOpacity>
             </View>

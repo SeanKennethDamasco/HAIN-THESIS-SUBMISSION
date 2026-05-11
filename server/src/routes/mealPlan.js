@@ -1,6 +1,12 @@
 import { Router } from "express";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import {
+  getUserTier,
+  getLimits,
+  checkMonthlyLimit,
+  trackUsage,
+} from "../utils/subscriptionLimits.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -341,6 +347,28 @@ router.put("/:id", async (req, res) => {
       return res.status(400).json({ error: "entries are required." });
     }
 
+    // ── Subscription limit: dishes per meal slot ───────────────────────────
+    const tier = await getUserTier(req.user.user_id);
+    const limits = getLimits(tier);
+    const slotCap = limits.meal_slot_dishes;
+    if (slotCap !== Infinity) {
+      const slotCounts = {};
+      for (const e of entries) {
+        const key = `${e.scheduled_date}|${(e.meal_type || "").toLowerCase()}`;
+        slotCounts[key] = (slotCounts[key] || 0) + 1;
+      }
+      const overLimit = Object.entries(slotCounts).find(([, count]) => count > slotCap);
+      if (overLimit) {
+        return res.status(403).json({
+          error: `Free accounts can only assign ${slotCap} dish per meal slot. Upgrade for more.`,
+          limit_reached: true,
+          limit: slotCap,
+          feature: "meal_slot_dishes",
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────
+
     const updatedPlan = await updateMealPlan(req.params.id, req.user.user_id, {
       title: title.trim(),
       startDate,
@@ -386,6 +414,43 @@ router.delete("/:id", async (req, res) => {
   } catch (err) {
     console.error("DELETE /meal-plan/:id error:", err);
     res.status(500).json({ error: "Failed to delete meal plan." });
+  }
+});
+
+/**
+ * POST /meal-plan/generate
+ * AI-based meal plan generation — enforces 3/month limit for free tier.
+ * The actual AI generation logic can be added here when the feature is built.
+ */
+router.post("/generate", async (req, res) => {
+  try {
+    // ── Subscription limit: AI meal plans per month ────────────────────────
+    const tier = await getUserTier(req.user.user_id);
+    const monthlyCheck = await checkMonthlyLimit(
+      req.user.user_id,
+      tier,
+      "ai_meal_plan",
+      "ai_meal_plans_per_month",
+    );
+    if (!monthlyCheck.allowed) {
+      return res.status(403).json({
+        error: `Monthly AI meal plan limit reached (${monthlyCheck.cap}/month). Upgrade for unlimited.`,
+        limit_reached: true,
+        limit: monthlyCheck.cap,
+        used: monthlyCheck.used,
+        feature: "ai_meal_plans_per_month",
+      });
+    }
+    // ──────────────────────────────────────────────────────────────────────
+
+    // TODO: implement AI meal plan generation logic here
+    // For now, track the usage and return a placeholder
+    trackUsage(req.user.user_id, "ai_meal_plan").catch(() => {});
+
+    return res.status(501).json({ error: "AI meal plan generation coming soon." });
+  } catch (err) {
+    console.error("POST /meal-plan/generate error:", err);
+    return res.status(500).json({ error: "Failed to generate meal plan." });
   }
 });
 

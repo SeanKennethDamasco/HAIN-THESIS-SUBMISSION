@@ -6,6 +6,13 @@ import dotenv from "dotenv";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
+  getUserTier,
+  getLimits,
+  getWeeklyUsageCount,
+  getMonthlyUsageCount,
+  getDistinctUsageCount,
+} from "../utils/subscriptionLimits.js";
+import {
   getPasswordValidationErrors,
   isAllowedGender,
   isValidDisplayName,
@@ -1277,6 +1284,65 @@ router.post("/reset-password", resetPasswordRateLimitByIp, async (req, res) => {
     const handled = handleKnownAuthError(res, err);
     if (handled) return handled;
     return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /auth/limits — return the current user's tier, limits, and live usage counts.
+ * The mobile app uses this to show upgrade prompts and usage indicators.
+ */
+router.get("/limits", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const tier = await getUserTier(userId);
+    const limits = getLimits(tier);
+
+    const [
+      pantryCount,
+      bookmarkCount,
+      aiSuggestionsThisWeek,
+      cookingAssistantThisWeek,
+      aiMealPlansThisMonth,
+      uniqueRecipesCooked,
+    ] = await Promise.all([
+      query(`SELECT COUNT(*) AS count FROM user_pantry WHERE user_id = $1`, [userId]),
+      query(`SELECT COUNT(*) AS count FROM post_bookmarks WHERE user_id = $1`, [userId]),
+      getWeeklyUsageCount(userId, "ai_suggestions"),
+      getWeeklyUsageCount(userId, "cooking_assistant"),
+      getMonthlyUsageCount(userId, "ai_meal_plan"),
+      getDistinctUsageCount(userId, "cook_instruction"),
+    ]);
+
+    // Helper: turn Infinity into null for JSON serialisation
+    const cap = (v) => (v === Infinity ? null : v);
+
+    return res.json({
+      tier,
+      limits: {
+        pantry_items:                  cap(limits.pantry_items),
+        ai_suggestions_per_week:       cap(limits.ai_suggestions_per_week),
+        cooking_instruction_recipes:   cap(limits.cooking_instruction_recipes),
+        substitutions_per_recipe:      cap(limits.substitutions_per_recipe),
+        grocery_items:                 cap(limits.grocery_items),
+        grocery_folders:               cap(limits.grocery_folders),
+        cooking_assistant_per_week:    cap(limits.cooking_assistant_per_week),
+        ai_meal_plans_per_month:       cap(limits.ai_meal_plans_per_month),
+        meal_slot_dishes:              cap(limits.meal_slot_dishes),
+        bookmarks:                     cap(limits.bookmarks),
+        bookmark_folders:              cap(limits.bookmark_folders),
+      },
+      usage: {
+        pantry_items:               parseInt(pantryCount.rows[0]?.count || "0"),
+        ai_suggestions_this_week:   aiSuggestionsThisWeek,
+        cooking_assistant_this_week: cookingAssistantThisWeek,
+        ai_meal_plans_this_month:   aiMealPlansThisMonth,
+        unique_recipes_cooked:      uniqueRecipesCooked,
+        bookmarks:                  parseInt(bookmarkCount.rows[0]?.count || "0"),
+      },
+    });
+  } catch (err) {
+    console.error("GET /auth/limits error:", err);
+    return res.status(500).json({ error: "Failed to fetch limits." });
   }
 });
 

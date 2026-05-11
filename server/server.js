@@ -15,6 +15,7 @@ import feedRouter from "./src/routes/feed.js";
 import uploadRouter from "./src/routes/upload.js";
 import adminRouter from "./src/routes/admin.js";
 import { logger } from "./src/middleware/logger.js";
+import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
@@ -69,6 +70,9 @@ ${chalk.white("Mode:")}   ${chalk.magenta("Development")}
 }
 
 // Start Server
-app.listen(PORT, "0.0.0.0", () => {
+app.listen(PORT, "0.0.0.0", async () => {
   startBanner();
+  await initFeatureUsageTable().catch((e) =>
+    console.error("feature_usage table init failed:", e.message),
+  );
 });

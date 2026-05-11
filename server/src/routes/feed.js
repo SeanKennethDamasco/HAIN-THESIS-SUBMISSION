@@ -2,6 +2,7 @@ import express from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { createPost, resubmitPost } from "../services/postService.js";
+import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 
 const router = express.Router();
 
@@ -1248,6 +1249,26 @@ router.post("/posts/:id/bookmark", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
     const postId = req.params.id;
+
+    // ── Subscription limit: saved recipes ────────────────────────────────
+    const tier = await getUserTier(userId);
+    const limits = getLimits(tier);
+    if (limits.bookmarks !== Infinity) {
+      const countResult = await query(
+        `SELECT COUNT(*) AS count FROM post_bookmarks WHERE user_id = $1`,
+        [userId],
+      );
+      const currentCount = parseInt(countResult.rows[0]?.count || "0");
+      if (currentCount >= limits.bookmarks) {
+        return res.status(403).json({
+          error: `Saved recipes limit reached (${limits.bookmarks}). Upgrade to save more.`,
+          limit_reached: true,
+          limit: limits.bookmarks,
+          feature: "bookmarks",
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────
 
     await query(
       `INSERT INTO post_bookmarks (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
