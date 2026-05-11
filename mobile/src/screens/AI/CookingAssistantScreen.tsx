@@ -16,10 +16,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
+import { StyleSheet } from "react-native";
 
 // ── Mistral config ────────────────────────────────────────────────────────────
 const MISTRAL_API_KEY = "MISTRAL_API_KEY_REDACTED";
-const AGENT_ID = "ag_019dd1db554d751a9a1eed3c6750722c";
+const AGENT_ID = "ag_019c0289762d75b0a852b16e51d9433c";
 // ─────────────────────────────────────────────────────────────────────────────
 
 const BRAND_GREEN = "#194132";
@@ -27,6 +28,7 @@ const BRAND_BG = "#EEF8F5";
 const ORANGE = "#E8763A";
 
 type RouteProps = RouteProp<RootStackParamList, "CookingAssistant">;
+
 
 function parseStep(raw: string): { label: string; content: string } {
   const match = raw.match(/^Step\s*(\d+)\s*:\s*(.+)$/is);
@@ -58,7 +60,7 @@ function formatTime(secs: number): string {
 const CookingAssistantScreen = () => {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProps>();
-  const { name, instructions, food_image, matched_ingredients, ingredients, servings } = params;
+  const { name, instructions, food_image, matched_ingredients, ingredients, servings } = params ?? {};
 
   const [currentStep, setCurrentStep] = useState(0);
   const [tipsCache, setTipsCache] = useState<Record<number, string>>({});
@@ -118,7 +120,7 @@ const CookingAssistantScreen = () => {
   // ─────────────────────────────────────────────────────────────────────────
   // ─────────────────────────────────────────────────────────────────────────
 
-  const steps = (instructions || []).map(parseStep);
+  const steps      = (instructions || []).map(parseStep);
   const totalSteps = steps.length;
   const current = steps[currentStep] ?? null;
 
@@ -155,6 +157,7 @@ const CookingAssistantScreen = () => {
     }
   };
 
+  // ── Fetch YouTube video ───────────────────────────────────────────────────
   useEffect(() => {
     fetchTip(currentStep);
   }, [currentStep]);
@@ -218,6 +221,7 @@ const CookingAssistantScreen = () => {
   const currentTip = tipsCache[currentStep];
   const isTipLoading = tipLoading && currentTip === undefined;
 
+  // ─────────────────────────────────────────────────────────────────────────
   return (
     <View style={{ flex: 1, backgroundColor: BRAND_BG }}>
       <StatusBar barStyle="dark-content" backgroundColor={BRAND_BG} />
@@ -566,5 +570,154 @@ const CookingAssistantScreen = () => {
     </View>
   );
 };
+
+// ─── Styles ───────────────────────────────────────────────────────────────────
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#EEF8F5" },
+
+  // Header
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 12,
+  },
+  headerIconBtn: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: "#fff",
+    borderWidth: 1, borderColor: "#e5e7eb",
+    alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 3, elevation: 2,
+  },
+  headerTitle: {
+    flex: 1, textAlign: "center",
+    fontSize: 16, fontWeight: "700", color: "#1f2937",
+    marginHorizontal: 8,
+  },
+
+  // Video
+  videoFrame: {
+    marginHorizontal: 16,
+    borderRadius: 18,
+    overflow: "hidden",
+    backgroundColor: "#d1d5db",
+    height: 240,
+  },
+  videoPlaceholder: {
+    flex: 1, alignItems: "center", justifyContent: "center",
+    backgroundColor: "#e5e7eb",
+  },
+  videoLoadingText: { color: "#9ca3af", fontSize: 12, marginTop: 8 },
+
+  // Video note
+  videoNote: {
+    marginHorizontal: 16, marginTop: 10,
+    flexDirection: "row", alignItems: "flex-start", gap: 6,
+  },
+  videoNoteText: { flex: 1, fontSize: 13, color: "#6b7280", lineHeight: 18 },
+
+  // Ingredient columns
+  ingredientColumns: {
+    flexDirection: "row",
+    marginHorizontal: 16,
+    marginTop: 16,
+    gap: 12,
+  },
+  ingredientCard: {
+    flex: 1,
+    backgroundColor: "#fff",
+    borderRadius: 18,
+    padding: 16,
+    shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4,
+    elevation: 2,
+    borderWidth: 1, borderColor: "#f1f5f9",
+  },
+  ingredientCardHeader: {
+    flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12,
+  },
+  ingredientIconWrap: {
+    width: 28, height: 28, borderRadius: 14,
+    alignItems: "center", justifyContent: "center",
+  },
+  ingredientCardTitle: { fontSize: 15, fontWeight: "700", color: "#1f2937" },
+  ingredientListItem: {
+    flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 8,
+  },
+  ingredientListText: { flex: 1, fontSize: 13, color: "#374151" },
+  ingredientEmptyText: { fontSize: 13, color: "#9ca3af", fontStyle: "italic" },
+  dot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+
+  // Instructions
+  instructionsSection: { paddingHorizontal: 16, marginTop: 20 },
+  instructionsTitle: {
+    fontSize: 20, fontWeight: "800", color: BRAND_GREEN, marginBottom: 14,
+  },
+  stepCard: {
+    backgroundColor: "#fff",
+    borderRadius: 18, padding: 20,
+    shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4, elevation: 2,
+  },
+  stepLabel: { fontSize: 17, fontWeight: "700", color: "#1f2937", marginBottom: 14 },
+  sentenceRow: { flexDirection: "row", alignItems: "flex-start", marginBottom: 14 },
+  sentenceDot: {
+    width: 10, height: 10, borderRadius: 5,
+    backgroundColor: ORANGE, marginTop: 6, marginRight: 12, flexShrink: 0,
+  },
+  sentenceText: { flex: 1, fontSize: 15, color: "#374151", lineHeight: 22 },
+  stepCardEmpty: {
+    backgroundColor: "#fff", borderRadius: 18, padding: 20,
+    alignItems: "center",
+    shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4, elevation: 2,
+  },
+  stepCardEmptyText: { color: "#9ca3af", fontSize: 14, marginTop: 12 },
+
+  // Nav bar
+  navBar: {
+    position: "absolute", bottom: 0, left: 0, right: 0,
+    paddingHorizontal: 20, paddingBottom: 30, paddingTop: 14,
+    backgroundColor: "#EEF8F5",
+    borderTopWidth: 1, borderTopColor: "#d1fae5",
+  },
+  navRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  dotsRow: {
+    flex: 1, flexDirection: "row", alignItems: "center",
+    justifyContent: "center", gap: 5, flexWrap: "wrap", marginHorizontal: 8,
+  },
+  navBtn: { paddingHorizontal: 22, paddingVertical: 12, borderRadius: 30 },
+  navBtnOutline: { borderWidth: 1.5, borderColor: "#d1d5db", backgroundColor: "#fff" },
+  navBtnDisabled: { backgroundColor: "#f3f4f6" },
+  navBtnFilled: { backgroundColor: BRAND_GREEN },
+  navBtnText: { fontSize: 14, fontWeight: "600" },
+  navBtnTextOutline: { color: "#374151" },
+  navBtnTextDisabled: { color: "#9ca3af" },
+  navBtnTextFilled: { color: "#fff" },
+  stepCounter: { fontSize: 11, color: "#9ca3af", marginLeft: 4 },
+
+  // Action Sheet Modal
+  overlay: {
+    flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end",
+  },
+  sheet: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingHorizontal: 24, paddingBottom: 36, paddingTop: 12,
+  },
+  sheetHandle: {
+    width: 40, height: 4, borderRadius: 2,
+    backgroundColor: "#e5e7eb",
+    alignSelf: "center", marginBottom: 20,
+  },
+  sheetTitle:    { fontSize: 18, fontWeight: "700", color: "#111827", marginBottom: 4 },
+  sheetSubtitle: { fontSize: 14, color: "#9ca3af", marginBottom: 24 },
+  sheetBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    borderRadius: 16, paddingVertical: 16, marginBottom: 12,
+  },
+  sheetBtnText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  cancelBtn:  { alignItems: "center", paddingVertical: 14, marginTop: 4 },
+  cancelText: { fontSize: 15, color: "#6b7280", fontWeight: "600" },
+});
 
 export default CookingAssistantScreen;

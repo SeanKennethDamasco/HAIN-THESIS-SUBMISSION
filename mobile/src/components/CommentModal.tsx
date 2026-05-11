@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -14,34 +14,31 @@ import {
   Alert,
   StyleSheet,
   Keyboard,
+  Animated,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
+import { useFeedStore } from "../store/feedStore";
+import UserBadge from "./UserBadge";
+import { USER_REPORT_REASONS } from "../constants/reportReasons";
+import { formatTimeAgo } from "../utils/date";
 
-const REPORT_REASONS: { key: ReportReason; label: string; sublabel?: string }[] = [
-  { key: "harassment_bullying", label: "Harassment & Bullying" },
-  { key: "inappropriate_language", label: "Inappropriate Language" },
-  { key: "offensive_content", label: "Offensive Content", sublabel: "e.g., Racism, Religious disrespect" },
-  { key: "false_information", label: "False Information", sublabel: "e.g., Fake ingredients, dangerous cooking advice" },
-  { key: "trolling", label: "Trolling", sublabel: "e.g., Chronic arguing" },
-  { key: "other", label: "Others" },
+const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
+  { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
+  { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
+  { key: "offensive_content",      label: "Offensive Content",           sublabel: "e.g., Racism or religious disrespect" },
+  { key: "health_safety_violations", label: "Health & Safety Violations", sublabel: "e.g., Advice causing food poisoning" },
+  { key: "false_information",      label: "False Information",           sublabel: "e.g., Fake ingredients or dangerous steps" },
+  { key: "misleading_descriptions", label: "Misleading Descriptions",    sublabel: "e.g., False spice levels or results" },
+  { key: "spam_scams",             label: "Spam & Scams",                sublabel: "e.g., Repetitive text or suspicious links" },
+  { key: "trolling",               label: "Trolling",                    sublabel: "e.g., Chronic arguing or provoking drama" },
+  { key: "off_topic_irrelevant",   label: "Off-Topic / Irrelevant",      sublabel: "e.g., Unrelated topics like politics" },
+  { key: "promotional_content",    label: "Promotional Content",         sublabel: "e.g., Unauthorized ads or selling" },
+  { key: "other",                  label: "Others",                      sublabel: "" },
 ];
 
-const formatTimeAgo = (dateStr: string): string => {
-  const now = new Date();
-  const date = new Date(dateStr);
-  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-  const weeks = Math.floor(days / 7);
-  if (weeks < 4) return `${weeks}w`;
-  return date.toLocaleDateString();
-};
 
 interface CommentModalProps {
   visible: boolean;
@@ -49,6 +46,11 @@ interface CommentModalProps {
   post: FeedPost | null;
   currentUser: any;
   onCommentsCountChange?: (postId: string, count: number) => void;
+  highlightCommentId?: string | null;
+  parentCommentId?: string | null;
+  commentAncestorIds?: string[];
+  focusCommentInput?: boolean;
+  deletedCommentMessage?: string | null;
 }
 
 export default function CommentModal({
@@ -57,10 +59,18 @@ export default function CommentModal({
   post,
   currentUser,
   onCommentsCountChange,
+  highlightCommentId,
+  parentCommentId,
+  commentAncestorIds,
+  focusCommentInput,
+  deletedCommentMessage,
 }: CommentModalProps) {
+  const { reportedCommentIds, markCommentReported } = useFeedStore();
+
   const [comments, setComments] = useState<PostComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [newComment, setNewComment] = useState("");
+  const [localCommentsCount, setLocalCommentsCount] = useState(post?.commentsCount ?? 0);
   const [submittingComment, setSubmittingComment] = useState(false);
 
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
@@ -77,16 +87,111 @@ export default function CommentModal({
   const [reportTargetType, setReportTargetType] = useState<"comment" | "user">("comment");
   const [reportReason, setReportReason] = useState<ReportReason | "">("");
   const [otherReasonText, setOtherReasonText] = useState("");
-  const [submittingReport, setSubmittingReport] = useState(false);
+  const reportReasons = reportTargetType === "user" ? USER_REPORT_REASONS : COMMENT_REPORT_REASONS;
+  const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
+  const [expandedComments, setExpandedComments] = useState<string[]>([]);
 
   const inputRef = useRef<TextInput>(null);
+  const listRef = useRef<FlatList<PostComment> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rowLayoutsRef = useRef<Record<string, { y: number; height: number }>>({});
+  const pendingScrollTargetRef = useRef<string | null>(null);
+  const reportTargetRef = useRef<PostComment | null>(null);
+  const highlightAnim = useRef(new Animated.Value(0)).current;
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
+
+  const mentionFor = (comment: PostComment) => `@${String(comment.user.name || "Someone").trim().replace(/\s+/g, "_")} `;
+  const normalizeDisplayName = (value: string) => String(value || "").trim().toLowerCase().replace(/[_\s]+/g, " ");
+
+  const mentionUserMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const allComments = [...comments, ...Object.values(replies).flat()];
+    allComments.forEach((comment) => {
+      map.set(normalizeDisplayName(comment.user.name), comment.user.id);
+    });
+    if (currentUser?.user_id || currentUser?.id) {
+      const currentName = currentUser?.display_name || currentUser?.name || "";
+      map.set(normalizeDisplayName(currentName), currentUser?.user_id || currentUser?.id);
+    }
+    return map;
+  }, [comments, replies, currentUser]);
+
+  const resolveMentionUserId = useCallback((mentionToken: string) => {
+    const displayName = mentionToken.replace(/^@/, "").replace(/_/g, " ");
+    return mentionUserMap.get(normalizeDisplayName(displayName)) || null;
+  }, [mentionUserMap]);
+
+  const renderMentionedContent = useCallback((content: string) => {
+    const match = content.match(/^(@[^\s]+)\s*(.*)$/);
+    if (!match) return <Text style={styles.commentText}>{content}</Text>;
+
+    const mentionToken = match[1];
+    const rest = match[2] || "";
+    const displayMention = mentionToken.replace(/_/g, " ");
+    const targetUserId = resolveMentionUserId(mentionToken);
+
+    return (
+      <Text style={styles.commentText}>
+        <Text
+          style={styles.leadingMention}
+          onPress={targetUserId ? () => navigation.navigate("UserProfile", { userId: targetUserId }) : undefined}
+        >
+          {displayMention}
+        </Text>
+        {rest ? ` ${rest}` : ""}
+      </Text>
+    );
+  }, [navigation, resolveMentionUserId]);
+
+  const startReply = (comment: PostComment) => {
+    setReplyTo(comment);
+    const mention = mentionFor(comment);
+    setNewComment((prev) => (prev.trim().length > 0 ? prev : mention));
+    setTimeout(() => inputRef.current?.focus(), 120);
+  };
+
+  const ensureReplyMention = useCallback((content: string, target: PostComment) => {
+    const mention = mentionFor(target).trim();
+    const trimmed = content.trim();
+    if (trimmed.startsWith(mention)) return trimmed;
+    const body = trimmed.replace(/^@\S+\s*/, "");
+    return body ? `${mention} ${body}`.trim() : mention;
+  }, []);
+
+  const getThreadRootCommentId = useCallback((comment: PostComment) => {
+    return comment.parentCommentId || comment.id;
+  }, []);
+
+  const updateLoadedCommentById = useCallback((commentId: string, updater: (comment: PostComment) => PostComment) => {
+    setComments((prev) => prev.map((comment) => (comment.id === commentId ? updater(comment) : comment)));
+    setReplies((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((parentId) => {
+        next[parentId] = (next[parentId] || []).map((comment) =>
+          comment.id === commentId ? updater(comment) : comment
+        );
+      });
+      return next;
+    });
+  }, []);
+
+  const flatListExtraData = useMemo(
+    () => ({ comments, replies, editingComment, expandedReplies, expandedComments }),
+    [comments, replies, editingComment, expandedReplies, expandedComments]
+  );
 
   // Fetch comments when modal opens
   useEffect(() => {
     if (visible && post) {
+      setLocalCommentsCount(post.commentsCount);
       setLoadingComments(true);
       feedApi.getComments(post.id)
-        .then((data) => setComments(data || []))
+        .then((data) => {
+          const rows = data || [];
+          setComments(rows);
+          rows.forEach((c) => { if (c.isReportedByMe) markCommentReported(c.id); });
+        })
         .catch(() => setComments([]))
         .finally(() => setLoadingComments(false));
     } else if (!visible) {
@@ -95,24 +200,134 @@ export default function CommentModal({
       setReplyTo(null);
       setEditingComment(null);
       setExpandedReplies(new Set());
+      setExpandedComments([]);
       setReplies({});
       setNewComment("");
+      setHighlightedCommentId(null);
+      rowLayoutsRef.current = {};
+      pendingScrollTargetRef.current = null;
     }
   }, [visible, post]);
+
+  useEffect(() => {
+    if (!visible || !highlightCommentId) return;
+    setHighlightedCommentId(highlightCommentId);
+  }, [visible, highlightCommentId]);
+
+  useEffect(() => {
+    if (!visible || !post) return;
+    const ids = [parentCommentId, ...(commentAncestorIds || [])]
+      .filter((id): id is string => Boolean(id) && id !== highlightCommentId);
+    if (ids.length === 0) return;
+    setExpandedReplies((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.add(id));
+      return next;
+    });
+    setExpandedComments((prev) => Array.from(new Set([...prev, ...ids])));
+  }, [visible, post, parentCommentId, commentAncestorIds, highlightCommentId]);
+
+  useEffect(() => {
+    if (!highlightedCommentId) return;
+
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+
+    highlightAnim.setValue(0);
+    Animated.sequence([
+      Animated.timing(highlightAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: false,
+      }),
+      Animated.timing(highlightAnim, {
+        toValue: 0,
+        duration: 1000,
+        useNativeDriver: false,
+      }),
+    ]).start();
+
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedCommentId(null);
+    }, 1300);
+
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+    };
+  }, [highlightedCommentId, highlightAnim]);
+
+  const scrollToComment = useCallback((targetId: string | null) => {
+    if (!targetId) return;
+    pendingScrollTargetRef.current = targetId;
+
+    const tryScroll = () => {
+      const exactLayout = rowLayoutsRef.current[targetId];
+      if (exactLayout) {
+        listRef.current?.scrollToOffset({ offset: Math.max(0, exactLayout.y - 140), animated: true });
+        return true;
+      }
+
+      const index = comments.findIndex((comment) => comment.id === targetId);
+      const topLevelTarget = commentAncestorIds?.[0] || parentCommentId || targetId;
+      const topLevelIndex = comments.findIndex((comment) => comment.id === topLevelTarget);
+      const targetIndex = index >= 0 ? index : topLevelIndex;
+      if (targetIndex < 0) return false;
+
+      try {
+        listRef.current?.scrollToIndex({ index: targetIndex, animated: true, viewPosition: 0.5 });
+        return true;
+      } catch {
+        const layout = rowLayoutsRef.current[targetId] || rowLayoutsRef.current[topLevelTarget];
+        if (layout) {
+          listRef.current?.scrollToOffset({ offset: Math.max(0, layout.y - 140), animated: true });
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const timer = setTimeout(() => {
+      if (tryScroll()) {
+        pendingScrollTargetRef.current = null;
+      }
+    }, 180);
+
+    return () => clearTimeout(timer);
+  }, [comments, commentAncestorIds, parentCommentId]);
+
+  useEffect(() => {
+    if (!visible || loadingComments || !highlightedCommentId || comments.length === 0) return;
+    return scrollToComment(highlightedCommentId);
+  }, [visible, loadingComments, highlightedCommentId, comments, scrollToComment]);
+
+  useEffect(() => {
+    if (!visible || !focusCommentInput) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 350);
+    return () => clearTimeout(timer);
+  }, [visible, focusCommentInput]);
 
   const loadReplies = useCallback(async (commentId: string) => {
     if (!post) return;
     setLoadingReplies((prev) => ({ ...prev, [commentId]: true }));
     try {
       const data = await feedApi.getReplies(post.id, commentId);
+      data.forEach((r) => { if (r.isReportedByMe) markCommentReported(r.id); });
       setReplies((prev) => ({ ...prev, [commentId]: data || [] }));
       setExpandedReplies((prev) => new Set([...prev, commentId]));
+      setExpandedComments((prev) => (prev.includes(commentId) ? prev : [...prev, commentId]));
+      if (pendingScrollTargetRef.current) {
+        setTimeout(() => scrollToComment(pendingScrollTargetRef.current), 50);
+      }
     } catch {
       Alert.alert("Error", "Could not load replies.");
     } finally {
       setLoadingReplies((prev) => ({ ...prev, [commentId]: false }));
     }
-  }, [post]);
+  }, [post, scrollToComment]);
 
   const toggleReplies = useCallback((commentId: string) => {
     if (expandedReplies.has(commentId)) {
@@ -121,6 +336,7 @@ export default function CommentModal({
         next.delete(commentId);
         return next;
       });
+      setExpandedComments((prev) => prev.filter((id) => id !== commentId));
     } else {
       loadReplies(commentId);
     }
@@ -128,33 +344,98 @@ export default function CommentModal({
 
   const submitComment = async () => {
     if (!newComment.trim() || !post || submittingComment) return;
-    Keyboard.dismiss();
+    const content = newComment.trim();
+    const replyingTo = replyTo;
+    const tempId = `temp-${Date.now()}`;
+    if (!replyingTo) Keyboard.dismiss();
     setSubmittingComment(true);
     try {
-      if (replyTo) {
-        const result = await feedApi.addReply(post.id, replyTo.id, newComment.trim());
-        // Update replies list for the parent
-        setReplies((prev) => ({
-          ...prev,
-          [replyTo.id]: [...(prev[replyTo.id] || []), result.reply],
-        }));
-        // Ensure replies are expanded
-        setExpandedReplies((prev) => new Set([...prev, replyTo.id]));
-        // Update repliesCount on parent comment
-        setComments((prev) =>
-          prev.map((c) =>
-            c.id === replyTo.id ? { ...c, repliesCount: result.repliesCount } : c
-          )
-        );
+      if (replyingTo) {
+        const parentId = replyingTo.id;
+        const threadRootId = getThreadRootCommentId(replyingTo);
+        const serverParentId = parentId.startsWith("temp-") ? threadRootId : parentId;
+        const sendContent = ensureReplyMention(content, replyingTo);
+        const optimisticReply: PostComment = {
+          id: tempId,
+          postId: post.id,
+          parentCommentId: threadRootId,
+          content: sendContent,
+          likesCount: 0,
+          isLiked: false,
+          repliesCount: 0,
+          isEdited: false,
+          editedAt: null,
+          createdAt: new Date().toISOString(),
+          user: {
+            id: currentUser?.user_id || currentUser?.id || "me",
+            name: currentUser?.display_name || "Someone",
+            avatar: currentUser?.profile_image_url || null,
+            isFollowing: false,
+            followStatus: "none",
+            subscription_tier: currentUser?.subscription_tier || "free",
+          },
+        };
+        setReplies((prev) => ({ ...prev, [threadRootId]: [...(prev[threadRootId] || []), optimisticReply] }));
+        setExpandedReplies((prev) => new Set([...prev, threadRootId]));
+        updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: comment.repliesCount + 1 }));
         setReplyTo(null);
+        setNewComment("");
+        const result = await feedApi.addReply(post.id, serverParentId, sendContent);
+        // If existing replies were already loaded, append; otherwise fetch all so we don't show a partial list
+        const existingReplies = replies[threadRootId];
+        if (existingReplies !== undefined) {
+          setReplies((prev) => ({
+            ...prev,
+            [threadRootId]: (prev[threadRootId] || []).map((reply) => (reply.id === tempId ? result.reply : reply)),
+          }));
+        } else {
+          // Replies weren't loaded yet — fetch them all (new reply is already in DB)
+          const allReplies = await feedApi.getReplies(post.id, threadRootId);
+          setReplies((prev) => ({ ...prev, [threadRootId]: allReplies }));
+        }
+        // Ensure replies are expanded
+        setExpandedReplies((prev) => new Set([...prev, threadRootId]));
+        // Update repliesCount on the direct parent comment wherever it is loaded
+        updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: result.repliesCount }));
+        if (parentId !== threadRootId) {
+          updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: (result.parentRepliesCount ?? comment.repliesCount + 1) }));
+        }
       } else {
-        const result = await feedApi.addComment(post.id, newComment.trim());
+        const result = await feedApi.addComment(post.id, content);
         setComments((prev) => [...prev, result.comment]);
+        setLocalCommentsCount(result.commentsCount);
         onCommentsCountChange?.(post.id, result.commentsCount);
       }
       setNewComment("");
-    } catch {
-      Alert.alert("Error", "Could not submit comment.");
+    } catch (err: any) {
+      if (replyingTo) {
+        const parentId = replyingTo.id;
+        const threadRootId = getThreadRootCommentId(replyingTo);
+        setReplies((prev) => ({
+          ...prev,
+          [threadRootId]: (prev[threadRootId] || []).filter((reply) => reply.id !== tempId),
+        }));
+        updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: Math.max(0, comment.repliesCount - 1) }));
+        if (parentId !== threadRootId) {
+          updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: Math.max(0, comment.repliesCount - 1) }));
+        }
+        setReplyTo(replyingTo);
+        setNewComment(content);
+      }
+      const isNetworkError = !err?.response;
+      const msg = isNetworkError
+        ? "The server is starting up. Please wait a moment and try again."
+        : (err?.response?.data?.error || "Could not submit comment. Please try again.");
+      Alert.alert(
+        isNetworkError ? "Server Starting Up" : "Error",
+        msg,
+        isNetworkError
+          ? [
+              { text: "Cancel", style: "cancel" },
+              { text: "Retry", onPress: submitComment },
+            ]
+          : [{ text: "OK" }]
+      );
     } finally {
       setSubmittingComment(false);
     }
@@ -207,15 +488,13 @@ export default function CommentModal({
                   [comment.parentCommentId!]: (prev[comment.parentCommentId!] || []).filter((r) => r.id !== comment.id),
                 }));
                 // Update repliesCount on parent
-                setComments((prev) =>
-                  prev.map((c) =>
-                    c.id === comment.parentCommentId
-                      ? { ...c, repliesCount: result.repliesCount }
-                      : c
-                  )
-                );
+                updateLoadedCommentById(comment.parentCommentId, (parent) => ({
+                  ...parent,
+                  repliesCount: result.repliesCount,
+                }));
               } else {
                 setComments((prev) => prev.filter((c) => c.id !== comment.id));
+                setLocalCommentsCount(result.commentsCount);
                 onCommentsCountChange?.(post.id, result.commentsCount);
               }
             } catch {
@@ -245,9 +524,11 @@ export default function CommentModal({
       setComments(updateFn);
     }
     try {
-      wasLiked
-        ? await feedApi.unlikeComment(post.id, comment.id)
-        : await feedApi.likeComment(post.id, comment.id);
+      if (wasLiked) {
+        await feedApi.unlikeComment(post.id, comment.id);
+      } else {
+        await feedApi.likeComment(post.id, comment.id);
+      }
     } catch {
       // Revert
       const revertFn = (list: PostComment[]) =>
@@ -268,77 +549,120 @@ export default function CommentModal({
   };
 
   const handleReportComment = async () => {
-    if (!post || !commentOptions || !reportReason || submittingReport) return;
+    const target = reportTargetRef.current;
+    if (!post || !target || !reportReason) return;
     if (reportReason === "other" && !otherReasonText.trim()) return;
-    setSubmittingReport(true);
+
+    const targetId   = target.id;
+    const targetUser = target.user.id;
+    const reason     = reportReason as ReportReason;
+    const extraText  = reason === "other" ? otherReasonText.trim() : undefined;
+    const isComment  = reportTargetType === "comment";
+
+    // Optimistic: close immediately + mark cross-screen so all screens reflect it
+    setShowReportModal(false);
+    setReportReason("");
+    setOtherReasonText("");
+    setCommentOptions(null);
+    if (isComment) markCommentReported(targetId);
+
     try {
-      if (reportTargetType === "user") {
-        await feedApi.reportUser(
-          commentOptions.user.id,
-          reportReason as ReportReason,
-          reportReason === "other" ? otherReasonText.trim() : undefined,
-        );
+      if (isComment) {
+        await feedApi.reportComment(post.id, targetId, reason, extraText);
       } else {
-        await feedApi.reportComment(
-          post.id,
-          commentOptions.id,
-          reportReason as ReportReason,
-          reportReason === "other" ? otherReasonText.trim() : undefined,
-        );
+        await feedApi.reportUser(targetUser, reason, extraText);
       }
-      setShowReportModal(false);
-      setReportReason("");
-      setOtherReasonText("");
-      setCommentOptions(null);
       Alert.alert("Reported", "Thank you for your report.");
     } catch (err: any) {
-      const msg = err?.response?.data?.error || "Could not submit report.";
-      Alert.alert("Error", msg);
-    } finally {
-      setSubmittingReport(false);
+      const msg: string = err?.response?.data?.error ?? "";
+      // 409 = already reported — silently accept, UI already reflects it
+      if (!msg.toLowerCase().includes("already reported")) {
+        Alert.alert("Error", msg || "Could not submit report.");
+      }
     }
   };
-
 
   const isOwnComment = (comment: PostComment) =>
     currentUser?.user_id === comment.user.id;
 
   // Render a single comment or reply row
-  const renderCommentRow = (item: PostComment, isReply: boolean) => {
+  const renderCommentRow = (item: PostComment, depth = 0) => {
+    const isReply = depth > 0;
+    const threadIndent = 0;
     const isEditing = editingComment?.id === item.id;
-    const isOwn = isOwnComment(item);
-    const hasExpandedReplies = !isReply && expandedReplies.has(item.id) && (replies[item.id]?.length ?? 0) > 0;
-
+    const isHighlighted = highlightedCommentId === item.id;
+    const highlightScale = highlightAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 1.01],
+    });
+    const highlightOpacity = highlightAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.96, 1],
+    });
+    const highlightBg = highlightAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: ["rgba(255,255,255,0)", "rgba(254,243,199,0.98)"],
+    });
     const rowContent = (
-      <View
+      <Animated.View
         style={[
           styles.commentRow,
           isReply && styles.replyRow,
+          isHighlighted && { backgroundColor: highlightBg, borderRadius: 14 },
+          isHighlighted && { transform: [{ scale: highlightScale }], opacity: highlightOpacity },
         ]}
+        onLayout={(event) => {
+          rowLayoutsRef.current[item.id] = {
+            y: event.nativeEvent.layout.y,
+            height: event.nativeEvent.layout.height,
+          };
+        }}
       >
-        {/* Avatar + thread line column */}
-        <View style={styles.avatarColumn}>
-          <View style={[styles.avatar, isReply && styles.replyAvatar]}>
-            {item.user.avatar ? (
-              <Image source={{ uri: item.user.avatar }} style={[styles.avatarImage, isReply && styles.replyAvatarImage]} />
-            ) : (
-              <Ionicons name="person" size={isReply ? 18 : 22} color="#9ca3af" />
-            )}
-          </View>
-          {hasExpandedReplies && <View style={styles.threadLine} />}
+        {isReply ? (
+          <View style={{ flexDirection: "row", flex: 1, minWidth: 0 }}>
+            <View style={styles.avatarColumn}>
+              <View style={[styles.avatar, styles.replyAvatar]}>
+                {item.user.avatar ? (
+                  <Image source={{ uri: item.user.avatar }} style={[styles.avatarImage, styles.replyAvatarImage]} />
+                ) : (
+                  <Ionicons name="person" size={18} color="#9ca3af" />
+                )}
+              </View>
+            </View>
+            <View style={styles.commentContent}>
+          {renderCommentBody()}
         </View>
+          </View>
+        ) : (
+          <>
+            {/* Avatar column */}
+            <View style={styles.avatarColumn}>
+              <View style={styles.avatar}>
+                {item.user.avatar ? (
+                  <Image source={{ uri: item.user.avatar }} style={styles.avatarImage} />
+                ) : (
+                  <Ionicons name="person" size={22} color="#9ca3af" />
+                )}
+              </View>
+            </View>
 
-        {/* Content area */}
-        <View style={styles.commentContent}>
+            {/* Content area */}
+            <View style={styles.commentContent}>
+              {renderCommentBody()}
+            </View>
+          </>
+        )}
+      </Animated.View>
+    );
+
+    function renderCommentBody() {
+      return (
+        <>
           {/* Name row: name + verified | heart + count + dots */}
           <View style={styles.nameRow}>
             <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
               <Text style={styles.nameText}>{item.user.name}</Text>
-              {item.user.isVerified && (
-                <View style={styles.verifiedBadge}>
-                  <Ionicons name="checkmark" size={9} color="white" />
-                </View>
-              )}
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
               {item.isEdited && (
                 <Text style={styles.editedLabel}> · edited</Text>
               )}
@@ -403,7 +727,7 @@ export default function CommentModal({
             </View>
           ) : (
             <View style={styles.commentBubble}>
-              <Text style={styles.commentText}>{item.content}</Text>
+              {renderMentionedContent(item.content)}
             </View>
           )}
 
@@ -413,10 +737,8 @@ export default function CommentModal({
               <Text style={styles.timeText}>{formatTimeAgo(item.createdAt)}</Text>
               <TouchableOpacity
                 onPress={() => {
-                  if (!isReply) {
-                    setReplyTo(item);
-                    setTimeout(() => inputRef.current?.focus(), 100);
-                  }
+                  startReply(item);
+                  setTimeout(() => inputRef.current?.focus(), 100);
                 }}
                 activeOpacity={0.6}
               >
@@ -425,7 +747,6 @@ export default function CommentModal({
             </View>
           )}
 
-          {/* "View X replies" toggle (only top-level) */}
           {!isReply && item.repliesCount > 0 && !isEditing && (
             <TouchableOpacity
               style={styles.viewRepliesBtn}
@@ -452,23 +773,41 @@ export default function CommentModal({
             </TouchableOpacity>
           )}
 
-          {/* Expanded replies */}
           {!isReply && expandedReplies.has(item.id) && (
-            <View>
+            <View
+              style={{
+                marginTop: 8,
+                marginLeft: 14,
+                paddingLeft: 14,
+                borderLeftWidth: 1,
+                borderLeftColor: "#e5e7eb",
+                position: "relative",
+                zIndex: 1,
+              }}
+            >
               {(replies[item.id] || []).map((reply) => (
-                <View key={reply.id}>
-                  {renderCommentRow(reply, true)}
+                <View key={reply.id} style={{ marginTop: 2, minWidth: 0 }}>
+                  {renderCommentRow(reply, depth + 1)}
                 </View>
               ))}
             </View>
           )}
-        </View>
-      </View>
-    );
+        </>
+      );
+    }
 
     if (!isReply) {
       return (
-        <View key={item.id} style={styles.commentCard}>
+        <View
+          key={item.id}
+          style={styles.commentCard}
+          onLayout={(event) => {
+            rowLayoutsRef.current[item.id] = {
+              y: event.nativeEvent.layout.y,
+              height: event.nativeEvent.layout.height,
+            };
+          }}
+        >
           {rowContent}
         </View>
       );
@@ -477,7 +816,7 @@ export default function CommentModal({
     return rowContent;
   };
 
-  const renderComment = ({ item }: { item: PostComment }) => renderCommentRow(item, false);
+  const renderComment = ({ item }: { item: PostComment }) => renderCommentRow(item, 0);
 
   return (
     <>
@@ -517,7 +856,7 @@ export default function CommentModal({
                   )}
                 </View>
                 {post && (
-                  <Text style={styles.countText}>{post.commentsCount}</Text>
+                  <Text style={styles.countText}>{localCommentsCount}</Text>
                 )}
               </View>
 
@@ -527,23 +866,57 @@ export default function CommentModal({
                   <ActivityIndicator size="large" color="#194132" />
                 </View>
               ) : (
-                <FlatList
-                  data={comments}
-                  extraData={comments}
-                  renderItem={renderComment}
-                  keyExtractor={(item) => item.id}
-                  style={{ flex: 1 }}
-                  contentContainerStyle={{ paddingBottom: 8, flexGrow: 1 }}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  ListEmptyComponent={
-                    <View style={styles.emptyState}>
-                      <Ionicons name="chatbubble-outline" size={52} color="#e5e7eb" />
-                      <Text style={styles.emptyTitle}>No comments yet</Text>
-                      <Text style={styles.emptySubtitle}>Be the first to comment</Text>
+                <>
+                  {deletedCommentMessage ? (
+                    <View style={{ marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: 16, backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", flexDirection: "row", alignItems: "center" }}>
+                      <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: "#fef3c7", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
+                        <Ionicons name="information-circle-outline" size={18} color="#ca8a04" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: "700", color: "#92400e" }}>Comment unavailable</Text>
+                        <Text style={{ fontSize: 12.5, color: "#b45309", marginTop: 2, lineHeight: 17 }}>
+                          {deletedCommentMessage}
+                        </Text>
+                      </View>
                     </View>
-                  }
-                />
+                  ) : null}
+                  <FlatList
+                    ref={listRef}
+                    data={comments}
+                    extraData={flatListExtraData}
+                    renderItem={renderComment}
+                    keyExtractor={(item) => item.id}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{ paddingTop: 4, paddingBottom: 48 + insets.bottom }}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    getItemLayout={(data, index) => {
+                      const row = data?.[index];
+                      const layout = row ? rowLayoutsRef.current[row.id] : null;
+                      if (layout) return { length: layout.height, offset: layout.y, index };
+                      return { length: 132, offset: 132 * index, index };
+                    }}
+                    onScrollToIndexFailed={({ index, averageItemLength }) => {
+                      const row = comments[index];
+                      const layout = row ? rowLayoutsRef.current[row.id] : null;
+                      if (layout) {
+                        listRef.current?.scrollToOffset({ offset: Math.max(0, layout.y - 140), animated: true });
+                        return;
+                      }
+                      const delay = Math.max(50, Math.min(350, Math.floor(averageItemLength || 80)));
+                      setTimeout(() => {
+                        listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+                      }, delay);
+                    }}
+                    ListEmptyComponent={
+                      <View style={styles.emptyState}>
+                        <Ionicons name="chatbubble-outline" size={52} color="#e5e7eb" />
+                        <Text style={styles.emptyTitle}>No comments yet</Text>
+                        <Text style={styles.emptySubtitle}>Be the first to comment</Text>
+                      </View>
+                    }
+                  />
+                </>
               )}
 
               {/* Reply-to chip */}
@@ -563,7 +936,7 @@ export default function CommentModal({
               <View
                 style={[
                   styles.inputBar,
-                  { paddingBottom: Platform.OS === "ios" ? 24 : 12 },
+                  { paddingBottom: (Platform.OS === "ios" ? 24 : 12) + insets.bottom },
                 ]}
               >
                 <View style={styles.inputAvatar}>
@@ -665,30 +1038,48 @@ export default function CommentModal({
               </>
             ) : (
               <>
+                {commentOptions && reportedCommentIds.has(commentOptions.id) ? (
+                  <View style={[styles.optionRow, { opacity: 0.45 }]}>
+                    <View style={[styles.optionIcon, { backgroundColor: "#f3f4f6" }]}>
+                      <Ionicons name="flag-outline" size={20} color="#9ca3af" />
+                    </View>
+                    <View>
+                      <Text style={[styles.optionLabel, { color: "#9ca3af" }]}>Already Reported</Text>
+                      <Text style={styles.optionDesc}>This comment is under review</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.optionRow}
+                    onPress={() => {
+                      if (!commentOptions) return;
+                      reportTargetRef.current = commentOptions;
+                      setReportTargetType("comment");
+                      setReportReason("");
+                      setOtherReasonText("");
+                      setCommentOptions(null);
+                      setTimeout(() => setShowReportModal(true), 300);
+                    }}
+                  >
+                    <View style={[styles.optionIcon, { backgroundColor: "#fef2f2" }]}>
+                      <Ionicons name="flag-outline" size={20} color="#ef4444" />
+                    </View>
+                    <View>
+                      <Text style={styles.optionLabel}>Report Comment</Text>
+                      <Text style={styles.optionDesc}>Flag this comment for review</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity
                   style={styles.optionRow}
                   onPress={() => {
-                    setReportTargetType("comment");
-                    setReportReason("");
-                    setOtherReasonText("");
-                    setShowReportModal(true);
-                  }}
-                >
-                  <View style={[styles.optionIcon, { backgroundColor: "#fef2f2" }]}>
-                    <Ionicons name="flag-outline" size={20} color="#ef4444" />
-                  </View>
-                  <View>
-                    <Text style={styles.optionLabel}>Report Comment</Text>
-                    <Text style={styles.optionDesc}>Flag this comment for review</Text>
-                  </View>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.optionRow}
-                  onPress={() => {
+                    if (!commentOptions) return;
+                    reportTargetRef.current = commentOptions;
                     setReportTargetType("user");
                     setReportReason("");
                     setOtherReasonText("");
-                    setShowReportModal(true);
+                    setCommentOptions(null);
+                    setTimeout(() => setShowReportModal(true), 300);
                   }}
                 >
                   <View style={[styles.optionIcon, { backgroundColor: "#fff7ed" }]}>
@@ -697,7 +1088,7 @@ export default function CommentModal({
                   <View>
                     <Text style={styles.optionLabel}>Report User</Text>
                     <Text style={styles.optionDesc}>
-                      Report {commentOptions?.user.name} to our team
+                      Report {reportTargetRef.current?.user.name ?? commentOptions?.user.name} to our team
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -713,19 +1104,19 @@ export default function CommentModal({
         </TouchableOpacity>
       </Modal>
 
-      {/* Report Reason Modal */}
+      {/* Report Reason Screen (full screen) */}
       <Modal
         visible={showReportModal}
         animationType="slide"
-        transparent
-        onRequestClose={() => setShowReportModal(false)}
+        transparent={true}
+        onRequestClose={() => { setShowReportModal(false); reportTargetRef.current = null; }}
       >
-        <View style={styles.reportModalOverlay}>
+        <View style={[styles.reportModalOverlay, { paddingTop: insets.top }]}>
           <View style={styles.reportSheet}>
-            <View style={styles.optionsHandle} />
+            <View style={styles.reportHandle} />
             {/* Header */}
             <View style={styles.reportHeader}>
-              <TouchableOpacity onPress={() => setShowReportModal(false)}>
+              <TouchableOpacity onPress={() => { setShowReportModal(false); reportTargetRef.current = null; }}>
                 <Ionicons name="arrow-back" size={24} color="#374151" />
               </TouchableOpacity>
               <Text style={styles.reportTitle}>{reportTargetType === "user" ? "Report User" : "Report Comment"}</Text>
@@ -734,7 +1125,7 @@ export default function CommentModal({
             <Text style={styles.reportSubtitle}>Why are you reporting this {reportTargetType}?</Text>
             {/* Scrollable reasons */}
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {REPORT_REASONS.map((reason) => (
+              {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
                   style={styles.reasonRow}
@@ -742,9 +1133,9 @@ export default function CommentModal({
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
                     <Text style={styles.reasonLabel}>{reason.label}</Text>
-                    {reason.sublabel && (
+                    {reason.sublabel ? (
                       <Text style={styles.reasonSublabel}>{reason.sublabel}</Text>
-                    )}
+                    ) : null}
                   </View>
                   <View
                     style={[
@@ -787,27 +1178,23 @@ export default function CommentModal({
               <View style={{ height: 16 }} />
             </ScrollView>
             {/* Submit button */}
-            <View style={styles.submitReportWrapper}>
+            <View style={[styles.submitReportWrapper, { paddingBottom: insets.bottom + 16 }]}>
               <TouchableOpacity
                 style={[
                   styles.submitReportBtn,
                   (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && styles.submitReportBtnDisabled,
                 ]}
                 onPress={handleReportComment}
-                disabled={!reportReason || submittingReport || (reportReason === "other" && !otherReasonText.trim())}
+                disabled={!reportReason || (reportReason === "other" && !otherReasonText.trim())}
               >
-                {submittingReport ? (
-                  <ActivityIndicator size="small" color="white" />
-                ) : (
-                  <Text
-                    style={[
-                      styles.submitReportText,
-                      (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && { color: "#9ca3af" },
-                    ]}
-                  >
-                    Submit Report
-                  </Text>
-                )}
+                <Text
+                  style={[
+                    styles.submitReportText,
+                    (!reportReason || (reportReason === "other" && !otherReasonText.trim())) && { color: "#9ca3af" },
+                  ]}
+                >
+                  Submit Report
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -885,15 +1272,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   commentCard: {
-    backgroundColor: "#ffffff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#f3f4f6",
-    paddingBottom: 4,
+    backgroundColor: "transparent",
+    paddingBottom: 0,
   },
   commentRow: {
     flexDirection: "row",
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  highlightRow: {
+    backgroundColor: "#fef3c7",
+    borderRadius: 14,
   },
   replyRow: {
     paddingLeft: 0,
@@ -903,18 +1292,17 @@ const styles = StyleSheet.create({
   repliesContainer: {
     marginTop: 8,
     marginBottom: 4,
-    backgroundColor: "#f9fafb",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    overflow: "hidden",
+    backgroundColor: "transparent",
+    borderRadius: 0,
+    borderWidth: 0,
+    overflow: "visible",
   },
   replyCard: {
-    backgroundColor: "#f9fafb",
+    backgroundColor: "transparent",
   },
   replyCardBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7eb",
+    borderBottomWidth: 0,
+    borderBottomColor: "transparent",
   },
   avatarColumn: {
     alignItems: "center",
@@ -954,6 +1342,7 @@ const styles = StyleSheet.create({
   commentContent: {
     flex: 1,
     marginLeft: 12,
+    minWidth: 0,
   },
   nameRow: {
     flexDirection: "row",
@@ -965,15 +1354,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "600",
     color: "#111827",
-  },
-  verifiedBadge: {
-    marginLeft: 5,
-    width: 15,
-    height: 15,
-    borderRadius: 8,
-    backgroundColor: "#194132",
-    alignItems: "center",
-    justifyContent: "center",
   },
   editedLabel: {
     fontSize: 12,
@@ -987,12 +1367,17 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginTop: 4,
     alignSelf: "flex-start",
+    flexShrink: 1,
     maxWidth: "100%",
   },
   commentText: {
     fontSize: 14,
     color: "#374151",
     lineHeight: 20,
+  },
+  leadingMention: {
+    color: "#194132",
+    fontWeight: "700",
   },
   commentFooter: {
     flexDirection: "row",
@@ -1182,55 +1567,66 @@ const styles = StyleSheet.create({
     color: "#6b7280",
     fontSize: 15,
   },
-  // Report modal
+  // Report modal (full screen)
   reportModalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
-    justifyContent: "flex-end",
+    backgroundColor: "rgba(0,0,0,0.5)",
   },
   reportSheet: {
+    flex: 1,
     backgroundColor: "white",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    height: "95%",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: "hidden",
+  },
+  reportHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#e5e7eb",
+    alignSelf: "center",
+    marginTop: 12,
+    marginBottom: 4,
   },
   reportHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: "#f3f4f6",
   },
   reportTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "700",
     color: "#111827",
   },
   reportSubtitle: {
-    fontSize: 15,
+    fontSize: 13,
     color: "#6b7280",
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   reasonRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    paddingVertical: 18,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: "#f9fafb",
   },
   reasonLabel: {
     fontSize: 15,
+    fontWeight: "700",
     color: "#111827",
   },
   reasonSublabel: {
-    fontSize: 13,
+    fontSize: 12,
     color: "#9ca3af",
-    marginTop: 3,
+    marginTop: 2,
   },
   radioCircle: {
     width: 24,
@@ -1246,8 +1642,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#194132",
   },
   submitReportWrapper: {
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: "#f3f4f6",
   },

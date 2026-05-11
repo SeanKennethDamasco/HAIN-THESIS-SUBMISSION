@@ -1,4 +1,6 @@
-import ApiClient from "./client";
+import * as FileSystem from "expo-file-system/legacy";
+import { API_BASE_URL } from "./client";
+import { getAccessToken } from "./tokenStorage";
 
 export interface UploadResponse {
   url: string;
@@ -8,90 +10,68 @@ export interface UploadResponse {
   duration?: number;
 }
 
+function guessMimeType(uri: string, mediaType: "image" | "video"): string {
+  // Use only the filename portion to avoid false matches on package name dots
+  const filename = uri.split("/").pop() ?? "";
+  const ext = filename.includes(".") ? filename.split(".").pop()?.toLowerCase() ?? "" : "";
+  if (mediaType === "video") {
+    if (ext === "mov") return "video/quicktime";
+    return "video/mp4";
+  }
+  if (ext === "png") return "image/png";
+  if (ext === "gif") return "image/gif";
+  if (ext === "webp") return "image/webp";
+  return "image/jpeg";
+}
+
+async function uploadFile(
+  endpoint: string,
+  uri: string,
+  mediaType: "image" | "video" = "image",
+  fieldName: string = "file",
+): Promise<UploadResponse> {
+  const token = await getAccessToken();
+
+  // FileSystem.uploadAsync uses the native upload path and reliably handles
+  // Android file:// URIs — fetch + FormData can fail on certain Android versions
+  const result = await FileSystem.uploadAsync(`${API_BASE_URL}${endpoint}`, uri, {
+    httpMethod: "POST",
+    uploadType: 1, // FileSystemUploadType.MULTIPART
+    fieldName,
+    mimeType: guessMimeType(uri, mediaType),
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  if (result.status < 200 || result.status >= 300) {
+    throw new Error(`Upload failed (${result.status}): ${result.body}`);
+  }
+
+  return JSON.parse(result.body);
+}
+
 export const uploadApi = {
-  /**
-   * Upload an image for posts
-   */
   uploadImage: async (imageUri: string): Promise<UploadResponse> => {
-    const formData = new FormData();
-
-    // Get filename and type from URI
-    const filename = imageUri.split("/").pop() || "photo.jpg";
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : "image/jpeg";
-
-    formData.append("file", {
-      uri: imageUri,
-      name: filename,
-      type,
-    } as any);
-
-    const response = await ApiClient.post<UploadResponse>("/upload/image", formData, {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
-    });
-
-    return response.data;
+    return uploadFile("/upload/image", imageUri, "image");
   },
 
-  /**
-   * Upload a video
-   */
   uploadVideo: async (videoUri: string): Promise<UploadResponse> => {
-    const formData = new FormData();
-
-    const filename = videoUri.split("/").pop() || "video.mp4";
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `video/${match[1]}` : "video/mp4";
-
-    formData.append("file", {
-      uri: videoUri,
-      name: filename,
-      type,
-    } as any);
-
-    const response = await ApiClient.post<UploadResponse>("/upload/video", formData, {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
-    });
-
-    return response.data;
+    return uploadFile("/upload/video", videoUri, "video");
   },
 
-  /**
-   * Upload a profile image
-   */
   uploadProfileImage: async (imageUri: string): Promise<UploadResponse> => {
-    const formData = new FormData();
-
-    const filename = imageUri.split("/").pop() || "profile.jpg";
-    const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : "image/jpeg";
-
-    formData.append("file", {
-      uri: imageUri,
-      name: filename,
-      type,
-    } as any);
-
-    const response = await ApiClient.post<UploadResponse>("/upload/profile", formData, {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
-    });
-
-    return response.data;
+    return uploadFile("/upload/profile", imageUri, "image");
   },
 
-  /**
-   * Delete an uploaded file
-   */
   deleteUpload: async (publicId: string, resourceType: "image" | "video" = "image"): Promise<void> => {
-    await ApiClient.delete(`/upload/${encodeURIComponent(publicId)}`, {
-      params: { resource_type: resourceType },
-    });
+    const token = await getAccessToken();
+    const response = await fetch(
+      `${API_BASE_URL}/upload/${encodeURIComponent(publicId)}?resource_type=${resourceType}`,
+      {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      },
+    );
+    if (!response.ok) throw new Error(`Delete failed (${response.status})`);
   },
 };
 

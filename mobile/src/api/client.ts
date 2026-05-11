@@ -69,15 +69,24 @@ if (!CONFIGURED_API_URL) {
 }
 
 // Create axios instance
+// Use fetch adapter — React Native's new architecture (newArchEnabled) has known
+// issues with XMLHttpRequest (Axios default). The fetch adapter fixes both
+// plain JSON requests and FormData/multipart uploads (no boundary stripping).
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 60000, // 60s timeout for Render cold starts
+  adapter: "fetch",
   headers: {
     "Content-Type": "application/json",
   },
 });
 
 let refreshPromise: Promise<string | null> | null = null;
+let onSessionExpiredCallback: (() => void) | null = null;
+
+export function setSessionExpiredCallback(cb: () => void) {
+  onSessionExpiredCallback = cb;
+}
 
 async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
@@ -169,6 +178,7 @@ apiClient.interceptors.response.use(
 
     if (error.response?.status === 401) {
       await clearSession();
+      onSessionExpiredCallback?.();
     }
     return Promise.reject(error);
   },

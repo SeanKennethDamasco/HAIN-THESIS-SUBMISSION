@@ -1,4 +1,5 @@
 import { NavigatorScreenParams } from "@react-navigation/native";
+import { FeedPost } from "../api/feedApi";
 
 // Auth Stack Params
 export type AuthStackParamList = {
@@ -11,6 +12,19 @@ export type AuthStackParamList = {
 
 export type VerificationStackParamList = {
   VerifyEmail: undefined;
+};
+
+export type MealPlanStackParamList = {
+  MealPlanHome: undefined;
+  MealPlanPlanner: undefined;
+  MealPlanAssign: undefined;
+  MealPlanCalendar: undefined;
+  MealPlanPlans: undefined;
+  MealPlanPlanDetail: { planId: string };
+  FoodLog: { initialDate?: string } | undefined;
+  FoodLogHistory: { selectedDate?: string } | undefined;
+  FoodLogRecord: { dateKey: string };
+  BrowseRecipe: undefined;
 };
 
 // Account Setup Stack Params
@@ -26,12 +40,55 @@ export type AccountSetupStackParamList = {
 // Feed Stack Params
 export type FeedStackParamList = {
   Feed: undefined;
+  Search: undefined;
   Notifications: undefined;
-  CreatePost: undefined;
+  CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   UserProfile: { userId: string };
-  PostFeed: { postId: string; query?: string };
+  FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
+  PostFeed: {
+    postId: string;
+    query?: string;
+    openComments?: boolean;
+    commentId?: string;
+    parentCommentId?: string | null;
+    commentAncestorIds?: string[];
+    focusCommentInput?: boolean;
+    hideTabBar?: boolean;
+    fromNotification?: boolean;
+    deletedCommentMessage?: string | null;
+    singlePostOnly?: boolean;
+    directLoad?: boolean;
+    moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+    postStatus?: "pending" | "approved" | "rejected" | "revision";
+    adminRemarks?: string | null;
+  };
   OfficialRecipeDetail: { recipeId: string; title?: string };
-  RecipeDetail: { postId: string };
+  CookingAssistant: {
+    name: string;
+    instructions: string[];
+    food_image?: string;
+    matched_ingredients: string[];
+    missing_ingredients: string[];
+    ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
+    servings?: number;
+  };
+  SearchAllPosts: { query: string };
+  SearchAllHain:  { query: string };
+  RecipeDetail: {
+    postId: string;
+    openComments?: boolean;
+    commentId?: string;
+    parentCommentId?: string | null;
+    commentAncestorIds?: string[];
+    focusCommentInput?: boolean;
+    hideTabBar?: boolean;
+    fromNotification?: boolean;
+    deletedCommentMessage?: string | null;
+    directLoad?: boolean;
+    moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+    postStatus?: "pending" | "approved" | "rejected" | "revision";
+    adminRemarks?: string | null;
+  };
 };
 
 // Main Tab Params
@@ -39,7 +96,7 @@ export type MainTabParamList = {
   FeedTab: NavigatorScreenParams<FeedStackParamList>;
   RecipesTab: NavigatorScreenParams<RecipesStackParamList>;
   AddTab: undefined;
-  MealPlanTab: undefined;
+  MealPlanTab: NavigatorScreenParams<MealPlanStackParamList>;
   ProfileTab: NavigatorScreenParams<ProfileStackParamList>;
 };
 
@@ -59,6 +116,14 @@ export type RecipesStackParamList = {
 // Profile Stack Params
 export type ProfileStackParamList = {
   Profile: undefined;
+  RecipeDetail: {
+    postId: string;
+    directLoad?: boolean;
+    moderationType?: "POST_UNDER_REVIEW" | "POST_ACCEPTED" | "POST_REJECTED" | "POST_NEEDS_REVISION";
+    postStatus?: "pending" | "approved" | "rejected" | "revision";
+    adminRemarks?: string | null;
+  };
+  CreatePost: { resubmitPostId?: string; post?: FeedPost } | undefined;
   Settings: undefined;
   Update: undefined;
   Interests: undefined;
@@ -72,9 +137,12 @@ export type ProfileStackParamList = {
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   TermsAndPrivacy: undefined;
+  FollowersFollowing: { initialTab: "followers" | "following"; userId?: string; userName?: string };
+  UserProfile: { userId: string };
 };
 
 export type SuggestionDetailParams = {
+  recipeId?: string;
   name: string;
   description: string;
   food_image?: string;

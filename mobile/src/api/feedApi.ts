@@ -4,8 +4,7 @@ export interface FeedUser {
   id: string;
   name: string;
   avatar?: string;
-  isVerified: boolean;
-  isPremium?: boolean;
+  subscription_tier?: string | null;
   isFollowing: boolean;
   followStatus: "none" | "pending" | "accepted";
   isOnline?: boolean;
@@ -28,6 +27,7 @@ export interface FeedPost {
   tags: string[];
   ingredients?: Ingredient[];
   instructions?: string[];
+  steps?: string[];
   likesCount: number;
   commentsCount: number;
   visibility: "public" | "followers" | "private";
@@ -45,8 +45,10 @@ export interface FeedPost {
   allergens?: string[];
   dietaryTags?: string[];
   // Approval workflow (only present on own posts)
-  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected";
+  status?: "pending" | "approved" | "rejected" | "resubmitted" | "permanently_rejected" | "revision";
   rejectionReason?: string | null;
+  adminRemarks?: string | null;
+  editAttempts?: number;
   canResubmit?: boolean;
 }
 
@@ -61,6 +63,7 @@ export interface PostComment {
   repliesCount: number;
   isEdited?: boolean;
   editedAt?: string | null;
+  isReportedByMe?: boolean;
   createdAt: string;
 }
 
@@ -98,21 +101,48 @@ export interface CreatePostData {
 export interface AppNotification {
   id: string;
   type: string;
+  category: "social" | "system" | "account" | "meal" | null;
   title: string;
   message: string;
-  data: Record<string, string>;
+  data: Record<string, any>;
   isRead: boolean;
   readAt?: string;
+  senderId?: string | null;
+  senderAvatar?: string | null;
   createdAt: string;
 }
 
+export interface CommentStatus {
+  exists: boolean;
+  isActive: boolean;
+  parentCommentId: string | null;
+  ancestorIds: string[];
+}
+
 export type ReportReason =
+  | "inappropriate_content"
+  | "dangerous_cooking_advice"
+  | "misleading_metadata"
+  | "intellectual_property"
+  | "irrelevant_content"
+  | "hate_speech"
+  | "impersonation"
+  | "scammer_fraud"
+  | "inappropriate_username"
+  | "spam_account"
+  | "dangerous_behavior"
+  | "underage_user"
+  | "fake_account"
   | "harassment_bullying"
   | "inappropriate_language"
-  | "misleading_descriptions"
   | "offensive_content"
+  | "health_safety_violations"
   | "false_information"
+  | "misleading_descriptions"
+  | "spam_scams"
   | "trolling"
+  | "off_topic_irrelevant"
+  | "promotional_content"
   | "other";
 
 export interface SearchUser extends FeedUser {
@@ -159,15 +189,27 @@ export interface RelatedPostsResult {
   relatedPosts: FeedPost[];
 }
 
+let notificationsCache: AppNotification[] | null = null;
+let notificationsCacheAt = 0;
+const NOTIFICATIONS_CACHE_TTL_MS = 15_000;
+
 export const feedApi = {
   getRecipeOptions: async (): Promise<RecipeOptions> => {
     const response = await ApiClient.get<RecipeOptions>("/feed/posts/recipe-options");
     return response.data;
   },
 
-  getFeed: async (limit = 20, offset = 0): Promise<FeedPost[]> => {
+  getFeed: async (
+    limit = 15,
+    before?: string | null,
+    options?: { randomize?: boolean }
+  ): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed", {
-      params: { limit, offset },
+      params: {
+        limit,
+        ...(before ? { before } : {}),
+        ...(options?.randomize ? { order: "random" } : {}),
+      },
     });
     return response.data;
   },
@@ -255,8 +297,15 @@ export const feedApi = {
     return res.data;
   },
 
-  addReply: async (postId: string, commentId: string, content: string): Promise<{ reply: PostComment; repliesCount: number }> => {
-    const res = await ApiClient.post<{ reply: PostComment; repliesCount: number }>(`/feed/posts/${postId}/comments/${commentId}/replies`, { content });
+  getCommentStatus: async (postId: string, commentId: string): Promise<CommentStatus> => {
+    const res = await ApiClient.get<CommentStatus>(`/feed/posts/${postId}/comments/${commentId}/status`);
+    return res.data;
+  },
+
+  addReply: async (postId: string, commentId: string, content: string): Promise<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }> => {
+    const res = await ApiClient.post<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }>(`/feed/posts/${postId}/comments/${commentId}/replies`, {
+      content,
+    });
     return res.data;
   },
 
@@ -277,20 +326,60 @@ export const feedApi = {
     return response.data;
   },
 
-  unfollowUser: async (userId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/users/${userId}/follow`);
+  unfollowUser: async (userId: string): Promise<{ message: string; deleted?: boolean }> => {
+    const response = await ApiClient.delete<{ message: string; deleted?: boolean }>(`/feed/users/${userId}/follow`);
+    return response.data;
   },
 
-  acceptFollowRequest: async (followerId: string): Promise<void> => {
-    await ApiClient.post(`/feed/users/${followerId}/follow/accept`);
+  acceptFollowRequest: async (followerId: string): Promise<{ message: string; followBackAvailable: boolean }> => {
+    const response = await ApiClient.post<{ message: string; followBackAvailable: boolean }>(`/feed/users/${followerId}/follow/accept`);
+    return response.data;
   },
 
-  declineFollowRequest: async (followerId: string): Promise<void> => {
-    await ApiClient.delete(`/feed/users/${followerId}/follow/decline`);
+  declineFollowRequest: async (followerId: string): Promise<{ message: string; deleted: boolean }> => {
+    const response = await ApiClient.delete<{ message: string; deleted: boolean }>(`/feed/users/${followerId}/follow/decline`);
+    return response.data;
   },
 
-  getNotifications: async (): Promise<AppNotification[]> => {
+  prefetchNotifications: async (): Promise<AppNotification[]> => {
     const response = await ApiClient.get<AppNotification[]>("/feed/notifications");
+    notificationsCache = response.data;
+    notificationsCacheAt = Date.now();
+    return response.data;
+  },
+
+  getNotifications: async (options?: {
+    preferCache?: boolean;
+    refresh?: boolean;
+    limit?: number;
+    before?: string | null;
+    period?: "earlier";
+    category?: "social" | "system" | "meal" | "account";
+  }): Promise<AppNotification[]> => {
+    const preferCache = options?.preferCache ?? true;
+    const refresh = options?.refresh ?? false;
+    const limit = options?.limit;
+    const before = options?.before;
+    const period = options?.period;
+    const category = options?.category;
+    const hasFreshCache = notificationsCache && Date.now() - notificationsCacheAt < NOTIFICATIONS_CACHE_TTL_MS;
+
+    if (preferCache && hasFreshCache && !refresh && !before && !limit) {
+      return notificationsCache as AppNotification[];
+    }
+
+    const response = await ApiClient.get<AppNotification[]>("/feed/notifications", {
+      params: {
+        ...(limit ? { limit } : {}),
+        ...(before ? { before } : {}),
+        ...(period ? { period } : {}),
+        ...(category ? { category } : {}),
+      },
+    });
+    if (!before) {
+      notificationsCache = response.data;
+      notificationsCacheAt = Date.now();
+    }
     return response.data;
   },
 
@@ -303,8 +392,16 @@ export const feedApi = {
     await ApiClient.patch(`/feed/notifications/${notifId}/read`);
   },
 
+  deleteNotification: async (notifId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/notifications/${notifId}`);
+  },
+
   markAllNotificationsRead: async (): Promise<void> => {
     await ApiClient.patch(`/feed/notifications/read-all`);
+  },
+
+  registerPushToken: async (token: string, platform?: string): Promise<void> => {
+    await ApiClient.post("/feed/notifications/push-token", { token, platform });
   },
 
   getSuggestedUsers: async (): Promise<FeedUser[]> => {
@@ -312,9 +409,53 @@ export const feedApi = {
     return response.data;
   },
 
+  getFollowers: async (): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string; isFollowingBack: boolean; isOnline: boolean;
+  }>> => {
+    const response = await ApiClient.get("/feed/users/followers");
+    return response.data;
+  },
+
   getFollowingUsers: async (): Promise<FeedUser[]> => {
     const response = await ApiClient.get<FeedUser[]>("/feed/users/following");
     return response.data;
+  },
+
+  getFollowingList: async (): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string; isMuted: boolean;
+  }>> => {
+    const response = await ApiClient.get("/feed/users/following/list");
+    return response.data;
+  },
+
+  getUserFollowers: async (userId: string): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string;
+  }>> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/followers`);
+    return response.data;
+  },
+
+  getUserFollowingList: async (userId: string): Promise<Array<{
+    id: string; name: string; username: string; avatar?: string;
+    isVerified: boolean; subscription_tier: string;
+  }>> => {
+    const response = await ApiClient.get(`/feed/users/${userId}/following`);
+    return response.data;
+  },
+
+  removeFollower: async (userId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/users/${userId}/follower`);
+  },
+
+  muteUser: async (userId: string): Promise<void> => {
+    await ApiClient.post(`/feed/users/${userId}/mute`);
+  },
+
+  unmuteUser: async (userId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/users/${userId}/mute`);
   },
 
   search: async (query: string): Promise<SearchResults> => {
@@ -348,6 +489,21 @@ export const feedApi = {
     return response.data;
   },
 
+  discoverUsers: async (limit = 15): Promise<(SearchUser & { mutualCount: number; username: string; suggested: true })[]> => {
+    const response = await ApiClient.get(`/feed/users/discover?limit=${limit}`);
+    return response.data.map((u: any) => ({ ...u, score: 0, suggested: true as const }));
+  },
+
+  discoverPosts: async (limit = 10): Promise<SearchPost[]> => {
+    const response = await ApiClient.get(`/feed/posts/discover?limit=${limit}`);
+    return response.data;
+  },
+
+  discoverHainRecipes: async (limit = 8): Promise<OfficialRecipe[]> => {
+    const response = await ApiClient.get(`/feed/hain/discover?limit=${limit}`);
+    return response.data;
+  },
+
   getBookmarkedPosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/bookmarks");
     return response.data;
@@ -374,7 +530,7 @@ export const feedApi = {
 
   getUserProfile: async (
     userId: string
-  ): Promise<{ id: string; name: string; bio?: string; avatar?: string }> => {
+  ): Promise<{ id: string; name: string; bio?: string; avatar?: string; subscription_tier?: string | null }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/profile`);
     return response.data;
   },
@@ -387,6 +543,7 @@ export const feedApi = {
     postsCount: number;
     isFollowing: boolean;
     followStatus: "none" | "pending" | "accepted";
+    followsYou: boolean;
   }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/stats`);
     return response.data;
@@ -419,6 +576,36 @@ export const feedApi = {
     await ApiClient.patch(`/feed/posts/${postId}/visibility`, { visibility });
   },
 
+  resubmitPost: async (
+    postId: string,
+    data: CreatePostData
+  ): Promise<{ message: string; status: string }> => {
+    const payload = {
+      title:         data.title,
+      description:   data.description,
+      image:         data.image,
+      video:         data.video,
+      tags:          data.tags,
+      ingredients:   data.ingredients,
+      instructions:  data.instructions,
+      visibility:    data.visibility,
+      post_type:     data.postType,
+      cuisine:       data.cuisine,
+      cooking_time:  data.cookingTime,
+      servings:      data.servings,
+      meal_type:     data.mealType,
+      course_type:   data.course,
+      food_category: data.foodCategory,
+      allergens:     data.allergens,
+      dietary_tags:  data.dietaryTags,
+    };
+    const response = await ApiClient.patch<{ message: string; status: string }>(
+      `/feed/posts/${postId}/resubmit`,
+      payload
+    );
+    return response.data;
+  },
+
   blockUser: async (userId: string): Promise<void> => {
     await ApiClient.post(`/feed/users/${userId}/block`);
   },
@@ -429,6 +616,34 @@ export const feedApi = {
 
   reportUser: async (userId: string, reason: ReportReason, reasonText?: string): Promise<void> => {
     await ApiClient.post(`/feed/users/${userId}/report`, { reason, reason_text: reasonText || null });
+  },
+};
+
+export interface HelpTicket {
+  ticket_id: string;
+  subject: string;
+  description: string;
+  category: string;
+  status: "open" | "answered" | "closed";
+  admin_reply: string | null;
+  replied_at: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export const helpApi = {
+  createTicket: async (data: { subject: string; description: string; category?: string }): Promise<HelpTicket> => {
+    const response = await ApiClient.post<HelpTicket>("/help", data);
+    return response.data;
+  },
+
+  getMyTickets: async (): Promise<HelpTicket[]> => {
+    const response = await ApiClient.get<HelpTicket[]>("/help");
+    return response.data;
+  },
+
+  closeTicket: async (ticketId: string): Promise<void> => {
+    await ApiClient.patch(`/help/${ticketId}/close`);
   },
 };
 

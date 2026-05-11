@@ -42,7 +42,7 @@ const RecipeListScreen = () => {
   };
 
   const filteredRecipes = recipes.filter((recipe) =>
-    recipe.title.toLowerCase().includes(searchQuery.toLowerCase()),
+    (recipe.title ?? "").toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
   const getDifficultyColor = (difficulty: string) => {

@@ -13,8 +13,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   TextInput,
+  Animated,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
@@ -25,6 +26,9 @@ import { uploadApi } from "../../api/uploadApi";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import UserBadge from "../../components/UserBadge";
+import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
+import { formatTimeAgo } from "../../utils/date";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -70,6 +74,12 @@ const ProfileScreen = () => {
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const insets = useSafeAreaInsets();
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const flatListRef = useRef<any>(null);
+  const PROFILE_INFO_HEIGHT = 210; // avatar + name + bio + stats
+  const TABS_HEIGHT = 44;
+
   // Report modal
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportType, setReportType] = useState<"post" | "user" | null>(null);
@@ -90,14 +100,7 @@ const ProfileScreen = () => {
   const [showMediaViewer, setShowMediaViewer] = useState(false);
   const [mediaViewerPost, setMediaViewerPost] = useState<FeedPost | null>(null);
 
-  const REPORT_REASONS: { key: ReportReason; label: string }[] = [
-    { key: "harassment_bullying",    label: "Harassment & Bullying"    },
-    { key: "inappropriate_language", label: "Inappropriate Language"    },
-    { key: "offensive_content",      label: "Offensive Content"         },
-    { key: "false_information",      label: "False Information"         },
-    { key: "trolling",               label: "Trolling"                  },
-    { key: "other",                  label: "Other"                     },
-  ];
+  const reportReasons = reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   const fetchProfileData = useCallback(async () => {
@@ -105,8 +108,24 @@ const ProfileScreen = () => {
       await Promise.all([
         loadUser(),
         feedApi.getProfileStats().then(setStats),
-        feedApi.getMyPosts().then(setPosts),
-        feedApi.getBookmarkedPosts().then(setSavedPosts),
+        feedApi.getMyPosts().then((fresh) =>
+          setPosts((cur) => {
+            const curMap = new Map(cur.map((p) => [p.id, p]));
+            return fresh.map((p) => {
+              const live = curMap.get(p.id);
+              return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+            });
+          })
+        ),
+        feedApi.getBookmarkedPosts().then((fresh) =>
+          setSavedPosts((cur) => {
+            const curMap = new Map(cur.map((p) => [p.id, p]));
+            return fresh.map((p) => {
+              const live = curMap.get(p.id);
+              return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+            });
+          })
+        ),
       ]);
     } catch (error) {
       console.error("Error fetching profile data:", error);
@@ -116,10 +135,28 @@ const ProfileScreen = () => {
     }
   }, [loadUser]);
 
+  // Fetch profile data once on initial mount
+  useEffect(() => {
+    fetchProfileData();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useFocusEffect(
     useCallback(() => {
-      fetchProfileData();
-    }, [fetchProfileData])
+      // Re-fetch stats so follower/following count stays accurate after
+      // follow/unfollow actions done in FollowersFollowingScreen
+      feedApi.getProfileStats().then(setStats).catch(() => {});
+
+      // Sync like/bookmark state from feedStore on every focus
+      const feedStorePosts = useFeedStore.getState().posts;
+      if (feedStorePosts.length > 0) {
+        setPosts((prev) =>
+          prev.map((p) => {
+            const live = feedStorePosts.find((fp) => fp.id === p.id);
+            return live ? { ...p, isLiked: live.isLiked, likesCount: live.likesCount, isBookmarked: live.isBookmarked } : p;
+          })
+        );
+      }
+    }, [])
   );
 
   const onRefresh = useCallback(() => {
@@ -132,16 +169,6 @@ const ProfileScreen = () => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
     if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}K`;
     return count.toString();
-  };
-
-  const formatTimeAgo = (dateString: string): string => {
-    const now = new Date();
-    const date = new Date(dateString);
-    const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
-    if (diffInMinutes < 1) return "Just now";
-    if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
-    if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
-    return `${Math.floor(diffInMinutes / 1440)}d ago`;
   };
 
   const isOwnPost = (userId: string) => user?.user_id === userId;
@@ -158,9 +185,13 @@ const ProfileScreen = () => {
     setSavedPosts(updater);
   };
 
+  const likingInProgress = React.useRef(new Set<string>()).current;
+
   const toggleLike = async (postId: string) => {
+    if (likingInProgress.has(postId)) return;
     const target = [...posts, ...savedPosts].find((p) => p.id === postId);
     if (!target) return;
+    likingInProgress.add(postId);
     const wasLiked = target.isLiked;
     const optimisticCount = wasLiked ? target.likesCount - 1 : target.likesCount + 1;
 
@@ -204,6 +235,8 @@ const ProfileScreen = () => {
           p.id === postId ? { ...p, isLiked: wasLiked, likesCount: target.likesCount } : p
         ),
       }));
+    } finally {
+      likingInProgress.delete(postId);
     }
   };
 
@@ -266,8 +299,9 @@ const ProfileScreen = () => {
     if (selectedReason === "other" && !otherReasonText.trim()) return;
     setSubmittingReport(true);
     try {
-      if (reportType === "post") await feedApi.reportPost(target.id, selectedReason as ReportReason);
-      else if (reportType === "user") await feedApi.reportUser(target.user.id, selectedReason as ReportReason);
+      const extraText = selectedReason === "other" ? otherReasonText.trim() : undefined;
+      if (reportType === "post") await feedApi.reportPost(target.id, selectedReason as ReportReason, extraText);
+      else if (reportType === "user") await feedApi.reportUser(target.user.id, selectedReason as ReportReason, extraText);
       setShowReportModal(false);
       Alert.alert("Report Submitted", "Thank you for your report. We will review it shortly.");
     } catch {
@@ -287,7 +321,11 @@ const ProfileScreen = () => {
         : []
     );
     setEditInstructions(
-      post.instructions && post.instructions.length > 0 ? (post.instructions as string[]) : []
+      post.instructions && post.instructions.length > 0
+        ? (post.instructions as string[])
+        : post.steps && post.steps.length > 0
+          ? (post.steps as string[])
+          : []
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -313,7 +351,8 @@ const ProfileScreen = () => {
     try {
       const isRecipe =
         (target.ingredients && target.ingredients.length > 0) ||
-        (target.instructions && target.instructions.length > 0);
+        (target.instructions && target.instructions.length > 0) ||
+        (target.steps && target.steps.length > 0);
 
       let imageUpdate: string | null | undefined = undefined;
       let videoUpdate: string | null | undefined = undefined;
@@ -476,9 +515,10 @@ const ProfileScreen = () => {
   // ── Post card ──────────────────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
     const own = isOwnPost(item.user.id);
 
@@ -495,16 +535,7 @@ const ProfileScreen = () => {
         <View className="flex-1 ml-3 justify-center">
           <View className="flex-row items-center">
             <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
-            {item.user.isVerified && (
-              <View className="ml-1 w-4 h-4 rounded-full bg-primary-600 items-center justify-center">
-                <Ionicons name="checkmark" size={9} color="white" />
-              </View>
-            )}
-            {item.user.isPremium && (
-              <View className="ml-1.5 px-1.5 py-0.5 rounded" style={{ backgroundColor: "#194132" }}>
-                <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-              </View>
-            )}
+            <UserBadge subscriptionTier={item.user.subscription_tier} />
           </View>
           <View className="flex-row items-center mt-0.5">
             <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
@@ -562,65 +593,66 @@ const ProfileScreen = () => {
     // ── Status Banner (pending / rejected / permanently_rejected) ────────────
     const postStatus = item.status?.toLowerCase();
     const isApproved = !postStatus || postStatus === "approved";
+    // needs revision = admin set status to REVISION with a reason, user still has edit chance
+    const needsRevision =
+      postStatus === "revision" &&
+      !!(item.rejectionReason ?? (item as any).adminRemarks) &&
+      (item.editAttempts ?? (item.canResubmit ? 0 : 1)) < 1;
 
     const StatusBanner = !isApproved ? (
       <View style={{ marginHorizontal: 20, marginTop: 12, marginBottom: 16, borderRadius: 14, overflow: "hidden" }}>
-        {/* ── Pending / Resubmitted ── */}
+        {/* ── Needs Revision: admin returned post for one edit chance ── */}
+        {needsRevision && (
+          <View style={{ backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fed7aa", borderRadius: 14, padding: 14 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
+              <Ionicons name="create-outline" size={16} color="#ea580c" />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "#9a3412", marginLeft: 6 }}>
+                Needs Revision
+              </Text>
+            </View>
+            {!!item.rejectionReason && (
+              <Text style={{ fontSize: 12, color: "#c2410c", lineHeight: 18, marginBottom: 10 }}>
+                {item.rejectionReason}
+              </Text>
+            )}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* ── Under Review: pending (initial or after resubmit) ── */}
         {(postStatus === "pending" || postStatus === "resubmitted") && (
           <View style={{ backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", borderRadius: 14, padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
               <Ionicons name="time-outline" size={16} color="#d97706" />
               <Text style={{ fontSize: 13, fontWeight: "700", color: "#92400e", marginLeft: 6 }}>
-                {postStatus === "resubmitted" ? "Resubmitted · Under Review" : "Under Review"}
+                Under Review
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#b45309", lineHeight: 18 }}>
-              {postStatus === "resubmitted"
-                ? "Your edited post has been resubmitted and is waiting for admin approval."
-                : "Your post is waiting for admin approval before it appears in the feed."}
+              Your post is waiting for admin approval before it appears in the feed.
             </Text>
           </View>
         )}
 
-        {/* ── Rejected (can still edit) ── */}
-        {postStatus === "rejected" && (
+        {/* ── Rejected: permanent ── */}
+        {(postStatus === "rejected" || postStatus === "permanently_rejected") && (
           <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 14, padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
-              <Ionicons name="close-circle" size={16} color="#dc2626" />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Post Rejected
-              </Text>
-            </View>
-            {!!item.rejectionReason && (
-              <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18, marginBottom: 10 }}>
-                {item.rejectionReason}
-              </Text>
-            )}
-            {item.canResubmit && (
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
-                onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
-              >
-                <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-
-        {/* ── Permanently Rejected ── */}
-        {postStatus === "permanently_rejected" && (
-          <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fca5a5", borderRadius: 14, padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
               <Ionicons name="ban-outline" size={16} color="#dc2626" />
               <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Not Approved
+                Post Rejected
               </Text>
             </View>
             <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18 }}>
               {item.rejectionReason
                 ? item.rejectionReason
-                : "This post did not meet our community guidelines and cannot be reposted."}
+                : "This post did not meet our community guidelines."}
             </Text>
           </View>
         )}
@@ -804,74 +836,49 @@ const ProfileScreen = () => {
   };
 
   // ── Profile header ─────────────────────────────────────────────────────────
-  const ProfileHeader = () => (
-    <View>
-      {/* Top buttons */}
-      <View className="flex-row items-center justify-end gap-3 mx-6 mt-2">
-        <TouchableOpacity
-          onPress={() => (navigation as any).navigate("Update")}
-          className="bg-[#1B4332] rounded-xl"
-        >
-          <Text className="text-white px-8 py-3">Edit Profile</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => (navigation as any).navigate("AccountProfile")}
-          className="bg-[#DEE1E2] rounded-full p-4"
-        >
-          <Image source={require("../../../assets/images/settings.png")} className="h-6 w-6" />
-        </TouchableOpacity>
-      </View>
+  // Fixed top bar
+  const TopBar = (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: "#fff" }}>
+      <Text style={{ fontSize: 30, fontWeight: "700", color: "#194132" }}>Profile</Text>
+      <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
+        <Image source={require("../../../assets/images/settings.png")} style={{ width: 24, height: 24 }} />
+      </TouchableOpacity>
+    </View>
+  );
 
-      {/* Profile Info */}
-      <View className="items-center mt-6">
-        <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg">
-          {user?.profile_image_url ? (
-            <Image source={{ uri: user.profile_image_url }} className="w-full h-full rounded-full" />
-          ) : (
-            <Text className="text-4xl font-bold text-white">
-              {user?.username?.charAt(0).toUpperCase() || "U"}
-            </Text>
-          )}
-        </View>
-        <Text className="font-medium text-xl">{user?.display_name}</Text>
-        {user?.bio ? <Text className="text-gray-500 mt-1">{user.bio}</Text> : null}
-      </View>
+  // Collapsible header animations
+  const headerTranslate = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT],
+    outputRange: [0, -PROFILE_INFO_HEIGHT],
+    extrapolate: "clamp",
+  });
+  const headerOpacity = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT * 0.55],
+    outputRange: [1, 0],
+    extrapolate: "clamp",
+  });
+  // Tabs slide up until they stick just below the TopBar
+  const tabsTranslate = scrollY.interpolate({
+    inputRange: [0, PROFILE_INFO_HEIGHT],
+    outputRange: [PROFILE_INFO_HEIGHT, 0],
+    extrapolate: "clamp",
+  });
 
-      {/* Stats Row */}
-      <View className="flex-row justify-center items-center mt-6 mb-4 gap-10">
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.followersCount)}</Text>
-          <Text className="text-sm text-gray-400">Followers</Text>
-        </View>
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.followingCount)}</Text>
-          <Text className="text-sm text-gray-400">Following</Text>
-        </View>
-        <View className="items-center">
-          <Text className="text-xl font-bold">{formatCount(stats.postsCount)}</Text>
-          <Text className="text-sm text-gray-400">Posts</Text>
-        </View>
-      </View>
 
-      {/* Tabs */}
-      <View className="flex-row border-b border-gray-200">
-        <TouchableOpacity
-          className={`flex-1 items-center py-3 ${activeTab === "posts" ? "border-b-2 border-[#E8763A]" : ""}`}
-          onPress={() => setActiveTab("posts")}
-        >
-          <Text className={`text-base font-medium ${activeTab === "posts" ? "text-[#E8763A]" : "text-gray-400"}`}>
-            Posts
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          className={`flex-1 items-center py-3 ${activeTab === "saved" ? "border-b-2 border-[#E8763A]" : ""}`}
-          onPress={() => setActiveTab("saved")}
-        >
-          <Text className={`text-base font-medium ${activeTab === "saved" ? "text-[#E8763A]" : "text-gray-400"}`}>
-            Saved Recipes
-          </Text>
-        </TouchableOpacity>
-      </View>
+  const Tabs = (
+    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#e5e7eb", backgroundColor: "#fff" }}>
+      <TouchableOpacity
+        style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "posts" ? "#E8763A" : "transparent" }}
+        onPress={() => setActiveTab("posts")}
+      >
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "posts" ? "700" : "500", color: activeTab === "posts" ? "#E8763A" : "#9ca3af" }}>Posts</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "saved" ? "#E8763A" : "transparent" }}
+        onPress={() => setActiveTab("saved")}
+      >
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "saved" ? "700" : "500", color: activeTab === "saved" ? "#E8763A" : "#9ca3af" }}>Saved Recipes</Text>
+      </TouchableOpacity>
     </View>
   );
 
@@ -885,59 +892,149 @@ const ProfileScreen = () => {
 
   return (
     <SafeAreaView className="flex-1 bg-white">
-      {/* Fixed Profile Header */}
-      <ProfileHeader />
+      {TopBar}
 
-      {/* Scrollable Posts */}
-      <FlatList
-        data={currentPosts}
-        renderItem={renderPostCard}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 100 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={onRefresh}
-            colors={["#194132"]}
-            tintColor="#194132"
-          />
-        }
-        ListEmptyComponent={
-          <View className="items-center justify-center py-16 px-8">
-            <Ionicons
-              name={activeTab === "posts" ? "document-text-outline" : "bookmark-outline"}
-              size={64}
-              color="#d1d5db"
-            />
-            <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
-              {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
-            </Text>
-            <Text className="text-sm text-gray-300 mt-2 text-center">
-              {activeTab === "posts"
-                ? "Create your first post to share with others"
-                : "Bookmark recipes from the feed to see them here"}
-            </Text>
+      {/* Scrollable area with absolute header overlays */}
+      <View style={{ flex: 1, overflow: "hidden" }}>
+        {/* Collapsible profile info — slides up and fades as you scroll */}
+        <Animated.View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: PROFILE_INFO_HEIGHT,
+            backgroundColor: "#fff",
+            zIndex: 5,
+            transform: [{ translateY: headerTranslate }],
+            opacity: headerOpacity,
+          }}
+        >
+          {/* profile pic with pencil */}
+          <View style={{ alignItems: "center", marginTop: 4 }}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => (navigation as any).navigate("Update")}
+              style={{ position: "relative" }}
+            >
+              <View style={{ width: 90, height: 90, borderRadius: 45, backgroundColor: "#194132", overflow: "hidden" }}>
+                {user?.profile_image_url
+                  ? <Image source={{ uri: user.profile_image_url }} style={{ width: "100%", height: "100%" }} />
+                  : <Text style={{ fontSize: 36, fontWeight: "700", color: "#fff", textAlign: "center", lineHeight: 90 }}>
+                      {user?.username?.charAt(0).toUpperCase() || "U"}
+                    </Text>
+                }
+              </View>
+              <View style={{ position: "absolute", bottom: 0, right: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: "#E8763A", alignItems: "center", justifyContent: "center", elevation: 3 }}>
+                <Ionicons name="pencil" size={14} color="#fff" />
+              </View>
+            </TouchableOpacity>
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}>
+              <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>{user?.display_name}</Text>
+              <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
+            </View>
+            {user?.bio ? <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{user.bio}</Text> : null}
           </View>
-        }
-      />
+          {/* Stats row */}
+          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 32 }}>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers" })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followersCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Followers</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "following" })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followingCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Following</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ alignItems: "center" }}
+              onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
+            >
+              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.postsCount)}</Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Posts</Text>
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
+
+        {/* Tabs — slides up with profile info, then sticks below TopBar */}
+        <Animated.View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 6,
+            backgroundColor: "#fff",
+            transform: [{ translateY: tabsTranslate }],
+          }}
+        >
+          {Tabs}
+        </Animated.View>
+
+        <Animated.FlatList
+          ref={flatListRef}
+          data={currentPosts}
+          renderItem={renderPostCard}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={{ paddingTop: PROFILE_INFO_HEIGHT + TABS_HEIGHT, paddingBottom: 100 }}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+          scrollEventThrottle={16}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+              colors={["#194132"]}
+              tintColor="#194132"
+            />
+          }
+          ListEmptyComponent={
+            <View className="items-center justify-center py-16 px-8">
+              <Ionicons
+                name={activeTab === "posts" ? "document-text-outline" : "bookmark-outline"}
+                size={64}
+                color="#d1d5db"
+              />
+              <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
+                {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
+              </Text>
+              <Text className="text-sm text-gray-300 mt-2 text-center">
+                {activeTab === "posts"
+                  ? "Create your first post to share with others"
+                  : "Bookmark recipes from the feed to see them here"}
+              </Text>
+            </View>
+          }
+        />
+      </View>
 
       {/* ── Comments Modal ── */}
-      <CommentModal
-        visible={showComments}
-        onClose={() => setShowComments(false)}
-        post={selectedPost}
-        currentUser={user}
-        onCommentsCountChange={(postId, count) => {
-          updateBothLists((prev) =>
-            prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
-          );
-          useFeedStore.setState((state) => ({
-            posts: state.posts.map((p) =>
-              p.id === postId ? { ...p, commentsCount: count } : p
-            ),
-          }));
-        }}
-      />
+      {selectedPost && (
+        <CommentModal
+          key={selectedPost.id}
+          visible={showComments}
+          onClose={() => setShowComments(false)}
+          post={selectedPost}
+          currentUser={user}
+          onCommentsCountChange={(postId, count) => {
+            updateBothLists((prev) =>
+              prev.map((p) => p.id === postId ? { ...p, commentsCount: count } : p)
+            );
+            useFeedStore.setState((state) => ({
+              posts: state.posts.map((p) =>
+                p.id === postId ? { ...p, commentsCount: count } : p
+              ),
+            }));
+          }}
+        />
+      )}
 
       {/* ── Post Options Bottom Sheet ── */}
       <Modal
@@ -980,7 +1077,7 @@ const ProfileScreen = () => {
                   <View>
                     <Text className="font-semibold text-gray-800">Edit Post</Text>
                     <Text className="text-xs text-gray-400 mt-0.5">
-                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0
+                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
                     </Text>
@@ -1167,7 +1264,7 @@ const ProfileScreen = () => {
             <Text className="text-lg font-bold text-gray-900 text-center">Delete Post?</Text>
             <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
               This will permanently remove the post
-              {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0)
+              {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0)
                 ? " and its recipe"
                 : ""}. This cannot be undone.
             </Text>
@@ -1328,7 +1425,8 @@ const ProfileScreen = () => {
               {/* Recipe fields */}
               {activeDropdownRef.current &&
               ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 ||
-                (activeDropdownRef.current.instructions?.length ?? 0) > 0) ? (
+                (activeDropdownRef.current.instructions?.length ?? 0) > 0 ||
+                (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   <View className="px-5 pt-5 pb-4">
                     <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Food Title</Text>
@@ -1455,90 +1553,83 @@ const ProfileScreen = () => {
         visible={showReportModal}
         animationType="slide"
         transparent
-        onRequestClose={() => setShowReportModal(false)}
+        onRequestClose={() => { setShowReportModal(false); setActiveDropdown(null); }}
       >
-        <View className="flex-1 bg-black/40 justify-end">
-          <View className="bg-white rounded-t-3xl pb-10">
-            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
-            <View className="flex-row items-center justify-between px-5 py-3 border-b border-gray-100">
-              <TouchableOpacity onPress={() => setShowReportModal(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
+          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+              <TouchableOpacity onPress={() => { setShowReportModal(false); setActiveDropdown(null); }}>
                 <Ionicons name="arrow-back" size={22} color="#374151" />
               </TouchableOpacity>
-              <Text className="text-base font-bold text-gray-900">
+              <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>
                 {reportType === "post" ? "Report Post" : "Report User"}
               </Text>
               <View style={{ width: 22 }} />
             </View>
-            <Text className="text-sm text-gray-500 px-5 py-3">
+            <Text style={{ fontSize: 13, color: "#6b7280", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
               Why are you reporting this {reportType}?
             </Text>
-            {REPORT_REASONS.map((reason) => (
-              <TouchableOpacity
-                key={reason.key}
-                className="flex-row items-center justify-between px-5 py-3.5 border-b border-gray-50"
-                onPress={() => setSelectedReason(reason.key)}
-              >
-                <Text className="text-sm text-gray-800">{reason.label}</Text>
-                <View
-                  className={`w-5 h-5 rounded-full border-2 items-center justify-center ${
-                    selectedReason === reason.key ? "border-primary-500 bg-primary-500" : "border-gray-300"
-                  }`}
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+              {reportReasons.map((reason) => (
+                <TouchableOpacity
+                  key={reason.key}
+                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  onPress={() => setSelectedReason(reason.key)}
                 >
-                  {selectedReason === reason.key && (
-                    <Ionicons name="checkmark" size={12} color="white" />
-                  )}
+                  <View style={{ flex: 1, marginRight: 16 }}>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>{reason.label}</Text>
+                    {reason.sublabel ? (
+                      <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 3 }}>{reason.sublabel}</Text>
+                    ) : null}
+                  </View>
+                  <View style={{
+                    width: 22, height: 22, borderRadius: 11, borderWidth: 2,
+                    borderColor: selectedReason === reason.key ? "#194132" : "#d1d5db",
+                    backgroundColor: selectedReason === reason.key ? "#194132" : "transparent",
+                    alignItems: "center", justifyContent: "center",
+                  }}>
+                    {selectedReason === reason.key && <Ionicons name="checkmark" size={12} color="white" />}
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {selectedReason === "other" && (
+                <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
+                  <TextInput
+                    value={otherReasonText}
+                    onChangeText={setOtherReasonText}
+                    placeholder="Please describe the violation..."
+                    placeholderTextColor="#d1d5db"
+                    multiline
+                    textAlignVertical="top"
+                    maxLength={300}
+                    style={{ borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 14, padding: 12, fontSize: 14, color: "#111827", minHeight: 80, lineHeight: 22 }}
+                  />
+                  <Text style={{ fontSize: 11, color: "#9ca3af", textAlign: "right", marginTop: 4 }}>
+                    {otherReasonText.length}/300
+                  </Text>
                 </View>
-              </TouchableOpacity>
-            ))}
-            {selectedReason === "other" && (
-              <View className="px-5 pt-3 pb-1">
-                <TextInput
-                  value={otherReasonText}
-                  onChangeText={setOtherReasonText}
-                  placeholder="Please describe the violation..."
-                  placeholderTextColor="#d1d5db"
-                  multiline
-                  textAlignVertical="top"
-                  maxLength={300}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: "#e5e7eb",
-                    borderRadius: 14,
-                    padding: 12,
-                    fontSize: 14,
-                    color: "#111827",
-                    minHeight: 80,
-                    lineHeight: 22,
-                  }}
-                />
-                <Text style={{ fontSize: 11, color: "#9ca3af", textAlign: "right", marginTop: 4 }}>
-                  {otherReasonText.length}/300
-                </Text>
-              </View>
-            )}
-            <TouchableOpacity
-              className={`mx-5 mt-4 py-3.5 rounded-2xl items-center ${
-                selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
-                  ? "bg-red-500"
-                  : "bg-gray-100"
-              }`}
-              onPress={submitReport}
-              disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
-            >
-              {submittingReport ? (
-                <ActivityIndicator size="small" color="white" />
-              ) : (
-                <Text
-                  className={`font-semibold ${
-                    selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
-                      ? "text-white"
-                      : "text-gray-400"
-                  }`}
-                >
-                  Submit Report
-                </Text>
               )}
-            </TouchableOpacity>
+              <View style={{ height: 16 }} />
+            </ScrollView>
+            <View style={{ paddingHorizontal: 20, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+              <TouchableOpacity
+                style={{
+                  paddingVertical: 14, borderRadius: 16, alignItems: "center",
+                  backgroundColor: (selectedReason && !(selectedReason === "other" && !otherReasonText.trim())) ? "#ef4444" : "#f3f4f6",
+                }}
+                onPress={submitReport}
+                disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
+              >
+                {submittingReport ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text style={{ fontWeight: "600", fontSize: 15, color: (selectedReason && !(selectedReason === "other" && !otherReasonText.trim())) ? "white" : "#9ca3af" }}>
+                    Submit Report
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

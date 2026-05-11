@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { NotificationType, createNotification, formatPhilippineTimestamp } from "../services/notificationService.js";
 import {
   getUserTier,
   getLimits,
@@ -45,6 +46,7 @@ const cooldownStore = new Map();
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`);
     await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ`);
+    await query(`ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`);
     await query(`
       CREATE TABLE IF NOT EXISTS email_verification_codes (
         id BIGSERIAL PRIMARY KEY,
@@ -882,7 +884,7 @@ router.patch("/change-password", authMiddleware, async (req, res) => {
 router.get("/me", authMiddleware, async (req, res) => {
   try {
     const result = await query(
-      `SELECT user_id, email, username, first_name, last_name, display_name, 
+      `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
               bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
        FROM users WHERE user_id = $1;`,
@@ -907,18 +909,31 @@ router.delete("/account", authMiddleware, async (req, res) => {
 
     // 1. Update users table timestamp
     await client.query(
-      "UPDATE users SET deletion_requested_at = NOW() WHERE user_id = $1",
+      "UPDATE users SET deletion_requested_at = timezone('Asia/Manila', now()) WHERE user_id = $1",
       [userId]
     );
 
     // 2. Insert into account_deletions table (Scheduled for 30 days)
     await client.query(
       `INSERT INTO account_deletions (user_id, reason, feedback, requested_at, scheduled_for, status)
-       VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL '30 days', 'pending')`,
+       VALUES ($1, $2, $3, timezone('Asia/Manila', now()), timezone('Asia/Manila', now()) + INTERVAL '30 days', 'pending')`,
       [userId, reason || null, feedback || null]
     );
 
     await client.query("COMMIT");
+
+    // Notify the user that their deletion request was received
+    createNotification({
+      userId,
+      type: NotificationType.DELETION_UPDATE,
+      title: "Deletion Request Received",
+      message: `Update on your account deletion request. Your account will be permanently deleted in 30 days unless you cancel this request. Requested at ${formatPhilippineTimestamp(new Date())}.`,
+      data: {
+        scheduled_for: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        requested_at: formatPhilippineTimestamp(new Date()),
+      },
+    }).catch((err) => console.error("Account deletion notification error:", err));
+
     return res.json({ message: "Deletion request submitted successfully." });
   } catch (err) {
     await client.query("ROLLBACK");
@@ -948,12 +963,23 @@ router.post("/cancel-deletion", authMiddleware, async (req, res) => {
     // 2. Update status in account_deletions table
     await client.query(
       `UPDATE account_deletions 
-       SET status = 'cancelled', completed_at = NOW() 
+       SET status = 'cancelled', completed_at = timezone('Asia/Manila', now()) 
        WHERE user_id = $1 AND status = 'pending'`,
       [userId]
     );
 
     await client.query("COMMIT");
+    createNotification({
+      userId,
+      type: NotificationType.DELETION_UPDATE,
+      title: "Deletion Request Cancelled",
+      message: `Update on your account deletion request. Your deletion request has been cancelled. Cancelled at ${formatPhilippineTimestamp(new Date())}.`,
+      data: {
+        status: "cancelled",
+        cancelled_at: formatPhilippineTimestamp(new Date()),
+      },
+    }).catch((err) => console.error("Cancel deletion notification error:", err));
+
     return res.json({ message: "Deletion cancelled successfully." });
   } catch (err) {
     await client.query("ROLLBACK");
@@ -1180,6 +1206,7 @@ router.post("/refresh", refreshRateLimitByIp, async (req, res) => {
 
     return res.json({ accessToken, refreshToken: nextRefreshToken });
   } catch (err) {
+    console.error("[POST /auth/refresh] Error:", err.message);
     return res.status(500).json({ error: "Internal server error." });
   }
 });

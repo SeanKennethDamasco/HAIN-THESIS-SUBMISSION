@@ -1,16 +1,16 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
   FlatList,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
   ScrollView,
   Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
@@ -20,6 +20,8 @@ import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
+import InlineCommentsBlock from "../../components/InlineCommentsBlock";
+import UserBadge from "../../components/UserBadge";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -27,20 +29,39 @@ type Nav = NativeStackNavigationProp<FeedStackParamList>;
 const PostFeedScreen = () => {
   const route      = useRoute<PostFeedRouteProp>();
   const navigation = useNavigation<Nav>();
-  const { postId } = route.params;
+  const {
+    postId,
+    commentId: highlightCommentId,
+    parentCommentId,
+    commentAncestorIds,
+    openComments: shouldOpenComments,
+    focusCommentInput,
+    deletedCommentMessage,
+    singlePostOnly,
+    directLoad,
+    moderationType,
+    postStatus,
+    adminRemarks,
+  } = route.params;
 
   const { user: currentUser } = useAuthStore();
-  const { toggleLike, toggleBookmark, toggleFollow } = useFeedStore();
+  const { toggleBookmark, toggleFollow } = useFeedStore();
 
   const [focalPost, setFocalPost]     = useState<FeedPost | null>(null);
   const [relatedPosts, setRelatedPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading]     = useState(true);
+  const listRef = useRef<FlatList<FeedPost> | null>(null);
 
-  const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
+  const [expandedCaptions,     setExpandedCaptions]     = useState<Set<string>>(new Set());
+  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
+  const [expandedSteps,       setExpandedSteps]       = useState<Set<string>>(new Set());
 
   // Comments modal
   const [showComments, setShowComments]           = useState(false);
   const [selectedPost, setSelectedPost]           = useState<FeedPost | null>(null);
+  const [openedInitialComments, setOpenedInitialComments] = useState(false);
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
+  const [activeInlineCommentId, setActiveInlineCommentId] = useState<string | null>(null);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -53,18 +74,49 @@ const PostFeedScreen = () => {
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const result = await feedApi.getRelatedPosts(postId);
-      setFocalPost(result.focalPost);
-      setRelatedPosts(result.relatedPosts);
+      if (directLoad || moderationType) {
+        const post = await feedApi.getPostById(postId);
+        setFocalPost(post);
+        setRelatedPosts([]);
+      } else {
+        const result = await feedApi.getRelatedPosts(postId);
+        setFocalPost(result.focalPost);
+        setRelatedPosts(singlePostOnly ? [] : result.relatedPosts);
+      }
     } catch {
       Alert.alert("Error", "Could not load post.");
       navigation.goBack();
     } finally {
       setIsLoading(false);
     }
-  }, [postId, navigation]);
+  }, [postId, navigation, singlePostOnly, directLoad, moderationType]);
 
   useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => {
+    setOpenedInitialComments(false);
+    setActiveHighlightCommentId(null);
+    setActiveInlineCommentId(null);
+  }, [postId, shouldOpenComments]);
+
+  useEffect(() => {
+    if (!shouldOpenComments || openedInitialComments || !focalPost) return;
+    if (singlePostOnly) {
+      setActiveInlineCommentId(highlightCommentId ?? null);
+    } else {
+      setSelectedPost(focalPost);
+      setActiveHighlightCommentId(highlightCommentId ?? null);
+      setShowComments(true);
+    }
+    setOpenedInitialComments(true);
+  }, [focalPost, openedInitialComments, shouldOpenComments, highlightCommentId, singlePostOnly]);
+
+  useEffect(() => {
+    if (!singlePostOnly || !shouldOpenComments || !focalPost) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [singlePostOnly, shouldOpenComments, focalPost]);
 
   const allPosts = focalPost ? [focalPost, ...relatedPosts] : [];
 
@@ -84,11 +136,137 @@ const PostFeedScreen = () => {
 
   const toggle = (set: Set<string>, id: string): Set<string> => {
     const next = new Set(set);
-    next.has(id) ? next.delete(id) : next.add(id);
+    if (next.has(id)) { next.delete(id); } else { next.add(id); }
     return next;
   };
 
+  const parseRecipeArray = (value: unknown): unknown[] => {
+    if (Array.isArray(value)) return value;
+    if (typeof value !== "string" || !value.trim()) return [];
+    try {
+      const parsed = JSON.parse(value.trim());
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return value.trim().split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    }
+  };
+
+  const normalizeIngredients = (value: unknown): { name: string; amount: string }[] =>
+    parseRecipeArray(value)
+      .map((ing: any) => {
+        if (typeof ing === "string") return { name: ing.trim(), amount: "" };
+        const name   = String(ing?.name ?? ing?.ingredient ?? "").trim();
+        const raw    = String(ing?.amount ?? ing?.qty ?? "").trim();
+        const unit   = String(ing?.unit ?? "").trim();
+        const amount = (unit && raw.endsWith(unit)) ? raw : [raw, unit].filter(Boolean).join(" ").trim();
+        return { name, amount };
+      })
+      .filter((i) => i.name.length > 0);
+
+  const normalizeInstructions = (value: unknown): string[] =>
+    parseRecipeArray(value)
+      .map((s: any) => (typeof s === "string" ? s.trim() : String(s?.text ?? s?.step ?? s ?? "").trim()))
+      .filter((s) => s.length > 0);
+
   const isOwnPost = (uid: string) => currentUser?.user_id === uid;
+  const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
+
+  const ModerationBanner = () => {
+    if (!bannerType || !focalPost) return null;
+
+    const config = (() => {
+      switch (bannerType) {
+        case "POST_UNDER_REVIEW":
+          return {
+            icon: "time-outline" as const,
+            label: "Under Review",
+            message: "Your post is being reviewed by our admin team.",
+            bg: "#fffbeb",
+            iconColor: "#d97706",
+            labelColor: "#92400e",
+            messageColor: "#78350f",
+          };
+        case "POST_ACCEPTED":
+          return {
+            icon: "checkmark-circle" as const,
+            label: "Post Approved",
+            message: "Your post is now live and visible to the community.",
+            bg: "#f0fdf4",
+            iconColor: "#16a34a",
+            labelColor: "#166534",
+            messageColor: "#14532d",
+          };
+        case "POST_REJECTED":
+          return {
+            icon: "close-circle" as const,
+            label: "Post Rejected",
+            message: "Your post was rejected due to community guidelines.",
+            bg: "#fff1f2",
+            iconColor: "#dc2626",
+            labelColor: "#991b1b",
+            messageColor: "#7f1d1d",
+          };
+        case "POST_NEEDS_REVISION":
+          return {
+            icon: "warning" as const,
+            label: "Needs Revision",
+            message: "Please revise and resubmit your post.",
+            bg: "#fff7ed",
+            iconColor: "#ea580c",
+            labelColor: "#9a3412",
+            messageColor: "#7c2d12",
+          };
+        default:
+          return null;
+      }
+    })();
+
+    if (!config) return null;
+
+    const hasRemarks = bannerType === "POST_NEEDS_REVISION" && adminRemarks?.trim();
+
+    return (
+      <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+        <View
+          style={{
+            backgroundColor: config.bg,
+            borderRadius: 16,
+            padding: 16,
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
+        >
+          <Ionicons name={config.icon} size={22} color={config.iconColor} style={{ marginTop: 1 }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: config.labelColor }}>
+              {config.label}
+            </Text>
+            <Text style={{ fontSize: 13, color: config.messageColor, marginTop: 2, lineHeight: 19 }}>
+              {config.message}
+            </Text>
+            {hasRemarks && (
+              <View
+                style={{
+                  marginTop: 10,
+                  backgroundColor: "#00000008",
+                  borderRadius: 8,
+                  padding: 10,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: config.labelColor, marginBottom: 2 }}>
+                  Admin Remarks
+                </Text>
+                <Text style={{ fontSize: 12, color: config.messageColor, lineHeight: 18 }}>
+                  {adminRemarks!.trim()}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+    );
+  };
 
   // ── Update local post lists ──────────────────────────────────────────────
   const updateLocalPost = (postId: string, updater: (p: FeedPost) => FeedPost) => {
@@ -96,8 +274,40 @@ const PostFeedScreen = () => {
     setRelatedPosts((prev) => prev.map((p) => p.id === postId ? updater(p) : p));
   };
 
+  // ── Like handler (works even when post is not in feedStore) ──────────────
+  const handleToggleLike = async (item: FeedPost) => {
+    const id = item.id;
+    const wasLiked = item.isLiked;
+    // Optimistic update in local state
+    updateLocalPost(id, (p) => ({
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    }));
+    try {
+      const result = wasLiked
+        ? await feedApi.unlikePost(id)
+        : await feedApi.likePost(id);
+      // Confirm with server values
+      updateLocalPost(id, (p) => ({ ...p, isLiked: result.isLiked, likesCount: result.likesCount }));
+      // Keep feedStore in sync if the post also lives there
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        ),
+      }));
+    } catch {
+      // Rollback on failure
+      updateLocalPost(id, (p) => ({ ...p, isLiked: wasLiked, likesCount: item.likesCount }));
+    }
+  };
+
   // ── Comments ─────────────────────────────────────────────────────────────
   const openComments = (post: FeedPost) => {
+    if (singlePostOnly) {
+      listRef.current?.scrollToEnd({ animated: true });
+      return;
+    }
     setSelectedPost(post);
     setShowComments(true);
   };
@@ -108,21 +318,68 @@ const PostFeedScreen = () => {
     setShowMediaViewer(true);
   };
 
-  const handleMediaLike = () => {
+  const handleMediaLike = async () => {
     if (!mediaViewerPost) return;
+    const id = mediaViewerPost.id;
     const wasLiked = mediaViewerPost.isLiked;
-    const newCount = wasLiked ? mediaViewerPost.likesCount - 1 : mediaViewerPost.likesCount + 1;
-    setMediaViewerPost((p) => p ? { ...p, isLiked: !wasLiked, likesCount: newCount } : p);
-    updateLocalPost(mediaViewerPost.id, (p) => ({ ...p, isLiked: !wasLiked, likesCount: newCount }));
-    toggleLike(mediaViewerPost.id);
+    // Immediate optimistic update
+    setMediaViewerPost((p) => p ? {
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    } : p);
+    updateLocalPost(id, (p) => ({
+      ...p,
+      isLiked: !wasLiked,
+      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+    }));
+    try {
+      const result = wasLiked
+        ? await feedApi.unlikePost(id)
+        : await feedApi.likePost(id);
+      // Confirm with server values
+      setMediaViewerPost((p) => p ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p);
+      updateLocalPost(id, (p) => ({ ...p, isLiked: result.isLiked, likesCount: result.likesCount }));
+      // Keep feedStore in sync (post may exist there too)
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isLiked: result.isLiked, likesCount: result.likesCount } : p
+        ),
+      }));
+    } catch {
+      // Rollback on failure
+      setMediaViewerPost((p) => p ? {
+        ...p,
+        isLiked: wasLiked,
+        likesCount: mediaViewerPost.likesCount,
+      } : p);
+      updateLocalPost(id, (p) => ({ ...p, isLiked: wasLiked, likesCount: mediaViewerPost.likesCount }));
+    }
   };
 
-  const handleMediaBookmark = () => {
+  const handleMediaBookmark = async () => {
     if (!mediaViewerPost) return;
+    const id = mediaViewerPost.id;
     const wasBookmarked = mediaViewerPost.isBookmarked;
+    // Immediate optimistic update
     setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
-    updateLocalPost(mediaViewerPost.id, (p) => ({ ...p, isBookmarked: !wasBookmarked }));
-    toggleBookmark(mediaViewerPost.id);
+    updateLocalPost(id, (p) => ({ ...p, isBookmarked: !wasBookmarked }));
+    try {
+      if (wasBookmarked) {
+        await feedApi.removeBookmark(id);
+      } else {
+        await feedApi.bookmarkPost(id);
+      }
+      useFeedStore.setState((state) => ({
+        posts: state.posts.map((p) =>
+          p.id === id ? { ...p, isBookmarked: !wasBookmarked } : p
+        ),
+      }));
+    } catch {
+      // Rollback
+      setMediaViewerPost((p) => p ? { ...p, isBookmarked: wasBookmarked } : p);
+      updateLocalPost(id, (p) => ({ ...p, isBookmarked: wasBookmarked }));
+    }
   };
 
   const handleMediaComment = () => {
@@ -143,9 +400,10 @@ const PostFeedScreen = () => {
   // ── Render post card ──────────────────────────────────────────────────────
   const renderPostCard = ({ item, index }: { item: FeedPost; index: number }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
-    const isRecipePost      = !!(
+    const isRecipePost      = item.postType === 'recipe' || !!(
       (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0)
+      (item.instructions && item.instructions.length > 0) ||
+      (item.steps && item.steps.length > 0)
     );
     const isOwn             = isOwnPost(item.user.id);
     const isFocal           = index === 0;
@@ -172,23 +430,42 @@ const PostFeedScreen = () => {
           <View className="ml-3 justify-center flex-1">
             <View className="flex-row items-center">
               <Text className="text-base font-semibold text-primary-800">{item.user.name}</Text>
-              {item.user.isPremium && (
-                <View className="ml-1.5 px-1.5 py-0.5 rounded" style={{ backgroundColor: "#194132" }}>
-                  <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>PRO</Text>
-                </View>
-              )}
-              {isFocal && (
+              <UserBadge subscriptionTier={item.user.subscription_tier} />
+              {isFocal && !singlePostOnly && (
                 <View className="ml-2 px-2 py-0.5 rounded-full bg-primary-50">
                   <Text className="text-xs font-semibold text-primary-700">Selected</Text>
                 </View>
               )}
             </View>
-            <Text className="text-sm text-gray-400 mt-0.5">{formatTimeAgo(item.createdAt)}</Text>
+            <View className="flex-row items-center mt-0.5">
+              <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+              {item.visibility && (
+                <>
+                  <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                  <Image
+                    source={
+                      item.visibility === "followers"
+                        ? require("../../../assets/images/followers-thin.png")
+                        : item.visibility === "private"
+                        ? require("../../../assets/images/lock-thin.png")
+                        : require("../../../assets/images/globe-thin.png")
+                    }
+                    style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
+                    resizeMode="contain"
+                  />
+                  <Text className="text-sm text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+                </>
+              )}
+            </View>
           </View>
         </TouchableOpacity>
 
         {!isOwn && item.user.followStatus !== "accepted" && (
-          <TouchableOpacity onPress={() => toggleFollow(item.user.id)} activeOpacity={0.6} className="mr-3">
+          <TouchableOpacity
+            onPress={() => toggleFollow(item.user.id)}
+            activeOpacity={0.6}
+            className="mr-3"
+          >
             <Text className={`text-sm font-semibold ${item.user.followStatus === "pending" ? "text-gray-400" : "text-primary-700"}`}>
               {item.user.followStatus === "pending" ? "Requested" : "Follow"}
             </Text>
@@ -222,7 +499,7 @@ const PostFeedScreen = () => {
       <View className="flex-row items-center px-5 pt-4 pb-6">
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => toggleLike(item.id)}
+          onPress={() => handleToggleLike(item)}
           activeOpacity={0.6}
         >
           <Ionicons name={item.isLiked ? "heart" : "heart-outline"} size={24} color={item.isLiked ? "#ef4444" : "#9ca3af"} />
@@ -279,11 +556,12 @@ const PostFeedScreen = () => {
               <TouchableOpacity
                 activeOpacity={0.75}
                 onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
-                className="px-5 mt-2 mb-2"
+                className="px-5 mt-2 mb-1"
               >
                 <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>{item.title}</Text>
               </TouchableOpacity>
             )}
+            <RecipeMetaRow cookingTime={item.cookingTime} servings={item.servings} paddingHorizontal={20} marginBottom={10} />
             {item.tags && item.tags.length > 0 && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}>
                 {item.tags.map((tag, i) => (
@@ -294,11 +572,11 @@ const PostFeedScreen = () => {
               </ScrollView>
             )}
             {Caption}
-            {/* Recipe media → RecipeDetail screen */}
+            {/* Recipe media → full-screen media viewer */}
             {item.image ? (
               <TouchableOpacity
                 activeOpacity={0.92}
-                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                onPress={() => openMediaViewer(item)}
                 className="px-5 mt-4"
               >
                 <Image source={{ uri: item.image }} style={{ width: "100%", height: 340, borderRadius: 20 }} resizeMode="cover" />
@@ -306,17 +584,90 @@ const PostFeedScreen = () => {
             ) : item.video ? (
               <TouchableOpacity
                 activeOpacity={0.92}
-                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                onPress={() => openMediaViewer(item)}
                 className="px-5 mt-4"
               >
                 <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
                   <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
                     <Ionicons name="play" size={30} color="white" />
                   </View>
-                  <Text className="text-sm text-gray-400 mt-2">Tap to view recipe</Text>
+                  <Text className="text-sm text-gray-400 mt-2">Tap to play</Text>
                 </View>
               </TouchableOpacity>
             ) : null}
+
+            {/* ── Collapsible Ingredients & Steps ── */}
+            {(() => {
+              const ingredients   = normalizeIngredients((item as any).ingredients);
+              const instructions  = normalizeInstructions((item as any).instructions ?? (item as any).methods ?? (item as any).steps);
+              const ingOpen       = expandedIngredients.has(item.id);
+              const stepsOpen     = expandedSteps.has(item.id);
+              if (ingredients.length === 0 && instructions.length === 0) return null;
+              return (
+                <View style={{ paddingHorizontal: 20, marginTop: 16 }}>
+                  {ingredients.length > 0 && (
+                    <View style={{ marginBottom: 4 }}>
+                      <TouchableOpacity
+                        style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10 }}
+                        onPress={() => setExpandedIngredients(toggle(expandedIngredients, item.id))}
+                        activeOpacity={0.7}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+                          <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Ingredients</Text>
+                          <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>
+                            {item.servings ? `${item.servings} servings` : `${ingredients.length} items`}
+                          </Text>
+                        </View>
+                        <Ionicons name={ingOpen ? "chevron-up" : "chevron-down"} size={20} color="#1f2937" />
+                      </TouchableOpacity>
+                      {ingOpen && (
+                        <View style={{ paddingTop: 4 }}>
+                          {ingredients.map((ing, i) => (
+                            <View
+                              key={i}
+                              style={{
+                                flexDirection: "row", alignItems: "center", paddingVertical: 10,
+                                borderBottomWidth: i < ingredients.length - 1 ? 1 : 0,
+                                borderBottomColor: "#f3f4f6",
+                              }}
+                            >
+                              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#194132", marginRight: 12, flexShrink: 0 }} />
+                              <Text style={{ fontSize: 14, color: "#111827", flex: 1 }}>{ing.name}</Text>
+                              {!!ing.amount && <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>{ing.amount}</Text>}
+                            </View>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {instructions.length > 0 && (
+                    <View style={{ marginBottom: 4 }}>
+                      <TouchableOpacity
+                        style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 10 }}
+                        onPress={() => setExpandedSteps(toggle(expandedSteps, item.id))}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Instructions</Text>
+                        <Ionicons name={stepsOpen ? "chevron-up" : "chevron-down"} size={20} color="#1f2937" />
+                      </TouchableOpacity>
+                      {stepsOpen && (
+                        <View style={{ paddingTop: 4 }}>
+                          {instructions.map((step, i) => (
+                            <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 10 }}>
+                              <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: "#194132", alignItems: "center", justifyContent: "center", marginRight: 12, flexShrink: 0 }}>
+                                <Text style={{ color: "white", fontSize: 12, fontWeight: "700" }}>{i + 1}</Text>
+                              </View>
+                              <Text style={{ fontSize: 14, color: "#374151", flex: 1, lineHeight: 22, paddingTop: 3 }}>{step}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  )}
+                </View>
+              );
+            })()}
           </>
         ) : (
           /* ── SIMPLE POST — media opens full-screen MediaViewerModal ── */
@@ -369,8 +720,24 @@ const PostFeedScreen = () => {
 
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-white items-center justify-center" edges={["top"]}>
-        <ActivityIndicator size="large" color="#194132" />
+      <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+        <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
+          <View className="w-9 h-9 rounded-full bg-gray-100" />
+          <View className="h-5 bg-gray-100 rounded-full ml-3 flex-1" />
+        </View>
+        <View className="px-5 py-5">
+          <View className="flex-row items-center mb-5">
+            <View className="w-11 h-11 rounded-full bg-gray-100" />
+            <View className="ml-3 flex-1">
+              <View className="h-4 bg-gray-100 rounded-full w-2/5 mb-2" />
+              <View className="h-3 bg-gray-100 rounded-full w-1/4" />
+            </View>
+          </View>
+          <View className="h-5 bg-gray-100 rounded-full w-3/4 mb-3" />
+          <View className="h-4 bg-gray-100 rounded-full w-full mb-2" />
+          <View className="h-4 bg-gray-100 rounded-full w-5/6 mb-5" />
+          <View className="h-72 bg-gray-100 rounded-3xl" />
+        </View>
       </SafeAreaView>
     );
   }
@@ -387,13 +754,38 @@ const PostFeedScreen = () => {
         </Text>
       </View>
 
+      <ModerationBanner />
+
       <FlatList
+        ref={listRef}
         data={allPosts}
         renderItem={renderPostCard}
         keyExtractor={(item, i) => `${item.id}-${i}`}
-        contentContainerStyle={{ paddingBottom: 110 }}
+        contentContainerStyle={{ paddingBottom: singlePostOnly ? 24 : 110 }}
         showsVerticalScrollIndicator={false}
-        ListFooterComponent={<ListFooter />}
+        ListFooterComponent={
+          singlePostOnly ? (
+            <InlineCommentsBlock
+              post={focalPost}
+              currentUser={currentUser}
+              highlightCommentId={activeInlineCommentId}
+              parentCommentId={parentCommentId}
+              commentAncestorIds={commentAncestorIds}
+              focusCommentInput={focusCommentInput}
+              deletedCommentMessage={deletedCommentMessage}
+              onCommentsCountChange={(postId, count) => {
+                updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
+                useFeedStore.setState((state) => ({
+                  posts: state.posts.map((p) =>
+                    p.id === postId ? { ...p, commentsCount: count } : p
+                  ),
+                }));
+              }}
+            />
+          ) : (
+            <ListFooter />
+          )
+        }
         removeClippedSubviews={true}
         maxToRenderPerBatch={5}
         windowSize={5}
@@ -401,11 +793,20 @@ const PostFeedScreen = () => {
       />
 
       {/* ── Comments Modal ── */}
+      {!singlePostOnly && (
       <CommentModal
         visible={showComments}
-        onClose={() => setShowComments(false)}
+        onClose={() => {
+          setShowComments(false);
+          setActiveHighlightCommentId(null);
+        }}
         post={selectedPost}
         currentUser={currentUser}
+        highlightCommentId={activeHighlightCommentId}
+        parentCommentId={parentCommentId}
+        commentAncestorIds={commentAncestorIds}
+        focusCommentInput={focusCommentInput}
+        deletedCommentMessage={deletedCommentMessage}
         onCommentsCountChange={(postId, count) => {
           updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
           useFeedStore.setState((state) => ({
@@ -415,6 +816,7 @@ const PostFeedScreen = () => {
           }));
         }}
       />
+      )}
 
       {/* ── Share Bottom Sheet ── */}
       <ShareBottomSheet

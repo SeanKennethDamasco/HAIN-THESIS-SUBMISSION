@@ -35,14 +35,16 @@ type Message = {
 const InoAssistantScreen = () => {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProps>();
-  const { name, food_image, currentStep, instructions, matched_ingredients, ingredients, servings } =
-    params;
+  const { name, food_image, currentStep = 0, instructions = [], matched_ingredients = [], ingredients = [], servings } =
+    params ?? {};
 
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "0",
       role: "assistant",
-      text: `Hi! I'm Ino, your cooking assistant. I can see you're on Step ${currentStep + 1} of ${instructions.length} for ${name}. Ask me anything — I'm here to help!`,
+      text: name
+        ? `Hi! I'm Ino, your cooking assistant. I can see you're on Step ${currentStep + 1} of ${instructions.length} for ${name}. Ask me anything — I'm here to help!`
+        : `Hi! I'm Ino, your AI cooking assistant. Ask me anything about cooking, recipes, or ingredients!`,
     },
   ]);
   const [input, setInput] = useState("");

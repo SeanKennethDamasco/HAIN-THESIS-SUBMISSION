@@ -7,7 +7,7 @@
     "icon": "./assets/images/hain_logov2.png",
     "scheme": "mobile",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true
     },
@@ -50,7 +50,8 @@
         }
       ],
       "expo-router",
-      "expo-video"
+      "expo-video",
+      "expo-audio"
     ],
     "extra": {
       "eas": {

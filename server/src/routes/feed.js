@@ -1,10 +1,355 @@
 import express from "express";
-import { query } from "../../db.js";
+import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { createPost, resubmitPost } from "../services/postService.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
+import {
+  NotificationType,
+  createNotification,
+  createPostModerationNotification,
+  ensureMealReminderNotifications,
+} from "../services/notificationService.js";
+
+// Converts any date value to a PH-time ISO string (UTC+8)
+function toPhISO(date) {
+  if (!date) return null;
+  const d = new Date(date);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const g = (t) => parts.find(p => p.type === t)?.value ?? '00';
+  return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}:${g('second')}+08:00`;
+}
 
 const router = express.Router();
+const likeNotificationTimers = new Map();
+const commentLikeNotificationTimers = new Map();
+const followNotificationTimers = new Map();
+const LIKE_NOTIFICATION_DEBOUNCE_MS = 800;
+const FOLLOW_NOTIFICATION_DEBOUNCE_MS = 800;
+
+const topLevelCommentsCountSql = (postAlias = "p") => `
+  (
+    SELECT COUNT(*)::int
+    FROM post_comments pc
+    WHERE pc.post_id = ${postAlias}.id
+      AND COALESCE(pc.is_active, TRUE) = TRUE
+      AND pc.parent_comment_id IS NULL
+  )
+`;
+
+const syncTopLevelCommentsCount = async (client, postId) => {
+  const result = await client.query(
+    `UPDATE posts p
+     SET comments_count = ${topLevelCommentsCountSql("p")}
+     WHERE p.id = $1
+     RETURNING comments_count`,
+    [postId]
+  );
+
+  return result.rows[0]?.comments_count ?? 0;
+};
+
+const scheduleLikeNotification = ({ postId, likerId }) => {
+  const key = `${postId}:${likerId}`;
+  const existingTimer = likeNotificationTimers.get(key);
+  if (existingTimer) clearTimeout(existingTimer);
+
+  const timer = setTimeout(async () => {
+    likeNotificationTimers.delete(key);
+    try {
+      const stillLiked = await query(
+        `SELECT 1 FROM post_likes WHERE post_id = $1 AND user_id = $2 LIMIT 1`,
+        [postId, likerId],
+      );
+      if (stillLiked.rowCount === 0) return;
+
+      const result = await query(
+        `SELECT
+           p.user_id AS owner_id,
+           p.title,
+           p.post_type,
+           u.display_name,
+           u.profile_image_url
+         FROM posts p
+         JOIN users u ON u.user_id = $2
+         WHERE p.id = $1
+         LIMIT 1`,
+        [postId, likerId],
+      );
+
+      const row = result.rows[0];
+      if (!row || row.owner_id === likerId) return;
+
+      const displayName = row.display_name?.trim() || "Someone";
+      const postLabel = row.title ? `"${row.title}"` : "your post";
+
+      await createNotification({
+        userId: row.owner_id,
+        type: NotificationType.LIKE_POST,
+        title: "New Like",
+        message: `${displayName} liked ${postLabel}.`,
+        senderId: likerId,
+        data: {
+          post_id: postId,
+          post_type: row.post_type || "standard",
+          sender_id: likerId,
+          sender_name: displayName,
+          sender_avatar: row.profile_image_url || null,
+        },
+      });
+    } catch (err) {
+      console.error("Debounced like notification error:", err);
+    }
+  }, LIKE_NOTIFICATION_DEBOUNCE_MS);
+
+  likeNotificationTimers.set(key, timer);
+};
+
+const cancelLikeNotification = ({ postId, likerId }) => {
+  const key = `${postId}:${likerId}`;
+  const existingTimer = likeNotificationTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    likeNotificationTimers.delete(key);
+  }
+};
+
+const normalizeDisplayName = (user) => user?.display_name?.trim() || "Someone";
+
+const followTimerKey = (fromUserId, toUserId, type) => `${fromUserId}:${toUserId}:${type}`;
+
+const cancelFollowNotificationTimer = (fromUserId, toUserId, type) => {
+  const key = followTimerKey(fromUserId, toUserId, type);
+  const existingTimer = followNotificationTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    followNotificationTimers.delete(key);
+  }
+};
+
+const scheduleFollowNotification = ({ fromUserId, toUserId, type, title, message, data, senderId, requiredStatus }) => {
+  const key = followTimerKey(fromUserId, toUserId, type);
+  const existingTimer = followNotificationTimers.get(key);
+  if (existingTimer) clearTimeout(existingTimer);
+
+  const timer = setTimeout(async () => {
+    followNotificationTimers.delete(key);
+    try {
+      const rowResult = await query(
+        `SELECT status
+         FROM user_followers
+         WHERE follower_id = $1 AND following_id = $2
+         LIMIT 1`,
+        [fromUserId, toUserId],
+      );
+
+      if (rowResult.rowCount === 0) return;
+      if (requiredStatus && rowResult.rows[0]?.status !== requiredStatus) return;
+
+      await createNotification({
+        userId: toUserId,
+        type,
+        title,
+        message,
+        senderId,
+        data,
+      });
+    } catch (err) {
+      console.error("Follow notification timer error:", err);
+    }
+  }, FOLLOW_NOTIFICATION_DEBOUNCE_MS);
+
+  followNotificationTimers.set(key, timer);
+};
+
+const clearFollowNotifications = async ({ followerId, followingId }) => {
+  cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_REQUEST);
+  cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_NEW);
+  cancelFollowNotificationTimer(followingId, followerId, NotificationType.FOLLOW_SUCCESS);
+
+  await query(
+    `DELETE FROM notifications
+     WHERE (
+       (user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST', 'FOLLOW_NEW')
+        AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2))
+       OR
+       (user_id = $2 AND type IN ('follow_accept', 'FOLLOW_SUCCESS')
+        AND (data->>'sender_id' = $1 OR data->>'follower_id' = $1))
+     )`,
+    [followingId, followerId],
+  );
+};
+
+const previewText = (value, limit = 120) => {
+  const normalized = String(value || "").replace(/\s+/g, " ").trim();
+  return normalized.length > limit ? `${normalized.slice(0, limit)}...` : normalized;
+};
+
+const stripLeadingMention = (value) =>
+  String(value || "").replace(/^@\S+\s+/, "").trim();
+
+const scheduleCommentLikeNotification = ({ postId, commentId, likerId }) => {
+  const key = `${commentId}:${likerId}`;
+  const existingTimer = commentLikeNotificationTimers.get(key);
+  if (existingTimer) clearTimeout(existingTimer);
+
+  const timer = setTimeout(async () => {
+    commentLikeNotificationTimers.delete(key);
+    try {
+      const stillLiked = await query(
+        `SELECT 1 FROM comment_likes WHERE comment_id = $1 AND user_id = $2 LIMIT 1`,
+        [commentId, likerId],
+      );
+      if (stillLiked.rowCount === 0) return;
+
+      const result = await query(
+        `SELECT
+           pc.user_id AS comment_owner_id,
+           pc.post_id,
+           p.post_type,
+           u.display_name,
+           u.profile_image_url
+         FROM post_comments pc
+         JOIN posts p ON p.id = pc.post_id
+         JOIN users u ON u.user_id = $3
+         WHERE pc.id = $1
+           AND pc.post_id = $2
+           AND COALESCE(pc.is_active, TRUE) = TRUE
+         LIMIT 1`,
+        [commentId, postId, likerId],
+      );
+
+      const row = result.rows[0];
+      if (!row || row.comment_owner_id === likerId) return;
+
+      const displayName = normalizeDisplayName(row);
+      await createNotification({
+        userId: row.comment_owner_id,
+        type: NotificationType.COMMENT_LIKE,
+        title: "Comment Liked",
+        message: `${displayName} liked your comment.`,
+        senderId: likerId,
+        data: {
+          post_id: row.post_id,
+          post_type: row.post_type || "standard",
+          comment_id: commentId,
+          sender_id: likerId,
+          sender_name: displayName,
+          sender_avatar: row.profile_image_url || null,
+        },
+      });
+    } catch (err) {
+      console.error("Debounced comment like notification error:", err);
+    }
+  }, LIKE_NOTIFICATION_DEBOUNCE_MS);
+
+  commentLikeNotificationTimers.set(key, timer);
+};
+
+const cancelCommentLikeNotification = ({ commentId, likerId }) => {
+  const key = `${commentId}:${likerId}`;
+  const existingTimer = commentLikeNotificationTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    commentLikeNotificationTimers.delete(key);
+  }
+};
+
+const formatFollowTimestamp = (dateValue = new Date()) => {
+  const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Manila",
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+};
+
+const backfillPendingFollowRequests = async () => {
+  const result = await query(
+    `
+    SELECT
+      uf.follower_id,
+      uf.following_id,
+      uf.created_at,
+      follower.display_name AS follower_display_name,
+      follower.profile_image_url AS follower_profile_image_url,
+      following.display_name AS following_display_name
+    FROM user_followers uf
+    JOIN users follower ON follower.user_id = uf.follower_id
+    JOIN users following ON following.user_id = uf.following_id
+    WHERE uf.status = 'pending'
+      AND follower.is_active = TRUE
+      AND follower.deleted_at IS NULL
+      AND following.is_active = TRUE
+      AND following.deleted_at IS NULL
+    ORDER BY uf.created_at ASC
+    `
+  );
+
+  let inserted = 0;
+
+  for (const row of result.rows) {
+    const followerName = row.follower_display_name?.trim() || "Someone";
+    const followingName = row.following_display_name?.trim() || "You";
+
+    const notification = await createNotification({
+      userId: row.following_id,
+      type: NotificationType.FOLLOW_REQUEST,
+      title: "New Follow Request",
+      message: `${followerName} wants to follow you.`,
+      senderId: row.follower_id,
+      data: {
+        sender_id: row.follower_id,
+        sender_name: followerName,
+        sender_avatar: row.follower_profile_image_url || null,
+        follower_id: row.follower_id,
+        following_id: row.following_id,
+        current_follow_status: "pending",
+        request_created_at: row.created_at,
+        target_name: followingName,
+      },
+    });
+
+    if (notification) inserted += 1;
+  }
+
+  return inserted;
+};
+
+const instructionsAsTextArraySql = (columnRef) => `
+  COALESCE(
+    (
+      SELECT array_agg(value)
+      FROM jsonb_array_elements_text(
+        CASE
+          WHEN ${columnRef} IS NULL THEN '[]'::jsonb
+          WHEN jsonb_typeof(to_jsonb(${columnRef})) = 'array' THEN to_jsonb(${columnRef})
+          ELSE jsonb_build_array(to_jsonb(${columnRef}))
+        END
+      ) AS value
+    ),
+    ARRAY[]::TEXT[]
+  )
+`;
+
+const instructionsCountSql = (columnRef) => `
+  COALESCE(
+    CASE
+      WHEN ${columnRef} IS NULL THEN 0
+      WHEN jsonb_typeof(to_jsonb(${columnRef})) = 'array' THEN jsonb_array_length(to_jsonb(${columnRef}))
+      ELSE 1
+    END,
+    0
+  )
+`;
 
 // Ensure all required tables and columns exist
 (async () => {
@@ -101,6 +446,9 @@ const router = express.Router();
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INTEGER DEFAULT 0`);
 
+  // --- pg_trgm extension for fuzzy / similarity search ---
+  await run(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+
   // --- instructions: convert JSONB -> TEXT[] if an older migration created it as JSONB ---
   await run(`
     DO $$
@@ -159,24 +507,7 @@ const router = express.Router();
     END $$
   `);
 
-  // --- instructions: convert TEXT[] → JSONB if needed ---
-  await run(`
-    DO $$
-    DECLARE
-      col_type text;
-    BEGIN
-      SELECT data_type INTO col_type
-      FROM information_schema.columns
-      WHERE table_name = 'posts' AND column_name = 'instructions';
-
-      IF col_type IS NULL THEN
-        EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
-      ELSIF col_type = 'ARRAY' THEN
-        EXECUTE 'ALTER TABLE posts DROP COLUMN instructions';
-        EXECUTE 'ALTER TABLE posts ADD COLUMN instructions JSONB DEFAULT ''[]''::jsonb';
-      END IF;
-    END $$
-  `);
+  // instructions stays as TEXT[] — no conversion needed
 
   // --- users columns ---
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
@@ -186,6 +517,18 @@ const router = express.Router();
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS follow_requests_required BOOLEAN DEFAULT FALSE`);
+  await run(`
+    UPDATE users u
+    SET follow_requests_required = TRUE
+    WHERE COALESCE(u.follow_requests_required, FALSE) = FALSE
+      AND EXISTS (
+        SELECT 1
+        FROM user_followers uf
+        WHERE uf.following_id = u.user_id
+          AND uf.status = 'pending'
+      )
+  `);
 
   // Ensure all optional columns allow NULL regardless of original table definition
   await run(`ALTER TABLE posts ALTER COLUMN title DROP NOT NULL`);
@@ -215,10 +558,389 @@ const router = express.Router();
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category VARCHAR(50)`);
+  await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS sender_id UUID`);
+  await run(`
+    CREATE TABLE IF NOT EXISTS user_push_tokens (
+      token_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      expo_push_token TEXT NOT NULL,
+      device_platform VARCHAR(30),
+      is_active BOOLEAN DEFAULT TRUE,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE (user_id, expo_push_token)
+    )
+  `);
+  try {
+    const backfilledCount = await backfillPendingFollowRequests();
+    console.log(`[FOLLOW] Backfilled ${backfilledCount} pending follow request notifications`);
+  } catch (e) {
+    console.error("Follow request backfill error:", e.message);
+  }
+  await run(`ALTER TABLE notifications DROP CONSTRAINT IF EXISTS chk_notifications_type`);
+  await run(`
+    ALTER TABLE notifications
+    ADD CONSTRAINT chk_notifications_type CHECK (
+      type IN (
+        'like', 'comment', 'follow', 'mention', 'recipe_featured', 'expiry_alert', 'ai_suggestion', 'system', 'achievement',
+        'post_like', 'post_comment', 'comment_like', 'follow_request', 'follow_accept', 'follow_new',
+        'report_reviewing', 'post_hidden', 'system_announcement', 'account_deletion_update', 'subscription_due',
+        'help_center_update', 'meal_plan_today', 'meal_prep_reminder', 'meal_schedule',
+        'REPORT_SENT', 'REPORT_ACTION', 'SYSTEM_INFO', 'LIKE_POST', 'COMMENT_POST', 'COMMENT_REPLY', 'COMMENT_LIKE',
+        'FOLLOW_REQUEST', 'FOLLOW_NEW', 'FOLLOW_SUCCESS', 'MEAL_REMINDER', 'SUBSCRIPTION_DUE', 'HELP_REPLY', 'DELETION_UPDATE',
+        'POST_UNDER_REVIEW', 'POST_ACCEPTED', 'POST_REJECTED', 'POST_NEEDS_REVISION'
+      )
+    )
+  `);
+  await run(`
+    CREATE OR REPLACE FUNCTION notify_post_moderation()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      normalized_status TEXT;
+      notif_type TEXT;
+      notif_title TEXT;
+      notif_message TEXT;
+      notif_data JSONB;
+      timestamp_text TEXT;
+    BEGIN
+      normalized_status := LOWER(COALESCE(NEW.status, 'pending'));
+
+      IF TG_OP = 'UPDATE' THEN
+        IF LOWER(COALESCE(OLD.status, '')) = normalized_status
+           AND COALESCE(OLD.admin_remarks, '') = COALESCE(NEW.admin_remarks, '')
+           AND COALESCE(OLD.reviewed_at, 'epoch'::timestamptz) = COALESCE(NEW.reviewed_at, 'epoch'::timestamptz) THEN
+          RETURN NEW;
+        END IF;
+      END IF;
+
+      CASE normalized_status
+        WHEN 'pending' THEN
+          notif_type := 'POST_UNDER_REVIEW';
+          notif_title := 'Post Under Review';
+          timestamp_text := TO_CHAR(COALESCE(NEW.created_at, NOW()) AT TIME ZONE 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM');
+          notif_message := 'Under Review: Wait for the admin to review your post. ' || timestamp_text;
+        WHEN 'approved' THEN
+          notif_type := 'POST_ACCEPTED';
+          notif_title := 'Post Accepted';
+          notif_message := 'Accepted: Your post was accepted! It is now visible to the community.';
+        WHEN 'rejected' THEN
+          notif_type := 'POST_REJECTED';
+          notif_title := 'Post Rejected';
+          notif_message := 'Rejected: Your post was rejected due to community guidelines.';
+        WHEN 'revision' THEN
+          notif_type := 'POST_NEEDS_REVISION';
+          notif_title := 'Post Needs Revision';
+          notif_message := 'Needs Revision: Your post needs revision. Admin remarks: ' || COALESCE(NULLIF(TRIM(NEW.admin_remarks), ''), 'No remarks provided.');
+        ELSE
+          RETURN NEW;
+      END CASE;
+
+      notif_data := jsonb_build_object(
+        'post_id', NEW.id,
+        'current_status', normalized_status,
+        'post_type', COALESCE(NEW.post_type, 'standard')
+      );
+
+      IF COALESCE(NEW.admin_remarks, '') <> '' THEN
+        notif_data := notif_data || jsonb_build_object('admin_remarks', NEW.admin_remarks);
+      END IF;
+
+      INSERT INTO notifications (user_id, type, category, title, message, data, created_at)
+      SELECT
+        NEW.user_id,
+        notif_type,
+        'system',
+        notif_title,
+        notif_message,
+        notif_data,
+        COALESCE(NEW.reviewed_at, NEW.created_at, NOW())
+      WHERE NEW.user_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM notifications n
+          WHERE n.user_id = NEW.user_id
+            AND n.type = notif_type
+            AND n.data->>'post_id' = NEW.id::text
+        );
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_notify_post_moderation ON posts`);
+  await run(`
+    CREATE TRIGGER trg_notify_post_moderation
+    AFTER INSERT OR UPDATE OF status, admin_remarks, reviewed_at ON posts
+    FOR EACH ROW
+    EXECUTE FUNCTION notify_post_moderation()
+  `);
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
+  await run(`
+    CREATE OR REPLACE FUNCTION notify_post_like()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      post_owner_id UUID;
+      post_title TEXT;
+      sender_name TEXT;
+      post_type TEXT;
+    BEGIN
+      SELECT p.user_id, p.title, p.post_type INTO post_owner_id, post_title, post_type
+      FROM posts p
+      WHERE p.id = NEW.post_id;
+
+      IF post_owner_id IS NULL OR post_owner_id = NEW.user_id THEN
+        RETURN NEW;
+      END IF;
+
+      SELECT COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+      INTO sender_name
+      FROM users u
+      WHERE u.user_id = NEW.user_id;
+
+      INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+      SELECT
+        post_owner_id,
+        'LIKE_POST',
+        'social',
+        'New Like',
+        COALESCE(sender_name, 'Someone') || ' liked ' || COALESCE('"' || NULLIF(post_title, '') || '"', 'your post') || '.',
+        NEW.user_id,
+        jsonb_build_object(
+          'post_id', NEW.post_id,
+          'post_type', COALESCE(post_type, 'standard'),
+          'sender_id', NEW.user_id,
+          'sender_name', COALESCE(sender_name, 'Someone')
+        )
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = post_owner_id
+          AND n.type = 'LIKE_POST'
+          AND n.sender_id = NEW.user_id
+          AND n.data->>'post_id' = NEW.post_id::text
+      );
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_notify_post_like ON post_likes`);
+  await run(`DROP FUNCTION IF EXISTS notify_post_like()`);
+  await run(`
+    CREATE OR REPLACE FUNCTION notify_post_comment()
+    RETURNS TRIGGER AS $$
+    DECLARE
+      post_owner_id UUID;
+      post_title TEXT;
+      sender_name TEXT;
+      normalized_comment TEXT;
+      comment_preview TEXT;
+      post_type TEXT;
+    BEGIN
+      IF NEW.parent_comment_id IS NOT NULL THEN
+        RETURN NEW;
+      END IF;
+
+      SELECT p.user_id, p.title, p.post_type INTO post_owner_id, post_title, post_type
+      FROM posts p
+      WHERE p.id = NEW.post_id;
+
+      IF post_owner_id IS NULL OR post_owner_id = NEW.user_id THEN
+        RETURN NEW;
+      END IF;
+
+      SELECT COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+      INTO sender_name
+      FROM users u
+      WHERE u.user_id = NEW.user_id;
+
+      normalized_comment := REGEXP_REPLACE(TRIM(NEW.content), '\\s+', ' ', 'g');
+      comment_preview := LEFT(normalized_comment, 120);
+      IF LENGTH(normalized_comment) > 120 THEN
+        comment_preview := comment_preview || '...';
+      END IF;
+
+      INSERT INTO notifications (user_id, type, category, title, message, sender_id, data)
+      SELECT
+        post_owner_id,
+        'COMMENT_POST',
+        'social',
+        'New Comment',
+        COALESCE(sender_name, 'Someone') || ' commented: "' || comment_preview || '"',
+        NEW.user_id,
+        jsonb_build_object(
+          'post_id', NEW.post_id,
+          'post_type', COALESCE(post_type, 'standard'),
+          'comment_id', NEW.id,
+          'sender_id', NEW.user_id,
+          'sender_name', COALESCE(sender_name, 'Someone'),
+          'comment_preview', comment_preview
+        )
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = post_owner_id
+          AND n.type = 'COMMENT_POST'
+          AND n.data->>'comment_id' = NEW.id::text
+      );
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`DROP TRIGGER IF EXISTS trg_notify_post_comment ON post_comments`);
+  await run(`DROP FUNCTION IF EXISTS notify_post_comment()`);
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+    SELECT
+      p.user_id,
+      'LIKE_POST',
+      'social',
+      'New Like',
+      COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' liked ' || COALESCE('"' || NULLIF(p.title, '') || '"', 'your post') || '.',
+      pl.user_id,
+      jsonb_build_object(
+        'post_id', pl.post_id,
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'sender_id', pl.user_id,
+        'sender_name', COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+      ),
+      pl.created_at
+    FROM post_likes pl
+    JOIN posts p ON p.id = pl.post_id
+    LEFT JOIN users u ON u.user_id = pl.user_id
+    WHERE p.user_id <> pl.user_id
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = p.user_id
+          AND n.type = 'LIKE_POST'
+          AND n.sender_id = pl.user_id
+          AND n.data->>'post_id' = pl.post_id::text
+      )
+  `);
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+    SELECT
+      p.user_id,
+      'COMMENT_POST',
+      'social',
+      'New Comment',
+      COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' commented: "'
+        || CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+        || '"',
+      pc.user_id,
+      jsonb_build_object(
+        'post_id', pc.post_id,
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'comment_id', pc.id,
+        'sender_id', pc.user_id,
+        'sender_name', COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone'),
+        'comment_preview', CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+      ),
+      pc.created_at
+    FROM post_comments pc
+    JOIN posts p ON p.id = pc.post_id
+    LEFT JOIN users u ON u.user_id = pc.user_id
+    WHERE p.user_id <> pc.user_id
+      AND pc.parent_comment_id IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = p.user_id
+          AND n.type = 'COMMENT_POST'
+          AND n.data->>'comment_id' = pc.id::text
+      )
+  `);
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, sender_id, data, created_at)
+    SELECT
+      parent.user_id,
+      'COMMENT_POST',
+      'social',
+      'New Reply',
+      COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || ' replied: "'
+        || CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+        || '"',
+      pc.user_id,
+      jsonb_build_object(
+        'post_id', pc.post_id,
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'comment_id', pc.id,
+        'parent_comment_id', pc.parent_comment_id,
+        'sender_id', pc.user_id,
+        'sender_name', COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone'),
+        'comment_preview', CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END,
+        'comment_kind', 'reply'
+      ),
+      pc.created_at
+    FROM post_comments pc
+    JOIN post_comments parent ON parent.id = pc.parent_comment_id
+    JOIN posts p ON p.id = pc.post_id
+    LEFT JOIN users u ON u.user_id = pc.user_id
+    WHERE pc.parent_comment_id IS NOT NULL
+      AND parent.user_id <> pc.user_id
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = parent.user_id
+          AND n.type = 'COMMENT_POST'
+          AND n.data->>'comment_id' = pc.id::text
+      )
+  `);
+  await run(`
+    UPDATE notifications n
+    SET
+      message = COALESCE(NULLIF(u.display_name, ''), NULLIF(CONCAT_WS(' ', u.first_name, u.last_name), ''), u.username, 'Someone')
+        || CASE
+          WHEN pc.parent_comment_id IS NULL THEN ' commented: "'
+          ELSE ' replied: "'
+        END
+        || CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+        || '"',
+      data = n.data || jsonb_build_object(
+        'comment_preview', CASE
+          WHEN LENGTH(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')) > 120
+            THEN LEFT(REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g'), 120) || '...'
+          ELSE REGEXP_REPLACE(TRIM(pc.content), '\\s+', ' ', 'g')
+        END
+      )
+    FROM post_comments pc
+    LEFT JOIN users u ON u.user_id = pc.user_id
+    WHERE n.type = 'COMMENT_POST'
+      AND n.data->>'comment_id' = pc.id::text
+      AND COALESCE(pc.is_active, TRUE) = TRUE
+  `);
+  await run(`
+    UPDATE notifications n
+    SET data = n.data || jsonb_build_object('post_type', COALESCE(p.post_type, 'standard'))
+    FROM posts p
+    WHERE n.data->>'post_id' = p.id::text
+      AND n.type IN ('LIKE_POST', 'COMMENT_POST')
+  `);
 
   // --- recipes: mark source (official vs user-generated) ---
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS source VARCHAR(20) DEFAULT 'official'`);
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS user_post_id UUID`);
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS recipes_user_post_id_unique ON recipes (user_post_id) WHERE user_post_id IS NOT NULL`);
 
   // --- posts: updated_at for edit tracking ---
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
@@ -426,7 +1148,7 @@ const router = express.Router();
       p.cooking_time::TEXT,
       p.servings,
       COALESCE(p.ingredients, '[]'::jsonb),
-      COALESCE(p.instructions, '[]'::jsonb),
+      ${instructionsAsTextArraySql("p.instructions")},
       COALESCE(p.meal_type,     '[]'::jsonb),
       COALESCE(p.course_type,   '[]'::jsonb),
       COALESCE(p.food_category, '[]'::jsonb),
@@ -457,7 +1179,7 @@ const router = express.Router();
       cooking_time  = p.cooking_time::TEXT,
       servings      = p.servings,
       ingredients   = COALESCE(p.ingredients,   '[]'::jsonb),
-      instructions  = COALESCE(p.instructions,  '[]'::jsonb),
+      instructions  = ${instructionsAsTextArraySql("p.instructions")},
       meal_type     = COALESCE(p.meal_type,     '[]'::jsonb),
       course_type   = COALESCE(p.course_type,   '[]'::jsonb),
       food_category = COALESCE(p.food_category, '[]'::jsonb),
@@ -471,16 +1193,85 @@ const router = express.Router();
       AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
   `);
 
-  // --- user_blocks ---
+  // 4. Backfill posts from recipes when legacy recipe rows still carry the instruction/ingredient data.
+  //    This keeps old recipe posts expandable in the RecipeDetail screen even if the original post row is sparse.
   await run(`
-    CREATE TABLE IF NOT EXISTS user_blocks (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      blocker_id UUID NOT NULL,
-      blocked_id UUID NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW(),
-      UNIQUE(blocker_id, blocked_id)
-    )
+    UPDATE posts p
+    SET
+      ingredients = CASE
+        WHEN COALESCE(jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)), 0) = 0
+          THEN COALESCE(r.ingredients, '[]'::jsonb)
+        ELSE p.ingredients
+      END,
+      instructions = CASE
+        WHEN ${instructionsCountSql("p.instructions")} = 0
+          THEN COALESCE(r.instructions, ARRAY[]::TEXT[])
+        ELSE ${instructionsAsTextArraySql("p.instructions")}
+      END
+    FROM recipes r
+    WHERE r.user_post_id = p.id
+      AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+      AND p.is_active = TRUE
+      AND (
+        COALESCE(jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)), 0) = 0
+        OR ${instructionsCountSql("p.instructions")} = 0
+      )
+      AND (
+        COALESCE(jsonb_array_length(COALESCE(r.ingredients, '[]'::jsonb)), 0) > 0
+        OR ${instructionsCountSql("r.instructions")} > 0
+      )
   `);
+
+  // Backfill moderation notifications for recent posts that may have missed route-level inserts
+  await run(`
+    INSERT INTO notifications (user_id, type, category, title, message, data, created_at)
+    SELECT
+      p.user_id,
+      CASE LOWER(COALESCE(p.status, 'pending'))
+        WHEN 'pending' THEN 'POST_UNDER_REVIEW'
+        WHEN 'approved' THEN 'POST_ACCEPTED'
+        WHEN 'rejected' THEN 'POST_REJECTED'
+        WHEN 'revision' THEN 'POST_NEEDS_REVISION'
+      END AS type,
+      'system',
+      CASE LOWER(COALESCE(p.status, 'pending'))
+        WHEN 'pending' THEN 'Post Under Review'
+        WHEN 'approved' THEN 'Post Accepted'
+        WHEN 'rejected' THEN 'Post Rejected'
+        WHEN 'revision' THEN 'Post Needs Revision'
+      END AS title,
+      CASE LOWER(COALESCE(p.status, 'pending'))
+        WHEN 'pending' THEN 'Under Review: Wait for the admin to review your post. ' || TO_CHAR(COALESCE(p.created_at, NOW()) AT TIME ZONE 'Asia/Manila', 'Mon DD, YYYY HH12:MI AM')
+        WHEN 'approved' THEN 'Accepted: Your post was accepted! It is now visible to the community.'
+        WHEN 'rejected' THEN 'Rejected: Your post was rejected due to community guidelines.'
+        WHEN 'revision' THEN 'Needs Revision: Your post needs revision. Admin remarks: ' || COALESCE(NULLIF(TRIM(p.admin_remarks), ''), 'No remarks provided.')
+      END AS message,
+      jsonb_build_object(
+        'post_id', p.id,
+        'current_status', LOWER(COALESCE(p.status, 'pending')),
+        'post_type', COALESCE(p.post_type, 'standard'),
+        'admin_remarks', p.admin_remarks
+      ),
+      COALESCE(p.reviewed_at, p.created_at, NOW())
+    FROM posts p
+    WHERE p.user_id IS NOT NULL
+      AND LOWER(COALESCE(p.status, 'pending')) IN ('pending', 'approved', 'rejected', 'revision')
+      AND COALESCE(p.created_at, NOW()) >= NOW() - INTERVAL '30 days'
+      AND NOT EXISTS (
+        SELECT 1 FROM notifications n
+        WHERE n.user_id = p.user_id
+          AND n.type = CASE LOWER(COALESCE(p.status, 'pending'))
+            WHEN 'pending' THEN 'POST_UNDER_REVIEW'
+            WHEN 'approved' THEN 'POST_ACCEPTED'
+            WHEN 'rejected' THEN 'POST_REJECTED'
+            WHEN 'revision' THEN 'POST_NEEDS_REVISION'
+          END
+          AND n.data->>'post_id' = p.id::text
+      )
+  `);
+
+  // --- blocked_users column on users table ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_users UUID[] DEFAULT '{}'`);
 
   // --- user_reports (table already exists, no-op) ---
   await run(`
@@ -497,6 +1288,30 @@ const router = express.Router();
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS replies_count INTEGER DEFAULT 0`);
   await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_post_comments_parent_comment_id ON post_comments (parent_comment_id)`);
+  await run(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'post_comments_parent_comment_id_fkey'
+      ) THEN
+        ALTER TABLE post_comments
+          ADD CONSTRAINT post_comments_parent_comment_id_fkey
+          FOREIGN KEY (parent_comment_id)
+          REFERENCES post_comments(id)
+          ON DELETE CASCADE;
+      END IF;
+    EXCEPTION
+      WHEN duplicate_object THEN
+        NULL;
+    END $$;
+  `);
+  await run(`
+    UPDATE posts p
+    SET comments_count = ${topLevelCommentsCountSql("p")}
+  `);
 
   // --- comment_reports ---
   await run(`
@@ -520,6 +1335,52 @@ const router = express.Router();
     )
   `);
   await run(`CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`);
+
+  // --- muted_users column on users table ---
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_users UUID[] DEFAULT '{}'`);
+
+  // --- followers_count / following_count: trigger to keep cached columns in sync ---
+  await run(`
+    CREATE OR REPLACE FUNCTION sync_follower_counts()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.status = 'accepted' THEN
+          UPDATE users SET followers_count = followers_count + 1 WHERE user_id = NEW.following_id;
+          UPDATE users SET following_count = following_count + 1 WHERE user_id = NEW.follower_id;
+        END IF;
+      ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.status != 'accepted' AND NEW.status = 'accepted' THEN
+          UPDATE users SET followers_count = followers_count + 1 WHERE user_id = NEW.following_id;
+          UPDATE users SET following_count = following_count + 1 WHERE user_id = NEW.follower_id;
+        ELSIF OLD.status = 'accepted' AND NEW.status != 'accepted' THEN
+          UPDATE users SET followers_count = GREATEST(0, followers_count - 1) WHERE user_id = OLD.following_id;
+          UPDATE users SET following_count = GREATEST(0, following_count - 1) WHERE user_id = OLD.follower_id;
+        END IF;
+      ELSIF TG_OP = 'DELETE' THEN
+        IF OLD.status = 'accepted' THEN
+          UPDATE users SET followers_count = GREATEST(0, followers_count - 1) WHERE user_id = OLD.following_id;
+          UPDATE users SET following_count = GREATEST(0, following_count - 1) WHERE user_id = OLD.follower_id;
+        END IF;
+      END IF;
+      RETURN COALESCE(NEW, OLD);
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await run(`
+    CREATE OR REPLACE TRIGGER trg_sync_follower_counts
+    AFTER INSERT OR UPDATE OR DELETE ON user_followers
+    FOR EACH ROW EXECUTE FUNCTION sync_follower_counts()
+  `);
+
+  // --- backfill: sync only rows where cached counts don't match live counts ---
+  await run(`
+    UPDATE users u SET
+      followers_count = (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted'),
+      following_count = (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
+    WHERE u.followers_count IS DISTINCT FROM (SELECT COUNT(*) FROM user_followers WHERE following_id = u.user_id AND status = 'accepted')
+       OR u.following_count IS DISTINCT FROM (SELECT COUNT(*) FROM user_followers WHERE follower_id  = u.user_id AND status = 'accepted')
+  `);
 })();
 
 /**
@@ -530,10 +1391,17 @@ const router = express.Router();
 router.get("/", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
-    const { limit = 20, offset = 0 } = req.query;
+    const { limit = 15, before, order } = req.query;
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 15, 1), 50);
+    const shouldRandomize = order === "random" && !before;
+
+    const params = [userId, parsedLimit];
+    const beforeClause = before ? `AND p.created_at < $3::timestamptz` : "";
+    if (before) params.push(before);
 
     const result = await query(
       `
+      WITH latest_posts AS (
       SELECT
         p.id,
         p.title,
@@ -544,12 +1412,12 @@ router.get("/", authMiddleware, async (req, res) => {
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
         COALESCE(p.post_type, 'standard') AS post_type,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS.US+08:00') AS created_at,
         u.user_id,
         u.username,
         u.display_name,
@@ -557,6 +1425,7 @@ router.get("/", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
@@ -564,6 +1433,16 @@ router.get("/", authMiddleware, async (req, res) => {
       JOIN users u ON p.user_id = u.user_id
       WHERE p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+        ${beforeClause}
+        AND NOT (p.user_id = ANY(
+          SELECT unnest(muted_users) FROM users WHERE user_id = $1
+        ))
+        AND NOT (p.user_id = ANY(
+          SELECT unnest(blocked_users) FROM users WHERE user_id = $1
+        ))
+        AND NOT (p.user_id IN (
+          SELECT user_id FROM users WHERE $1::uuid = ANY(blocked_users)
+        ))
         AND (
           p.user_id = $1
           OR COALESCE(p.visibility, 'public') = 'public'
@@ -575,13 +1454,13 @@ router.get("/", authMiddleware, async (req, res) => {
             )
           )
         )
-      ORDER BY (
-        RANDOM() * 0.4
-        + GREATEST(0.0, 1.0 - EXTRACT(EPOCH FROM (NOW() - COALESCE(p.reviewed_at, p.created_at))) / 604800.0) * 0.6
-      ) DESC
-      LIMIT $2 OFFSET $3
+      ORDER BY p.created_at DESC
+      LIMIT $2
+      )
+      SELECT * FROM latest_posts
+      ORDER BY ${shouldRandomize ? "RANDOM()" : "created_at DESC"}
       `,
-      [userId, parseInt(limit), parseInt(offset)]
+      params
     );
 
     const posts = result.rows.map((row) => ({
@@ -593,6 +1472,7 @@ router.get("/", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       visibility: row.visibility,
@@ -613,6 +1493,8 @@ router.get("/", authMiddleware, async (req, res) => {
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -648,7 +1530,7 @@ router.post("/posts", authMiddleware, async (req, res) => {
     const safeVisibility = ["public", "followers", "private"].includes(visibility) ? visibility : "public";
     const safePostType   = post_type === "recipe" ? "recipe" : "standard";
 
-    const { post_id } = await createPost({
+    const createdPost = await createPost({
       user_id:      userId,
       title:        title        || null,
       description:  description  || null,
@@ -656,19 +1538,33 @@ router.post("/posts", authMiddleware, async (req, res) => {
       video_url:    video        || null,
       post_type:    safePostType,
       visibility:   safeVisibility,
-      tags:         tags         || [],
-      ingredients:  ingredients  || [],
-      instructions: instructions || null,
-      cuisine, cooking_time, servings,
-      meal_type, course_type, food_category,
-      allergens, dietary_tags, substitutions,
+      tags:         Array.isArray(tags) ? tags : [],
+      ingredients:  Array.isArray(ingredients) ? ingredients : [],
+      instructions: Array.isArray(instructions) && instructions.length > 0 ? instructions : null,
+      cuisine:      cuisine      || null,
+      cooking_time: cooking_time != null ? Number(cooking_time) : null,
+      servings:     servings     != null ? Number(servings)     : null,
+      meal_type:    meal_type    ?? [],
+      course_type:  course_type  ?? [],
+      food_category: food_category ?? [],
+      allergens:    allergens    ?? [],
+      dietary_tags: dietary_tags ?? [],
     });
 
-    return res.status(201).json({
-      id: post_id,
+    // Respond immediately — notification fires in the background
+    res.status(201).json({
+      id: createdPost.post_id,
       status: "pending",
       message: "Post submitted for review. It will appear in the feed once approved.",
     });
+
+    createPostModerationNotification({
+      userId,
+      postId: createdPost.post_id,
+      currentStatus: "pending",
+      postType: safePostType,
+      submittedAt: createdPost.created_at,
+    }).catch((err) => console.error("post moderation notification error:", err));
   } catch (err) {
     console.error("Create post error:", err);
     return res.status(500).json({ error: err.message || "Internal server error." });
@@ -695,6 +1591,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         p.visibility,
         p.status,
         p.rejection_reason,
+        p.admin_remarks,
         p.edit_attempts,
         p.tags,
         p.ingredients,
@@ -707,10 +1604,10 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         p.food_category,
         p.allergens,
         p.dietary_tags,
-        p.created_at,
-        p.updated_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(p.updated_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS updated_at,
         COALESCE(p.likes_count, 0)    AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         u.user_id,
@@ -719,7 +1616,8 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         u.first_name,
         u.last_name,
         u.profile_image_url,
-        COALESCE(u.is_verified, FALSE) AS is_verified
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       WHERE p.user_id = $1
@@ -738,12 +1636,14 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
       postType:        row.post_type,
       visibility:      row.visibility,
       status:          row.status?.toLowerCase(),
-      rejectionReason: row.rejection_reason ?? null,
+      rejectionReason: row.rejection_reason ?? row.admin_remarks ?? null,
+      adminRemarks:    row.admin_remarks ?? null,
       editAttempts:    row.edit_attempts ?? 0,
-      canResubmit:     row.status?.toLowerCase() === "rejected" && (row.edit_attempts ?? 0) < 1,
+      canResubmit:     row.status?.toLowerCase() === "revision" && !!(row.rejection_reason ?? row.admin_remarks) && (row.edit_attempts ?? 0) < 1,
       tags:            row.tags         || [],
       ingredients:     row.ingredients  || [],
       instructions:    row.instructions || [],
+      steps:           row.instructions || [],
       cuisine:         row.cuisine,
       cookingTime:     row.cooking_time,
       servings:        row.servings,
@@ -763,6 +1663,8 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
         name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar:      row.profile_image_url ?? null,
         isVerified:  row.is_verified,
+        isPremium:   row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: true,
         followStatus: 'accepted',
       },
@@ -805,16 +1707,17 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.status, p.rejection_reason, p.edit_attempts,
+        p.status, p.rejection_reason, p.admin_remarks, p.edit_attempts,
         p.cuisine, p.cooking_time, p.servings,
         p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name,
         u.profile_image_url, COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
@@ -846,6 +1749,7 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
       tags:         row.tags || [],
       ingredients:  row.ingredients || [],
       instructions: row.instructions || [],
+      steps:        row.instructions || [],
       likesCount:   row.likes_count,
       commentsCount: row.comments_count,
       visibility:   row.visibility,
@@ -862,14 +1766,17 @@ router.get("/posts/:id", authMiddleware, async (req, res) => {
       dietaryTags:  row.dietary_tags || [],
       ...(isOwner ? {
         status:          row.status?.toLowerCase(),
-        rejectionReason: row.rejection_reason ?? null,
-        canResubmit:     row.status?.toLowerCase() === 'rejected' && (row.edit_attempts ?? 0) < 1,
+        rejectionReason: row.rejection_reason ?? row.admin_remarks ?? null,
+        editAttempts:    row.edit_attempts ?? 0,
+        canResubmit:     row.status?.toLowerCase() === 'revision' && !!(row.rejection_reason ?? row.admin_remarks) && (row.edit_attempts ?? 0) < 1,
       } : {}),
       user: {
         id:          row.user_id,
         name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar:      row.profile_image_url,
         isVerified:  row.is_verified,
+        isPremium:   row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -897,7 +1804,7 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
       ingredients, instructions, substitutions,
     } = req.body;
 
-    await resubmitPost({
+    const result = await resubmitPost({
       post_id:      postId,
       user_id:      userId,
       title:        title        || null,
@@ -912,10 +1819,19 @@ router.patch("/posts/:id/resubmit", authMiddleware, async (req, res) => {
       substitutions: substitutions || [],
     });
 
-    return res.json({
+    // Respond immediately — notification fires in the background
+    res.json({
       message: "Post resubmitted for review. This was your one edit chance.",
-      status: "resubmitted",
+      status: "pending",
     });
+
+    createPostModerationNotification({
+      userId,
+      postId: result.post_id,
+      currentStatus: "pending",
+      postType: result.post_type || "standard",
+      submittedAt: new Date().toISOString(),
+    }).catch((err) => console.error("post moderation resubmit notification error:", err));
   } catch (err) {
     console.error("Resubmit post error:", err);
     return res.status(400).json({ error: err.message });
@@ -1039,10 +1955,11 @@ router.patch("/posts/:id", authMiddleware, async (req, res) => {
       tags:         updated.tags || [],
       ingredients:  updated.ingredients || [],
       instructions: updated.instructions || [],
+      steps:        updated.instructions || [],
       visibility:   updated.visibility,
       likesCount:   updated.likes_count ?? 0,
       commentsCount: updated.comments_count ?? 0,
-      createdAt:    updated.created_at,
+      createdAt:    toPhISO(updated.created_at),
     });
   } catch (err) {
     console.error("Edit post error:", err);
@@ -1094,7 +2011,7 @@ router.post("/users/:id/block", authMiddleware, async (req, res) => {
     }
 
     await query(
-      `INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      `UPDATE users SET blocked_users = array_append(blocked_users, $2::uuid) WHERE user_id = $1 AND NOT ($2::uuid = ANY(blocked_users))`,
       [blockerId, blockedId]
     );
 
@@ -1133,7 +2050,7 @@ router.post("/users/:id/report", authMiddleware, async (req, res) => {
       return res.status(404).json({ error: "User not found." });
     }
 
-    await query(
+    const reportResult = await query(
       `INSERT INTO reports (
         report_type,
         target_id,
@@ -1142,9 +2059,18 @@ router.post("/users/:id/report", authMiddleware, async (req, res) => {
         reason_category,
         reason_text,
         status
-      ) VALUES ('user', $1, $2, $3, $4, $5, 'pending')`,
+      ) VALUES ('user', $1, $2, $3, $4, $5, 'pending')
+       RETURNING report_id`,
       [reportedId, reportedId, reporterId, reason || null, reason_text || null]
     );
+
+    createNotification({
+      userId: reporterId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, reported_user_id: reportedId },
+    }).catch((notifErr) => console.error("User report notification error:", notifErr));
 
     return res.json({ message: "User reported." });
   } catch (err) {
@@ -1165,45 +2091,23 @@ router.post("/posts/:id/like", authMiddleware, async (req, res) => {
     const postId = req.params.id;
 
     const insert = await query(
-      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING *`,
+      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2) ON CONFLICT (post_id, user_id) DO NOTHING RETURNING *`,
       [postId, userId]
     );
 
-    // Only increment and notify if the like was actually inserted (not a duplicate)
+    console.log(`[LIKE] post=${postId} user=${userId} inserted=${insert.rowCount}`);
     if (insert.rowCount > 0) {
-      await query(`UPDATE posts SET likes_count = likes_count + 1 WHERE id = $1`, [postId]);
-      const [postResult, senderResult] = await Promise.all([
-        query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
-        query(`SELECT first_name, last_name FROM users WHERE user_id = $1`, [userId]),
-      ]);
-
-      const postOwner = postResult.rows[0];
-      const sender = senderResult.rows[0];
-
-      // Don't notify if liking your own post
-      if (postOwner && postOwner.user_id !== userId) {
-        const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ");
-        const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
-        await query(
-          `INSERT INTO notifications (user_id, type, title, message, data)
-           VALUES ($1, 'post_like', 'New Like', $2, $3::jsonb)`,
-          [
-            postOwner.user_id,
-            `${senderName} liked ${postLabel}.`,
-            JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
-          ]
-        );
-      }
+      scheduleLikeNotification({ postId, likerId: userId });
     }
 
-    // Always return the real confirmed count from DB
+    // Always resync likes_count from actual post_likes rows (self-heals any drift)
     const confirmed = await query(
-      `SELECT likes_count FROM posts WHERE id = $1`,
+      `UPDATE posts SET likes_count = (SELECT COUNT(*) FROM post_likes WHERE post_id = $1) WHERE id = $1 RETURNING likes_count`,
       [postId]
     );
     return res.json({
       isLiked: true,
-      likesCount: confirmed.rows[0]?.likes_count ?? 0,
+      likesCount: parseInt(confirmed.rows[0]?.likes_count ?? 0),
     });
   } catch (err) {
     console.error("Like post error:", err);
@@ -1219,22 +2123,19 @@ router.delete("/posts/:id/like", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const postId = req.params.id;
 
-    const unlikeResult = await query(
+    await query(
       `DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2`,
       [postId, userId]
     );
-    if (unlikeResult.rowCount > 0) {
-      await query(`UPDATE posts SET likes_count = GREATEST(0, likes_count - 1) WHERE id = $1`, [postId]);
-    }
-
-    // Always return the real confirmed count from DB
+    cancelLikeNotification({ postId, likerId: userId });
+    // Always resync likes_count from actual post_likes rows (self-heals any drift)
     const confirmed = await query(
-      `SELECT likes_count FROM posts WHERE id = $1`,
+      `UPDATE posts SET likes_count = (SELECT COUNT(*) FROM post_likes WHERE post_id = $1) WHERE id = $1 RETURNING likes_count`,
       [postId]
     );
     return res.json({
       isLiked: false,
-      likesCount: confirmed.rows[0]?.likes_count ?? 0,
+      likesCount: parseInt(confirmed.rows[0]?.likes_count ?? 0),
     });
   } catch (err) {
     console.error("Unlike post error:", err);
@@ -1303,7 +2204,7 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
 
     const post = postResult.rows[0];
 
-    await query(
+    const reportResult = await query(
       `INSERT INTO reports (
         report_type,
         target_subtype,
@@ -1313,7 +2214,8 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
         reason_category,
         reason_text,
         status
-      ) VALUES ('post', $1, $2, $3, $4, $5, $6, 'pending')`,
+      ) VALUES ('post', $1, $2, $3, $4, $5, $6, 'pending')
+       RETURNING report_id`,
       [
         post.post_type || null,
         postId,
@@ -1323,6 +2225,14 @@ router.post("/posts/:id/report", authMiddleware, async (req, res) => {
         reason_text || null,
       ]
     );
+
+    createNotification({
+      userId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, post_id: postId },
+    }).catch((notifErr) => console.error("Report sent notification error:", notifErr));
 
     return res.json({ message: "Post reported." });
   } catch (err) {
@@ -1385,8 +2295,8 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
       SELECT
         c.id,
         c.content,
-        c.created_at,
-        c.edited_at,
+        TO_CHAR(c.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(c.edited_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS edited_at,
         c.parent_comment_id,
         COALESCE(c.replies_count, 0) as replies_count,
         u.user_id,
@@ -1396,8 +2306,15 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         ${likesCountQuery} as likes_count,
-        ${isLikedQuery} as is_liked
+        ${isLikedQuery} as is_liked,
+        EXISTS(
+          SELECT 1 FROM reports r
+          WHERE r.report_type = 'comment'
+            AND r.target_id::text = c.id::text
+            AND r.reporter_user_id = $1
+        ) as is_reported_by_me
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
       WHERE c.post_id = $2 AND COALESCE(c.is_active, TRUE) = TRUE AND c.parent_comment_id IS NULL
@@ -1416,12 +2333,15 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
       repliesCount: parseInt(row.replies_count) || 0,
       isEdited: !!row.edited_at,
       editedAt: row.edited_at ?? null,
+      isReportedByMe: row.is_reported_by_me === true,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
-        name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        name: row.display_name || "Someone",
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: false,
         followStatus: 'none',
       },
@@ -1435,59 +2355,272 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /feed/posts/:postId/comments/:commentId/status
+ * Resolve a notification target against the latest comment state.
+ */
+router.get("/posts/:postId/comments/:commentId/status", authMiddleware, async (req, res) => {
+  try {
+    const { postId, commentId } = req.params;
+    const result = await query(
+      `WITH RECURSIVE ancestors AS (
+         SELECT id, parent_comment_id, is_active, 0 AS depth
+         FROM post_comments
+         WHERE id = $1 AND post_id = $2
+         UNION ALL
+         SELECT parent.id, parent.parent_comment_id, parent.is_active, child.depth + 1
+         FROM post_comments parent
+         JOIN ancestors child ON child.parent_comment_id = parent.id
+         WHERE parent.post_id = $2
+       )
+       SELECT
+         target.id,
+         COALESCE(
+           (SELECT id FROM ancestors WHERE parent_comment_id IS NULL ORDER BY depth DESC LIMIT 1),
+           target.parent_comment_id,
+           target.id
+         ) AS root_comment_id,
+         COALESCE(target.is_active, TRUE) AS is_active,
+         COALESCE(BOOL_AND(COALESCE(ancestors.is_active, TRUE)), TRUE) AS ancestors_active,
+         ARRAY_REMOVE(ARRAY_AGG(ancestors.id ORDER BY ancestors.depth DESC), NULL) AS ancestor_ids
+       FROM post_comments target
+       LEFT JOIN ancestors ON TRUE
+       WHERE target.id = $1 AND target.post_id = $2
+       GROUP BY target.id, target.parent_comment_id, target.is_active`,
+      [commentId, postId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.json({ exists: false, isActive: false, parentCommentId: null, ancestorIds: [] });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      exists: true,
+      isActive: !!row.is_active && !!row.ancestors_active,
+      parentCommentId: row.root_comment_id ?? null,
+      ancestorIds: row.ancestor_ids || [],
+    });
+  } catch (err) {
+    console.error("Get comment status error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * POST /feed/posts/:id/comments
  */
 router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
-  try {
-    const userId = req.user.user_id;
-    const postId = req.params.id;
-    const { content } = req.body;
+  const userId = req.user.user_id;
+  const postId = req.params.id;
+  const { content } = req.body;
 
-    if (!content || !content.trim()) {
-      return res.status(400).json({ error: "Comment content is required." });
+  if (!content || !content.trim()) {
+    return res.status(400).json({ error: "Comment content is required." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const normalizedParentId = typeof req.body.parentCommentId === "string" && req.body.parentCommentId.trim()
+      ? req.body.parentCommentId.trim()
+      : null;
+
+    if (normalizedParentId) {
+      const parentResult = await client.query(
+        `SELECT pc.user_id AS parent_user_id, p.post_type
+         FROM post_comments pc
+         JOIN posts p ON p.id = pc.post_id
+         WHERE pc.id = $1 AND pc.post_id = $2`,
+        [normalizedParentId, postId]
+      );
+
+      const rootResult = await client.query(
+        `WITH RECURSIVE ancestors AS (
+           SELECT id, parent_comment_id, 0 AS depth
+           FROM post_comments
+           WHERE id = $1 AND post_id = $2
+           UNION ALL
+           SELECT parent.id, parent.parent_comment_id, child.depth + 1
+           FROM post_comments parent
+           JOIN ancestors child ON child.parent_comment_id = parent.id
+           WHERE parent.post_id = $2
+        )
+        SELECT id
+        FROM ancestors
+        WHERE parent_comment_id IS NULL
+        ORDER BY depth DESC
+        LIMIT 1`,
+        [normalizedParentId, postId]
+      );
+      const rootCommentId = rootResult.rows[0]?.id || normalizedParentId;
+
+      const insertResult = await client.query(
+        `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, content, created_at`,
+        [postId, userId, content.trim(), rootCommentId]
+      );
+      const reply = insertResult.rows[0];
+      console.info("[comments.reply] inserted", {
+        route: "POST /posts/:id/comments",
+        postId,
+        commentId: normalizedParentId,
+        rootCommentId,
+        replyId: reply.id,
+      });
+
+      const userResult = await client.query(
+        `SELECT user_id, username, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
+        [userId]
+      );
+
+      let parentRepliesCount = 0;
+      if (normalizedParentId !== rootCommentId) {
+        try {
+          const parentCountResult = await client.query(
+            `UPDATE post_comments SET replies_count = COALESCE(replies_count, 0) + 1
+             WHERE id = $1 RETURNING replies_count`,
+            [normalizedParentId]
+          );
+          parentRepliesCount = parseInt(parentCountResult.rows[0]?.replies_count) || 0;
+        } catch (parentCountErr) {
+          console.error("Parent reply count update error:", parentCountErr);
+        }
+      }
+
+      let repliesCount = 0;
+      try {
+        const countResult = await client.query(
+          `UPDATE post_comments SET replies_count = COALESCE(replies_count, 0) + 1
+           WHERE id = $1 RETURNING replies_count`,
+          [rootCommentId]
+        );
+        repliesCount = parseInt(countResult.rows[0]?.replies_count) || 0;
+      } catch (countErr) {
+        console.error("Reply count update error:", countErr);
+      }
+
+      await client.query("COMMIT");
+
+      const user = userResult.rows[0];
+      const parentComment = parentResult.rows[0] || null;
+      const senderName = normalizeDisplayName(user);
+      const replyPreview = previewText(stripLeadingMention(reply.content));
+
+      if (parentComment?.parent_user_id && parentComment.parent_user_id !== userId) {
+        createNotification({
+          userId: parentComment.parent_user_id,
+          type: NotificationType.COMMENT_REPLY,
+          title: "New Reply",
+          message: `${senderName} replied to your comment: "${replyPreview}"`,
+          senderId: userId,
+          data: {
+          post_id: postId,
+          post_type: parentComment.post_type || "standard",
+          comment_id: reply.id,
+          parent_comment_id: rootCommentId,
+          sender_id: userId,
+          sender_name: senderName,
+          sender_avatar: user?.profile_image_url || null,
+          comment_preview: replyPreview,
+          comment_kind: "reply",
+          },
+        }).catch((notifErr) => console.error("Reply notification error:", notifErr));
+      }
+
+      return res.status(201).json({
+        reply: {
+          id: reply.id,
+          postId,
+          parentCommentId: rootCommentId,
+          content: reply.content,
+          likesCount: 0,
+          isLiked: false,
+          repliesCount: 0,
+          isEdited: false,
+          editedAt: null,
+          createdAt: toPhISO(reply.created_at),
+          user: user ? {
+            id: user.user_id,
+            name: user.display_name || "Someone",
+            avatar: user.profile_image_url,
+            isVerified: user.is_verified || false,
+            isPremium: user.subscription_tier === 'premium',
+            subscription_tier: user.subscription_tier || 'free',
+            isFollowing: false,
+            followStatus: "none",
+          } : {
+            id: userId,
+            name: "User",
+            avatar: null,
+            isVerified: false,
+            isPremium: false,
+            subscription_tier: 'free',
+            isFollowing: false,
+            followStatus: "none",
+          },
+        },
+        repliesCount,
+        parentRepliesCount,
+      });
     }
 
-    const result = await query(
-      `
-      INSERT INTO post_comments (post_id, user_id, content)
-      VALUES ($1, $2, $3)
-      RETURNING id, content, created_at
-      `,
+    const insertResult = await client.query(
+      `INSERT INTO post_comments (post_id, user_id, content)
+       VALUES ($1, $2, $3)
+       RETURNING id, content, created_at`,
       [postId, userId, content.trim()]
     );
+    const comment = insertResult.rows[0];
 
-    const comment = result.rows[0];
-
-    await query(`UPDATE posts SET comments_count = comments_count + 1 WHERE id = $1`, [postId]);
-
-    const [userResult, postResult, countResult] = await Promise.all([
-      query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
-      query(`SELECT user_id, title FROM posts WHERE id = $1`, [postId]),
-      query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]),
+    const [userResult, postResult] = await Promise.all([
+      client.query(
+        `SELECT user_id, username, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
+        [userId]
+      ),
+      client.query(`SELECT user_id, title, post_type FROM posts WHERE id = $1`, [postId]),
     ]);
+
+    await client.query("COMMIT");
+
     const user = userResult.rows[0];
     const postOwner = postResult.rows[0];
-    const commentsCount = countResult.rows[0]?.comments_count ?? 0;
+    let commentsCount = 0;
+    try {
+      commentsCount = await syncTopLevelCommentsCount(pool, postId);
+    } catch (countErr) {
+      console.error("Comment count sync error:", countErr);
+      commentsCount = 0;
+    }
 
-    // Notify post owner (skip if commenting on own post)
-    if (postOwner && postOwner.user_id !== userId) {
-      const senderName = [user.first_name, user.last_name].filter(Boolean).join(" ");
-      const postLabel = postOwner.title ? `"${postOwner.title}"` : "your post";
-      await query(
-        `INSERT INTO notifications (user_id, type, title, message, data)
-         VALUES ($1, 'post_comment', 'New Comment', $2, $3::jsonb)`,
-        [
-          postOwner.user_id,
-          `${senderName} commented on ${postLabel}.`,
-          JSON.stringify({ post_id: postId, sender_id: userId, sender_name: senderName }),
-        ]
-      );
+    // Notify post owner — fire-and-forget
+    if (user && postOwner && postOwner.user_id !== userId) {
+      const senderName = normalizeDisplayName(user);
+      const commentPreview = previewText(comment.content);
+      createNotification({
+        userId: postOwner.user_id,
+        type: NotificationType.COMMENT_POST,
+        title: "New Comment",
+        message: `${senderName} commented on your post: "${commentPreview}"`,
+        senderId: userId,
+        data: {
+          post_id: postId,
+          post_type: postOwner.post_type || "standard",
+          comment_id: comment.id,
+          sender_id: userId,
+          sender_name: senderName,
+          sender_avatar: user.profile_image_url || null,
+          comment_preview: commentPreview,
+          comment_kind: "comment",
+        },
+      }).catch((notifErr) => console.error("Comment notification error:", notifErr));
     }
 
     return res.status(201).json({
       comment: {
         id: comment.id,
-        postId: postId,
+        postId,
         parentCommentId: null,
         content: comment.content,
         likesCount: 0,
@@ -1495,21 +2628,35 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
         repliesCount: 0,
         isEdited: false,
         editedAt: null,
-        createdAt: comment.created_at,
-        user: {
+        createdAt: toPhISO(comment.created_at),
+        user: user ? {
           id: user.user_id,
-          name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username,
+          name: user.display_name || "Someone",
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
+          isPremium: user.subscription_tier === 'premium',
+          subscription_tier: user.subscription_tier || 'free',
           isFollowing: false,
-          followStatus: 'none',
+          followStatus: "none",
+        } : {
+          id: userId,
+          name: "User",
+          avatar: null,
+          isVerified: false,
+          isPremium: false,
+          subscription_tier: 'free',
+          isFollowing: false,
+          followStatus: "none",
         },
       },
       commentsCount,
     });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("Add comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -1519,15 +2666,20 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
 router.post("/posts/:postId/comments/:commentId/like", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.user_id;
-    const { commentId } = req.params;
+    const { postId, commentId } = req.params;
 
-    try {
-      await query(
-        `INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-        [commentId, userId]
-      );
-    } catch {
-      // Table might not exist yet - silently ignore
+    const insertResult = await query(
+      `INSERT INTO comment_likes (comment_id, user_id)
+       SELECT $1, $2
+       WHERE EXISTS (
+         SELECT 1 FROM post_comments
+         WHERE id = $1 AND post_id = $3 AND COALESCE(is_active, TRUE) = TRUE
+       )
+       ON CONFLICT DO NOTHING`,
+      [commentId, userId, postId]
+    );
+    if (insertResult.rowCount > 0) {
+      scheduleCommentLikeNotification({ postId, commentId, likerId: userId });
     }
 
     return res.json({ message: "Comment liked." });
@@ -1553,6 +2705,7 @@ router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (
     } catch {
       // Table might not exist yet - silently ignore
     }
+    cancelCommentLikeNotification({ commentId, likerId: userId });
 
     return res.json({ message: "Comment unliked." });
   } catch (err) {
@@ -1564,50 +2717,122 @@ router.delete("/posts/:postId/comments/:commentId/like", authMiddleware, async (
 /**
  * DELETE /feed/posts/:postId/comments/:commentId
  * Soft-delete a comment or reply. Owner only.
+ * Descendant replies are also treated as inactive.
  */
 router.delete("/posts/:postId/comments/:commentId", authMiddleware, async (req, res) => {
-  try {
-    const userId = req.user.user_id;
-    const { postId, commentId } = req.params;
+  const userId = req.user.user_id;
+  const { postId, commentId } = req.params;
 
-    // Read the comment first to check if it's top-level or a reply
-    const readResult = await query(
-      `SELECT id, parent_comment_id FROM post_comments WHERE id = $1 AND post_id = $2 AND user_id = $3 AND COALESCE(is_active, TRUE) = TRUE`,
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const readResult = await client.query(
+      `SELECT id, parent_comment_id FROM post_comments
+       WHERE id = $1 AND post_id = $2 AND user_id = $3 AND COALESCE(is_active, TRUE) = TRUE`,
       [commentId, postId, userId]
     );
 
     if (readResult.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({ error: "Comment not found or not authorized." });
     }
 
     const parentCommentId = readResult.rows[0].parent_comment_id ?? null;
 
-    await query(
-      `UPDATE post_comments SET is_active = FALSE WHERE id = $1`,
-      [commentId]
+    const deletedIdsResult = await client.query(
+      `WITH RECURSIVE comment_tree AS (
+         SELECT id
+         FROM post_comments
+         WHERE id = $1 AND post_id = $2
+         UNION ALL
+         SELECT child.id
+         FROM post_comments child
+         JOIN comment_tree parent ON child.parent_comment_id = parent.id
+         WHERE child.post_id = $2
+       ),
+       updated AS (
+         UPDATE post_comments
+         SET is_active = FALSE,
+             updated_at = NOW()
+         WHERE id IN (SELECT id FROM comment_tree)
+         RETURNING id
+       )
+       SELECT id FROM updated`,
+      [commentId, postId]
     );
+    const deletedIds = deletedIdsResult.rows.map((row) => row.id);
 
-    let commentsCount = 0;
-    let repliesCount = 0;
-
-    if (!parentCommentId) {
-      // Top-level comment: decrement post's comments_count
-      await query(`UPDATE posts SET comments_count = GREATEST(0, comments_count - 1) WHERE id = $1`, [postId]);
-      const countResult = await query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]);
-      commentsCount = countResult.rows[0]?.comments_count ?? 0;
-    } else {
-      // Reply: decrement parent's replies_count
-      await query(`UPDATE post_comments SET replies_count = GREATEST(0, replies_count - 1) WHERE id = $1`, [parentCommentId]);
-      const parentResult = await query(`SELECT replies_count FROM post_comments WHERE id = $1`, [parentCommentId]);
-      repliesCount = parentResult.rows[0]?.replies_count ?? 0;
-      const countResult = await query(`SELECT comments_count FROM posts WHERE id = $1`, [postId]);
-      commentsCount = countResult.rows[0]?.comments_count ?? 0;
+    if (deletedIds.length > 0) {
+      await client.query(`DELETE FROM comment_likes WHERE comment_id = ANY($1::uuid[])`, [deletedIds]);
+      await client.query(`DELETE FROM comment_reports WHERE comment_id = ANY($1::uuid[])`, [deletedIds]);
     }
 
+    const commentsCount = await syncTopLevelCommentsCount(client, postId);
+    let repliesCount = 0;
+
+    if (false && !parentCommentId) {
+      // Top-level comment — collect reply IDs first, then delete everything
+      const replyIds = await client.query(
+        `SELECT id FROM post_comments WHERE parent_comment_id = $1`,
+        [commentId]
+      );
+      const allIds = [commentId, ...replyIds.rows.map((r) => r.id)];
+
+      // Delete likes and reports for comment + all replies
+      await client.query(
+        `DELETE FROM comment_likes WHERE comment_id = ANY($1::uuid[])`,
+        [allIds]
+      );
+      await client.query(
+        `DELETE FROM comment_reports WHERE comment_id = ANY($1::uuid[])`,
+        [allIds]
+      );
+
+      // Delete replies then the comment itself
+      await client.query(
+        `DELETE FROM post_comments WHERE parent_comment_id = $1`,
+        [commentId]
+      );
+      await client.query(`SELECT 1`);
+
+      commentsCount = await syncTopLevelCommentsCount(client, postId);
+    } else if (parentCommentId) {
+      // Reply — delete its likes and reports, then the reply itself
+      await client.query(
+        `DELETE FROM comment_likes WHERE comment_id = $1`,
+        [commentId]
+      );
+      await client.query(
+        `DELETE FROM comment_reports WHERE comment_id = $1`,
+        [commentId]
+      );
+      await client.query(`SELECT 1`);
+
+      // Decrement parent's replies_count
+      const parentResult = await client.query(
+        `UPDATE post_comments
+         SET replies_count = (
+           SELECT COUNT(*)::int
+           FROM post_comments child
+           WHERE child.parent_comment_id = $1
+             AND COALESCE(child.is_active, TRUE) = TRUE
+         )
+         WHERE id = $1 RETURNING replies_count`,
+        [parentCommentId]
+      );
+      repliesCount = parentResult.rows[0]?.replies_count ?? 0;
+
+    }
+
+    await client.query("COMMIT");
     return res.json({ commentsCount, repliesCount, parentCommentId });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("Delete comment error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -1647,14 +2872,44 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
     const { postId, commentId } = req.params;
 
     const result = await query(`
-      SELECT c.id, c.content, c.created_at, c.edited_at, c.parent_comment_id,
+      WITH RECURSIVE ancestors AS (
+        SELECT id, parent_comment_id, 0 AS depth
+        FROM post_comments
+        WHERE id = $3 AND post_id = $2
+        UNION ALL
+        SELECT parent.id, parent.parent_comment_id, child.depth + 1
+        FROM post_comments parent
+        JOIN ancestors child ON child.parent_comment_id = parent.id
+        WHERE parent.post_id = $2
+      ),
+      root_comment AS (
+        SELECT id AS root_id
+        FROM ancestors
+        WHERE parent_comment_id IS NULL
+        ORDER BY depth DESC
+        LIMIT 1
+      )
+      SELECT c.id, c.content,
+        TO_CHAR(c.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        TO_CHAR(c.edited_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS edited_at,
+        c.parent_comment_id,
+        COALESCE(c.replies_count, 0) as replies_count,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         COALESCE((SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.id), 0) as likes_count,
-        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = $1) as is_liked,
+        EXISTS(
+          SELECT 1 FROM reports r
+          WHERE r.report_type = 'comment'
+            AND r.target_id::text = c.id::text
+            AND r.reporter_user_id = $1
+        ) as is_reported_by_me
       FROM post_comments c
       JOIN users u ON c.user_id = u.user_id
-      WHERE c.post_id = $2 AND c.parent_comment_id = $3 AND COALESCE(c.is_active, TRUE) = TRUE
+      WHERE c.post_id = $2
+        AND c.parent_comment_id = COALESCE((SELECT root_id FROM root_comment), $3)
+        AND COALESCE(c.is_active, TRUE) = TRUE
       ORDER BY c.created_at ASC
     `, [userId, postId, commentId]);
 
@@ -1665,15 +2920,18 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
       content: row.content,
       likesCount: parseInt(row.likes_count) || 0,
       isLiked: row.is_liked,
-      repliesCount: 0,
+      repliesCount: parseInt(row.replies_count) || 0,
       isEdited: !!row.edited_at,
       editedAt: row.edited_at ?? null,
+      isReportedByMe: row.is_reported_by_me === true,
       createdAt: row.created_at,
       user: {
         id: row.user_id,
-        name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        name: row.display_name || "Someone",
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: false,
         followStatus: "none",
       },
@@ -1690,54 +2948,150 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
  * Add a reply to a comment.
  */
 router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async (req, res) => {
-  try {
-    const userId = req.user.user_id;
-    const { postId, commentId } = req.params;
-    const { content } = req.body;
-    if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
+  const userId = req.user.user_id;
+  const { postId, commentId } = req.params;
+  const { content } = req.body;
+  if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
 
-    const result = await query(
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const targetResult = await client.query(
+      `SELECT pc.user_id AS parent_user_id, p.post_type
+       FROM post_comments pc
+       JOIN posts p ON p.id = pc.post_id
+       WHERE pc.id = $1 AND pc.post_id = $2`,
+      [commentId, postId]
+    );
+
+    const rootResult = await client.query(
+      `WITH RECURSIVE ancestors AS (
+         SELECT id, parent_comment_id, 0 AS depth
+         FROM post_comments
+         WHERE id = $1 AND post_id = $2
+         UNION ALL
+         SELECT parent.id, parent.parent_comment_id, child.depth + 1
+         FROM post_comments parent
+         JOIN ancestors child ON child.parent_comment_id = parent.id
+         WHERE parent.post_id = $2
+       )
+       SELECT id
+       FROM ancestors
+       WHERE parent_comment_id IS NULL
+       ORDER BY depth DESC
+       LIMIT 1`,
+      [commentId, postId]
+    );
+    const rootCommentId = rootResult.rows[0]?.id || commentId;
+
+    const insertResult = await client.query(
       `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
        VALUES ($1, $2, $3, $4) RETURNING id, content, created_at`,
-      [postId, userId, content.trim(), commentId]
+      [postId, userId, content.trim(), rootCommentId]
     );
-    const reply = result.rows[0];
+    const reply = insertResult.rows[0];
 
-    await query(`UPDATE post_comments SET replies_count = replies_count + 1 WHERE id = $1`, [commentId]);
+    let parentRepliesCount = 0;
+    if (commentId !== rootCommentId) {
+      try {
+        const parentCountResult = await client.query(
+          `UPDATE post_comments SET replies_count = COALESCE(replies_count, 0) + 1
+           WHERE id = $1 RETURNING replies_count`,
+          [commentId]
+        );
+        parentRepliesCount = parseInt(parentCountResult.rows[0]?.replies_count) || 0;
+      } catch (parentCountErr) {
+        console.error("Parent reply count update error:", parentCountErr);
+      }
+    }
 
-    const [userResult, parentResult] = await Promise.all([
-      query(`SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified FROM users WHERE user_id = $1`, [userId]),
-      query(`SELECT replies_count FROM post_comments WHERE id = $1`, [commentId]),
-    ]);
+    const userResult = await client.query(
+      `SELECT user_id, display_name, first_name, last_name, profile_image_url, is_verified, COALESCE(subscription_tier, 'free') AS subscription_tier FROM users WHERE user_id = $1`,
+      [userId]
+    );
+
+    let repliesCount = 0;
+    try {
+      const countResult = await client.query(
+        `UPDATE post_comments SET replies_count = COALESCE(replies_count, 0) + 1
+         WHERE id = $1 RETURNING replies_count`,
+        [rootCommentId]
+      );
+      repliesCount = parseInt(countResult.rows[0]?.replies_count) || 0;
+    } catch (countErr) {
+      console.error("Reply count update error:", countErr);
+    }
+
+    await client.query("COMMIT");
+
     const user = userResult.rows[0];
-    const repliesCount = parseInt(parentResult.rows[0]?.replies_count) || 0;
+    const parentComment = targetResult.rows[0] || null;
+    const senderName = normalizeDisplayName(user);
+    const replyPreview = previewText(stripLeadingMention(reply.content));
+
+    if (parentComment?.parent_user_id && parentComment.parent_user_id !== userId) {
+      createNotification({
+        userId: parentComment.parent_user_id,
+        type: NotificationType.COMMENT_REPLY,
+        title: "New Reply",
+        message: `${senderName} replied to your comment: "${replyPreview}"`,
+        senderId: userId,
+        data: {
+          post_id: postId,
+          post_type: parentComment.post_type || "standard",
+          comment_id: reply.id,
+          parent_comment_id: rootCommentId,
+          sender_id: userId,
+          sender_name: senderName,
+          sender_avatar: user?.profile_image_url || null,
+          comment_preview: replyPreview,
+          comment_kind: "reply",
+        },
+      }).catch((notifErr) => console.error("Reply notification error:", notifErr));
+    }
 
     return res.status(201).json({
       reply: {
         id: reply.id,
         postId,
-        parentCommentId: commentId,
+        parentCommentId: rootCommentId,
         content: reply.content,
         likesCount: 0,
         isLiked: false,
         repliesCount: 0,
         isEdited: false,
         editedAt: null,
-        createdAt: reply.created_at,
-        user: {
+        createdAt: toPhISO(reply.created_at),
+        user: user ? {
           id: user.user_id,
-          name: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(" "),
+          name: user.display_name || "Someone",
           avatar: user.profile_image_url,
           isVerified: user.is_verified || false,
+          isPremium: user.subscription_tier === 'premium',
+          subscription_tier: user.subscription_tier || 'free',
+          isFollowing: false,
+          followStatus: "none",
+        } : {
+          id: userId,
+          name: "User",
+          avatar: null,
+          isVerified: false,
+          isPremium: false,
+          subscription_tier: 'free',
           isFollowing: false,
           followStatus: "none",
         },
       },
       repliesCount,
+      parentRepliesCount,
     });
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("Add reply error:", err);
     return res.status(500).json({ error: "Internal server error." });
+  } finally {
+    client.release();
   }
 });
 
@@ -1764,7 +3118,7 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
 
     const comment = commentResult.rows[0];
 
-    await query(
+    const reportResult = await query(
       `INSERT INTO reports (
         report_type,
         target_id,
@@ -1773,7 +3127,8 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
         reason_category,
         reason_text,
         status
-      ) VALUES ('comment', $1, $2, $3, $4, $5, 'pending')`,
+      ) VALUES ('comment', $1, $2, $3, $4, $5, 'pending')
+       RETURNING report_id`,
       [
         commentId,
         comment.user_id,
@@ -1782,6 +3137,14 @@ router.post("/posts/:postId/comments/:commentId/report", authMiddleware, async (
         reason_text || null,
       ]
     );
+
+    createNotification({
+      userId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, comment_id: commentId },
+    }).catch((notifErr) => console.error("Comment report notification error:", notifErr));
 
     return res.json({ message: "Comment reported." });
   } catch (err) {
@@ -1807,10 +3170,21 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         p.title,
         p.description,
         p.image_url,
+        p.video_url,
         p.tags,
         p.likes_count,
-        p.comments_count,
-        p.created_at,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        COALESCE(p.visibility, 'public') AS visibility,
+        p.cuisine,
+        p.cooking_time,
+        p.servings,
+        p.meal_type,
+        p.course_type,
+        p.food_category,
+        p.allergens,
+        p.dietary_tags,
         u.user_id,
         u.username,
         u.display_name,
@@ -1818,9 +3192,10 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) as is_liked,
         TRUE as is_bookmarked,
-        EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) as is_following
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
       JOIN post_bookmarks pb ON pb.post_id = p.id AND pb.user_id = $1
@@ -1836,24 +3211,278 @@ router.get("/bookmarks", authMiddleware, async (req, res) => {
       title: row.title,
       description: row.description,
       image: row.image_url,
+      video: row.video_url,
       tags: row.tags || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       isLiked: row.is_liked,
       isBookmarked: true,
       createdAt: row.created_at,
+      postType: row.post_type,
+      visibility: row.visibility,
+      cuisine: row.cuisine,
+      cookingTime: row.cooking_time,
+      servings: row.servings,
+      mealType: row.meal_type || [],
+      course: row.course_type || [],
+      foodCategory: row.food_category || [],
+      allergens: row.allergens || [],
+      dietaryTags: row.dietary_tags || [],
       user: {
         id: row.user_id,
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
-        isFollowing: row.is_following,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
+        isFollowing: row.follow_status === 'accepted',
+        followStatus: row.follow_status || 'none',
       },
     }));
 
     return res.json(posts);
   } catch (err) {
     console.error("Get bookmarks error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+router.get("/users/followers", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
+        EXISTS(
+          SELECT 1 FROM user_followers uf2
+          WHERE uf2.follower_id = $1 AND uf2.following_id = u.user_id AND uf2.status = 'accepted'
+        ) as is_following_back,
+        (u.last_login_at > now() - interval '30 minutes') as is_online
+      FROM users u
+      JOIN user_followers uf ON uf.follower_id = u.user_id
+      WHERE uf.following_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [userId]
+    );
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+      isFollowingBack: row.is_following_back,
+      isOnline: row.is_online === true,
+    }));
+    return res.json(users);
+  } catch (err) {
+    console.error("Get followers error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/posts/discover
+ * Returns popular/random approved public posts for food-keyword discovery.
+ */
+router.get("/posts/discover", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const limit  = Math.min(parseInt(req.query.limit) || 10, 20);
+
+    const result = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.video_url,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
+        COALESCE(p.likes_count, 0) AS likes_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
+        COALESCE(p.visibility, 'public') AS visibility,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        u.user_id,
+        u.display_name, u.first_name, u.last_name, u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.is_active = TRUE
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+        AND COALESCE(p.visibility, 'public') = 'public'
+      ORDER BY p.likes_count DESC, RANDOM()
+      LIMIT $2
+      `,
+      [userId, limit]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image_url,
+      video: row.video_url,
+      postType: row.post_type,
+      tags: row.tags || [],
+      likesCount: parseInt(row.likes_count),
+      commentsCount: parseInt(row.comments_count),
+      visibility: row.visibility,
+      isLiked: row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      isRecipePost: row.post_type === 'recipe',
+      source: 'user',
+      createdAt: row.created_at,
+      score: 0,
+      user: {
+        id: row.user_id,
+        name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
+        isFollowing: row.follow_status === 'accepted',
+        followStatus: row.follow_status || 'none',
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Discover posts error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/hain/discover
+ * Returns random HAIN Library recipes for food-keyword discovery.
+ */
+router.get("/hain/discover", authMiddleware, async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit) || 8, 20);
+
+    const result = await query(
+      `
+      SELECT
+        recipe_id,
+        title,
+        COALESCE(cuisine, '') AS cuisine,
+        COALESCE(region, '') AS region,
+        food_image,
+        COALESCE(cooking_time::text, '') AS cooking_time,
+        servings,
+        COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags
+      FROM recipes
+      WHERE source = 'official'
+      ORDER BY RANDOM()
+      LIMIT $1
+      `,
+      [limit]
+    );
+
+    const recipes = result.rows.map((row) => ({
+      id: row.recipe_id,
+      title: row.title,
+      cuisine: row.cuisine,
+      region: row.region,
+      image: row.food_image,
+      cookingTime: row.cooking_time,
+      servings: row.servings,
+      tags: row.dietary_tags || [],
+      ingredients: [],
+      instructions: [],
+      source: 'official',
+      score: 0,
+    }));
+
+    return res.json(recipes);
+  } catch (err) {
+    console.error("Discover HAIN error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/discover
+ * Returns suggested users the current user doesn't follow yet.
+ * Priority: mutual followers first, then active users ordered by follower count.
+ */
+router.get("/users/discover", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const limit  = Math.min(parseInt(req.query.limit) || 15, 30);
+
+    const result = await query(
+      `
+      SELECT
+        u.user_id,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) AS follow_status,
+        -- Mutual score: how many of this user's followers also follow me
+        (
+          SELECT COUNT(*) FROM user_followers mf
+          WHERE mf.following_id = u.user_id
+            AND mf.status = 'accepted'
+            AND EXISTS(
+              SELECT 1 FROM user_followers mf2
+              WHERE mf2.follower_id = mf.follower_id AND mf2.following_id = $1 AND mf2.status = 'accepted'
+            )
+        ) AS mutual_count,
+        -- Follower count as tiebreaker
+        (SELECT COUNT(*) FROM user_followers fc WHERE fc.following_id = u.user_id AND fc.status = 'accepted') AS follower_count
+      FROM users u
+      WHERE u.user_id != $1
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+        -- Exclude users already followed or with pending request
+        AND NOT EXISTS(
+          SELECT 1 FROM user_followers uf
+          WHERE uf.follower_id = $1 AND uf.following_id = u.user_id
+        )
+      ORDER BY mutual_count DESC, follower_count DESC, RANDOM()
+      LIMIT $2
+      `,
+      [userId, limit]
+    );
+
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
+      isFollowing: false,
+      followStatus: row.follow_status || 'none',
+      mutualCount: parseInt(row.mutual_count) || 0,
+    }));
+
+    return res.json(users);
+  } catch (err) {
+    console.error("Discover users error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -1876,6 +3505,7 @@ router.get("/users/following", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         TRUE as is_following,
         (u.last_login_at > now() - interval '30 minutes') as is_online
       FROM users u
@@ -1895,6 +3525,8 @@ router.get("/users/following", authMiddleware, async (req, res) => {
       fullName: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: true,
       isOnline: row.is_online === true,
     }));
@@ -1924,6 +3556,7 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         FALSE as is_following,
         (u.last_login_at > now() - interval '30 minutes') as is_online
       FROM users u
@@ -1942,6 +3575,8 @@ router.get("/users/suggested", authMiddleware, async (req, res) => {
       name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: false,
       followStatus: 'none',
       isOnline: row.is_online === true,
@@ -2086,7 +3721,10 @@ router.get("/search", authMiddleware, async (req, res) => {
         CASE
           WHEN LOWER(CONCAT(u.first_name, ' ', u.last_name)) = $2 THEN 10
           WHEN LOWER(u.first_name) = $2 OR LOWER(u.username) = $2 THEN 10
+          WHEN LOWER(COALESCE(u.display_name, '')) = $2 THEN 10
+          WHEN LOWER(u.email) = $2 THEN 10
           WHEN LOWER(u.first_name) LIKE $4 OR LOWER(CONCAT(u.first_name,' ',u.last_name)) LIKE $4 THEN 5
+          WHEN LOWER(COALESCE(u.display_name, '')) LIKE $4 THEN 5
           ELSE 2
         END AS score
       FROM users u
@@ -2098,9 +3736,11 @@ router.get("/search", authMiddleware, async (req, res) => {
           OR LOWER(u.last_name) LIKE $3
           OR LOWER(u.username) LIKE $3
           OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $3
+          OR LOWER(COALESCE(u.display_name, '')) LIKE $3
+          OR LOWER(u.email) LIKE $3
         )
       ORDER BY score DESC, u.first_name
-      LIMIT 10
+      LIMIT 30
       `,
       [userId, term, like, starts]
     );
@@ -2116,11 +3756,12 @@ router.get("/search", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.display_name,
         u.first_name,
@@ -2170,12 +3811,7 @@ router.get("/search", authMiddleware, async (req, res) => {
             )
           )
         )
-        -- Only recipe posts (have ingredients or instructions)
-        AND (
-          jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
-          OR jsonb_array_length(COALESCE(p.instructions, '[]'::jsonb)) > 0
-        )
-        -- Match on title, tags, ingredients, or description
+        -- Match on title, tags, ingredients, description, or fuzzy title similarity
         AND (
           LOWER(p.title) LIKE $3
           OR EXISTS(SELECT 1 FROM unnest(p.tags) t WHERE LOWER(t) LIKE $3)
@@ -2185,8 +3821,9 @@ router.get("/search", authMiddleware, async (req, res) => {
           )
           OR LOWER(p.description) LIKE $3
         )
-      ORDER BY score DESC, p.created_at DESC
-      LIMIT 10
+      -- 4. Popularity: sort by score DESC, then likes (trending) DESC, then recency
+      ORDER BY score DESC, p.likes_count DESC, p.created_at DESC
+      LIMIT 30
       `,
       [userId, term, like, starts]
     );
@@ -2201,10 +3838,10 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(region, '') AS region,
         food_image,
         COALESCE(cooking_time, '') AS cooking_time,
-        COALESCE(servings, 0) AS servings,
+        COALESCE(servings, '') AS servings,
         COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags,
         COALESCE(ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(instructions), '[]'::jsonb) AS instructions,
         CASE
           WHEN LOWER(title) = $1 THEN 10
           WHEN LOWER(title) LIKE $3 THEN 6
@@ -2240,6 +3877,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
       isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: row.is_following,
       followStatus: row.follow_status || "none",
       score: parseInt(row.score) || 0,
@@ -2259,12 +3897,14 @@ router.get("/search", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: parseInt(row.likes_count),
       commentsCount: parseInt(row.comments_count),
       visibility: row.visibility,
       isLiked: row.is_liked,
       isBookmarked: row.is_bookmarked,
-      isRecipePost: true,
+      postType: row.post_type,
+      isRecipePost: row.post_type === 'recipe',
       source: 'user',
       createdAt: row.created_at,
       score: parseInt(row.score) || 0,
@@ -2274,6 +3914,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === "accepted",
         followStatus: row.follow_status || "none",
       },
@@ -2290,6 +3931,7 @@ router.get("/search", authMiddleware, async (req, res) => {
       tags: row.dietary_tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       source: 'official',
       score: parseInt(row.score) || 0,
     }));
@@ -2330,6 +3972,7 @@ router.get("/users/search", authMiddleware, async (req, res) => {
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
         EXISTS(SELECT 1 FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) as is_following
       FROM users u
       WHERE u.user_id != $1
@@ -2354,6 +3997,8 @@ router.get("/users/search", authMiddleware, async (req, res) => {
       name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
       avatar: row.profile_image_url,
       isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
       isFollowing: row.is_following,
     }));
 
@@ -2380,12 +4025,15 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       SELECT
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
-        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(NULLIF(${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        p.cuisine, p.cooking_time, p.servings,
+        p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
         COALESCE(u.subscription_tier, 'free') AS subscription_tier,
@@ -2394,6 +4042,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.id = $2
         AND p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
@@ -2417,9 +4066,19 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: parseInt(row.likes_count),
       commentsCount: parseInt(row.comments_count),
       visibility: row.visibility,
+      postType: row.post_type,
+      cuisine: row.cuisine,
+      cookingTime: row.cooking_time,
+      servings: row.servings,
+      mealType: row.meal_type || [],
+      course: row.course_type || [],
+      foodCategory: row.food_category || [],
+      allergens: row.allergens || [],
+      dietaryTags: row.dietary_tags || [],
       isLiked: row.is_liked,
       isBookmarked: row.is_bookmarked,
       createdAt: row.created_at,
@@ -2429,6 +4088,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         avatar: row.profile_image_url,
         isVerified: row.is_verified,
         isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === 'accepted',
         followStatus: row.follow_status || 'none',
       },
@@ -2442,12 +4102,15 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
       SELECT
         p.id, p.title, p.description, p.image_url, p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
-        COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
+        COALESCE(NULLIF(${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]), r.instructions, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        p.cuisine, p.cooking_time, p.servings,
+        p.meal_type, p.course_type, p.food_category, p.allergens, p.dietary_tags,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id, u.username, u.display_name, u.first_name, u.last_name, u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
         COALESCE(u.subscription_tier, 'free') AS subscription_tier,
@@ -2460,6 +4123,7 @@ router.get("/posts/:id/related", authMiddleware, async (req, res) => {
         ) AS tag_overlap
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
+      LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.id != $2
         AND p.is_active = TRUE
         AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
@@ -2505,8 +4169,8 @@ router.get("/profile/stats", authMiddleware, async (req, res) => {
     const result = await query(
       `
       SELECT
-        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1) as followers_count,
-        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1) as following_count,
+        (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') as followers_count,
+        (SELECT COUNT(*) FROM user_followers WHERE follower_id = $1 AND status = 'accepted') as following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') as posts_count
       `,
       [userId]
@@ -2543,17 +4207,18 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0) AS likes_count,
-        COALESCE(p.comments_count, 0) AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
-        p.created_at,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.username,
         u.first_name,
         u.last_name,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked
       FROM posts p
@@ -2575,6 +4240,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
       tags: row.tags || [],
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
+      steps: row.instructions || [],
       likesCount: row.likes_count,
       commentsCount: row.comments_count,
       visibility: row.visibility,
@@ -2586,6 +4252,8 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
         name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar: row.profile_image_url ?? null,
         isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: false,
         followStatus: 'none',
       },
@@ -2600,7 +4268,7 @@ router.get("/profile/posts", authMiddleware, async (req, res) => {
 
 /**
  * POST /feed/users/:id/follow
- * Creates a pending follow request and notifies the target user.
+ * Sends a follow request (pending until the target user accepts).
  */
 router.post("/users/:id/follow", authMiddleware, async (req, res) => {
   try {
@@ -2613,36 +4281,77 @@ router.post("/users/:id/follow", authMiddleware, async (req, res) => {
       return res.status(400).json({ error: "Cannot follow yourself." });
     }
 
+    const targetUserResult = await query(
+      `SELECT user_id FROM users WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
+      [followingId]
+    );
+    if (targetUserResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    // Get sender's display name for the notification message
+    const senderResult = await query(
+      `SELECT display_name, profile_image_url FROM users WHERE user_id = $1`,
+      [followerId]
+    );
+    const sender = senderResult.rows[0];
+    const senderName = sender?.display_name?.trim() || "Someone";
+
     // Idempotent — return existing status if already requested/accepted
     const existing = await query(
       `SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, followingId]
     );
     if (existing.rowCount > 0) {
-      console.log(`[FOLLOW] Stale row found with status=${existing.rows[0].status}, skipping insert`);
-      return res.json({ status: existing.rows[0].status });
+      const existingStatus = existing.rows[0].status;
+      if (existingStatus === "pending") {
+        cancelFollowNotificationTimer(followerId, followingId, NotificationType.FOLLOW_REQUEST);
+        scheduleFollowNotification({
+          fromUserId: followerId,
+          toUserId: followingId,
+          type: NotificationType.FOLLOW_REQUEST,
+          title: "New Follow Request",
+          message: `${senderName} wants to follow you.`,
+          senderId: followerId,
+          requiredStatus: "pending",
+          data: {
+            sender_id: followerId,
+            sender_name: senderName,
+            follower_id: followerId,
+            following_id: followingId,
+            current_follow_status: "pending",
+            request_refreshed_at: new Date().toISOString(),
+          },
+        });
+        return res.json({ status: "pending", refreshed: true });
+      }
+      console.log(`[FOLLOW] Existing row found with status=${existingStatus}, skipping insert`);
+      return res.json({ status: existingStatus });
     }
-
-    // Get sender's display name for the notification message
-    const senderResult = await query(
-      `SELECT first_name, last_name, username FROM users WHERE user_id = $1`,
-      [followerId]
-    );
-    const sender = senderResult.rows[0];
-    const senderName = [sender.first_name, sender.last_name].filter(Boolean).join(" ") || sender.username;
 
     await query(
       `INSERT INTO user_followers (follower_id, following_id, status) VALUES ($1, $2, 'pending')`,
       [followerId, followingId]
     );
-    console.log(`[FOLLOW] Inserted pending follow`);
+    console.log(`[FOLLOW] Inserted pending follow request`);
 
-    await query(
-      `INSERT INTO notifications (user_id, type, title, message, data)
-       VALUES ($1, 'follow_request', 'New Follow Request', $2, $3::jsonb)`,
-      [followingId, `${senderName} wants to follow you.`, JSON.stringify({ sender_id: followerId, sender_name: senderName })]
-    );
-    console.log(`[FOLLOW] Notification inserted for user=${followingId}`);
+    scheduleFollowNotification({
+      fromUserId: followerId,
+      toUserId: followingId,
+      type: NotificationType.FOLLOW_REQUEST,
+      title: "New Follow Request",
+      message: `${senderName} wants to follow you.`,
+      senderId: followerId,
+      requiredStatus: "pending",
+      data: {
+        sender_id: followerId,
+        sender_name: senderName,
+        sender_avatar: sender?.profile_image_url || null,
+        follower_id: followerId,
+        following_id: followingId,
+        current_follow_status: "pending",
+      },
+    });
 
     return res.json({ status: "pending" });
   } catch (err) {
@@ -2660,39 +4369,75 @@ router.post("/users/:id/follow/accept", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;   // recipient (the one accepting)
     const followerId = req.params.id;  // requester
 
-    await query(
-      `UPDATE user_followers SET status = 'accepted' WHERE follower_id = $1 AND following_id = $2`,
+    const followBackResult = await query(
+      `SELECT NOT EXISTS(
+         SELECT 1
+         FROM user_followers
+         WHERE follower_id = $1 AND following_id = $2 AND status = 'accepted'
+       ) AS follow_back_available`,
+      [userId, followerId]
+    );
+    const followBackAvailable = Boolean(followBackResult.rows[0]?.follow_back_available);
+
+    const followResult = await query(
+      `UPDATE user_followers
+       SET status = 'accepted'
+       WHERE follower_id = $1 AND following_id = $2
+       RETURNING status`,
       [followerId, userId]
     );
+
+    if (followResult.rowCount === 0) {
+      return res.status(404).json({ error: "Follow request not found." });
+    }
 
     // Mark the incoming follow_request notification as read
     await query(
       `UPDATE notifications
-       SET is_read = TRUE, read_at = NOW()
-       WHERE user_id = $1 AND type = 'follow_request' AND data->>'sender_id' = $2`,
-      [userId, followerId]
+       SET is_read = TRUE,
+           read_at = NOW(),
+           data = COALESCE(data, '{}'::jsonb)
+                  || jsonb_build_object(
+                       'current_follow_status', 'accepted',
+                       'follow_back_available', to_jsonb($3::boolean)
+                     )
+       WHERE user_id = $1 AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [userId, followerId, followBackAvailable]
     );
 
     // Notify the requester that their request was accepted
     const acceptorResult = await query(
-      `SELECT first_name, last_name FROM users WHERE user_id = $1`,
+      `SELECT display_name, profile_image_url FROM users WHERE user_id = $1`,
       [userId]
     );
     const acceptor = acceptorResult.rows[0];
     if (acceptor) {
-      const acceptorName = [acceptor.first_name, acceptor.last_name].filter(Boolean).join(" ");
-      await query(
-        `INSERT INTO notifications (user_id, type, title, message, data)
-         VALUES ($1, 'follow_accept', 'Follow Request Accepted', $2, $3::jsonb)`,
-        [
-          followerId,
-          `${acceptorName} accepted your follow request.`,
-          JSON.stringify({ sender_id: userId, sender_name: acceptorName }),
-        ]
-      );
+      const acceptorName = acceptor.display_name?.trim() || "Someone";
+      const acceptedAt = formatFollowTimestamp(new Date());
+      scheduleFollowNotification({
+        fromUserId: userId,
+        toUserId: followerId,
+        type: NotificationType.FOLLOW_SUCCESS,
+        title: "Follow Request Accepted",
+        message: `${acceptorName} accepted your follow request. ${acceptedAt}`,
+        senderId: userId,
+        requiredStatus: "accepted",
+        data: {
+          sender_id: userId,
+          sender_name: acceptorName,
+          sender_avatar: acceptor?.profile_image_url || null,
+          follower_id: followerId,
+          following_id: userId,
+          current_follow_status: "accepted",
+        },
+      });
     }
 
-    return res.json({ message: "Follow request accepted." });
+    return res.json({
+      message: "Follow request accepted.",
+      followBackAvailable,
+    });
   } catch (err) {
     console.error("Accept follow error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -2708,18 +4453,16 @@ router.delete("/users/:id/follow/decline", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;  // recipient
     const followerId = req.params.id; // requester
 
-    await query(
+    const result = await query(
       `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, userId]
     );
 
-    await query(
-      `DELETE FROM notifications
-       WHERE user_id = $1 AND type = 'follow_request' AND data->>'sender_id' = $2`,
-      [userId, followerId]
+    clearFollowNotifications({ followerId, followingId: userId }).catch((err) =>
+      console.error("clearFollowNotifications error (non-fatal):", err)
     );
 
-    return res.json({ message: "Follow request declined." });
+    return res.json({ message: "Follow request declined.", deleted: result.rowCount > 0 });
   } catch (err) {
     console.error("Decline follow error:", err);
     return res.status(500).json({ error: "Internal server error." });
@@ -2734,14 +4477,202 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
     const followerId = req.user.user_id;
     const followingId = req.params.id;
 
-    await query(
+    const result = await query(
       `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
       [followerId, followingId]
     );
 
-    return res.json({ message: "User unfollowed." });
+    clearFollowNotifications({ followerId, followingId }).catch((err) =>
+      console.error("clearFollowNotifications error (non-fatal):", err)
+    );
+
+    // If follower is cancelling a follow-back, reset follow_back_available in their
+    // FOLLOW_REQUEST notification so the button shows "Follow Back" on next load.
+    query(
+      `UPDATE notifications
+       SET data = (data - 'current_follow_status') || jsonb_build_object('follow_back_available', true)
+       WHERE user_id = $1
+         AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [followerId, followingId]
+    ).catch((err) => console.error("Reset follow_back_available error (non-fatal):", err));
+
+    return res.json({ message: "User unfollowed.", deleted: result.rowCount > 0 });
   } catch (err) {
     console.error("Unfollow user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/followers
+ * Get followers of any user (public read)
+ */
+router.get("/users/:id/followers", authMiddleware, async (req, res) => {
+  try {
+    const targetUserId = req.params.id;
+    const result = await query(
+      `SELECT
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier
+      FROM users u
+      JOIN user_followers uf ON uf.follower_id = u.user_id
+      WHERE uf.following_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [targetUserId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+    })));
+  } catch (err) {
+    console.error("Get user followers error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/:id/following
+ * Get users that any user is following (public read)
+ */
+router.get("/users/:id/following", authMiddleware, async (req, res) => {
+  try {
+    const targetUserId = req.params.id;
+    const result = await query(
+      `SELECT
+        u.user_id, u.username, u.display_name, u.first_name, u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [targetUserId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+    })));
+  } catch (err) {
+    console.error("Get user following error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/following/list
+ * Full list of users the current user is following (for Connections screen)
+ */
+router.get("/users/following/list", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const result = await query(
+      `SELECT
+        u.user_id,
+        u.username,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) as is_verified,
+        COALESCE(u.subscription_tier, 'free') as subscription_tier,
+        (u.user_id = ANY(
+          SELECT unnest(muted_users) FROM users WHERE user_id = $1
+        )) as is_muted
+      FROM users u
+      JOIN user_followers uf ON uf.following_id = u.user_id
+      WHERE uf.follower_id = $1
+        AND uf.status = 'accepted'
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+      ORDER BY uf.created_at DESC`,
+      [userId]
+    );
+    return res.json(result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      subscription_tier: row.subscription_tier || 'free',
+      isMuted: row.is_muted === true,
+    })));
+  } catch (err) {
+    console.error("Get following list error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/follower
+ * Remove a user from your own followers list
+ */
+router.delete("/users/:id/follower", authMiddleware, async (req, res) => {
+  try {
+    const currentUserId = req.user.user_id;
+    const followerToRemove = req.params.id;
+    await query(
+      `DELETE FROM user_followers WHERE follower_id = $1 AND following_id = $2`,
+      [followerToRemove, currentUserId]
+    );
+    return res.json({ message: "Follower removed." });
+  } catch (err) {
+    console.error("Remove follower error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/users/:id/mute
+ * Mute a user (their posts stop appearing in feed)
+ */
+router.post("/users/:id/mute", authMiddleware, async (req, res) => {
+  try {
+    const muterId = req.user.user_id;
+    const mutedId = req.params.id;
+    await query(
+      `UPDATE users SET muted_users = array_append(muted_users, $2::uuid) WHERE user_id = $1 AND NOT ($2::uuid = ANY(muted_users))`,
+      [muterId, mutedId]
+    );
+    return res.json({ message: "User muted." });
+  } catch (err) {
+    console.error("Mute user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/users/:id/mute
+ * Unmute a user
+ */
+router.delete("/users/:id/mute", authMiddleware, async (req, res) => {
+  try {
+    const muterId = req.user.user_id;
+    const mutedId = req.params.id;
+    await query(
+      `UPDATE users SET muted_users = array_remove(muted_users, $2::uuid) WHERE user_id = $1`,
+      [muterId, mutedId]
+    );
+    return res.json({ message: "User unmuted." });
+  } catch (err) {
+    console.error("Unmute user error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
@@ -2750,26 +4681,61 @@ router.delete("/users/:id/follow", authMiddleware, async (req, res) => {
  * GET /feed/notifications
  */
 router.get("/notifications", authMiddleware, async (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
+
   try {
     const userId = req.user.user_id;
+    await ensureMealReminderNotifications(userId);
+    const { limit = 50, before, period, category } = req.query;
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const params = [userId, parsedLimit];
+    const notificationClauses = [];
+
+    if (period === "earlier") {
+      notificationClauses.push(
+        "AND (n.created_at AT TIME ZONE 'Asia/Manila')::date < (NOW() AT TIME ZONE 'Asia/Manila')::date"
+      );
+    }
+
+    if (["social", "system", "meal", "account"].includes(category)) {
+      params.push(category);
+      notificationClauses.push(`AND n.category = $${params.length}`);
+    }
+
+    if (before) {
+      params.push(before);
+      notificationClauses.push(`AND n.created_at < $${params.length}::timestamptz`);
+    }
+
     const result = await query(
-      `SELECT notification_id, type, title, message, data, is_read, read_at, created_at
-       FROM notifications
-       WHERE user_id = $1
-       ORDER BY created_at DESC
-       LIMIT 50`,
-      [userId]
+      `SELECT n.notification_id, n.type, n.category, n.title, n.message, n.data, n.is_read,
+              n.read_at,
+              n.created_at,
+              n.sender_id,
+              COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
+       FROM notifications n
+       LEFT JOIN users u ON n.sender_id = u.user_id
+       WHERE n.user_id = $1
+       ${notificationClauses.join("\n       ")}
+       ORDER BY n.created_at DESC
+       LIMIT $2`,
+      params
     );
 
     return res.json(result.rows.map((row) => ({
       id: row.notification_id,
       type: row.type,
+      category: row.category || null,
       title: row.title,
       message: row.message,
       data: row.data || {},
       isRead: row.is_read,
       readAt: row.read_at,
-      createdAt: row.created_at,
+      senderId: row.sender_id || null,
+      senderAvatar: row.sender_avatar || null,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
     })));
   } catch (err) {
     console.error("Get notifications error:", err);
@@ -2832,6 +4798,62 @@ router.patch("/notifications/:id/read", authMiddleware, async (req, res) => {
 });
 
 /**
+ * POST /feed/notifications/push-token
+ */
+router.post("/notifications/push-token", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const { token, platform } = req.body || {};
+
+    if (!token || typeof token !== "string" || !token.startsWith("ExponentPushToken[")) {
+      return res.status(400).json({ error: "Invalid push token." });
+    }
+
+    await query(
+      `INSERT INTO user_push_tokens (user_id, expo_push_token, device_platform, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, TRUE, NOW(), NOW())
+       ON CONFLICT (user_id, expo_push_token)
+       DO UPDATE SET
+         device_platform = EXCLUDED.device_platform,
+         is_active = TRUE,
+         updated_at = NOW()`,
+      [userId, token, platform || null],
+    );
+
+    return res.json({ message: "Push token registered." });
+  } catch (err) {
+    console.error("Register push token error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/notifications/:id
+ */
+router.delete("/notifications/:id", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const notifId = req.params.id;
+
+    const result = await query(
+      `DELETE FROM notifications
+       WHERE notification_id = $1 AND user_id = $2
+       RETURNING notification_id`,
+      [notifId, userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Notification not found." });
+    }
+
+    return res.json({ message: "Notification deleted." });
+  } catch (err) {
+    console.error("Delete notification error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/users/:id/profile
  * Get a user's public profile info (name, bio, avatar).
  */
@@ -2840,7 +4862,9 @@ router.get("/users/:id/profile", authMiddleware, async (req, res) => {
     const targetId = req.params.id;
 
     const result = await query(
-      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url
+      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url,
+              COALESCE(subscription_tier, 'free') AS subscription_tier,
+              COALESCE(follow_requests_required, FALSE) AS follow_requests_required
        FROM users
        WHERE user_id = $1 AND is_active = TRUE AND deleted_at IS NULL`,
       [targetId]
@@ -2861,6 +4885,8 @@ router.get("/users/:id/profile", authMiddleware, async (req, res) => {
       name,
       bio: u.bio || null,
       avatar: u.profile_image_url || null,
+      subscription_tier: u.subscription_tier || 'free',
+      follow_requests_required: Boolean(u.follow_requests_required),
     });
   } catch (err) {
     console.error("Get user profile error:", err);
@@ -2883,13 +4909,15 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
         (SELECT COUNT(*) FROM user_followers WHERE following_id = $1 AND status = 'accepted') AS followers_count,
         (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') AS posts_count,
-        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status
+        (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status,
+        (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)      AS follows_you_status
       `,
       [targetId, currentUserId]
     );
 
     const row = result.rows[0];
     const followStatus = row.follow_status || "none";
+    const followsYou = row.follows_you_status === "accepted";
 
     return res.json({
       followersCount: parseInt(row.followers_count),
@@ -2897,6 +4925,7 @@ router.get("/users/:id/stats", authMiddleware, async (req, res) => {
       postsCount:     parseInt(row.posts_count),
       isFollowing:    followStatus === "accepted",
       followStatus,
+      followsYou,
     });
   } catch (err) {
     console.error("Get user stats error:", err);
@@ -2923,11 +4952,12 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[])    AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        COALESCE(p.instructions, '[]'::jsonb) AS instructions,
+        COALESCE(to_jsonb(p.instructions), '[]'::jsonb) AS instructions,
         COALESCE(p.likes_count, 0)           AS likes_count,
-        COALESCE(p.comments_count, 0)        AS comments_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,
-        p.created_at,
+        COALESCE(p.post_type, 'standard')    AS post_type,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.first_name,
         u.last_name,
@@ -2935,6 +4965,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         u.username,
         u.profile_image_url,
         COALESCE(u.is_verified, FALSE)       AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
         EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1)     AS is_liked,
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)    AS follow_status
@@ -2968,17 +4999,21 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
       tags:         row.tags || [],
       ingredients:  row.ingredients || [],
       instructions: row.instructions || [],
+      steps:        row.instructions || [],
       likesCount:   row.likes_count,
       commentsCount: row.comments_count,
       visibility:   row.visibility,
       isLiked:      row.is_liked,
       isBookmarked: row.is_bookmarked,
+      postType:     row.post_type,
       createdAt:    row.created_at,
       user: {
         id:          row.user_id,
         name:        row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
         avatar:      row.profile_image_url ?? null,
         isVerified:  row.is_verified,
+        isPremium:   row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
         isFollowing: row.follow_status === "accepted",
         followStatus: row.follow_status || "none",
       },

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { NavigationContainer } from "@react-navigation/native";
+import { createNavigationContainerRef, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { RootStackParamList } from "./types";
 import { useAuthStore } from "../store/authStore";
@@ -30,6 +30,7 @@ import CookTutorialScreen from "../screens/Recipes/CookTutorialScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
+export const rootNavigationRef = createNavigationContainerRef<RootStackParamList>();
 
 export const RootNavigator = () => {
   const { isAuthenticated, profileCompleted, user, showOnboardingSuccess } = useAuthStore();
@@ -100,7 +101,7 @@ export const RootNavigator = () => {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={rootNavigationRef}>
       <Stack.Navigator
         screenOptions={{
           headerShown: false,

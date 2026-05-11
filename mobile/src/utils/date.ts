@@ -23,6 +23,40 @@ export const formatDateShort = (date: Date | string): string => {
 };
 
 /**
+ * Format a timestamp as a compact relative time string.
+ * Accepts any ISO 8601 string. Timestamps without a timezone designator are treated as UTC.
+ *
+ * Display logic:
+ *  < 10s    → "Just now"
+ *  < 60s    → "Xs"
+ *  < 60m    → "Xm"
+ *  < 24h    → "Xh"
+ *  < 7d     → "Xd"
+ *  < 52w    → "Xw"
+ *  ≥ 52w    → "Xy"
+ */
+export const formatTimeAgo = (dateString: string): string => {
+  if (!dateString) return "";
+  // If no timezone designator, assume Philippine Standard Time (UTC+8)
+  const iso = /Z$|[+-]\d{2}:\d{2}$/.test(dateString) ? dateString : dateString + "+08:00";
+  const date = new Date(iso);
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 0) return "Just now";
+  const s = Math.floor(diffMs / 1000);
+  if (s < 10) return "Just now";
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  if (d < 7) return `${d}d`;
+  const w = Math.floor(d / 7);
+  if (w < 52) return `${w}w`;
+  return `${Math.floor(w / 52)}y`;
+};
+
+/**
  * Get relative time string (e.g., "2 hours ago")
  */
 export const getRelativeTime = (date: Date | string): string => {

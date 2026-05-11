@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   MainTabParamList,
   FeedStackParamList,
+  MealPlanStackParamList,
   // HomeStackParamList,
   // RecipesStackParamList,
   ProfileStackParamList,
@@ -15,18 +16,30 @@ import CustomTabBar from "../components/CustomTabBar";
 import FeedScreen from "../screens/Home/FeedScreen";
 import NotificationsScreen from "../screens/Home/NotificationsScreen";
 import CreatePostScreen from "../screens/Home/CreatePostScreen";
+import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import PostFeedScreen from "../screens/Home/PostFeedScreen";
 import OfficialRecipeDetailScreen from "../screens/Home/OfficialRecipeDetailScreen";
 import RecipeDetailScreen from "../screens/Home/RecipeDetailScreen";
+import SearchScreen from "../screens/Home/SearchScreen";
+import SearchAllPostsScreen from "../screens/Home/SearchAllPostsScreen";
+import SearchAllHainScreen from "../screens/Home/SearchAllHainScreen";
 import PantryTabScreen from "../screens/Pantry/PantryTabScreen";
 // import RecipeListScreen from "../screens/Recipes/RecipeListScreen";
 // import RecipeDetailScreen from "../screens/Recipes/RecipeDetailScreen";
 // import NewRecipeScreen from "../screens/Recipes/NewRecipeScreen";
 import MealPlanScreen from "../screens/MealPlan/MealPlanScreen";
+import MealPlanPlannerRouteScreen from "../screens/MealPlan/MealPlanPlannerRouteScreen";
+import MealPlanAssignRouteScreen from "../screens/MealPlan/MealPlanAssignRouteScreen";
+import MealPlanCalendarScreen from "../screens/MealPlan/MealPlanCalendarScreen";
+import MealPlanPlansScreen from "../screens/MealPlan/MealPlanPlansScreen";
+import MealPlanPlanDetailScreen from "../screens/MealPlan/MealPlanPlanDetailScreen";
+import FoodLogScreen from "../screens/MealPlan/FoodLogScreen";
+import FoodLogHistoryScreen from "../screens/MealPlan/FoodLogHistoryScreen";
+import FoodLogRecordScreen from "../screens/MealPlan/FoodLogRecordScreen";
+import BrowseRecipeScreen from "../screens/MealPlan/BrowseRecipeScreen";
 import ProfileScreen from "../screens/Profile/ProfileScreen";
 import UserProfileScreen from "../screens/Profile/UserProfileScreen";
 import SettingsScreen from "../screens/Profile/SettingsScreen";
-import AddScreen from "../screens/Add/AddScreen";
 import UpdateProfile from "../screens/Profile/UpdateProfileScreen";
 import InterestsScreen from "../screens/Profile/InterestsScreen";
 import FoodPreference from "../screens/Profile/FoodPreference";
@@ -39,22 +52,46 @@ import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
 import TermsAndPrivacyScreen from "../screens/Profile/TermsAndPrivacyScreen";
+import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
+import AddScreen from "../screens/Add/AddScreen";
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const FeedStack = createNativeStackNavigator<FeedStackParamList>();
+const MealPlanStack = createNativeStackNavigator<MealPlanStackParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
+const EmptyScreen = () => null;
 
 const FeedStackNavigator = () => (
   <FeedStack.Navigator>
     <FeedStack.Screen name="Feed" component={FeedScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="Search" component={SearchScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="PostFeed" component={PostFeedScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="OfficialRecipeDetail" component={OfficialRecipeDetailScreen} options={{ headerShown: false }} />
     <FeedStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="CookingAssistant" component={CookingAssistantScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="SearchAllPosts" component={SearchAllPostsScreen} options={{ headerShown: false }} />
+    <FeedStack.Screen name="SearchAllHain" component={SearchAllHainScreen} options={{ headerShown: false }} />
   </FeedStack.Navigator>
+);
+
+const MealPlanStackNavigator = () => (
+  <MealPlanStack.Navigator screenOptions={{ headerShown: false }}>
+    <MealPlanStack.Screen name="MealPlanHome" component={MealPlanScreen} />
+    <MealPlanStack.Screen name="MealPlanPlanner" component={MealPlanPlannerRouteScreen} />
+    <MealPlanStack.Screen name="MealPlanAssign" component={MealPlanAssignRouteScreen} />
+    <MealPlanStack.Screen name="MealPlanCalendar" component={MealPlanCalendarScreen} />
+    <MealPlanStack.Screen name="MealPlanPlans" component={MealPlanPlansScreen} />
+    <MealPlanStack.Screen name="MealPlanPlanDetail" component={MealPlanPlanDetailScreen} />
+    <MealPlanStack.Screen name="FoodLog" component={FoodLogScreen} />
+    <MealPlanStack.Screen name="FoodLogHistory" component={FoodLogHistoryScreen} />
+    <MealPlanStack.Screen name="FoodLogRecord" component={FoodLogRecordScreen} />
+    <MealPlanStack.Screen name="BrowseRecipe" component={BrowseRecipeScreen} />
+  </MealPlanStack.Navigator>
 );
 
 // Recipes Stack Navigator
@@ -89,6 +126,8 @@ const ProfileStackNavigator = () => {
         component={ProfileScreen}
         options={{ headerShown: false }}
       />
+      <ProfileStack.Screen name="RecipeDetail" component={RecipeDetailScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="CreatePost" component={CreatePostScreen} options={{ headerShown: false }} />
       <ProfileStack.Screen
         name="Settings"
         component={SettingsScreen}
@@ -157,6 +196,8 @@ const ProfileStackNavigator = () => {
         component={TermsAndPrivacyScreen}
         options={{ headerShown: false }}
       />
+      <ProfileStack.Screen name="FollowersFollowing" component={FollowersFollowingScreen} options={{ headerShown: false }} />
+      <ProfileStack.Screen name="UserProfile" component={UserProfileScreen} options={{ headerShown: false }} />
     </ProfileStack.Navigator>
   );
 };
@@ -195,7 +236,7 @@ export const MainNavigator = () => {
         />
         <Tab.Screen
           name="MealPlanTab"
-          component={MealPlanScreen}
+          component={MealPlanStackNavigator}
           options={{ tabBarLabel: "Meal Plan" }}
         />
         <Tab.Screen
