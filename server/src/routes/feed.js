@@ -3263,6 +3263,202 @@ router.get("/users/followers", authMiddleware, async (req, res) => {
 });
 
 /**
+ * GET /feed/posts/discover
+ * Returns popular/random approved public posts for food-keyword discovery.
+ */
+router.get("/posts/discover", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const limit  = Math.min(parseInt(req.query.limit) || 10, 20);
+
+    const result = await query(
+      `
+      SELECT
+        p.id,
+        p.title,
+        p.description,
+        p.image_url,
+        p.video_url,
+        COALESCE(p.post_type, 'standard') AS post_type,
+        COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
+        COALESCE(p.likes_count, 0) AS likes_count,
+        ${topLevelCommentsCountSql("p")} AS comments_count,
+        COALESCE(p.visibility, 'public') AS visibility,
+        TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
+        u.user_id,
+        u.display_name, u.first_name, u.last_name, u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
+        EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $1) AS is_liked,
+        EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status
+      FROM posts p
+      JOIN users u ON p.user_id = u.user_id
+      WHERE p.is_active = TRUE
+        AND LOWER(COALESCE(p.status, 'approved')) = 'approved'
+        AND COALESCE(p.visibility, 'public') = 'public'
+      ORDER BY p.likes_count DESC, RANDOM()
+      LIMIT $2
+      `,
+      [userId, limit]
+    );
+
+    const posts = result.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      image: row.image_url,
+      video: row.video_url,
+      postType: row.post_type,
+      tags: row.tags || [],
+      likesCount: parseInt(row.likes_count),
+      commentsCount: parseInt(row.comments_count),
+      visibility: row.visibility,
+      isLiked: row.is_liked,
+      isBookmarked: row.is_bookmarked,
+      isRecipePost: row.post_type === 'recipe',
+      source: 'user',
+      createdAt: row.created_at,
+      score: 0,
+      user: {
+        id: row.user_id,
+        name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+        avatar: row.profile_image_url,
+        isVerified: row.is_verified,
+        isPremium: row.subscription_tier === 'premium',
+        subscription_tier: row.subscription_tier || 'free',
+        isFollowing: row.follow_status === 'accepted',
+        followStatus: row.follow_status || 'none',
+      },
+    }));
+
+    return res.json(posts);
+  } catch (err) {
+    console.error("Discover posts error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/hain/discover
+ * Returns random HAIN Library recipes for food-keyword discovery.
+ */
+router.get("/hain/discover", authMiddleware, async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit) || 8, 20);
+
+    const result = await query(
+      `
+      SELECT
+        recipe_id,
+        title,
+        COALESCE(cuisine, '') AS cuisine,
+        COALESCE(region, '') AS region,
+        food_image,
+        COALESCE(cooking_time::text, '') AS cooking_time,
+        servings,
+        COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags
+      FROM recipes
+      WHERE source = 'official'
+      ORDER BY RANDOM()
+      LIMIT $1
+      `,
+      [limit]
+    );
+
+    const recipes = result.rows.map((row) => ({
+      id: row.recipe_id,
+      title: row.title,
+      cuisine: row.cuisine,
+      region: row.region,
+      image: row.food_image,
+      cookingTime: row.cooking_time,
+      servings: row.servings,
+      tags: row.dietary_tags || [],
+      ingredients: [],
+      instructions: [],
+      source: 'official',
+      score: 0,
+    }));
+
+    return res.json(recipes);
+  } catch (err) {
+    console.error("Discover HAIN error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * GET /feed/users/discover
+ * Returns suggested users the current user doesn't follow yet.
+ * Priority: mutual followers first, then active users ordered by follower count.
+ */
+router.get("/users/discover", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const limit  = Math.min(parseInt(req.query.limit) || 15, 30);
+
+    const result = await query(
+      `
+      SELECT
+        u.user_id,
+        u.display_name,
+        u.first_name,
+        u.last_name,
+        u.username,
+        u.profile_image_url,
+        COALESCE(u.is_verified, FALSE) AS is_verified,
+        COALESCE(u.subscription_tier, 'free') AS subscription_tier,
+        (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = u.user_id) AS follow_status,
+        -- Mutual score: how many of this user's followers also follow me
+        (
+          SELECT COUNT(*) FROM user_followers mf
+          WHERE mf.following_id = u.user_id
+            AND mf.status = 'accepted'
+            AND EXISTS(
+              SELECT 1 FROM user_followers mf2
+              WHERE mf2.follower_id = mf.follower_id AND mf2.following_id = $1 AND mf2.status = 'accepted'
+            )
+        ) AS mutual_count,
+        -- Follower count as tiebreaker
+        (SELECT COUNT(*) FROM user_followers fc WHERE fc.following_id = u.user_id AND fc.status = 'accepted') AS follower_count
+      FROM users u
+      WHERE u.user_id != $1
+        AND u.is_active = TRUE
+        AND u.deleted_at IS NULL
+        -- Exclude users already followed or with pending request
+        AND NOT EXISTS(
+          SELECT 1 FROM user_followers uf
+          WHERE uf.follower_id = $1 AND uf.following_id = u.user_id
+        )
+      ORDER BY mutual_count DESC, follower_count DESC, RANDOM()
+      LIMIT $2
+      `,
+      [userId, limit]
+    );
+
+    const users = result.rows.map((row) => ({
+      id: row.user_id,
+      name: row.display_name || [row.first_name, row.last_name].filter(Boolean).join(" ") || row.username,
+      username: row.username,
+      avatar: row.profile_image_url,
+      isVerified: row.is_verified,
+      isPremium: row.subscription_tier === 'premium',
+      subscription_tier: row.subscription_tier || 'free',
+      isFollowing: false,
+      followStatus: row.follow_status || 'none',
+      mutualCount: parseInt(row.mutual_count) || 0,
+    }));
+
+    return res.json(users);
+  } catch (err) {
+    console.error("Discover users error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/users/following
  * Get users the current user is following (for stories/status display)
  */
@@ -3513,14 +3709,9 @@ router.get("/search", authMiddleware, async (req, res) => {
           OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $3
           OR LOWER(COALESCE(u.display_name, '')) LIKE $3
           OR LOWER(u.email) LIKE $3
-          OR similarity(LOWER(COALESCE(u.first_name, '')), $2) > 0.15
-          OR similarity(LOWER(COALESCE(u.last_name, '')), $2) > 0.15
-          OR similarity(LOWER(COALESCE(u.username, '')), $2) > 0.15
-          OR similarity(LOWER(CONCAT(u.first_name, ' ', u.last_name)), $2) > 0.15
-          OR similarity(LOWER(COALESCE(u.display_name, '')), $2) > 0.15
         )
       ORDER BY score DESC, u.first_name
-      LIMIT 10
+      LIMIT 30
       `,
       [userId, term, like, starts]
     );
@@ -3540,6 +3731,7 @@ router.get("/search", authMiddleware, async (req, res) => {
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
+        COALESCE(p.post_type, 'standard') AS post_type,
         TO_CHAR(p.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         u.user_id,
         u.display_name,
@@ -3599,11 +3791,10 @@ router.get("/search", authMiddleware, async (req, res) => {
             WHERE LOWER(ing->>'name') LIKE $3
           )
           OR LOWER(p.description) LIKE $3
-          OR word_similarity($2, LOWER(COALESCE(p.title, ''))) > 0.25
         )
       -- 4. Popularity: sort by score DESC, then likes (trending) DESC, then recency
       ORDER BY score DESC, p.likes_count DESC, p.created_at DESC
-      LIMIT 10
+      LIMIT 30
       `,
       [userId, term, like, starts]
     );
@@ -3633,7 +3824,6 @@ router.get("/search", authMiddleware, async (req, res) => {
         AND (
           LOWER(title) LIKE $2
           OR LOWER(title) LIKE $3
-          OR word_similarity($1, LOWER(COALESCE(title, ''))) > 0.25
           OR EXISTS (
             SELECT 1
             FROM jsonb_array_elements_text(COALESCE(dietary_tags, '[]'::jsonb)) t
@@ -3684,7 +3874,8 @@ router.get("/search", authMiddleware, async (req, res) => {
       visibility: row.visibility,
       isLiked: row.is_liked,
       isBookmarked: row.is_bookmarked,
-      isRecipePost: true,
+      postType: row.post_type,
+      isRecipePost: row.post_type === 'recipe',
       source: 'user',
       createdAt: row.created_at,
       score: parseInt(row.score) || 0,

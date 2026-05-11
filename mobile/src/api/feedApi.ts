@@ -461,6 +461,21 @@ export const feedApi = {
     return response.data;
   },
 
+  discoverUsers: async (limit = 15): Promise<(SearchUser & { mutualCount: number; username: string; suggested: true })[]> => {
+    const response = await ApiClient.get(`/feed/users/discover?limit=${limit}`);
+    return response.data.map((u: any) => ({ ...u, score: 0, suggested: true as const }));
+  },
+
+  discoverPosts: async (limit = 10): Promise<SearchPost[]> => {
+    const response = await ApiClient.get(`/feed/posts/discover?limit=${limit}`);
+    return response.data;
+  },
+
+  discoverHainRecipes: async (limit = 8): Promise<OfficialRecipe[]> => {
+    const response = await ApiClient.get(`/feed/hain/discover?limit=${limit}`);
+    return response.data;
+  },
+
   getBookmarkedPosts: async (): Promise<FeedPost[]> => {
     const response = await ApiClient.get<FeedPost[]>("/feed/bookmarks");
     return response.data;
