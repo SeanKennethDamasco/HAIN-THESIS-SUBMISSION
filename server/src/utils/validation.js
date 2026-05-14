@@ -118,6 +118,12 @@ export function sanitizeProfilePayload(payload = {}) {
     foodPreferences: Array.isArray(payload.foodPreferences)
       ? payload.foodPreferences.map((item) => sanitizeMultiSpaceText(item)).filter(Boolean)
       : undefined,
+    dislikedFoods: Array.isArray(payload.dislikedFoods)
+      ? payload.dislikedFoods.map((item) => sanitizeMultiSpaceText(item)).filter(Boolean)
+      : undefined,
+    allergens: Array.isArray(payload.allergens)
+      ? payload.allergens.map((item) => sanitizeMultiSpaceText(item)).filter(Boolean)
+      : undefined,
   };
 }
 

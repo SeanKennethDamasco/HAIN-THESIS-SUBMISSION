@@ -17,11 +17,7 @@ import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { StyleSheet } from "react-native";
-
-// ── Mistral config ────────────────────────────────────────────────────────────
-const MISTRAL_API_KEY = "MISTRAL_API_KEY_REDACTED";
-const AGENT_ID = "ag_019c0289762d75b0a852b16e51d9433c";
-// ─────────────────────────────────────────────────────────────────────────────
+import ApiClient from "../../api/client";
 
 const BRAND_GREEN = "#194132";
 const BRAND_BG = "#EEF8F5";
@@ -60,7 +56,7 @@ function formatTime(secs: number): string {
 const CookingAssistantScreen = () => {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProps>();
-  const { name, instructions, food_image, matched_ingredients, ingredients, servings } = params ?? {};
+  const { name, instructions, food_image, matched_ingredients, missing_ingredients, ingredients, servings } = params ?? {};
 
   const [currentStep, setCurrentStep] = useState(0);
   const [tipsCache, setTipsCache] = useState<Record<number, string>>({});
@@ -105,6 +101,7 @@ const CookingAssistantScreen = () => {
             currentStep: currentStepRef.current,
             instructions: instructions || [],
             matched_ingredients: matched_ingredients || [],
+            missing_ingredients: missing_ingredients || [],
             ingredients: ingredients || [],
             servings: servings ?? 4,
           });
@@ -124,31 +121,19 @@ const CookingAssistantScreen = () => {
   const totalSteps = steps.length;
   const current = steps[currentStep] ?? null;
 
-  // ── Fetch Mistral tip ────────────────────────────────────────────────────
+  // ── Fetch cooking tip via server ─────────────────────────────────────────
   const fetchTip = async (stepIndex: number) => {
     if (tipsCache[stepIndex] !== undefined) return;
     const step = steps[stepIndex];
     if (!step) return;
     setTipLoading(true);
     try {
-      const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${MISTRAL_API_KEY}`,
-        },
-        body: JSON.stringify({
-          agent_id: AGENT_ID,
-          messages: [
-            {
-              role: "user",
-              content: `Recipe: ${name}\nIngredients available: ${(matched_ingredients || []).join(", ")}\nStep: ${step.content}`,
-            },
-          ],
-        }),
+      const response = await ApiClient.post<{ tip: string }>("/ino/tip", {
+        recipeName: name,
+        stepText: step.content,
+        ingredients: matched_ingredients || [],
       });
-      const data = await res.json();
-      const tip: string = data?.choices?.[0]?.message?.content ?? "";
+      const tip = response.data.tip ?? "";
       setTipsCache((prev) => ({ ...prev, [stepIndex]: tip }));
     } catch {
       setTipsCache((prev) => ({ ...prev, [stepIndex]: "" }));
@@ -380,26 +365,59 @@ const CookingAssistantScreen = () => {
           )}
 
           {/* ── AI tip card ── */}
-          <View style={{ marginHorizontal: 16, marginTop: 14, backgroundColor: "white", borderRadius: 20, padding: 18, shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
-              <Ionicons name="sparkles" size={14} color={ORANGE} style={{ marginRight: 6 }} />
-              <Text style={{ color: ORANGE, fontSize: 11, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase" }}>
-                HAIN Cooking Tip
+          <View style={{
+            marginHorizontal: 16, marginTop: 14, marginBottom: 8,
+            borderRadius: 20, overflow: "hidden",
+            shadowColor: "#E8763A", shadowOpacity: 0.12, shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 }, elevation: 4,
+          }}>
+            {/* Orange gradient header bar */}
+            <View style={{ backgroundColor: ORANGE, paddingHorizontal: 16, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Ionicons name="sparkles" size={16} color="white" />
+              <Text style={{ color: "white", fontSize: 12, fontWeight: "800", letterSpacing: 1.2, textTransform: "uppercase" }}>
+                Hain Cooking Tip
               </Text>
             </View>
 
-            {isTipLoading ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <ActivityIndicator size="small" color={ORANGE} />
-                <Text style={{ color: "#9ca3af", fontSize: 14 }}>Getting tips...</Text>
-              </View>
-            ) : currentTip ? (
-              <Text style={{ color: "#6b7280", fontSize: 14, lineHeight: 22 }}>
-                {currentTip}
-              </Text>
-            ) : (
-              <Text style={{ color: "#d1d5db", fontSize: 14 }}>No tip for this step.</Text>
-            )}
+            {/* Body */}
+            <View style={{ backgroundColor: "#fffdf9", padding: 16 }}>
+              {isTipLoading ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
+                  <ActivityIndicator size="small" color={ORANGE} />
+                  <Text style={{ color: "#9ca3af", fontSize: 14 }}>Ino is thinking...</Text>
+                </View>
+              ) : currentTip ? (
+                // Parse the tip into sentences and render each as a styled bullet
+                currentTip
+                  .split(/(?<=[.!?])\s+/)
+                  .filter((s) => s.trim().length > 0)
+                  .map((sentence, i) => {
+                    // Parse **bold** within each sentence
+                    const parts = sentence.split(/(\*\*[^*]+\*\*)/g);
+                    return (
+                      <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: i < currentTip.split(/(?<=[.!?])\s+/).filter(s => s.trim()).length - 1 ? 10 : 0 }}>
+                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: ORANGE, marginTop: 7, marginRight: 10, flexShrink: 0 }} />
+                        <Text style={{ flex: 1, fontSize: 14, color: "#374151", lineHeight: 22 }}>
+                          {parts.map((part, j) =>
+                            part.startsWith("**") && part.endsWith("**") ? (
+                              <Text key={j} style={{ fontWeight: "700", color: "#1f2937" }}>
+                                {part.slice(2, -2)}
+                              </Text>
+                            ) : (
+                              <Text key={j}>{part}</Text>
+                            )
+                          )}
+                        </Text>
+                      </View>
+                    );
+                  })
+              ) : (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+                  <Ionicons name="information-circle-outline" size={18} color="#d1d5db" />
+                  <Text style={{ color: "#d1d5db", fontSize: 14 }}>No tip for this step.</Text>
+                </View>
+              )}
+            </View>
           </View>
         </ScrollView>
 
