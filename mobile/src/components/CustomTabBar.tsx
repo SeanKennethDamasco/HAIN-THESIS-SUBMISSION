@@ -123,7 +123,7 @@ const CustomTabBar = ({
     Z
   `;
 
-  const bottomPadding = Platform.OS === "ios" ? 24 : Math.max(insets.bottom, 12);
+  const bottomPadding = Platform.OS === "ios" ? 24 : Math.max(insets.bottom + 16, 28);
   const totalHeight = TAB_BAR_HEIGHT + CURVE_DEPTH + bottomPadding;
 
   const renderTab = (route: (typeof tabRoutes)[0]) => {

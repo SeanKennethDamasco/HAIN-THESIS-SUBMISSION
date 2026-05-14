@@ -16,6 +16,7 @@ import uploadRouter from "./src/routes/upload.js";
 import adminRouter from "./src/routes/admin.js";
 import groceryRouter from "./src/routes/grocery.js";
 import helpRouter from "./src/routes/help.js";
+import inoRouter from "./src/routes/ino.js";
 import { logger } from "./src/middleware/logger.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
 
@@ -41,6 +42,7 @@ app.use("/upload", uploadRouter);
 app.use("/admin", adminRouter);
 app.use("/grocery", groceryRouter);
 app.use("/help", helpRouter);
+app.use("/ino", inoRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });

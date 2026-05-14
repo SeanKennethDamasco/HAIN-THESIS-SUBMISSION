@@ -193,6 +193,7 @@ export type RootStackParamList = {
     currentStep: number;
     instructions: string[];
     matched_ingredients: string[];
+    missing_ingredients?: string[];
     ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
     servings?: number;
   };

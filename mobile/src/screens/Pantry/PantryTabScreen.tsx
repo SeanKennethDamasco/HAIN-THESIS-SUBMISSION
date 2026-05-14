@@ -716,13 +716,23 @@ const PantryTabScreen = () => {
                 className="bg-white rounded-2xl border border-gray-200 mb-4 overflow-hidden"
                 style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.25, shadowRadius: 4.65, elevation: 6 }}
               >
-                {meal.food_image ? (
-                  <Image source={{ uri: meal.food_image }} className="w-full h-40" resizeMode="cover" />
-                ) : (
-                  <View className="w-full h-32 bg-gray-100 justify-center items-center">
-                    <Ionicons name="restaurant-outline" size={48} color="#194132" />
-                  </View>
-                )}
+                <View>
+                  {meal.food_image ? (
+                    <Image source={{ uri: meal.food_image }} className="w-full h-40" resizeMode="cover" />
+                  ) : (
+                    <View className="w-full h-32 bg-gray-100 justify-center items-center">
+                      <Ionicons name="restaurant-outline" size={48} color="#194132" />
+                    </View>
+                  )}
+                  {meal.disliked_warning && meal.disliked_warning.length > 0 && (
+                    <View style={{ position: "absolute", top: 8, left: 8, backgroundColor: "#ef4444", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, flexDirection: "row", alignItems: "center" }}>
+                      <Ionicons name="warning-outline" size={12} color="#fff" style={{ marginRight: 4 }} />
+                      <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>
+                        Contains: {meal.disliked_warning.join(", ")}
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 <View className="p-4">
                   <View className="flex-row items-center justify-between">
                     <Text className="text-base font-bold text-gray-800 flex-1">{meal.name}</Text>

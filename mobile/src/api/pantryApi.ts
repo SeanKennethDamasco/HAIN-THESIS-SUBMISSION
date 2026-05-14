@@ -37,9 +37,11 @@ export interface MealSuggestion {
   food_image?: string;
   region: string;
   similarity_score?: number;
+  match_percent?: number;
   difficulty?: string;
   ingredients: MealSuggestionIngredient[];
   instructions: string[];
+  disliked_warning?: string[]; // disliked/allergen ingredients found in this meal
 }
 
 export const pantryApi = {

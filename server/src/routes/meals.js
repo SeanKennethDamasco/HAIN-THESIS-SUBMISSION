@@ -49,7 +49,7 @@ async function getEmbedding(text) {
   return data.data[0].embedding;
 }
 
-async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
+async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
   // Build Pinecone filter object
   const pineconeFilter = {};
 
@@ -72,35 +72,36 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     includeMetadata: true,
   };
 
-  // Only add filter if we have conditions
   if (Object.keys(pineconeFilter).length > 0) {
     queryOptions.filter = pineconeFilter;
   }
 
   const queryResponse = await pineconeIndex.query(queryOptions);
 
-  // DEBUG: Log what Pinecone returned
-  console.log(
-    "Pinecone returned:",
-    queryResponse.matches.map((m) => ({
-      title: m.metadata?.title,
-      score: m.score?.toFixed(3),
-      ingredients: m.metadata?.ingredient_names?.slice(0, 100),
-    })),
-  );
-
   if (queryResponse.matches.length === 0) {
     return [];
   }
 
-  // Match by title from Pinecone metadata (UUIDs in Pinecone may differ from DB recipe_id)
+  // Build a map of title → pinecone metadata (English ingredient_names from NER)
+  const pineconeMetaMap = new Map(
+    queryResponse.matches
+      .filter((m) => m.metadata?.title)
+      .map((m) => [
+        m.metadata.title.toLowerCase(),
+        {
+          score: m.score,
+          ingredient_names: Array.isArray(m.metadata.ingredient_names)
+            ? m.metadata.ingredient_names
+            : [],
+        },
+      ]),
+  );
+
   const titles = queryResponse.matches
     .map((m) => m.metadata?.title)
     .filter(Boolean);
 
-  if (titles.length === 0) {
-    return [];
-  }
+  if (titles.length === 0) return [];
 
   const placeholders = titles.map((_, i) => `$${i + 1}`).join(",");
   const result = await query(
@@ -113,23 +114,23 @@ async function searchRecipesPinecone(embedding, limit = 15, filters = {}) {
     titles,
   );
 
-  console.log(
-    `DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`,
-  );
+  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
 
-  // Map by lowercase title for case-insensitive lookup
   const recipeMap = new Map(result.rows.map((r) => [r.title.toLowerCase(), r]));
 
-  // Return in Pinecone score order
+  // Return in Pinecone score order, attach English ingredient_names from Pinecone metadata
   return queryResponse.matches
     .map((match) => {
       const title = match.metadata?.title;
       if (!title) return null;
       const recipe = recipeMap.get(title.toLowerCase());
       if (!recipe) return null;
+      const meta = pineconeMetaMap.get(title.toLowerCase()) || {};
       return {
         ...recipe,
         similarity: match.score,
+        // English ingredient names (from NER during embed) — used for accurate pantry matching
+        pinecone_ingredient_names: meta.ingredient_names || [],
       };
     })
     .filter(Boolean);
@@ -179,7 +180,7 @@ router.post("/suggest", async (req, res) => {
         [req.user.user_id],
       ),
       query(
-        `SELECT dietary_restrictions, food_preferences FROM users WHERE user_id = $1`,
+        `SELECT dietary_restrictions, food_preferences, disliked_foods, allergen_profile FROM users WHERE user_id = $1`,
         [req.user.user_id],
       ),
     ]);
@@ -187,13 +188,23 @@ router.post("/suggest", async (req, res) => {
     const ingredientNames = pantryResult.rows.map((r) => r.name_en);
     const userProfile = userProfileResult.rows[0] || {};
     // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
-    // food_preferences     = specific foods to AVOID (Shrimp, Peanuts, Beef, etc.)
+    // disliked_foods       = specific foods to AVOID — saved by the "Not to my liking" screen
+    // food_preferences     = fallback (older field, same purpose)
+    // allergen_profile     = user's allergens — also must be excluded from suggestions
     const userDietaryRestrictions = Array.isArray(userProfile.dietary_restrictions)
       ? userProfile.dietary_restrictions
       : [];
-    const userFoodsToAvoid = Array.isArray(userProfile.food_preferences)
-      ? userProfile.food_preferences.map((f) => f.toLowerCase())
+    const dislikedFoodsRaw = Array.isArray(userProfile.disliked_foods) && userProfile.disliked_foods.length > 0
+      ? userProfile.disliked_foods
+      : (Array.isArray(userProfile.food_preferences) ? userProfile.food_preferences : []);
+    const userAllergens = Array.isArray(userProfile.allergen_profile)
+      ? userProfile.allergen_profile.map((a) => a.toLowerCase())
       : [];
+    // Combine disliked foods + allergens — both must be excluded from suggestions
+    const userFoodsToAvoid = [
+      ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
+      ...userAllergens,
+    ];
 
     console.log("User pantry ingredients:", ingredientNames);
     console.log("User dietary restrictions:", userDietaryRestrictions);
@@ -218,27 +229,23 @@ router.post("/suggest", async (req, res) => {
     }
     // ─────────────────────────────────────────────────────────────────────
 
-    // 2. Embed the user's pantry ingredients (or generic Filipino query if pantry is empty)
+    // 2. Embed the user's pantry ingredients (richer text = better vector match)
     const pantryText = ingredientNames.length > 0
-      ? `Filipino recipe with these main ingredients: ${ingredientNames.join(" and ")}`
-      : "Popular traditional Filipino cuisine recipes";
+      ? `Filipino recipe ingredients: ${ingredientNames.join(", ")}. Cook a traditional Filipino dish using these ingredients.`
+      : "Popular traditional Filipino home-cooked cuisine recipes";
     const pantryEmbedding = await getEmbedding(pantryText);
 
-    // 3. Vector search Pinecone — ONLY Filipino cuisine
+    // 3. Vector search Pinecone — ONLY Filipino cuisine, fetch 30 candidates
     const filters = { cuisine: "Filipino" };
     if (region) filters.region = region;
 
-    const matchedRecipes = await searchRecipesPinecone(
-      pantryEmbedding,
-      20,
-      filters,
-    );
+    const matchedRecipes = await searchRecipesPinecone(pantryEmbedding, 30, filters);
 
     console.log(`Pinecone returned ${matchedRecipes.length} Filipino recipes`);
 
-    // 4. Build suggestions DIRECTLY from DB data — no AI hallucination possible
+    // 4. Build suggestions using English ingredient_names from Pinecone metadata for accurate matching
 
-    // Tagalog → English translations for common ingredients
+    // Tagalog → English lookup (for pantry items the user may have stored in Tagalog)
     const tagalogToEnglish = {
       manok: "chicken",
       "manok (chicken)": "chicken",
@@ -247,7 +254,6 @@ router.post("/suggest", async (req, res) => {
       patatas: "potato",
       kamote: "sweet potato",
       hotdog: "hotdog",
-      "chorizo sausage": "hotdog",
       itlog: "egg",
       kamatis: "tomato",
       sibuyas: "onion",
@@ -278,84 +284,66 @@ router.post("/suggest", async (req, res) => {
       "sibuyas dahon": "green onion",
       "atay ng manok": "chicken liver",
       "atay ng baboy": "pork liver",
+      kasim: "pork shoulder",
+      liempo: "pork belly",
+      pechay: "bok choy",
+      sotanghon: "glass noodles",
+      misua: "rice noodles",
+      "tokwa": "tofu",
+      "tahong": "mussels",
+      "hipon": "shrimp",
+      "isda": "fish",
+      "bangus": "milkfish",
+      "tilapia": "tilapia",
+      "galunggong": "mackerel",
     };
 
-    // Expand pantry to include Tagalog equivalents for matching
+    // Build a set of pantry terms in lowercase (including Tagalog → English mappings)
     const pantryLower = ingredientNames.map((n) => n.toLowerCase());
-    const pantryExpanded = new Set(pantryLower);
-    for (const [tagalog, english] of Object.entries(tagalogToEnglish)) {
-      if (pantryLower.some((p) => p.includes(english) || english.includes(p))) {
-        pantryExpanded.add(tagalog);
+
+    // For each pantry item, also collect its English equivalent if it's Tagalog
+    const pantryEnglishSet = new Set(pantryLower);
+    for (const p of pantryLower) {
+      // If pantry item is a Tagalog word, add its English equivalent
+      if (tagalogToEnglish[p]) pantryEnglishSet.add(tagalogToEnglish[p]);
+      // If pantry item is English, add Tagalog keys that map to it
+      for (const [tag, eng] of Object.entries(tagalogToEnglish)) {
+        if (p.includes(eng) || eng.includes(p)) pantryEnglishSet.add(tag);
       }
     }
 
     const suggestions = matchedRecipes.map((r) => {
-      const recipeIngs = Array.isArray(r.ingredients)
-        ? r.ingredients.map((ing) =>
-            typeof ing === "object" ? ing.name || String(ing) : String(ing),
-          )
-        : [];
+      // Use Pinecone's English ingredient_names for matching (accurate, no Tagalog confusion)
+      const recipeEnglishIngs = r.pinecone_ingredient_names.map((n) => n.toLowerCase());
 
-      // Also translate recipe ingredient names to English for matching
-      const recipeIngsNormalized = recipeIngs.map((ing) => {
-        const lower = ing.toLowerCase();
-        return tagalogToEnglish[lower] || lower;
+      // Also parse DB ingredients for display purposes
+      const dbIngredients = Array.isArray(r.ingredients) ? r.ingredients : [];
+      const structuredIngredients = dbIngredients.map((ing) => {
+        if (typeof ing === "object" && ing !== null) {
+          return { name: ing.name || String(ing), amount: ing.quantity || ing.amount || 1, unit: ing.unit || "pc" };
+        }
+        return { name: String(ing), amount: 1, unit: "pc" };
       });
-      const recipeIngsLower = recipeIngs.map((n) => n.toLowerCase());
-      const allRecipeTerms = [...recipeIngsLower, ...recipeIngsNormalized];
 
-      // Match pantry items against recipe ingredients (including Tagalog ↔ English)
+      // Match: which pantry items appear in this recipe's English ingredient list
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
+        const pEng = tagalogToEnglish[p] || p; // translate if Tagalog
 
-        // Direct match: pantry item name appears in recipe ingredients
-        if (allRecipeTerms.some((ri) => ri.includes(p) || p.includes(ri))) {
-          return true;
-        }
-
-        // Tagalog ↔ English match: only use Tagalog equivalents for THIS specific pantry item
-        const tagalogEquivs = Object.entries(tagalogToEnglish)
-          .filter(([, english]) => p.includes(english) || english.includes(p))
-          .map(([tagalog]) => tagalog);
-
-        return tagalogEquivs.some((te) =>
-          recipeIngsLower.some((ri) => ri.includes(te) || te.includes(ri)),
+        return recipeEnglishIngs.some((ri) =>
+          ri.includes(p) || p.includes(ri) ||
+          ri.includes(pEng) || pEng.includes(ri),
         );
       });
 
-      const missing = recipeIngs.filter((ri) => {
-        const riLower = ri.toLowerCase();
-        // Translate recipe ingredient to English if it's Tagalog
-        const riNorm = tagalogToEnglish[riLower] || riLower;
+      // Missing: recipe English ingredients not covered by any pantry item
+      const missing = recipeEnglishIngs.filter((ri) =>
+        !pantryEnglishSet.has(ri) &&
+        !Array.from(pantryEnglishSet).some((p) => ri.includes(p) || p.includes(ri)),
+      );
 
-        return !pantryLower.some((p) => {
-          // Direct match (either direction)
-          if (riNorm.includes(p) || p.includes(riNorm) || riLower.includes(p) || p.includes(riLower)) {
-            return true;
-          }
-          // Reverse Tagalog match: pantry item may be English, recipe ingredient may be Tagalog
-          // e.g. pantry has "soy sauce", recipe has "toyo" → toyo→"soy sauce" already handled above
-          // e.g. pantry has "toyo" (Tagalog), recipe has "soy sauce" (English)
-          const pantryTagalogs = Object.entries(tagalogToEnglish)
-            .filter(([, eng]) => p.includes(eng) || eng.includes(p))
-            .map(([tag]) => tag);
-          return pantryTagalogs.some((pt) => riLower.includes(pt) || pt.includes(riLower));
-        });
-      });
-
-      // Build structured ingredients list with amounts
-      const structuredIngredients = Array.isArray(r.ingredients)
-        ? r.ingredients.map((ing) => {
-            if (typeof ing === "object" && ing !== null) {
-              return {
-                name: ing.name || String(ing),
-                amount: ing.amount || 1,
-                unit: ing.unit || "pc",
-              };
-            }
-            return { name: String(ing), amount: 1, unit: "pc" };
-          })
-        : [];
+      const totalIngs = recipeEnglishIngs.length || 1;
+      const matchPercent = parseFloat(((matched.length / totalIngs) * 100).toFixed(1));
 
       return {
         name: r.title,
@@ -366,19 +354,19 @@ router.post("/suggest", async (req, res) => {
         servings: parseInt(r.servings) || 4,
         region: r.region || "Filipino",
         match_count: matched.length,
+        match_percent: matchPercent,
         food_image: r.food_image || null,
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
         ingredients: structuredIngredients,
         instructions: Array.isArray(r.instructions) ? r.instructions : [],
-        // Internal fields used for preference filtering (stripped before response)
         _allergens: Array.isArray(r.allergens) ? r.allergens : [],
         _dietaryTags: Array.isArray(r.dietary_tags) ? r.dietary_tags : [],
+        _englishIngs: recipeEnglishIngs,
       };
     });
 
     // 5. Apply user preference filters
 
-    // Dietary restriction → dietary_tags mapping
     const dietaryTagMap = {
       vegetarian: "Vegetarian",
       vegan: "Vegan",
@@ -392,23 +380,22 @@ router.post("/suggest", async (req, res) => {
 
     let filtered = suggestions;
 
-    // 5a. Filter out recipes containing foods the user wants to avoid
+    // 5a. Filter out recipes that contain ANY disliked food or allergen.
+    //     Checks: recipe allergens + DB ingredient names + Pinecone English ingredient names.
+    //     This runs REGARDLESS of whether the ingredient is in the user's pantry.
     if (userFoodsToAvoid.length > 0) {
       filtered = filtered.filter((s) => {
-        const allergens = Array.isArray(s._allergens)
-          ? s._allergens.map((a) => a.toLowerCase())
-          : [];
-        const ingredientList = s.ingredients.map((i) =>
-          (i.name || "").toLowerCase(),
-        );
-        const allTerms = [...allergens, ...ingredientList];
+        const recipeAllergens = s._allergens.map((a) => a.toLowerCase());
+        const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
+        const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
+        const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
         return !userFoodsToAvoid.some((avoid) =>
           allTerms.some((term) => term.includes(avoid) || avoid.includes(term)),
         );
       });
     }
 
-    // 5b. Filter based on user's dietary restrictions (require matching dietary_tags)
+    // 5b. Filter by dietary restrictions
     if (userDietaryRestrictions.length > 0) {
       const requiredTags = userDietaryRestrictions
         .map((r) => dietaryTagMap[r.toLowerCase()] || r)
@@ -416,30 +403,28 @@ router.post("/suggest", async (req, res) => {
 
       if (requiredTags.length > 0) {
         filtered = filtered.filter((s) => {
-          const recipeTags = Array.isArray(s._dietaryTags)
-            ? s._dietaryTags.map((t) => t.toLowerCase())
-            : [];
+          const recipeTags = s._dietaryTags.map((t) => t.toLowerCase());
           return requiredTags.every((tag) =>
-            recipeTags.some(
-              (rt) => rt.includes(tag.toLowerCase()) || tag.toLowerCase().includes(rt),
-            ),
+            recipeTags.some((rt) => rt.includes(tag.toLowerCase()) || tag.toLowerCase().includes(rt)),
           );
         });
       }
     }
 
-    // 6. If pantry has items, filter out recipes with ZERO matched ingredients
+    // 6. If pantry has items, keep only recipes with at least 1 matched ingredient
     const withMatches = ingredientNames.length > 0
       ? filtered.filter((s) => s.match_count > 0)
       : filtered;
 
-    // 7. Sort by most matched ingredients, then by similarity score
+    // 7. Sort: if pantry has items → by match_percent then similarity; if empty → by similarity only
     withMatches.sort((a, b) => {
-      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
+      if (ingredientNames.length > 0) {
+        if (b.match_percent !== a.match_percent) return b.match_percent - a.match_percent;
+      }
       return (b.similarity_score || 0) - (a.similarity_score || 0);
     });
 
-    // Use preference-filtered pool first, fall back to unfiltered if too few results
+    // Fall back to unfiltered if preferences filtered out too many results
     const finalPool = withMatches.length >= 3 ? withMatches : (
       ingredientNames.length > 0
         ? suggestions.filter((s) => s.match_count > 0)
@@ -481,12 +466,22 @@ router.post("/suggest", async (req, res) => {
         region: s.region,
         score: s.similarity_score,
         matched: s.match_count,
+        match_percent: s.match_percent,
         food_image: s.food_image || "NULL",
       })),
     );
 
-    // Strip internal filter fields before sending to client
-    const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, ...rest }) => rest);
+    // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
+    const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
+      const allTerms = [...(_allergens.map((a) => a.toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
+      const dislikedFound = userFoodsToAvoid.filter((avoid) =>
+        allTerms.some((term) => term.includes(avoid) || avoid.includes(term)),
+      );
+      return {
+        ...rest,
+        disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,
+      };
+    });
 
     // Track usage before responding so getLimits immediately reflects the new count
     await trackUsage(req.user.user_id, "ai_suggestions").catch(() => {});
