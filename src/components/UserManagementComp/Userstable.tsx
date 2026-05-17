@@ -123,7 +123,7 @@ export default function UsersTable({
       isOpen: true,
       type,
       user: {
-        name: `${user.first_name} ${user.last_name ?? ""}`,
+        name: `@${user.display_name}`,
         id: user.user_id,
         image: user.profile_image_url ?? undefined,
       },
@@ -242,7 +242,6 @@ export default function UsersTable({
             <tr className="bg-slate-50">
               {[
                 "User",
-                "Username",
                 "Status",
                 "Tier",
                 "Joined Date",
@@ -251,7 +250,7 @@ export default function UsersTable({
                 <th
                   key={header}
                   className={`sticky top-0 z-20 bg-slate-50 px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200 ${
-                    idx === 5 ? "text-right" : ""
+                    idx === 4 ? "text-right" : ""
                   }`}
                 >
                   {header}
@@ -271,9 +270,6 @@ export default function UsersTable({
                         <SkeletonBlock className="mt-2 h-3 w-44" />
                       </div>
                     </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <SkeletonBlock className="h-4 w-28" />
                   </td>
                   <td className="px-6 py-4">
                     <SkeletonBlock className="h-5 w-20 rounded-full" />
@@ -309,20 +305,16 @@ export default function UsersTable({
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
-                          {user.first_name?.[0]}
-                          {user.last_name?.[0] ?? ""}
+                          {user.display_name?.[0]?.toUpperCase()}
                         </div>
                       )}
                       <div>
                         <p className="text-sm font-bold text-slate-800">
-                          {user.first_name} {user.last_name ?? ""}
+                          @{user.display_name}
                         </p>
                         <p className="text-xs text-slate-500">{user.email}</p>
                       </div>
                     </div>
-                  </td>
-                  <td className="px-6 py-4 text-xs text-slate-500">
-                    @{user.display_name}
                   </td>
                   <td className="px-6 py-4">
                     <StatusBadge status={user.status} />
@@ -357,7 +349,7 @@ export default function UsersTable({
             ) : (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={5}
                   className="px-6 py-32 text-center text-slate-400 text-sm"
                 >
                   No users found.
