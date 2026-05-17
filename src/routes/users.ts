@@ -253,4 +253,88 @@ router.post(
   },
 );
 
+/**
+ * @route   GET /api/users/:userId/profile
+ * @desc    Kunin ang profile details at posts ng isang user
+ * @access  Private (Admin Only)
+ */
+router.get(
+  "/:userId/profile",
+  verifyToken,
+  async (req: Request, res: Response) => {
+    const userId = Array.isArray(req.params.userId)
+      ? req.params.userId[0]
+      : req.params.userId;
+
+    try {
+      const postColsResult = await pool.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'posts'`,
+      );
+      const postCols = new Set(postColsResult.rows.map((r) => r.column_name as string));
+
+      const authorCol = postCols.has("user_id")
+        ? "user_id"
+        : postCols.has("author_id")
+          ? "author_id"
+          : null;
+
+      const likesExpr = postCols.has("likes_count")
+        ? "COALESCE(p.likes_count, 0)::int"
+        : "0";
+      const commentsExpr = postCols.has("comments_count")
+        ? "COALESCE(p.comments_count, 0)::int"
+        : "0";
+
+      const [userResult, postsResult] = await Promise.all([
+        pool.query(
+          `SELECT
+            user_id,
+            COALESCE(display_name, username, email) AS display_name,
+            email,
+            profile_image_url,
+            status,
+            subscription_tier,
+            first_name,
+            last_name,
+            created_at
+          FROM users
+          WHERE user_id = $1 AND deleted_at IS NULL`,
+          [userId],
+        ),
+        authorCol
+          ? pool.query(
+              `SELECT
+                p.id::text AS id,
+                p.title,
+                p.image_url,
+                p.post_type,
+                UPPER(p.status::text) AS status,
+                ${likesExpr} AS likes_count,
+                ${commentsExpr} AS comments_count,
+                p.created_at
+              FROM posts p
+              WHERE p.${authorCol} = $1
+              ORDER BY p.created_at DESC
+              LIMIT 50`,
+              [userId],
+            )
+          : Promise.resolve({ rows: [] }),
+      ]);
+
+      if (userResult.rowCount === 0) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      res.json({
+        user: userResult.rows[0],
+        posts: postsResult.rows,
+      });
+    } catch (err) {
+      console.error("Error fetching user profile:", err);
+      res.status(500).json({ message: "Server error" });
+    }
+  },
+);
+
 export default router;
