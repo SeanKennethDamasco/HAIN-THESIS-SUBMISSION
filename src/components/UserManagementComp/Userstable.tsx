@@ -3,6 +3,7 @@ import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmationModal from "./Modals/ConfirmationModal";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
+import UserProfileDrawer from "./UserProfileDrawer";
 
 type UserStatus =
   | "active"
@@ -106,6 +107,7 @@ export default function UsersTable({
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [actionSubmitting, setActionSubmitting] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const limit = 10;
 
   const [modal, setModal] = useState<{
@@ -292,7 +294,8 @@ export default function UsersTable({
               users.map((user) => (
                 <tr
                   key={user.user_id}
-                  className="hover:bg-slate-50/50 transition-colors"
+                  onClick={() => setProfileUserId(user.user_id)}
+                  className="cursor-pointer hover:bg-slate-50/50 transition-colors"
                   style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
                 >
                   <td className="px-6 py-4">
@@ -337,7 +340,7 @@ export default function UsersTable({
                       year: "numeric",
                     })}
                   </td>
-                  <td className="px-6 py-4 text-right">
+                  <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                     <ActionButtons
                       status={user.status}
                       user={user}
@@ -412,6 +415,11 @@ export default function UsersTable({
           setModal((prev) => ({ ...prev, isOpen: false }));
         }}
         onConfirm={handleConfirm}
+      />
+
+      <UserProfileDrawer
+        userId={profileUserId}
+        onClose={() => setProfileUserId(null)}
       />
     </MotionPanel>
   );
