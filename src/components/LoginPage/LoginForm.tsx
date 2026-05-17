@@ -52,30 +52,43 @@ const LoginForm = () => {
   return (
     <div className="p-15 flex-1 flex flex-col justify-center px-8 sm:px-12 md:px-16 lg:px-20 xl:px-24 relative">
       {loading && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-6 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm">
+          <style>{`
+            @keyframes loginLoadingIn {
+              from { opacity: 0; transform: translateY(14px) scale(0.97); }
+              to   { opacity: 1; transform: translateY(0) scale(1); }
+            }
+          `}</style>
           <div
             role="status"
             aria-live="polite"
-            className="w-full max-w-xs rounded-lg border border-white/20 bg-white p-6 text-center shadow-2xl shadow-slate-950/20"
+            className="flex flex-col items-center gap-8 rounded-2xl border border-slate-100 bg-white px-16 py-14 shadow-2xl"
+            style={{ animation: "loginLoadingIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
           >
-            <div className="relative mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#EEF8F5]">
-              <div className="absolute h-12 w-12 rounded-full border-2 border-[#194132]/15 border-t-[#194132] animate-spin"></div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm">
-                <span className="material-icons text-xl text-[#194132]">
-                  admin_panel_settings
-                </span>
-              </div>
-            </div>
-
-            <p className="mt-5 text-sm font-bold text-slate-900">
-              Signing you in
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Verifying admin credentials...
-            </p>
-
-            <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full w-1/2 animate-pulse rounded-full bg-[#194132]"></div>
+            <svg
+              className="h-6 w-6 animate-spin text-[#194132]"
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <circle
+                className="opacity-20"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="3"
+              />
+              <path
+                className="opacity-80"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            <div className="text-center">
+              <p className="text-sm font-semibold text-slate-800">Logging in</p>
+              <p className="mt-3 text-xs text-slate-400">Please wait...</p>
             </div>
             <span className="sr-only">Logging in...</span>
           </div>
