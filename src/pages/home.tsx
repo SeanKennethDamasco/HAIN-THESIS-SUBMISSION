@@ -12,6 +12,7 @@ import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
+import { NotificationProvider } from "../context/NotificationContext";
 
 type ActiveView =
   | "dashboard"
@@ -53,7 +54,7 @@ const getSavedActiveView = (): ActiveView => {
     : "dashboard";
 };
 
-const home = () => {
+const HomeContent = () => {
   const [activeView, setActiveView] = useState<ActiveView>(getSavedActiveView);
   const [subView, setSubView] = useState("");
   const [notifModal, setNotifModal] = useState(false);
@@ -123,7 +124,15 @@ const home = () => {
             />
           )}
           {activeView === "settings" && <Settings />}
-          {activeView === "notifications" && <Notifications />}
+          {activeView === "notifications" && (
+            <Notifications
+              onViewReport={(reportView) => {
+                setReportsInitialView(reportView as ReportView);
+                setSubView(reportView);
+                setActiveView("reports");
+              }}
+            />
+          )}
           {activeView === "audit" && <AuditLogs />}
         </main>
       </div>
@@ -141,4 +150,10 @@ const home = () => {
   );
 };
 
-export default home;
+const Home = () => (
+  <NotificationProvider>
+    <HomeContent />
+  </NotificationProvider>
+);
+
+export default Home;

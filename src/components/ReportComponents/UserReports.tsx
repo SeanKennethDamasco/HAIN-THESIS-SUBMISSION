@@ -39,6 +39,9 @@ const UserReports = () => {
   const [detail, setDetail] = useState<UserReportDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [statusFilter, setStatusFilter] = useState("pending");
+  const [search, setSearch] = useState("");
+  const [isStartingReview, setIsStartingReview] = useState(false);
 
   const fetchReports = useCallback(async () => {
     if (!token) {
@@ -49,10 +52,9 @@ const UserReports = () => {
     try {
       setLoading(true);
       setError("");
-      const params = new URLSearchParams({
-        report_type: "user",
-        status: "pending",
-      });
+      const params = new URLSearchParams({ report_type: "user" });
+      if (statusFilter) params.set("status", statusFilter);
+      if (search) params.set("search", search);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports?${params}`,
         {
@@ -70,7 +72,7 @@ const UserReports = () => {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, statusFilter, search]);
 
   useEffect(() => {
     fetchReports();
@@ -79,6 +81,27 @@ const UserReports = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [reports.length]);
+
+  const handleStartReview = async () => {
+    if (!token || !selectedReport) return;
+    setIsStartingReview(true);
+    try {
+      await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${selectedReport.report_id}/review`,
+        { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
+      );
+      setDetail((prev) =>
+        prev ? { ...prev, report: { ...prev.report, status: "under_review" } } : prev,
+      );
+      setReports((prev) =>
+        prev.map((r) =>
+          r.report_id === selectedReport.report_id ? { ...r, status: "under_review" } : r,
+        ),
+      );
+    } catch { /* silently fail */ } finally {
+      setIsStartingReview(false);
+    }
+  };
 
   const reportRefresh = useReportRefreshNotice<UserReport>({
     token,
@@ -170,6 +193,8 @@ const UserReports = () => {
         actionError={actionError}
         onBack={closeDetail}
         onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+        onStartReview={handleStartReview}
+        isStartingReview={isStartingReview}
       />
     );
   }
@@ -181,27 +206,31 @@ const UserReports = () => {
     safePage * ITEMS_PER_PAGE,
   );
 
-  if (loading) {
-    return <ReportTableSkeleton withThumbnail={false} firstColumnAvatar />;
-  }
+  if (loading) return <ReportTableSkeleton withThumbnail={false} firstColumnAvatar />;
 
   if (error) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 py-20 text-center">
         <p className="text-sm font-semibold text-slate-700">{error}</p>
-        <button
-          type="button"
-          onClick={fetchReports}
-          className="mt-3 rounded-md bg-primary px-4 py-2 text-xs font-bold text-white"
-        >
-          Retry
-        </button>
+        <button type="button" onClick={fetchReports} className="mt-3 rounded-md bg-primary px-4 py-2 text-xs font-bold text-white">Retry</button>
       </div>
     );
   }
 
   return (
     <>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {["pending", "under_review", "resolved"].map((s) => (
+          <button key={s} onClick={() => { setStatusFilter(s); setCurrentPage(1); }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${statusFilter === s ? "bg-primary text-white" : "border border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary"}`}>
+            {s.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+          </button>
+        ))}
+        <input type="text" placeholder="Search reports..." value={search}
+          onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
+          className="ml-auto rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-700 placeholder-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" />
+      </div>
+
       {actionError && (
         <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
           {actionError}
