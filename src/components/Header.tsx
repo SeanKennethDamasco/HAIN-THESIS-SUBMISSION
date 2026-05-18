@@ -5,6 +5,7 @@ interface HeaderProps {
   activeView: string;
   subView?: string;
   onBellClick?: () => void;
+  onMenuClick?: () => void;
 }
 
 const breadcrumbs: Record<string, { segments: string[] }> = {
@@ -27,7 +28,7 @@ const subViewLabels: Record<string, string> = {
   users: "User Reports",
 };
 
-const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => {
+const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick, onMenuClick }) => {
   const { unreadCount } = useNotifications();
   const { segments } = breadcrumbs[activeView] ?? { segments: ["Admin"] };
   const allSegments = subView ? [...segments, subViewLabels[subView]] : segments;
@@ -36,7 +37,11 @@ const Header: React.FC<HeaderProps> = ({ activeView, subView, onBellClick }) => 
     <section className="relative">
       <header className="z-10 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-6">
         <div className="flex items-center gap-4">
-          <button className="text-slate-500 hover:text-primary md:hidden">
+          <button
+            onClick={onMenuClick}
+            className="text-slate-500 hover:text-primary md:hidden"
+            aria-label="Toggle sidebar"
+          >
             <span className="material-icons">menu</span>
           </button>
           <nav className="hidden items-center text-sm font-medium text-slate-500 sm:flex">

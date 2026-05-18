@@ -16,6 +16,8 @@ type ActiveView =
 interface SidebarProps {
   activeView: string;
   onViewChange: (view: ActiveView) => void;
+  isOpen?: boolean;
+  onClose?: () => void;
 }
 
 const navItems = [
@@ -39,9 +41,14 @@ const systemItems = [
   { label: "Settings", icon: "settings", view: "settings" as ActiveView },
 ];
 
-const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
+const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange, isOpen = false, onClose }) => {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const { admin } = useAuth();
+
+  const handleNavClick = (view: ActiveView) => {
+    onViewChange(view);
+    onClose?.();
+  };
 
   const fullName = admin
     ? `${admin.last_name}, ${admin.first_name}${admin.middle_name ? " " + admin.middle_name[0] + "." : ""}`
@@ -49,7 +56,17 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
 
   return (
     <>
-      <aside className="w-64 bg-primary border-r border-primary/20 flex flex-col md:flex h-full text-white">
+      {/* Mobile backdrop */}
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={onClose}
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-primary border-r border-primary/20 flex flex-col h-full text-white transition-transform duration-300 ease-in-out md:static md:translate-x-0 md:z-auto ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
+      >
         <div className="h-16 flex items-center gap-3 text-white font-bold text-xl px-6 border-b border-white/10">
           <img
             src={hainLogo}
@@ -66,7 +83,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
           {navItems.map((item) => (
             <button
               key={item.label}
-              onClick={() => onViewChange(item.view)}
+              onClick={() => handleNavClick(item.view)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-colors ${
                 activeView === item.view
                   ? "bg-white/10 text-white"
@@ -85,7 +102,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
           {managementItems.map((item) => (
             <button
               key={item.label}
-              onClick={() => onViewChange(item.view)}
+              onClick={() => handleNavClick(item.view)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
                 activeView === item.view
                   ? "bg-white/10 text-white"
@@ -106,7 +123,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeView, onViewChange }) => {
           {systemItems.map((item) => (
             <button
               key={item.label}
-              onClick={() => onViewChange(item.view)}
+              onClick={() => handleNavClick(item.view)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors group ${
                 activeView === item.view
                   ? "bg-white/10 text-white"
