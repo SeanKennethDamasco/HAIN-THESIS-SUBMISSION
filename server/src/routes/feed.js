@@ -508,6 +508,18 @@ const normalizeInstructionPayload = (instructions) => {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS media_url TEXT`);
+  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS media_type VARCHAR(10)`);
+
+  // --- recipe_bookmarks ---
+  await run(`
+    CREATE TABLE IF NOT EXISTS recipe_bookmarks (
+      recipe_id UUID NOT NULL,
+      user_id UUID NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (recipe_id, user_id)
+    )
+  `);
 
   // --- posts columns ---
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
@@ -1699,6 +1711,7 @@ router.get("/posts/my", authMiddleware, async (req, res) => {
       LEFT JOIN recipes r ON r.user_post_id = p.id
       WHERE p.user_id = $1
         AND p.is_active = TRUE
+        AND LOWER(COALESCE(p.status, 'approved')) NOT IN ('rejected', 'permanently_rejected')
       ORDER BY p.created_at DESC
       LIMIT $2 OFFSET $3`,
       [userId, parseInt(limit), parseInt(offset)]
@@ -2346,6 +2359,90 @@ router.delete("/posts/:id/bookmark", authMiddleware, async (req, res) => {
 });
 
 /**
+ * POST /feed/recipes/:id/bookmark
+ */
+router.post("/recipes/:id/bookmark", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const recipeId = req.params.id;
+
+    await query(
+      `INSERT INTO recipe_bookmarks (recipe_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [recipeId, userId]
+    );
+
+    return res.json({ message: "Recipe bookmarked." });
+  } catch (err) {
+    console.error("Bookmark recipe error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * DELETE /feed/recipes/:id/bookmark
+ */
+router.delete("/recipes/:id/bookmark", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const recipeId = req.params.id;
+
+    await query(
+      `DELETE FROM recipe_bookmarks WHERE recipe_id = $1 AND user_id = $2`,
+      [recipeId, userId]
+    );
+
+    return res.json({ message: "Recipe bookmark removed." });
+  } catch (err) {
+    console.error("Remove recipe bookmark error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /feed/recipes/:id/report
+ */
+router.post("/recipes/:id/report", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const recipeId = req.params.id;
+    const { reason, reason_text, report_context } = req.body;
+
+    const reportResult = await query(
+      `INSERT INTO reports (
+        report_type,
+        target_subtype,
+        target_id,
+        target_owner_user_id,
+        reporter_user_id,
+        reason_category,
+        reason_text,
+        status
+      ) VALUES ('recipe', $1, $2, NULL, $3, $4, $5, 'pending')
+       ON CONFLICT DO NOTHING
+       RETURNING report_id`,
+      [report_context || null, recipeId, userId, reason || null, reason_text || null]
+    );
+
+    if (reportResult.rowCount === 0) {
+      return res.status(409).json({ error: "You have already reported this recipe and it is still under review." });
+    }
+
+    createNotification({
+      userId,
+      type: NotificationType.REPORT_SENT,
+      title: "Reviewing your report",
+      message: "Reviewing your report. Our team will check it shortly.",
+      data: { report_id: reportResult.rows[0]?.report_id, recipe_id: recipeId },
+    }).catch((notifErr) => console.error("Recipe report notification error:", notifErr));
+
+    return res.json({ message: "Recipe reported." });
+  } catch (err) {
+    console.error("Report recipe error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
  * GET /feed/posts/:id/comments
  */
 router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
@@ -2376,6 +2473,8 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
       SELECT
         c.id,
         c.content,
+        c.media_url,
+        c.media_type,
         TO_CHAR(c.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         TO_CHAR(c.edited_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS edited_at,
         c.parent_comment_id,
@@ -2409,6 +2508,8 @@ router.get("/posts/:id/comments", authMiddleware, async (req, res) => {
       postId: postId,
       parentCommentId: row.parent_comment_id ?? null,
       content: row.content,
+      mediaUrl: row.media_url || null,
+      mediaType: row.media_type || null,
       likesCount: parseInt(row.likes_count) || 0,
       isLiked: row.is_liked,
       repliesCount: parseInt(row.replies_count) || 0,
@@ -2493,10 +2594,10 @@ router.get("/posts/:postId/comments/:commentId/status", authMiddleware, async (r
 router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
   const userId = req.user.user_id;
   const postId = req.params.id;
-  const { content } = req.body;
+  const { content, mediaUrl, mediaType } = req.body;
 
-  if (!content || !content.trim()) {
-    return res.status(400).json({ error: "Comment content is required." });
+  if ((!content || !content.trim()) && !mediaUrl) {
+    return res.status(400).json({ error: "Comment content or media is required." });
   }
 
   const client = await pool.connect();
@@ -2537,10 +2638,10 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
       const rootCommentId = rootResult.rows[0]?.id || normalizedParentId;
 
       const insertResult = await client.query(
-        `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, content, created_at`,
-        [postId, userId, content.trim(), rootCommentId]
+        `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id, media_url, media_type)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, content, media_url, media_type, created_at`,
+        [postId, userId, (content || "").trim(), rootCommentId, mediaUrl || null, mediaType || null]
       );
       const reply = insertResult.rows[0];
       console.info("[comments.reply] inserted", {
@@ -2648,10 +2749,10 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
     }
 
     const insertResult = await client.query(
-      `INSERT INTO post_comments (post_id, user_id, content)
-       VALUES ($1, $2, $3)
-       RETURNING id, content, created_at`,
-      [postId, userId, content.trim()]
+      `INSERT INTO post_comments (post_id, user_id, content, media_url, media_type)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, content, media_url, media_type, created_at`,
+      [postId, userId, (content || "").trim(), mediaUrl || null, mediaType || null]
     );
     const comment = insertResult.rows[0];
 
@@ -2704,6 +2805,8 @@ router.post("/posts/:id/comments", authMiddleware, async (req, res) => {
         postId,
         parentCommentId: null,
         content: comment.content,
+        mediaUrl: comment.media_url || null,
+        mediaType: comment.media_type || null,
         likesCount: 0,
         isLiked: false,
         repliesCount: 0,
@@ -2970,7 +3073,7 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
         ORDER BY depth DESC
         LIMIT 1
       )
-      SELECT c.id, c.content,
+      SELECT c.id, c.content, c.media_url, c.media_type,
         TO_CHAR(c.created_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS created_at,
         TO_CHAR(c.edited_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD"T"HH24:MI:SS+08:00') AS edited_at,
         c.parent_comment_id,
@@ -2999,6 +3102,8 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
       postId,
       parentCommentId: row.parent_comment_id,
       content: row.content,
+      mediaUrl: row.media_url || null,
+      mediaType: row.media_type || null,
       likesCount: parseInt(row.likes_count) || 0,
       isLiked: row.is_liked,
       repliesCount: parseInt(row.replies_count) || 0,
@@ -3031,8 +3136,8 @@ router.get("/posts/:postId/comments/:commentId/replies", authMiddleware, async (
 router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async (req, res) => {
   const userId = req.user.user_id;
   const { postId, commentId } = req.params;
-  const { content } = req.body;
-  if (!content || !content.trim()) return res.status(400).json({ error: "Content required." });
+  const { content, mediaUrl, mediaType } = req.body;
+  if ((!content || !content.trim()) && !mediaUrl) return res.status(400).json({ error: "Content or media required." });
 
   const client = await pool.connect();
   try {
@@ -3067,9 +3172,9 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
     const rootCommentId = rootResult.rows[0]?.id || commentId;
 
     const insertResult = await client.query(
-      `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id)
-       VALUES ($1, $2, $3, $4) RETURNING id, content, created_at`,
-      [postId, userId, content.trim(), rootCommentId]
+      `INSERT INTO post_comments (post_id, user_id, content, parent_comment_id, media_url, media_type)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, content, media_url, media_type, created_at`,
+      [postId, userId, (content || "").trim(), rootCommentId, mediaUrl || null, mediaType || null]
     );
     const reply = insertResult.rows[0];
 
@@ -3138,6 +3243,8 @@ router.post("/posts/:postId/comments/:commentId/replies", authMiddleware, async 
         postId,
         parentCommentId: rootCommentId,
         content: reply.content,
+        mediaUrl: reply.media_url || null,
+        mediaType: reply.media_type || null,
         likesCount: 0,
         isLiked: false,
         repliesCount: 0,
@@ -5033,7 +5140,7 @@ router.get("/users/:id/posts", authMiddleware, async (req, res) => {
         p.video_url,
         COALESCE(p.tags, ARRAY[]::TEXT[])    AS tags,
         COALESCE(p.ingredients, '[]'::jsonb) AS ingredients,
-        ${mergeTextArraysSql("r.instructions", instructionsAsTextArraySql("p.instructions"))} AS instructions,
+        COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
         COALESCE(p.likes_count, 0)           AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public')     AS visibility,

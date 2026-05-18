@@ -244,7 +244,23 @@ async function generateMealPlanDraft({
         .filter(Boolean)
     : [];
 
-  const recipes = recipesResult.rows;
+  const userProfileResult = await query(
+    `SELECT COALESCE(allergens, ARRAY[]::TEXT[]) AS allergens,
+            COALESCE(dietary_restrictions, ARRAY[]::TEXT[]) AS dietary_restrictions
+     FROM users WHERE user_id = $1`,
+    [userId],
+  );
+  const userAllergens = userProfileResult.rows[0]?.allergens ?? [];
+
+  const allRecipes = recipesResult.rows;
+  const recipes = userAllergens.length > 0
+    ? allRecipes.filter((recipe) => {
+        const recipeIngredients = getRecipeIngredients(recipe);
+        return !userAllergens.some((allergen) =>
+          ingredientMatchesPantry(allergen, recipeIngredients),
+        );
+      })
+    : allRecipes;
   const entries = [];
   const globallyUsedRecipeIds = new Set();
   const currentDate = new Date(`${startDate}T00:00:00`);

@@ -18,6 +18,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { StyleSheet } from "react-native";
 import ApiClient from "../../api/client";
+import { Audio } from "expo-av";
+import * as Haptics from "expo-haptics";
 
 const BRAND_GREEN = "#194132";
 const BRAND_BG = "#EEF8F5";
@@ -69,6 +71,36 @@ const CookingAssistantScreen = () => {
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerDone, setTimerDone] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const alarmSoundRef = useRef<Audio.Sound | null>(null);
+
+  // ── Play alarm when timer finishes ──────────────────────────────────────
+  useEffect(() => {
+    if (!timerDone) return;
+    let cancelled = false;
+    const playAlarm = async () => {
+      try {
+        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
+        const { sound } = await Audio.Sound.createAsync(
+          require("../../../assets/sounds/metallic_clink_notif_sound.mp3"),
+          { shouldPlay: true, isLooping: true },
+        );
+        if (cancelled) { sound.unloadAsync(); return; }
+        alarmSoundRef.current = sound;
+      } catch {}
+      // Haptic pulse
+      for (let i = 0; i < 4; i++) {
+        if (cancelled) break;
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    };
+    playAlarm();
+    return () => {
+      cancelled = true;
+      alarmSoundRef.current?.stopAsync().then(() => alarmSoundRef.current?.unloadAsync()).catch(() => {});
+      alarmSoundRef.current = null;
+    };
+  }, [timerDone]);
 
   // ── Draggable Ino FAB ────────────────────────────────────────────────────
   const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
@@ -190,6 +222,8 @@ const CookingAssistantScreen = () => {
   }, [timerRunning]);
 
   const resetTimer = () => {
+    alarmSoundRef.current?.stopAsync().then(() => alarmSoundRef.current?.unloadAsync()).catch(() => {});
+    alarmSoundRef.current = null;
     setTimerRunning(false);
     setTimerDone(false);
     setTimeLeft(timerTotal ?? 0);
@@ -316,7 +350,7 @@ const CookingAssistantScreen = () => {
               {/* Time display + play button */}
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{
-                  color: timerDone ? "#4ade80" : "white",
+                  color: "white",
                   fontSize: 52,
                   fontWeight: "300",
                   letterSpacing: 2,
@@ -375,7 +409,7 @@ const CookingAssistantScreen = () => {
             <View style={{ backgroundColor: ORANGE, paddingHorizontal: 16, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Ionicons name="sparkles" size={16} color="white" />
               <Text style={{ color: "white", fontSize: 12, fontWeight: "800", letterSpacing: 1.2, textTransform: "uppercase" }}>
-                Hain Cooking Tip
+                Enhanced Step Guide
               </Text>
             </View>
 

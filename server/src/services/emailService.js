@@ -1,85 +1,41 @@
 import dotenv from "dotenv";
+import { Resend } from "resend";
 
 dotenv.config();
 
-let nodemailerModulePromise = null;
-let transporterPromise = null;
-
-async function loadNodemailer() {
-  if (!nodemailerModulePromise) {
-    nodemailerModulePromise = import("nodemailer").catch(() => null);
-  }
-
-  const mod = await nodemailerModulePromise;
-  return mod?.default ?? mod;
+function getResendClient() {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return null;
+  return new Resend(apiKey);
 }
 
-async function getTransporter() {
-  if (!transporterPromise) {
-    transporterPromise = (async () => {
-      const smtp = getSmtpConfig();
-      const nodemailer = await loadNodemailer();
-
-      if (!smtp || !nodemailer) {
-        return null;
-      }
-
-      return nodemailer.createTransport({
-        host: smtp.host,
-        port: smtp.port,
-        secure: smtp.secure,
-        auth: smtp.auth,
-      });
-    })().catch((error) => {
-      transporterPromise = null;
-      throw error;
-    });
-  }
-
-  return transporterPromise;
-}
-
-function getSmtpConfig() {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM;
-
-  if (!host || !user || !pass || !from) return null;
-
-  return {
-    host,
-    port,
-    secure: port === 465,
-    auth: { user, pass },
-    from,
-  };
+function getFromAddress() {
+  return process.env.RESEND_FROM || "HAIN <noreply@hain.app>";
 }
 
 async function sendMail({ to, subject, text, html, fallbackLog }) {
-  const smtp = getSmtpConfig();
-  const transporter = await getTransporter();
+  const resend = getResendClient();
 
-  if (!smtp || !transporter) {
+  if (!resend) {
     console.warn(fallbackLog);
-    return { delivered: false, reason: "smtp_unavailable" };
+    return { delivered: false, reason: "resend_unavailable" };
   }
 
   try {
-    const info = await transporter.sendMail({
-      from: smtp.from,
+    const { data, error } = await resend.emails.send({
+      from: getFromAddress(),
       to,
       subject,
       text,
       html,
     });
 
-    return {
-      delivered: true,
-      messageId: info?.messageId ?? null,
-      response: info?.response ?? null,
-    };
+    if (error) {
+      console.error(`[email] Failed to send "${subject}" to ${to}:`, error);
+      return { delivered: false, reason: "send_failed", message: error.message };
+    }
+
+    return { delivered: true, messageId: data?.id ?? null };
   } catch (error) {
     console.error(`[email] Failed to send "${subject}" to ${to}:`, error);
     return {

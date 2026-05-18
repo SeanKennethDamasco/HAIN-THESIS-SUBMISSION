@@ -136,6 +136,31 @@ export const recipesApi = {
     const response = await ApiClient.get<Recipe[]>("/recipes/search/by-pantry");
     return response.data;
   },
+
+  /**
+   * Bookmark an AI-suggested recipe
+   */
+  bookmarkRecipe: async (recipeId: string): Promise<void> => {
+    await ApiClient.post(`/feed/recipes/${recipeId}/bookmark`);
+  },
+
+  /**
+   * Remove bookmark from a recipe
+   */
+  unbookmarkRecipe: async (recipeId: string): Promise<void> => {
+    await ApiClient.delete(`/feed/recipes/${recipeId}/bookmark`);
+  },
+
+  /**
+   * Report an AI-suggested recipe/meal
+   */
+  reportRecipe: async (recipeId: string, reason: string, reasonText?: string, context?: string): Promise<void> => {
+    await ApiClient.post(`/feed/recipes/${recipeId}/report`, {
+      reason,
+      reason_text: reasonText || null,
+      report_context: context || null,
+    });
+  },
 };
 
 export default recipesApi;

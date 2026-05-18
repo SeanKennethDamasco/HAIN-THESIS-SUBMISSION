@@ -58,6 +58,8 @@ export interface PostComment {
   parentCommentId?: string | null;
   user: FeedUser;
   content: string;
+  mediaUrl?: string | null;
+  mediaType?: string | null;
   likesCount: number;
   isLiked: boolean;
   repliesCount: number;
@@ -272,10 +274,10 @@ export const feedApi = {
     return response.data;
   },
 
-  addComment: async (postId: string, content: string): Promise<{ comment: PostComment; commentsCount: number }> => {
+  addComment: async (postId: string, content: string, mediaUrl?: string | null, mediaType?: string | null): Promise<{ comment: PostComment; commentsCount: number }> => {
     const response = await ApiClient.post<{ comment: PostComment; commentsCount: number }>(
       `/feed/posts/${postId}/comments`,
-      { content }
+      { content, mediaUrl: mediaUrl || null, mediaType: mediaType || null }
     );
     return response.data;
   },
@@ -302,9 +304,11 @@ export const feedApi = {
     return res.data;
   },
 
-  addReply: async (postId: string, commentId: string, content: string): Promise<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }> => {
+  addReply: async (postId: string, commentId: string, content: string, mediaUrl?: string | null, mediaType?: string | null): Promise<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }> => {
     const res = await ApiClient.post<{ reply: PostComment; repliesCount: number; parentRepliesCount?: number }>(`/feed/posts/${postId}/comments/${commentId}/replies`, {
       content,
+      mediaUrl: mediaUrl || null,
+      mediaType: mediaType || null,
     });
     return res.data;
   },
