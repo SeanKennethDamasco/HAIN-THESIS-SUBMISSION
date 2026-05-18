@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import Footer from "../components/Footer";
 import {
   DashboardMotionStyles,
@@ -105,56 +107,6 @@ const getPageRange = (current: number, total: number): (number | null)[] => {
   return pages;
 };
 
-const toCsvValue = (value: string) =>
-  value.includes(",") || value.includes('"') || value.includes("\n")
-    ? `"${value.replace(/"/g, '""')}"`
-    : value;
-
-const buildCsv = (rows: AuditLogRow[]) => {
-  const headers = [
-    "Timestamp",
-    "Admin",
-    "Email",
-    "Module",
-    "Action",
-    "Entity Type",
-    "Entity ID",
-    "Description",
-    "Method",
-    "Route",
-    "IP Address",
-  ];
-
-  const body = rows.map((row) =>
-    [
-      formatDateTime(row.created_at),
-      getAdminLabel(row.admin),
-      row.admin?.email || "",
-      row.module,
-      prettifyAction(row.action),
-      row.entity_type || "",
-      row.entity_id || "",
-      row.description,
-      row.method || "",
-      row.route || "",
-      row.ip_address || "",
-    ]
-      .map((value) => toCsvValue(String(value)))
-      .join(","),
-  );
-
-  return [headers.join(","), ...body].join("\n");
-};
-
-const downloadCsv = (content: string, fileName: string) => {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
-};
 
 const AuditLogs = () => {
   const { token } = useAuth();
@@ -247,16 +199,40 @@ const AuditLogs = () => {
         headers: authHeaders(token),
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to export audit logs");
-      }
+      if (!response.ok) throw new Error("Failed to export audit logs");
 
       const data = await response.json();
       const rows = Array.isArray(data.rows) ? (data.rows as AuditLogRow[]) : [];
-      downloadCsv(
-        buildCsv(rows),
-        `audit_logs_${new Date().toISOString().slice(0, 10)}.csv`,
-      );
+
+      const doc = new jsPDF({ orientation: "landscape" });
+
+      doc.setFontSize(16);
+      doc.setTextColor(29, 60, 47);
+      doc.text("HAIN Admin - Audit Logs Report", 14, 20);
+
+      doc.setFontSize(9);
+      doc.setTextColor(107, 114, 128);
+      doc.text(`Exported: ${new Date().toLocaleString()}`, 14, 28);
+
+      autoTable(doc, {
+        startY: 35,
+        head: [["Timestamp", "Admin", "Email", "Module", "Action", "Target", "Description"]],
+        body: rows.map((row) => [
+          formatDateTime(row.created_at),
+          getAdminLabel(row.admin),
+          row.admin?.email || "",
+          row.module,
+          prettifyAction(row.action),
+          row.entity_type || "-",
+          row.description,
+        ]),
+        headStyles: { fillColor: [29, 60, 47], textColor: 255, fontSize: 8 },
+        bodyStyles: { fontSize: 8 },
+        alternateRowStyles: { fillColor: [249, 250, 251] },
+        columnStyles: { 6: { cellWidth: 70 } },
+      });
+
+      doc.save(`audit_logs_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (exportError) {
       console.error(exportError);
       setError("Unable to export audit logs.");
@@ -293,7 +269,7 @@ const AuditLogs = () => {
               disabled={exporting}
               className="inline-flex items-center justify-center rounded-lg bg-[#E07B2A] px-4 py-2 text-sm font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {exporting ? "Exporting..." : "Export CSV"}
+              {exporting ? "Exporting..." : "Export PDF"}
             </button>
           </div>
 
