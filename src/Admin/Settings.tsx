@@ -86,7 +86,7 @@ interface SettingsOverview {
 }
 
 interface DiagnosticRow {
-  id: number | string;
+  diagnostic_id: number | string;
   error_message: string;
   diagnostics: string;
   status: DiagnosticStatus;
@@ -167,6 +167,7 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
   const [status, setStatus] = useState<BackupStatus | null>(initialStatus);
   const [loading, setLoading] = useState(!initialStatus);
   const [backing, setBacking] = useState(false);
+  const [backupError, setBackupError] = useState("");
 
   const fetchStatus = async () => {
     setLoading(true);
@@ -196,12 +197,16 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
 
   const handleBackupNow = async () => {
     setBacking(true);
+    setBackupError("");
     try {
-      await fetch(`${API_URL}/api/settings/backup-now`, {
+      const res = await fetch(`${API_URL}/api/settings/backup-now`, {
         method: "POST",
         headers: authHeaders(),
       });
+      if (!res.ok) throw new Error("Backup failed");
       await fetchStatus();
+    } catch {
+      setBackupError("Backup failed. Please try again.");
     } finally {
       setBacking(false);
     }
@@ -348,26 +353,31 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
         )}
       </div>
 
-      <button
-        onClick={handleBackupNow}
-        disabled={backing || loading}
-        style={{
-          marginTop: "auto",
-          width: "80%",
-          alignSelf: "center",
-          padding: "8px 0",
-          borderRadius: "0.5rem",
-          backgroundColor: "#E07B2A",
-          border: "none",
-          color: "white",
-          fontWeight: 700,
-          cursor: backing || loading ? "not-allowed" : "pointer",
-          opacity: backing || loading ? 0.6 : 1,
-          transition: "opacity 0.2s",
-        }}
-      >
-        {backing ? "Backing up..." : "Backup Now"}
-      </button>
+      <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
+        <button
+          onClick={handleBackupNow}
+          disabled={backing || loading}
+          style={{
+            width: "80%",
+            padding: "8px 0",
+            borderRadius: "0.5rem",
+            backgroundColor: "#E07B2A",
+            border: "none",
+            color: "white",
+            fontWeight: 700,
+            cursor: backing || loading ? "not-allowed" : "pointer",
+            opacity: backing || loading ? 0.6 : 1,
+            transition: "opacity 0.2s",
+          }}
+        >
+          {backing ? "Backing up..." : "Backup Now"}
+        </button>
+        {backupError && (
+          <p style={{ fontSize: "0.75rem", color: "#FCA5A5", margin: 0 }}>
+            {backupError}
+          </p>
+        )}
+      </div>
     </div>
   );
 };
@@ -755,7 +765,7 @@ const DiagnosticsTable = ({
                 const normalizedStatus = (row.status ?? "").toUpperCase() as DiagnosticStatus;
                 const meta = STATUS_META[normalizedStatus] ?? STATUS_META.INFO;
                 return (
-                  <tr key={row.id} className="hover:bg-gray-50 transition-colors">
+                  <tr key={row.diagnostic_id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         {meta.icon}
