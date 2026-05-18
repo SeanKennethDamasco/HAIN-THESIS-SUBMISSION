@@ -54,15 +54,17 @@ const timeAgo = (iso: string) => {
 const NotifRow = ({
   notif,
   onRead,
+  onNavigate,
 }: {
   notif: NotificationEntry;
   onRead: () => void;
+  onNavigate: () => void;
 }) => {
   const cfg = CATEGORY_CONFIG[notif.category];
 
   return (
     <div
-      onClick={onRead}
+      onClick={() => { onRead(); onNavigate(); }}
       className={`flex cursor-pointer items-start gap-3 border-b border-slate-100 px-5 py-4 transition-colors last:border-0 hover:bg-slate-50 ${
         notif.isRead ? "opacity-70" : ""
       }`}
@@ -178,7 +180,12 @@ const NotificationModal = ({ onClose, onViewAll }: NotificationModalProps) => {
               </div>
             ) : (
               preview.map((n) => (
-                <NotifRow key={n.id} notif={n} onRead={() => markAsRead(n.id)} />
+                <NotifRow
+                  key={n.id}
+                  notif={n}
+                  onRead={() => markAsRead(n.id)}
+                  onNavigate={onViewAll}
+                />
               ))
             )}
           </div>
