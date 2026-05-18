@@ -90,6 +90,21 @@ const prettifyAction = (action: string) =>
     .replace(/_/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
 
+const getPageRange = (current: number, total: number): (number | null)[] => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+
+  const rangeStart = Math.max(3, current - 1);
+  const rangeEnd = Math.min(total - 2, current + 1);
+
+  const pages: (number | null)[] = [1, 2];
+  if (rangeStart > 3) pages.push(null);
+  for (let p = rangeStart; p <= rangeEnd; p++) pages.push(p);
+  if (rangeEnd < total - 2) pages.push(null);
+  pages.push(total - 1, total);
+
+  return pages;
+};
+
 const toCsvValue = (value: string) =>
   value.includes(",") || value.includes('"') || value.includes("\n")
     ? `"${value.replace(/"/g, '""')}"`
@@ -482,22 +497,28 @@ const AuditLogs = () => {
                     </span>
                   </button>
 
-                  {Array.from(
-                    { length: pagination.totalPages || 1 },
-                    (_, index) => index + 1,
-                  ).map((pageNumber) => (
-                    <button
-                      key={pageNumber}
-                      onClick={() => setPage(pageNumber)}
-                      className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                        safePage === pageNumber
-                          ? "bg-primary text-white"
-                          : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-                      }`}
-                    >
-                      {pageNumber}
-                    </button>
-                  ))}
+                  {getPageRange(safePage, pagination.totalPages || 1).map((pageNumber, index) =>
+                    pageNumber === null ? (
+                      <span
+                        key={`ellipsis-${index}`}
+                        className="w-8 h-8 flex items-center justify-center text-slate-400 text-sm"
+                      >
+                        ...
+                      </span>
+                    ) : (
+                      <button
+                        key={pageNumber}
+                        onClick={() => setPage(pageNumber)}
+                        className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
+                          safePage === pageNumber
+                            ? "bg-primary text-white"
+                            : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
+                        }`}
+                      >
+                        {pageNumber}
+                      </button>
+                    ),
+                  )}
 
                   <button
                     onClick={() =>
