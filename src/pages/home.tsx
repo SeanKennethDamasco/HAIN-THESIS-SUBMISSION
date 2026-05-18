@@ -12,6 +12,7 @@ import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
+import { NotificationProvider } from "../context/NotificationContext";
 
 type ActiveView =
   | "dashboard"
@@ -53,10 +54,11 @@ const getSavedActiveView = (): ActiveView => {
     : "dashboard";
 };
 
-const home = () => {
+const HomeContent = () => {
   const [activeView, setActiveView] = useState<ActiveView>(getSavedActiveView);
   const [subView, setSubView] = useState("");
   const [notifModal, setNotifModal] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contentInitialType, setContentInitialType] = useState<PostType>("standard");
   const [reportsInitialView, setReportsInitialView] = useState<ReportView>("posts");
 
@@ -100,12 +102,18 @@ const home = () => {
 
   return (
     <div className="flex h-screen bg-[#EEF8F5]">
-      <Sidebar activeView={activeView} onViewChange={handleViewChange} />
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <Sidebar
+        activeView={activeView}
+        onViewChange={handleViewChange}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+      />
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         <Header
           activeView={activeView}
           subView={subView}
           onBellClick={() => setNotifModal((prev) => !prev)}
+          onMenuClick={() => setSidebarOpen((prev) => !prev)}
         />
         <main className="flex-1 overflow-y-auto">
           {activeView === "dashboard" && (
@@ -123,7 +131,15 @@ const home = () => {
             />
           )}
           {activeView === "settings" && <Settings />}
-          {activeView === "notifications" && <Notifications />}
+          {activeView === "notifications" && (
+            <Notifications
+              onViewReport={(reportView) => {
+                setReportsInitialView(reportView as ReportView);
+                setSubView(reportView);
+                setActiveView("reports");
+              }}
+            />
+          )}
           {activeView === "audit" && <AuditLogs />}
         </main>
       </div>
@@ -141,4 +157,10 @@ const home = () => {
   );
 };
 
-export default home;
+const Home = () => (
+  <NotificationProvider>
+    <HomeContent />
+  </NotificationProvider>
+);
+
+export default Home;

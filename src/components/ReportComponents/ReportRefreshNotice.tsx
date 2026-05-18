@@ -147,8 +147,8 @@ export const ReportRefreshNotice = ({
     className="pointer-events-none fixed flex justify-center"
     style={{
       animation: "reportRefreshFloatIn 220ms ease-out both",
-      left: "clamp(14rem, 55vw, calc(100vw - 2rem))",
-      top: "7.25rem",
+      left: "50%",
+      top: "1.25rem",
       transform: "translateX(-50%)",
       width: "min(34rem, calc(100vw - 2rem))",
       zIndex: 999,

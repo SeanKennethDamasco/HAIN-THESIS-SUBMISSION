@@ -1,8 +1,11 @@
 import { useState, type CSSProperties } from "react";
 import {
+  ActionHistory,
+  type ReportAction,
   ReportActionButton,
   ReportBadge,
   ReportDetailSkeleton,
+  ReportStatusBadge,
 } from "./ReportTableUI";
 
 export interface ReportUser {
@@ -35,6 +38,7 @@ export interface CommentReport {
   target_subtype: CommentTargetSubtype | null;
   reason_category: string;
   reason_text: string | null;
+  status?: string;
   created_at: string;
   reporter: ReportUser | null;
   target_owner: ReportUser | null;
@@ -44,17 +48,20 @@ export interface CommentReport {
 export interface CommentReportDetailResponse {
   report: CommentReport;
   target: CommentTarget | null;
+  actions?: ReportAction[];
 }
 
 export type CommentResolution =
   | "warning_issued"
   | "remove_comment"
-  | "ban_user_from_commenting";
+  | "ban_user_from_commenting"
+  | "dismissed";
 
 export const commentResolutionLabels: Record<CommentResolution, string> = {
   warning_issued: "Warn",
   remove_comment: "Remove Comment",
   ban_user_from_commenting: "Ban Commenting",
+  dismissed: "Dismiss",
 };
 
 const reasonStyles: Record<string, CSSProperties> = {
@@ -163,6 +170,8 @@ interface CommentReportDetailViewProps {
   actionError: string;
   onBack: () => void;
   onResolve: (resolution: CommentResolution) => void;
+  onStartReview?: () => void;
+  isStartingReview?: boolean;
 }
 
 const CommentReportDetailView = ({
@@ -173,6 +182,8 @@ const CommentReportDetailView = ({
   actionError,
   onBack,
   onResolve,
+  onStartReview,
+  isStartingReview,
 }: CommentReportDetailViewProps) => {
   const report = detail?.report;
   const target = detail?.target;
@@ -196,6 +207,20 @@ const CommentReportDetailView = ({
           <p className="text-sm text-slate-500">
             Review the reported comment before choosing an admin action.
           </p>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <ReportStatusBadge status={report?.status} />
+          {report?.status === "pending" && onStartReview && (
+            <button
+              type="button"
+              onClick={onStartReview}
+              disabled={isStartingReview || isSubmitting}
+              className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-50"
+            >
+              <span className="material-icons text-sm">rate_review</span>
+              {isStartingReview ? "Starting..." : "Start Review"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -326,28 +351,23 @@ const CommentReportDetailView = ({
         )}
       </div>
 
+      {detail?.actions && detail.actions.length > 0 && (
+        <div className="px-6 pb-4">
+          <ActionHistory actions={detail.actions} />
+        </div>
+      )}
+
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("warning_issued")}
-          variant="warn"
-        >
-          Warn
-        </ReportActionButton>
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("remove_comment")}
-          variant="remove"
-        >
-          Remove Comment
-        </ReportActionButton>
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("ban_user_from_commenting")}
-          variant="danger"
-        >
-          Ban Commenting
-        </ReportActionButton>
+        {report?.status === "resolved" ? (
+          <p className="text-sm text-slate-400 italic">This report has already been resolved.</p>
+        ) : (
+          <>
+            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("warning_issued")} variant="warn">Warn</ReportActionButton>
+            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("remove_comment")} variant="remove">Remove Comment</ReportActionButton>
+            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("ban_user_from_commenting")} variant="danger">Ban Commenting</ReportActionButton>
+            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("dismissed")} variant="neutral">Dismiss</ReportActionButton>
+          </>
+        )}
       </div>
     </section>
   );

@@ -4,6 +4,76 @@ import {
   SkeletonBlock,
 } from "../DashboardOverview/DashboardMotion";
 
+// ── Shared types ──────────────────────────────────────────────────────────────
+
+export interface ReportAction {
+  action_type: string;
+  notes: string | null;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+// ── Status badge ──────────────────────────────────────────────────────────────
+
+const STATUS_STYLES: Record<string, string> = {
+  pending:      "bg-amber-50 text-amber-700 border-amber-200",
+  under_review: "bg-blue-50 text-blue-700 border-blue-200",
+  resolved:     "bg-green-50 text-green-700 border-green-200",
+};
+
+export const ReportStatusBadge = ({ status }: { status?: string | null }) => {
+  if (!status) return null;
+  const style = STATUS_STYLES[status] ?? STATUS_STYLES.pending;
+  return (
+    <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${style}`}>
+      {status.replace(/_/g, " ")}
+    </span>
+  );
+};
+
+// ── Action history ────────────────────────────────────────────────────────────
+
+const ACTION_LABELS: Record<string, string> = {
+  review_started: "Started Review",
+  resolved:       "Resolved",
+};
+
+export const ActionHistory = ({ actions }: { actions?: ReportAction[] }) => {
+  if (!actions || actions.length === 0) return null;
+  return (
+    <section className="rounded-lg border border-slate-200 bg-white p-5">
+      <h4 className="mb-3 text-sm font-bold text-slate-700">Action History</h4>
+      <div className="space-y-3">
+        {actions.map((action, i) => (
+          <div key={i} className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <span className="material-icons text-primary" style={{ fontSize: "12px" }}>history</span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-slate-700">
+                {ACTION_LABELS[action.action_type] ?? action.action_type}
+              </p>
+              {action.notes && (
+                <p className="mt-0.5 text-xs text-slate-500">{action.notes}</p>
+              )}
+              {typeof action.metadata?.resolution !== "undefined" && (
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Resolution: {String(action.metadata.resolution).replace(/_/g, " ")}
+                </p>
+              )}
+            </div>
+            <span className="shrink-0 text-xs text-slate-400">
+              {new Date(action.created_at).toLocaleDateString("en-US", {
+                month: "short", day: "numeric", year: "numeric",
+              })}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 export const reportHeaderCellClass =
   "px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider";
 
@@ -106,7 +176,7 @@ export const ReportPagination = ({
   return (
     <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col items-end gap-3 sm:flex-row sm:items-center sm:justify-end">
       <p className="text-xs text-slate-500 font-medium">
-        Showing {visibleCount} of {totalCount} pending reports
+        Showing {visibleCount} of {totalCount} reports
       </p>
       <div className="flex items-center gap-1">
         <button

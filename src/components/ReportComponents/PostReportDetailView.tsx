@@ -1,8 +1,11 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import {
+  ActionHistory,
+  type ReportAction,
   ReportActionButton,
   ReportBadge,
   ReportDetailSkeleton,
+  ReportStatusBadge,
 } from "./ReportTableUI";
 
 export interface ReportUser {
@@ -48,6 +51,7 @@ export interface PostReport {
   report_id: string;
   reason_category: string;
   reason_text: string | null;
+  status?: string;
   created_at: string;
   reporter: ReportUser | null;
   target_owner: ReportUser | null;
@@ -57,13 +61,15 @@ export interface PostReport {
 export interface PostReportDetailResponse {
   report: PostReport;
   target: ReportTarget | null;
+  actions?: ReportAction[];
 }
 
 export type PostResolution =
   | "warning_issued"
   | "content_removed"
   | "temporary_suspend_posting"
-  | "permanent_ban_posting";
+  | "permanent_ban_posting"
+  | "dismissed";
 
 const reasonStyles: Record<string, CSSProperties> = {
   harassment: { backgroundColor: "#fee2e2", color: "#b91c1c" },
@@ -79,6 +85,7 @@ export const resolutionLabels: Record<PostResolution, string> = {
   content_removed: "Remove Content",
   temporary_suspend_posting: "Temp. Suspend",
   permanent_ban_posting: "Perm. Ban",
+  dismissed: "Dismiss",
 };
 
 export const getDisplayName = (user: ReportUser | null | undefined) =>
@@ -503,6 +510,8 @@ interface PostReportDetailViewProps {
   actionError: string;
   onBack: () => void;
   onResolve: (resolution: PostResolution) => void;
+  onStartReview?: () => void;
+  isStartingReview?: boolean;
 }
 
 const PostReportDetailView = ({
@@ -513,6 +522,8 @@ const PostReportDetailView = ({
   actionError,
   onBack,
   onResolve,
+  onStartReview,
+  isStartingReview,
 }: PostReportDetailViewProps) => {
   const report = detail?.report;
   const target = detail?.target;
@@ -549,6 +560,20 @@ const PostReportDetailView = ({
           <p className="text-sm text-slate-500">
             Review the reported post before choosing an admin action.
           </p>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <ReportStatusBadge status={report?.status} />
+          {report?.status === "pending" && onStartReview && (
+            <button
+              type="button"
+              onClick={onStartReview}
+              disabled={isStartingReview || isSubmitting}
+              className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-50"
+            >
+              <span className="material-icons text-sm">rate_review</span>
+              {isStartingReview ? "Starting..." : "Start Review"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -753,35 +778,54 @@ const PostReportDetailView = ({
         )}
       </div>
 
+      {detail?.actions && detail.actions.length > 0 && (
+        <div className="px-6 pb-4">
+          <ActionHistory actions={detail.actions} />
+        </div>
+      )}
+
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("warning_issued")}
-          variant="warn"
-        >
-          Warn
-        </ReportActionButton>
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("content_removed")}
-          variant="remove"
-        >
-          Remove Content
-        </ReportActionButton>
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("temporary_suspend_posting")}
-          variant="danger"
-        >
-          Temp. Suspend
-        </ReportActionButton>
-        <ReportActionButton
-          disabled={!detail || isSubmitting}
-          onClick={() => onResolve("permanent_ban_posting")}
-          variant="danger"
-        >
-          Perm. Ban
-        </ReportActionButton>
+        {report?.status === "resolved" ? (
+          <p className="text-sm text-slate-400 italic">This report has already been resolved.</p>
+        ) : (
+          <>
+            <ReportActionButton
+              disabled={!detail || isSubmitting}
+              onClick={() => onResolve("warning_issued")}
+              variant="warn"
+            >
+              Warn
+            </ReportActionButton>
+            <ReportActionButton
+              disabled={!detail || isSubmitting}
+              onClick={() => onResolve("content_removed")}
+              variant="remove"
+            >
+              Remove Content
+            </ReportActionButton>
+            <ReportActionButton
+              disabled={!detail || isSubmitting}
+              onClick={() => onResolve("temporary_suspend_posting")}
+              variant="danger"
+            >
+              Temp. Suspend
+            </ReportActionButton>
+            <ReportActionButton
+              disabled={!detail || isSubmitting}
+              onClick={() => onResolve("permanent_ban_posting")}
+              variant="danger"
+            >
+              Perm. Ban
+            </ReportActionButton>
+            <ReportActionButton
+              disabled={!detail || isSubmitting}
+              onClick={() => onResolve("dismissed")}
+              variant="neutral"
+            >
+              Dismiss
+            </ReportActionButton>
+          </>
+        )}
       </div>
     </section>
   );

@@ -60,6 +60,9 @@ const PostReports = () => {
   const [detail, setDetail] = useState<PostReportDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [statusFilter, setStatusFilter] = useState("pending");
+  const [search, setSearch] = useState("");
+  const [isStartingReview, setIsStartingReview] = useState(false);
 
   const fetchReports = useCallback(async () => {
     if (!token) {
@@ -70,10 +73,9 @@ const PostReports = () => {
     try {
       setLoading(true);
       setError("");
-      const params = new URLSearchParams({
-        report_type: "post",
-        status: "pending",
-      });
+      const params = new URLSearchParams({ report_type: "post" });
+      if (statusFilter) params.set("status", statusFilter);
+      if (search) params.set("search", search);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports?${params}`,
         {
@@ -91,11 +93,34 @@ const PostReports = () => {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, statusFilter, search]);
 
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
+
+  const handleStartReview = async () => {
+    if (!token || !selectedReport) return;
+    setIsStartingReview(true);
+    try {
+      await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${selectedReport.report_id}/review`,
+        { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
+      );
+      setDetail((prev) =>
+        prev ? { ...prev, report: { ...prev.report, status: "under_review" } } : prev,
+      );
+      setReports((prev) =>
+        prev.map((r) =>
+          r.report_id === selectedReport.report_id ? { ...r, status: "under_review" } : r,
+        ),
+      );
+    } catch {
+      // silently fail
+    } finally {
+      setIsStartingReview(false);
+    }
+  };
 
   useEffect(() => {
     setCurrentPage(1);
@@ -194,6 +219,8 @@ const PostReports = () => {
         actionError={actionError}
         onBack={closeDetail}
         onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+        onStartReview={handleStartReview}
+        isStartingReview={isStartingReview}
       />
     );
   }
@@ -226,6 +253,30 @@ const PostReports = () => {
 
   return (
     <>
+      {/* Filter bar */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {["pending", "under_review", "resolved"].map((s) => (
+          <button
+            key={s}
+            onClick={() => { setStatusFilter(s); setCurrentPage(1); }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              statusFilter === s
+                ? "bg-primary text-white"
+                : "border border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary"
+            }`}
+          >
+            {s.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+          </button>
+        ))}
+        <input
+          type="text"
+          placeholder="Search reports..."
+          value={search}
+          onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
+          className="ml-auto rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-700 placeholder-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+        />
+      </div>
+
       {actionError && (
         <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
           {actionError}

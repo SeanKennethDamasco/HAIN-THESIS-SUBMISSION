@@ -155,19 +155,11 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
                   : undefined,
               }}
             >
-              {admin?.profile_picture ? (
-                <img
-                  src={admin.profile_picture}
-                  alt="Admin Avatar"
-                  className="w-full h-full rounded-full object-cover border-4 border-primary/10 shadow-lg"
-                />
-              ) : (
-                <div className="w-full h-full rounded-full bg-primary/10 flex items-center justify-center border-4 border-primary/10 shadow-lg">
-                  <span className="material-icons text-primary text-4xl">
-                    person
-                  </span>
-                </div>
-              )}
+              <div className="w-full h-full rounded-full bg-primary/10 flex items-center justify-center border-4 border-primary/10 shadow-lg">
+                <span className="material-icons text-primary text-4xl">
+                  person
+                </span>
+              </div>
               <div className="absolute bottom-1 right-1 bg-green-500 w-5 h-5 rounded-full border-4 border-white"></div>
             </div>
 
