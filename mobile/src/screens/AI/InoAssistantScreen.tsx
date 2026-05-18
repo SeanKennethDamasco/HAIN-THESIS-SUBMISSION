@@ -22,6 +22,7 @@ import * as Speech from "expo-speech";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
+import InoVoiceModal from "../../components/InoVoiceModal";
 
 // Exact words/phrases checked against the normalized text
 const FOUL_WORDS = [
@@ -134,6 +135,7 @@ const InoAssistantScreen = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   const flatListRef = useRef<FlatList>(null);
   const ttsPlayer = useAudioPlayer(null);
@@ -386,6 +388,21 @@ const InoAssistantScreen = () => {
             </Text>
           </View>
 
+          {/* Voice Mode */}
+          <TouchableOpacity
+            onPress={() => { stopTts(); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setVoiceOpen(true); }}
+            style={{
+              width: 40, height: 40, borderRadius: 20,
+              backgroundColor: "rgba(0,180,255,0.18)",
+              alignItems: "center", justifyContent: "center",
+              borderWidth: 1.5,
+              borderColor: "rgba(0,180,255,0.45)",
+              marginRight: 6,
+            }}
+          >
+            <Ionicons name="mic" size={20} color="#38bdf8" />
+          </TouchableOpacity>
+
           {/* TTS Toggle */}
           <TouchableOpacity
             onPress={toggleTts}
@@ -583,6 +600,20 @@ const InoAssistantScreen = () => {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* ── Voice Mode ── */}
+      <InoVoiceModal
+        visible={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        recipeName={name}
+        currentStep={currentStep}
+        totalSteps={instructions.length}
+        instructions={instructions}
+        matchedIngredients={matched_ingredients}
+        missingIngredients={missing_ingredients}
+        servings={servings}
+        history={messages}
+      />
     </KeyboardAvoidingView>
   );
 };

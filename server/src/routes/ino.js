@@ -63,15 +63,7 @@ router.post("/chat", async (req, res) => {
       });
     }
 
-    // Detect language from user message (simple heuristic)
-    const tagalogWords = ["ano", "paano", "bakit", "saan", "kanino", "kailan", "magkano", "pwede", "pede", "kailangan", "mayroon", "meron", "hindi", "oo", "yung", "yun", "yan", "ito", "ako", "ikaw", "siya", "kami", "tayo", "sila", "namin", "nila", "niya", "po", "ho", "nga", "ba", "na", "lang", "naman", "talaga", "dito", "diyan", "doon", "baka", "siguro", "pala", "kasi", "dahil", "pero", "at", "ng", "sa", "mga", "musta", "kamusta", "kumusta", "sige", "ayos", "grabe", "nandito", "gawa", "luto"];
-    const msgLower = message.toLowerCase();
-    const tagalogCount = tagalogWords.filter(w => msgLower.split(/\s+/).includes(w)).length;
-    const isTagalog = tagalogCount >= 1;
-
-    const languageInstruction = isTagalog
-      ? "Reply in Taglish (natural mix of Tagalog and English). Keep it casual and short."
-      : "Reply in English. Keep it casual and short.";
+    const languageInstruction = "Always reply in English only, regardless of the language the user writes in. Keep it casual and short.";
 
     // Build system context from recipe state
     const { recipeName, currentStep, totalSteps, stepText, ingredients, haveIngredients, needIngredients, servings } = context;
@@ -199,7 +191,7 @@ router.post("/speak", async (req, res) => {
   }
 });
 
-// POST /ino/transcribe — Voice to text via Groq Whisper (base64 JSON body)
+// POST /ino/transcribe — Voice to text via ElevenLabs Scribe v2 (base64 JSON body)
 router.post("/transcribe", async (req, res) => {
   try {
     const { audio, mimeType = "audio/m4a" } = req.body;
@@ -210,27 +202,27 @@ router.post("/transcribe", async (req, res) => {
     console.log(`[STT] Received base64 audio, length: ${audio.length}`);
 
     const buffer = Buffer.from(audio, "base64");
+    const ext = mimeType.includes("3gpp") ? "3gp" : mimeType.includes("webm") ? "webm" : "m4a";
     console.log(`[STT] Buffer size: ${buffer.byteLength} bytes, mimeType: ${mimeType}`);
 
     const blob = new Blob([buffer], { type: mimeType });
     const formData = new FormData();
-    formData.append("file", blob, "recording.m4a");
-    formData.append("model", "whisper-large-v3-turbo");
-    formData.append("response_format", "json");
-    formData.append("language", "en");
-    formData.append("prompt", "Filipino cooking recipe. User speaks English and Tagalog. Example: hello, ingredients, lutuin, kailangan, ano yan, paano, recipe step.");
+    formData.append("file", blob, `recording.${ext}`);
+    formData.append("model_id", "scribe_v2");
+    formData.append("tag_audio_events", "false");
 
-    const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    const response = await fetch("https://api.elevenlabs.io/v1/speech-to-text", {
       method: "POST",
-      headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY },
       body: formData,
     });
 
     const data = await response.json();
+    console.log("[STT] Scribe full response:", JSON.stringify(data).slice(0, 500));
 
     if (!response.ok) {
-      console.error("[STT] Groq error:", data);
-      return res.status(500).json({ error: data?.error?.message || "Groq STT failed" });
+      console.error("[STT] ElevenLabs Scribe error:", data);
+      return res.status(500).json({ error: data?.detail || "Scribe STT failed" });
     }
 
     console.log("[STT] Transcription:", data.text);

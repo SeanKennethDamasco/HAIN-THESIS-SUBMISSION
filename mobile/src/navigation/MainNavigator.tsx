@@ -53,6 +53,8 @@ import HelpSupportScreen from "../screens/Profile/HelpSupportScreen";
 import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
+import AddPaymentMethodScreen from "../screens/Profile/AddPaymentMethodScreen";
+import GCashPaymentScreen from "../screens/Profile/GCashPaymentScreen";
 import TermsAndPrivacyScreen, {
   TermsOfServiceScreen,
   PrivacyPolicyScreen,
@@ -206,6 +208,16 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="HainPlan"
         component={HainPlanScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="AddPaymentMethod"
+        component={AddPaymentMethodScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="GCashPayment"
+        component={GCashPaymentScreen}
         options={{ headerShown: false }}
       />
       <ProfileStack.Screen

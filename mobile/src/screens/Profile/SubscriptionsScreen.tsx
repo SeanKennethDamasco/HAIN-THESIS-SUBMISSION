@@ -5,13 +5,16 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import FryingPan from "../../../assets/images/frying_pan.png";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { ProfileStackParamList } from "../../navigation/types";
+
+type Nav = NativeStackNavigationProp<ProfileStackParamList>;
 
 type ActiveScreen = "main" | "freemium" | "basic" | "pro";
 type BillingPeriod = "monthly" | "annual";
@@ -152,14 +155,12 @@ function FreemiumScreen({ onBack }: { onBack: () => void }) {
 
 // ─── Basic full screen ────────────────────────────────────────────────────────
 
-function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean }) {
+function BasicScreen({ onBack, isActive, navigation }: { onBack: () => void; isActive: boolean; navigation: Nav }) {
   const [billing, setBilling] = useState<BillingPeriod>("annual");
 
   const handleSubscribe = () => {
-    Alert.alert(
-      "Subscribe to Basic",
-      `You selected the ${billing === "monthly" ? "Monthly — ₱99/mo" : "Annual — ₱950/yr"} plan.`,
-    );
+    const amount = billing === "monthly" ? 99 : 950;
+    navigation.navigate("GCashPayment", { plan: "basic", billing, amount });
   };
 
   return (
@@ -325,14 +326,12 @@ function BasicScreen({ onBack, isActive }: { onBack: () => void; isActive: boole
 
 // ─── Pro full screen ──────────────────────────────────────────────────────────
 
-function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean }) {
+function ProScreen({ onBack, isActive, navigation }: { onBack: () => void; isActive: boolean; navigation: Nav }) {
   const [billing, setBilling] = useState<BillingPeriod>("annual");
 
   const handleSubscribe = () => {
-    Alert.alert(
-      "Subscribe to Pro",
-      `You selected the ${billing === "monthly" ? "Monthly — ₱149/mo" : "Annual — ₱1440/yr"} plan.`,
-    );
+    const amount = billing === "monthly" ? 149 : 1440;
+    navigation.navigate("GCashPayment", { plan: "pro", billing, amount });
   };
 
   return (
@@ -492,7 +491,7 @@ function ProScreen({ onBack, isActive }: { onBack: () => void; isActive: boolean
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function SubscriptionsScreen({ route }: { route?: any }) {
-  const navigation = useNavigation();
+  const navigation = useNavigation<Nav>();
   const { user } = useAuthStore();
   const initialPlan = route?.params?.initialPlan;
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>(
@@ -515,10 +514,10 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
     return <FreemiumScreen onBack={() => setActiveScreen("main")} />;
   }
   if (activeScreen === "basic") {
-    return <BasicScreen onBack={handleBack} isActive={isBasicActive} />;
+    return <BasicScreen onBack={handleBack} isActive={isBasicActive} navigation={navigation} />;
   }
   if (activeScreen === "pro") {
-    return <ProScreen onBack={handleBack} isActive={tier === "pro"} />;
+    return <ProScreen onBack={handleBack} isActive={tier === "pro"} navigation={navigation} />;
   }
 
   return (
