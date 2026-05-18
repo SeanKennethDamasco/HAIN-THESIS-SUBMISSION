@@ -10,11 +10,48 @@ import settingsRoutes from "./routes/settings";
 import auditLogsRoutes from "./routes/auditLogs";
 import recipesRoutes from "./routes/recipes";
 import moderationRoutes from "./routes/moderation";
+import pool from "./db/neon";
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+const initDb = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS system_backups (
+      backup_id        SERIAL PRIMARY KEY,
+      backup_type      VARCHAR(50)  NOT NULL DEFAULT 'manual',
+      status           VARCHAR(50)  NOT NULL DEFAULT 'success',
+      integrity_status VARCHAR(50)  NOT NULL DEFAULT 'passed',
+      started_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+      completed_at     TIMESTAMPTZ,
+      file_path        TEXT,
+      notes            TEXT,
+      triggered_by     VARCHAR(100),
+      created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE system_backups
+      ADD COLUMN IF NOT EXISTS triggered_by VARCHAR(100);
+    CREATE INDEX IF NOT EXISTS idx_system_backups_created_at
+      ON system_backups(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS system_diagnostics (
+      diagnostic_id SERIAL PRIMARY KEY,
+      error_message TEXT        NOT NULL,
+      diagnostics   TEXT,
+      status        VARCHAR(20) NOT NULL DEFAULT 'INFO',
+      source_module VARCHAR(100),
+      logged_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_system_diagnostics_logged_at
+      ON system_diagnostics(logged_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_system_diagnostics_status
+      ON system_diagnostics(status);
+  `);
+  console.log("DB tables verified.");
+};
 
 app.use(
   cors({
@@ -53,6 +90,13 @@ app.use(
   },
 );
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error("Failed to initialize DB tables:", err);
+    process.exit(1);
+  });

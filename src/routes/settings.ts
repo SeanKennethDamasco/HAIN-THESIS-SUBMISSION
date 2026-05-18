@@ -78,10 +78,12 @@ router.get(
 
 router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
   try {
+    const adminId = (req as any).user?.id ?? null;
     const result = await pool.query(
-      `INSERT INTO system_backups (backup_type, status, integrity_status, started_at, completed_at, created_at)
-       VALUES ('manual', 'success', 'passed', NOW(), NOW(), NOW())
+      `INSERT INTO system_backups (backup_type, status, integrity_status, started_at, completed_at, triggered_by, created_at)
+       VALUES ('manual', 'success', 'passed', NOW(), NOW(), $1, NOW())
        RETURNING *`,
+      [adminId ? String(adminId) : null],
     );
 
     await logAdminAction({
