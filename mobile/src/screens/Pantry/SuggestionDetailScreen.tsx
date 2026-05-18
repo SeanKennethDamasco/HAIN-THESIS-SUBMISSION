@@ -1,11 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { View, Text, Image, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
+import { View, Text, Image, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, NavigationProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { usePantryStore } from "../../store/pantryStore";
 import recipesApi from "../../api/recipesApi";
+
+const REPORT_REASONS = [
+  { key: "inaccurate_recipe", label: "Inaccurate Recipe", sublabel: "Wrong ingredients or steps" },
+  { key: "harmful_content", label: "Harmful Content", sublabel: "Could cause injury or illness" },
+  { key: "inappropriate_content", label: "Inappropriate Content", sublabel: "Offensive or unsuitable content" },
+  { key: "false_information", label: "False Information", sublabel: "Misleading or fake details" },
+  { key: "other", label: "Others", sublabel: "" },
+];
 
 type RouteProps = RouteProp<RootStackParamList, "SuggestionDetail">;
 
@@ -34,8 +42,57 @@ const SuggestionDetailScreen = () => {
   const [resolvedRegion, setResolvedRegion] = useState(region);
   const [resolvedCookingTime, setResolvedCookingTime] = useState(cooking_time);
   const [isLoadingRecipe, setIsLoadingRecipe] = useState(false);
+  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [isBookmarking, setIsBookmarking] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [selectedReason, setSelectedReason] = useState("");
+  const [isReporting, setIsReporting] = useState(false);
 
   const { addItem } = usePantryStore();
+
+  const handleToggleBookmark = async () => {
+    if (!recipeId || isBookmarking) return;
+    setIsBookmarking(true);
+    try {
+      if (isBookmarked) {
+        await recipesApi.unbookmarkRecipe(recipeId);
+        setIsBookmarked(false);
+      } else {
+        await recipesApi.bookmarkRecipe(recipeId);
+        setIsBookmarked(true);
+      }
+    } catch {
+      Alert.alert("Error", "Could not update bookmark. Try again.");
+    } finally {
+      setIsBookmarking(false);
+    }
+  };
+
+  const handleReport = async () => {
+    if (!selectedReason) {
+      Alert.alert("Select a reason", "Please select a reason before submitting.");
+      return;
+    }
+    if (!recipeId) {
+      Alert.alert("Error", "Cannot report this recipe.");
+      return;
+    }
+    setIsReporting(true);
+    try {
+      await recipesApi.reportRecipe(recipeId, selectedReason, undefined, "suggested_meal");
+      setShowReportModal(false);
+      setSelectedReason("");
+      Alert.alert("Report Submitted", "Thank you. Our team will review this recipe.");
+    } catch (err: any) {
+      if (err?.response?.status === 409) {
+        Alert.alert("Already Reported", "You have already reported this recipe.");
+      } else {
+        Alert.alert("Error", "Could not submit report. Try again.");
+      }
+    } finally {
+      setIsReporting(false);
+    }
+  };
 
   const scale = servings / (defaultServings || 4);
   const displayedIngredients = useMemo(
@@ -139,10 +196,26 @@ const SuggestionDetailScreen = () => {
           <Ionicons name="chevron-back" size={20} color="#374151" />
         </TouchableOpacity>
 
-        {/* Bookmark */}
-        <TouchableOpacity className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white items-center justify-center shadow">
-          <Ionicons name="bookmark-outline" size={20} color="#374151" />
-        </TouchableOpacity>
+        {/* Action buttons */}
+        <View className="absolute top-4 right-4 flex-row gap-2">
+          <TouchableOpacity
+            onPress={handleToggleBookmark}
+            disabled={isBookmarking}
+            className="w-9 h-9 rounded-full bg-white items-center justify-center shadow"
+          >
+            {isBookmarking ? (
+              <ActivityIndicator size="small" color="#374151" />
+            ) : (
+              <Ionicons name={isBookmarked ? "bookmark" : "bookmark-outline"} size={20} color={isBookmarked ? "#E8763A" : "#374151"} />
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setShowReportModal(true)}
+            className="w-9 h-9 rounded-full bg-white items-center justify-center shadow"
+          >
+            <Ionicons name="flag-outline" size={20} color="#374151" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -348,6 +421,57 @@ const SuggestionDetailScreen = () => {
           <Text className="text-white text-base font-bold">Cook</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Report Modal */}
+      <Modal visible={showReportModal} transparent animationType="slide" onRequestClose={() => setShowReportModal(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
+          <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Report Recipe</Text>
+              <TouchableOpacity onPress={() => { setShowReportModal(false); setSelectedReason(""); }}>
+                <Ionicons name="close" size={22} color="#6b7280" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 13, color: "#6b7280", marginBottom: 14 }}>Why are you reporting this recipe?</Text>
+            {REPORT_REASONS.map((r) => (
+              <TouchableOpacity
+                key={r.key}
+                onPress={() => setSelectedReason(r.key)}
+                style={{
+                  flexDirection: "row", alignItems: "center", paddingVertical: 12,
+                  borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+                }}
+              >
+                <View style={{
+                  width: 20, height: 20, borderRadius: 10, borderWidth: 2,
+                  borderColor: selectedReason === r.key ? "#E8763A" : "#d1d5db",
+                  backgroundColor: selectedReason === r.key ? "#E8763A" : "white",
+                  marginRight: 12, alignItems: "center", justifyContent: "center",
+                }}>
+                  {selectedReason === r.key && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "white" }} />}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>{r.label}</Text>
+                  {!!r.sublabel && <Text style={{ fontSize: 12, color: "#6b7280" }}>{r.sublabel}</Text>}
+                </View>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              onPress={handleReport}
+              disabled={!selectedReason || isReporting}
+              style={{
+                marginTop: 16, backgroundColor: selectedReason && !isReporting ? "#194132" : "#e5e7eb",
+                borderRadius: 12, paddingVertical: 14, alignItems: "center",
+              }}
+            >
+              {isReporting
+                ? <ActivityIndicator color="white" />
+                : <Text style={{ color: selectedReason ? "white" : "#9ca3af", fontWeight: "700", fontSize: 15 }}>Submit Report</Text>
+              }
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };

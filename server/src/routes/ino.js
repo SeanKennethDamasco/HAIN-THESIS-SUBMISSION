@@ -136,7 +136,11 @@ router.post("/tip", async (req, res) => {
       return res.status(400).json({ error: "recipeName and stepText are required" });
     }
 
-    const prompt = `You are Ino, a Filipino cooking assistant. Give a single short, practical cooking tip (2-3 sentences max) for this step of "${recipeName}". Step: "${stepText}". Available ingredients: ${ingredients.join(", ") || "standard ingredients"}. Respond in English. Be specific, helpful, and encouraging. No headers or bullet points — just a natural tip.`;
+    const prompt = `Recipe: "${recipeName}". Available ingredients: ${ingredients.join(", ") || "standard pantry items"}.
+
+Cooking step from the recipe: "${stepText}"
+
+Take this cooking step and rewrite it as a more detailed, practical, and helpful version. Expand on the original by adding sensory cues (what to look, smell, hear, or feel for), specific technique tips that make it easier, Filipino cooking context or ingredient-specific advice, and a common mistake to avoid. Write 3-4 natural sentences of plain text. Do not use bullet points, headers, or markdown. Do not repeat the original instruction word-for-word — add real value and detail. Be warm and encouraging.`;
 
     const tip = await callMistral([{ role: "user", content: prompt }]);
 

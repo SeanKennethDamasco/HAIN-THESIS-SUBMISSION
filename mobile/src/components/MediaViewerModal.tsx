@@ -10,6 +10,10 @@ import {
   Dimensions,
   ScrollView,
   Pressable,
+  TextInput,
+  Keyboard,
+  Platform,
+  ActivityIndicator,
 } from "react-native";
 import Animated, {
   useSharedValue,
@@ -24,14 +28,15 @@ import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FeedPost } from "../api/feedApi";
+import { FeedPost, PostComment, feedApi } from "../api/feedApi";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const { width: W, height: H } = Dimensions.get("window");
 const GREEN_DARK    = "#194132";
 const GREEN_ACCENT  = "#4ade80";
 const BG            = "#060d0b";
-const RECIPE_PANEL  = Math.round(H * 0.56);
+const RECIPE_PANEL   = Math.round(H * 0.56);
+const COMMENT_PANEL  = Math.round(H * 0.65);
 const PILL_H        = 60;          // approximate pill height
 const HIDE_DELAY_MS = 3200;
 
@@ -77,9 +82,21 @@ const MediaViewerModal: React.FC<Props> = ({
   // ── Recipe peek ──────────────────────────────────────────────────────────
   const [peekOpen, setPeekOpen] = useState(false);
 
+  // ── Comments panel ────────────────────────────────────────────────────────
+  const [commentOpen,       setCommentOpen]       = useState(false);
+  const [comments,          setComments]          = useState<PostComment[]>([]);
+  const [commentLoading,    setCommentLoading]    = useState(false);
+  const [commentText,       setCommentText]       = useState("");
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+  // replies: keyed by comment id
+  const [expandedReplies,   setExpandedReplies]   = useState<Record<string, PostComment[]>>({});
+  const [loadingReplies,    setLoadingReplies]    = useState<Record<string, boolean>>({});
+
   // ── Reanimated values ────────────────────────────────────────────────────
-  const heartScale    = useSharedValue(1);
-  const peekY         = useSharedValue(RECIPE_PANEL);
+  const heartScale         = useSharedValue(1);
+  const peekY              = useSharedValue(RECIPE_PANEL);
+  const commentY           = useSharedValue(COMMENT_PANEL);
+  const commentPanelBottom = useSharedValue(0);
   const ctrlOpacity   = useSharedValue(1);
   const pillSlide     = useSharedValue(48);
   const pillFade      = useSharedValue(0);
@@ -88,6 +105,10 @@ const MediaViewerModal: React.FC<Props> = ({
 
   const heartStyle   = useAnimatedStyle(() => ({ transform: [{ scale: heartScale.value }] }));
   const peekStyle    = useAnimatedStyle(() => ({ transform: [{ translateY: peekY.value }] }));
+  const commentStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: commentY.value }],
+    bottom: commentPanelBottom.value,
+  }));
   const ctrlStyle    = useAnimatedStyle(() => ({ opacity: ctrlOpacity.value }));
   const pillStyle    = useAnimatedStyle(() => ({
     transform: [{ translateY: pillSlide.value }],
@@ -134,6 +155,64 @@ const MediaViewerModal: React.FC<Props> = ({
     setTimeout(() => setPeekOpen(false), 300);
   }, [peekY]);
 
+  // ── Comments panel ────────────────────────────────────────────────────────
+  const openComment = useCallback(async () => {
+    setCommentOpen(true);
+    commentY.value = withSpring(0, { damping: 18, stiffness: 160 });
+    if (!post) return;
+    setCommentLoading(true);
+    try {
+      const data = await feedApi.getComments(post.id);
+      setComments(data);
+    } catch {}
+    setCommentLoading(false);
+  }, [commentY, post]);
+
+  const closeComment = useCallback(() => {
+    commentY.value = withTiming(COMMENT_PANEL, { duration: 280 });
+    setTimeout(() => { setCommentOpen(false); setCommentText(""); setExpandedReplies({}); setLoadingReplies({}); }, 300);
+  }, [commentY]);
+
+  // ── Keyboard listeners for comment panel ─────────────────────────────────
+  useEffect(() => {
+    if (!commentOpen) return;
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      commentPanelBottom.value = withTiming(e.endCoordinates.height, { duration: 250 });
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      commentPanelBottom.value = withTiming(0, { duration: 250 });
+    });
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, [commentOpen]); // eslint-disable-line
+
+  const submitComment = useCallback(async () => {
+    if (!post || !commentText.trim() || commentSubmitting) return;
+    setCommentSubmitting(true);
+    try {
+      const res = await feedApi.addComment(post.id, commentText.trim());
+      setComments((prev) => [res.comment, ...prev]);
+      setCommentText("");
+    } catch {}
+    setCommentSubmitting(false);
+  }, [post, commentText, commentSubmitting]);
+
+  const toggleReplies = useCallback(async (comment: PostComment) => {
+    const cid = comment.id;
+    if (expandedReplies[cid]) {
+      setExpandedReplies((prev) => { const next = { ...prev }; delete next[cid]; return next; });
+      return;
+    }
+    if (!post) return;
+    setLoadingReplies((prev) => ({ ...prev, [cid]: true }));
+    try {
+      const replies = await feedApi.getReplies(post.id, cid);
+      setExpandedReplies((prev) => ({ ...prev, [cid]: replies }));
+    } catch {}
+    setLoadingReplies((prev) => ({ ...prev, [cid]: false }));
+  }, [expandedReplies, post]);
+
   // ── Video controls ───────────────────────────────────────────────────────
   const scheduleHide = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -174,6 +253,11 @@ const MediaViewerModal: React.FC<Props> = ({
       try { player.pause(); } catch {}
       setPeekOpen(false);
       peekY.value = RECIPE_PANEL;
+      setCommentOpen(false);
+      commentY.value = COMMENT_PANEL;
+      commentPanelBottom.value = 0;
+      setComments([]);
+      setCommentText("");
       if (timerRef.current) clearTimeout(timerRef.current);
     }
   }, [visible, player, peekY]);
@@ -371,7 +455,7 @@ const MediaViewerModal: React.FC<Props> = ({
             <View style={s.pillDivider} />
 
             {/* ── Comment ── */}
-            <TouchableOpacity style={s.pillBtn} onPress={onComment} activeOpacity={0.75}>
+            <TouchableOpacity style={s.pillBtn} onPress={openComment} activeOpacity={0.75}>
               <Ionicons name="chatbubble-outline" size={21} color="white" />
               <Text style={s.pillCount}>{fmtCount(post.commentsCount)}</Text>
             </TouchableOpacity>
@@ -397,13 +481,145 @@ const MediaViewerModal: React.FC<Props> = ({
           </BlurView>
         </Animated.View>
 
+        {/* ══ COMMENTS PANEL ═══════════════════════════════════════════════ */}
+        <Animated.View
+          style={[s.commentPanel, commentStyle]}
+          pointerEvents={commentOpen ? "auto" : "none"}
+        >
+          <BlurView intensity={90} tint="dark" style={s.commentBlur}>
+            <View style={s.peekAccentLine} />
+            <View style={s.peekDragHandle} />
+
+            {/* Header */}
+            <View style={s.peekHeader}>
+              <View style={[s.peekIconBadge, { backgroundColor: "rgba(96,165,250,0.16)" }]}>
+                <Ionicons name="chatbubble-outline" size={14} color="#60a5fa" />
+              </View>
+              <Text style={s.peekTitle}>
+                Comments {comments.length > 0 ? `(${fmtCount(comments.length)})` : ""}
+              </Text>
+              <TouchableOpacity onPress={closeComment} style={s.peekCloseBtn} activeOpacity={0.7}>
+                <BlurView intensity={16} tint="dark" style={s.peekCloseBlur}>
+                  <Ionicons name="close" size={14} color="rgba(255,255,255,0.7)" />
+                </BlurView>
+              </TouchableOpacity>
+            </View>
+
+            {/* Comment list */}
+            <View style={{ flex: 1 }}>
+              {commentLoading ? (
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <ActivityIndicator color="#60a5fa" />
+                </View>
+              ) : (
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={[s.peekScroll, { paddingBottom: 12 }]}
+                >
+                  {comments.length === 0 ? (
+                    <View style={{ alignItems: "center", paddingVertical: 32 }}>
+                      <Ionicons name="chatbubble-outline" size={40} color="rgba(255,255,255,0.15)" />
+                      <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 13, marginTop: 10 }}>
+                        No comments yet. Be the first!
+                      </Text>
+                    </View>
+                  ) : (
+                    comments.map((c) => (
+                      <View key={c.id}>
+                        <View style={s.commentRow}>
+                          <View style={s.commentAvatar}>
+                            {c.user.avatar
+                              ? <Image source={{ uri: c.user.avatar }} style={{ width: "100%", height: "100%", borderRadius: 16 }} />
+                              : <Ionicons name="person" size={12} color="#9ca3af" />
+                            }
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.commentAuthor}>{c.user.name}</Text>
+                            {!!c.content && <Text style={s.commentContent}>{c.content}</Text>}
+                            {c.mediaUrl && c.mediaType === "image" && (
+                              <Image
+                                source={{ uri: c.mediaUrl }}
+                                style={{ width: 160, height: 120, borderRadius: 8, marginTop: 4 }}
+                                resizeMode="cover"
+                              />
+                            )}
+                            {c.repliesCount > 0 && (
+                              <TouchableOpacity
+                                onPress={() => toggleReplies(c)}
+                                style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}
+                                activeOpacity={0.7}
+                              >
+                                {loadingReplies[c.id]
+                                  ? <ActivityIndicator size="small" color="#60a5fa" />
+                                  : <Text style={{ color: "#60a5fa", fontSize: 12 }}>
+                                      {expandedReplies[c.id] ? "Hide replies" : `View ${c.repliesCount} ${c.repliesCount === 1 ? "reply" : "replies"}`}
+                                    </Text>
+                                }
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                        {/* Inline replies */}
+                        {expandedReplies[c.id]?.map((r) => (
+                          <View key={r.id} style={[s.commentRow, { marginLeft: 36, marginTop: 4 }]}>
+                            <View style={[s.commentAvatar, { width: 24, height: 24 }]}>
+                              {r.user.avatar
+                                ? <Image source={{ uri: r.user.avatar }} style={{ width: "100%", height: "100%", borderRadius: 12 }} />
+                                : <Ionicons name="person" size={10} color="#9ca3af" />
+                              }
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={s.commentAuthor}>{r.user.name}</Text>
+                              {!!r.content && <Text style={s.commentContent}>{r.content}</Text>}
+                              {r.mediaUrl && r.mediaType === "image" && (
+                                <Image
+                                  source={{ uri: r.mediaUrl }}
+                                  style={{ width: 140, height: 100, borderRadius: 8, marginTop: 4 }}
+                                  resizeMode="cover"
+                                />
+                              )}
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    ))
+                  )}
+                </ScrollView>
+              )}
+
+              {/* Input row */}
+              <View style={[s.commentInputRow, { paddingBottom: insets.bottom + 12 }]}>
+                <TextInput
+                  style={s.commentInput}
+                  placeholder="Add a comment..."
+                  placeholderTextColor="rgba(255,255,255,0.3)"
+                  value={commentText}
+                  onChangeText={setCommentText}
+                  multiline
+                  maxLength={500}
+                />
+                <TouchableOpacity
+                  onPress={submitComment}
+                  disabled={!commentText.trim() || commentSubmitting}
+                  style={[s.commentSendBtn, { opacity: commentText.trim() && !commentSubmitting ? 1 : 0.4 }]}
+                >
+                  {commentSubmitting
+                    ? <ActivityIndicator size="small" color="white" />
+                    : <Ionicons name="send" size={16} color="white" />
+                  }
+                </TouchableOpacity>
+              </View>
+            </View>
+          </BlurView>
+        </Animated.View>
+
         {/* ══ RECIPE PEEK PANEL ════════════════════════════════════════════ */}
         {isRecipePost && (
           <Animated.View
             style={[s.peekPanel, peekStyle]}
             pointerEvents={peekOpen ? "auto" : "none"}
           >
-            <BlurView intensity={50} tint="dark" style={s.peekBlur}>
+            <BlurView intensity={90} tint="dark" style={s.peekBlur}>
 
               {/* Top accent line */}
               <View style={s.peekAccentLine} />
@@ -716,6 +932,7 @@ const s = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     overflow: "hidden",
+    backgroundColor: "rgba(0,0,0,0.45)",
   },
   peekAccentLine: {
     height: 1,
@@ -823,6 +1040,79 @@ const s = StyleSheet.create({
     color: "rgba(255,255,255,0.82)",
     fontSize: 14,
     lineHeight: 21,
+  },
+
+  // ── Comments panel ─────────────────────────────────────────────────────────
+  commentPanel: {
+    position: "absolute",
+    bottom: 0, left: 0, right: 0,
+    height: COMMENT_PANEL,
+    overflow: "hidden",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+  },
+  commentBlur: {
+    flex: 1,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: "hidden",
+    backgroundColor: "rgba(0,0,0,0.45)",
+  },
+  commentRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 16,
+    gap: 10,
+  },
+  commentAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    overflow: "hidden",
+  },
+  commentAuthor: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 3,
+  },
+  commentContent: {
+    color: "rgba(255,255,255,0.72)",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  commentInputRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.08)",
+    gap: 10,
+  },
+  commentInput: {
+    flex: 1,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: "white",
+    fontSize: 14,
+    maxHeight: 80,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+  },
+  commentSendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#60a5fa",
+    alignItems: "center",
+    justifyContent: "center",
   },
 });
 

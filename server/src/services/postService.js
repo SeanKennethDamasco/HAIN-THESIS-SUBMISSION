@@ -329,14 +329,41 @@ export async function rejectPost(post_id, rejection_reason) {
   try {
     await client.query("BEGIN");
 
+    // Ensure archived_posts table exists
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS archived_posts (
+        id UUID PRIMARY KEY,
+        user_id UUID NOT NULL,
+        post_type TEXT,
+        title TEXT,
+        description TEXT,
+        image_url TEXT,
+        video_url TEXT,
+        status TEXT NOT NULL,
+        rejection_reason TEXT,
+        archived_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
     const check = await client.query(
-      `SELECT id, user_id, post_type, title FROM posts WHERE id = $1 AND LOWER(status) = 'pending'`,
+      `SELECT id, user_id, post_type, title, description, image_url, video_url FROM posts WHERE id = $1 AND LOWER(status) = 'pending'`,
       [post_id]
     );
 
     if (check.rowCount === 0) {
       throw new Error("Post not found or not in a reviewable state.");
     }
+
+    const post = check.rows[0];
+    const reason = rejection_reason || "Your post did not meet our community guidelines.";
+
+    // Archive the post before marking rejected
+    await client.query(
+      `INSERT INTO archived_posts (id, user_id, post_type, title, description, image_url, video_url, status, rejection_reason)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'rejected', $8)
+       ON CONFLICT (id) DO UPDATE SET status = 'rejected', rejection_reason = $8, archived_at = NOW()`,
+      [post.id, post.user_id, post.post_type, post.title, post.description, post.image_url, post.video_url, reason]
+    );
 
     // edit_attempts = 1 marks this as permanently rejected — user cannot resubmit
     await client.query(
@@ -345,7 +372,7 @@ export async function rejectPost(post_id, rejection_reason) {
            edit_attempts = 1, reviewed_at = NOW()
        WHERE id = $2
        RETURNING reviewed_at`,
-      [rejection_reason || "Your post did not meet our community guidelines.", post_id]
+      [reason, post_id]
     );
 
     await client.query("COMMIT");

@@ -16,6 +16,8 @@ import {
   Keyboard,
   Animated,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { uploadApi } from "../api/uploadApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -72,6 +74,9 @@ export default function CommentModal({
   const [newComment, setNewComment] = useState("");
   const [localCommentsCount, setLocalCommentsCount] = useState(post?.commentsCount ?? 0);
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [commentMediaUri, setCommentMediaUri] = useState<string | null>(null);
+  const [commentMediaType, setCommentMediaType] = useState<"image" | "video" | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
 
   const [replyTo, setReplyTo] = useState<PostComment | null>(null);
   const [expandedReplies, setExpandedReplies] = useState<Set<string>>(new Set());
@@ -342,8 +347,25 @@ export default function CommentModal({
     }
   }, [expandedReplies, loadReplies]);
 
+  const pickCommentMedia = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission required", "Please allow media access to attach images.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0]) {
+      setCommentMediaUri(result.assets[0].uri);
+      setCommentMediaType("image");
+    }
+  };
+
   const submitComment = async () => {
-    if (!newComment.trim() || !post || submittingComment) return;
+    if ((!newComment.trim() && !commentMediaUri) || !post || submittingComment) return;
     const content = newComment.trim();
     const replyingTo = replyTo;
     const tempId = `temp-${Date.now()}`;
@@ -380,7 +402,19 @@ export default function CommentModal({
         updateLoadedCommentById(threadRootId, (comment) => ({ ...comment, repliesCount: comment.repliesCount + 1 }));
         setReplyTo(null);
         setNewComment("");
-        const result = await feedApi.addReply(post.id, serverParentId, sendContent);
+        setCommentMediaUri(null);
+        setCommentMediaType(null);
+        let replyMediaUrl: string | null = null;
+        if (commentMediaUri) {
+          setUploadingMedia(true);
+          try {
+            const uploaded = await uploadApi.uploadImage(commentMediaUri);
+            replyMediaUrl = uploaded.url;
+          } finally {
+            setUploadingMedia(false);
+          }
+        }
+        const result = await feedApi.addReply(post.id, serverParentId, sendContent, replyMediaUrl, replyMediaUrl ? "image" : null);
         // If existing replies were already loaded, append; otherwise fetch all so we don't show a partial list
         const existingReplies = replies[threadRootId];
         if (existingReplies !== undefined) {
@@ -401,10 +435,22 @@ export default function CommentModal({
           updateLoadedCommentById(parentId, (comment) => ({ ...comment, repliesCount: (result.parentRepliesCount ?? comment.repliesCount + 1) }));
         }
       } else {
-        const result = await feedApi.addComment(post.id, content);
+        let uploadedMediaUrl: string | null = null;
+        if (commentMediaUri) {
+          setUploadingMedia(true);
+          try {
+            const uploaded = await uploadApi.uploadImage(commentMediaUri);
+            uploadedMediaUrl = uploaded.url;
+          } finally {
+            setUploadingMedia(false);
+          }
+        }
+        const result = await feedApi.addComment(post.id, content, uploadedMediaUrl, uploadedMediaUrl ? "image" : null);
         setComments((prev) => [...prev, result.comment]);
         setLocalCommentsCount(result.commentsCount);
         onCommentsCountChange?.(post.id, result.commentsCount);
+        setCommentMediaUri(null);
+        setCommentMediaType(null);
       }
       setNewComment("");
     } catch (err: any) {
@@ -582,8 +628,10 @@ export default function CommentModal({
     }
   };
 
-  const isOwnComment = (comment: PostComment) =>
-    currentUser?.user_id === comment.user.id;
+  const isOwnComment = (comment: PostComment) => {
+    const myId = currentUser?.user_id ?? currentUser?.id;
+    return !!myId && myId === comment.user.id;
+  };
 
   // Render a single comment or reply row
   const renderCommentRow = (item: PostComment, depth = 0) => {
@@ -621,13 +669,15 @@ export default function CommentModal({
         {isReply ? (
           <View style={{ flexDirection: "row", flex: 1, minWidth: 0 }}>
             <View style={styles.avatarColumn}>
-              <View style={[styles.avatar, styles.replyAvatar]}>
-                {item.user.avatar ? (
-                  <Image source={{ uri: item.user.avatar }} style={[styles.avatarImage, styles.replyAvatarImage]} />
-                ) : (
-                  <Ionicons name="person" size={18} color="#9ca3af" />
-                )}
-              </View>
+              <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.user.id })} activeOpacity={0.8}>
+                <View style={[styles.avatar, styles.replyAvatar]}>
+                  {item.user.avatar ? (
+                    <Image source={{ uri: item.user.avatar }} style={[styles.avatarImage, styles.replyAvatarImage]} />
+                  ) : (
+                    <Ionicons name="person" size={18} color="#9ca3af" />
+                  )}
+                </View>
+              </TouchableOpacity>
             </View>
             <View style={styles.commentContent}>
           {renderCommentBody()}
@@ -637,13 +687,15 @@ export default function CommentModal({
           <>
             {/* Avatar column */}
             <View style={styles.avatarColumn}>
-              <View style={styles.avatar}>
-                {item.user.avatar ? (
-                  <Image source={{ uri: item.user.avatar }} style={styles.avatarImage} />
-                ) : (
-                  <Ionicons name="person" size={22} color="#9ca3af" />
-                )}
-              </View>
+              <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.user.id })} activeOpacity={0.8}>
+                <View style={styles.avatar}>
+                  {item.user.avatar ? (
+                    <Image source={{ uri: item.user.avatar }} style={styles.avatarImage} />
+                  ) : (
+                    <Ionicons name="person" size={22} color="#9ca3af" />
+                  )}
+                </View>
+              </TouchableOpacity>
             </View>
 
             {/* Content area */}
@@ -661,7 +713,9 @@ export default function CommentModal({
           {/* Name row: name + verified | heart + count + dots */}
           <View style={styles.nameRow}>
             <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-              <Text style={styles.nameText}>{item.user.name}</Text>
+              <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.user.id })} activeOpacity={0.7}>
+                <Text style={styles.nameText}>{item.user.name}</Text>
+              </TouchableOpacity>
               <UserBadge subscriptionTier={item.user.subscription_tier} />
               {item.isEdited && (
                 <Text style={styles.editedLabel}> · edited</Text>
@@ -727,7 +781,14 @@ export default function CommentModal({
             </View>
           ) : (
             <View style={styles.commentBubble}>
-              {renderMentionedContent(item.content)}
+              {!!item.content && renderMentionedContent(item.content)}
+              {item.mediaUrl && item.mediaType === "image" && (
+                <Image
+                  source={{ uri: item.mediaUrl }}
+                  style={{ width: 200, height: 150, borderRadius: 10, marginTop: item.content ? 8 : 0 }}
+                  resizeMode="cover"
+                />
+              )}
             </View>
           )}
 
@@ -932,6 +993,21 @@ export default function CommentModal({
                 </View>
               )}
 
+              {/* Media preview */}
+              {commentMediaUri && (
+                <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+                  <View style={{ position: "relative", width: 80, height: 80 }}>
+                    <Image source={{ uri: commentMediaUri }} style={{ width: 80, height: 80, borderRadius: 10 }} />
+                    <TouchableOpacity
+                      onPress={() => { setCommentMediaUri(null); setCommentMediaType(null); }}
+                      style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: 10, backgroundColor: "#374151", alignItems: "center", justifyContent: "center" }}
+                    >
+                      <Ionicons name="close" size={12} color="white" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
               {/* Input bar */}
               <View
                 style={[
@@ -949,6 +1025,9 @@ export default function CommentModal({
                     <Ionicons name="person" size={20} color="#9ca3af" />
                   )}
                 </View>
+                <TouchableOpacity onPress={pickCommentMedia} style={{ paddingHorizontal: 6 }}>
+                  <Ionicons name="image-outline" size={22} color="#9ca3af" />
+                </TouchableOpacity>
                 <TextInput
                   ref={inputRef}
                   style={styles.textInput}
@@ -964,19 +1043,19 @@ export default function CommentModal({
                 />
                 <TouchableOpacity
                   onPress={submitComment}
-                  disabled={!newComment.trim() || submittingComment}
+                  disabled={(!newComment.trim() && !commentMediaUri) || submittingComment || uploadingMedia}
                   style={[
                     styles.sendBtn,
-                    { backgroundColor: newComment.trim() ? "#194132" : "#e5e7eb" },
+                    { backgroundColor: (newComment.trim() || commentMediaUri) ? "#194132" : "#e5e7eb" },
                   ]}
                 >
-                  {submittingComment ? (
+                  {submittingComment || uploadingMedia ? (
                     <ActivityIndicator size="small" color="white" />
                   ) : (
                     <Ionicons
                       name="send"
                       size={15}
-                      color={newComment.trim() ? "white" : "#9ca3af"}
+                      color={(newComment.trim() || commentMediaUri) ? "white" : "#9ca3af"}
                     />
                   )}
                 </TouchableOpacity>

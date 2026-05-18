@@ -11,6 +11,7 @@ import {
   StatusBar,
   ScrollView,
   Animated,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
@@ -21,6 +22,34 @@ import * as Speech from "expo-speech";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
+
+// Exact words/phrases checked against the normalized text
+const FOUL_WORDS = [
+  // Filipino — single words
+  "putangina","putang ina","puta","gago","gaga","bobo","boba","tanga","ulol","pakyu","punyeta","inutil",
+  "leche","letse","pisti","lintik","hindot","kantot","jakol","tite","puke","bilat","pepe",
+  "tarantado","hunghang","hayop","bwisit","putcha","pota","yawa","bogo","tang ina","tangina",
+  "tang ina mo","putang ina mo","gago ka","tanga ka","ulol ka","bobo ka",
+  // English
+  "fuck","shit","asshole","bitch","bastard","cunt","dick","pussy","cock",
+  "motherfucker","nigger","faggot","retard",
+];
+
+function containsFoulWord(text: string): boolean {
+  // Normalize: lowercase, collapse whitespace
+  const lower = text.toLowerCase().trim().replace(/\s+/g, " ");
+  // Also check with all spaces removed (catches "t a n g i n a", "Tang ina" → "tangina")
+  const noSpaces = lower.replace(/\s/g, "");
+
+  return FOUL_WORDS.some((word) => {
+    // Phrase match in normal text
+    if (lower.includes(word)) return true;
+    // Match the space-stripped word against space-stripped input
+    const wordNoSpaces = word.replace(/\s/g, "");
+    if (noSpaces.includes(wordNoSpaces)) return true;
+    return false;
+  });
+}
 
 const BRAND_GREEN = "#194132";
 const SOFT_BG = "#f0f7f4";
@@ -175,6 +204,11 @@ const InoAssistantScreen = () => {
     const text = (override ?? input).trim();
     if (!text || isLoading) return;
 
+    if (containsFoulWord(text)) {
+      Alert.alert("Inappropriate Language", "Please keep the conversation respectful.");
+      return;
+    }
+
     stopTts();
     if (!override) setInput("");
 
@@ -308,7 +342,11 @@ const InoAssistantScreen = () => {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <View style={{ flex: 1, backgroundColor: SOFT_BG }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: SOFT_BG }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={0}
+    >
       <StatusBar barStyle="light-content" backgroundColor={BRAND_GREEN} />
 
       {/* ── Header ── */}
@@ -405,11 +443,7 @@ const InoAssistantScreen = () => {
       )}
 
       {/* ── Chat + Input ── */}
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
-      >
+      <View style={{ flex: 1 }}>
         <FlatList
           ref={flatListRef}
           data={messages}
@@ -548,8 +582,8 @@ const InoAssistantScreen = () => {
             />
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
-    </View>
+      </View>
+    </KeyboardAvoidingView>
   );
 };
 

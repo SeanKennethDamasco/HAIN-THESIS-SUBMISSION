@@ -28,6 +28,7 @@ export interface MealSuggestionIngredient {
 }
 
 export interface MealSuggestion {
+  recipe_id?: string;
   name: string;
   description: string;
   matched_ingredients: string[];

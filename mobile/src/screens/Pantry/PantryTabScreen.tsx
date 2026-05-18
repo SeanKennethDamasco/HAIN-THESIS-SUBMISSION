@@ -698,6 +698,7 @@ const PantryTabScreen = () => {
               style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.18, shadowRadius: 1, elevation: 8, borderRadius: 24 }}
               onPress={() =>
                 navigation.navigate("SuggestionDetail", {
+                  recipeId: meal.recipe_id,
                   name: meal.name,
                   description: meal.description,
                   food_image: meal.food_image,
@@ -867,11 +868,9 @@ const PantryTabScreen = () => {
       {/* Header */}
       <View className="px-5 pt-2 pb-3">
         <View className="flex-row items-center justify-between mb-3">
-          <Image
-            source={require("../../../assets/images/hain_logo.png")}
-            className="w-24 h-24"
-            resizeMode="contain"
-          />
+          <Text style={{ fontSize: 26, fontWeight: "800", color: "#194132" }}>
+            {TABS.find((t) => t.key === activeTab)?.label}
+          </Text>
           <View className="flex-row items-center gap-4">
             <TouchableOpacity>
               <Ionicons name="notifications-outline" size={24} color="#374151" />
