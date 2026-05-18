@@ -21,7 +21,11 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.akhira32.hain"
+      "package": "com.akhira32.hain",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "web": {
       "output": "static",
@@ -52,6 +56,7 @@
       "expo-router",
       "expo-video",
       "expo-audio",
+      "expo-av",
       "expo-asset"
     ],
     "extra": {

@@ -138,6 +138,8 @@ export type ProfileStackParamList = {
   PaymentSettings: undefined;
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
+  AddPaymentMethod: undefined;
+  GCashPayment: { plan: "basic" | "pro"; billing: "monthly" | "annual"; amount: number };
   TermsAndPrivacy: undefined;
   TermsOfServiceScreen: undefined;
   PrivacyPolicyScreen: undefined;

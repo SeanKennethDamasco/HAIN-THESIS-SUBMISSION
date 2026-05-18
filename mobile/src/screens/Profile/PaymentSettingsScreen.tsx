@@ -3,9 +3,13 @@ import { View, Text, TouchableOpacity, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { ProfileStackParamList } from "../../navigation/types";
+
+type Nav = NativeStackNavigationProp<ProfileStackParamList>;
 
 export default function PaymentSettingsScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<Nav>();
 
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
@@ -32,13 +36,17 @@ export default function PaymentSettingsScreen() {
             Payment Methods
           </Text>
           <View className="bg-white rounded-xl overflow-hidden mb-6">
-            <View className="p-4 flex-row items-center justify-between border-b border-gray-100">
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => navigation.navigate("AddPaymentMethod")}
+              className="p-4 flex-row items-center justify-between border-b border-gray-100"
+            >
               <View className="flex-row items-center flex-1">
                 <Ionicons name="card-outline" size={24} color="#6b7280" />
                 <Text className="text-base text-gray-800 ml-4">Add Payment Method</Text>
               </View>
               <Ionicons name="chevron-forward" size={24} color="#d1d5db" />
-            </View>
+            </TouchableOpacity>
             <View className="p-4 flex-row items-center justify-between">
               <View className="flex-row items-center flex-1">
                 <Ionicons name="wallet-outline" size={24} color="#6b7280" />

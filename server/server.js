@@ -17,8 +17,10 @@ import adminRouter from "./src/routes/admin.js";
 import groceryRouter from "./src/routes/grocery.js";
 import helpRouter from "./src/routes/help.js";
 import inoRouter from "./src/routes/ino.js";
+import paymentRouter from "./src/routes/payment.js";
 import { logger } from "./src/middleware/logger.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
+import { initPendingPaymentsTable } from "./src/routes/payment.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
@@ -43,6 +45,7 @@ app.use("/admin", adminRouter);
 app.use("/grocery", groceryRouter);
 app.use("/help", helpRouter);
 app.use("/ino", inoRouter);
+app.use("/payment", paymentRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });
@@ -80,5 +83,8 @@ app.listen(PORT, "0.0.0.0", async () => {
   startBanner();
   await initFeatureUsageTable().catch((e) =>
     console.error("feature_usage table init failed:", e.message),
+  );
+  await initPendingPaymentsTable().catch((e) =>
+    console.error("pending_payments table init failed:", e.message),
   );
 });
