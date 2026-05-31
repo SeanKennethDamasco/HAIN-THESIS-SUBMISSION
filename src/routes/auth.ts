@@ -24,9 +24,11 @@ router.post("/login", async (req: Request, res: Response) => {
   try {
     await client.query("BEGIN");
 
+    const normalizedEmail = typeof email === "string" ? email.trim() : "";
+
     const result = await client.query(
-      "SELECT * FROM admins WHERE email = $1 LIMIT 1",
-      [email],
+      "SELECT * FROM admins WHERE email = $1 LIMIT 1 FOR UPDATE",
+      [normalizedEmail],
     );
 
     const admin = result.rows[0];
