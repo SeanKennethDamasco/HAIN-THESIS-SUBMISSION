@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, WandSparkles } from "lucide-react";
 import {
   fadeUpStyle,
   MotionPanel,
@@ -96,6 +96,8 @@ export default function PostModerationList({
   const [currentPage, setCurrentPage] = useState(1);
   const [actionError, setActionError] = useState("");
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [isAutoApproving, setIsAutoApproving] = useState(false);
+  const [autoApproveMessage, setAutoApproveMessage] = useState("");
   const [actionModal, setActionModal] = useState<{
     isOpen: boolean;
     action: ModerationAction;
@@ -106,9 +108,61 @@ export default function PostModerationList({
     post: null,
   });
   const queueSignatureRef = useRef<string | null>(null);
+  const autoApproveInFlightRef = useRef(false);
+
+  const runAutoApprove = useCallback(
+    async (options: { showStatus?: boolean } = {}) => {
+      if (!token || autoApproveInFlightRef.current) return null;
+
+      autoApproveInFlightRef.current = true;
+      if (options.showStatus) {
+        setIsAutoApproving(true);
+        setAutoApproveMessage("");
+      }
+
+      try {
+        const response = await fetch(
+          `${import.meta.env.VITE_API_URL}/api/posts/pending/auto-approve`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ type: activeType }),
+          },
+        );
+
+        if (!response.ok) throw new Error("Failed to auto-approve posts");
+
+        const result: {
+          approved?: number;
+          skipped?: { bannedWords?: number; insufficientContent?: number };
+        } = await response.json();
+
+        if (options.showStatus || (result.approved ?? 0) > 0) {
+          const skipped = result.skipped ?? {};
+          const approved = result.approved ?? 0;
+          setAutoApproveMessage(
+            approved > 0
+              ? `Auto-approved ${approved}; skipped ${skipped.bannedWords ?? 0} flagged and ${skipped.insufficientContent ?? 0} incomplete.`
+              : `No posts approved. Skipped ${skipped.bannedWords ?? 0} flagged and ${skipped.insufficientContent ?? 0} incomplete.`,
+          );
+        }
+
+        return result;
+      } finally {
+        autoApproveInFlightRef.current = false;
+        if (options.showStatus) {
+          setIsAutoApproving(false);
+        }
+      }
+    },
+    [activeType, token],
+  );
 
   const fetchPosts = useCallback(
-    async (options: { silent?: boolean } = {}) => {
+    async (options: { silent?: boolean; autoApprove?: boolean } = {}) => {
       if (!token) return;
 
       try {
@@ -116,6 +170,11 @@ export default function PostModerationList({
           setLoading(true);
         }
         setError("");
+
+        if (options.autoApprove !== false) {
+          await runAutoApprove();
+        }
+
         const params = new URLSearchParams({
           type: activeType,
           ...(search.trim() && { search: search.trim() }),
@@ -149,7 +208,7 @@ export default function PostModerationList({
         }
       }
     },
-    [activeType, search, token, onCountsChange],
+    [activeType, search, token, onCountsChange, runAutoApprove],
   );
 
   useEffect(() => {
@@ -289,6 +348,18 @@ export default function PostModerationList({
     }
   };
 
+  const handleAutoApprove = async () => {
+    if (!token || isAutoApproving) return;
+
+    try {
+      await runAutoApprove({ showStatus: true });
+      await fetchPosts({ silent: true, autoApprove: false });
+    } catch (err) {
+      console.error("Auto-approve failed:", err);
+      setAutoApproveMessage("Auto-approve failed. Please review manually.");
+    }
+  };
+
   if (loading) {
     return <ModerationQueueSkeleton />;
   }
@@ -345,14 +416,30 @@ export default function PostModerationList({
         )}
       </div>
 
-      <div className="mt-auto flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6 py-4">
-        <p className="text-sm text-slate-500 font-medium">
-          Showing {filtered.length > 0 ? startIndex + 1 : 0}-
-          {Math.min(startIndex + ITEMS_PER_PAGE, filtered.length)} of{" "}
-          {filtered.length} submissions
-        </p>
+      <div className="mt-auto flex shrink-0 items-center justify-between gap-4 border-t border-slate-200 bg-white px-6 py-4">
+        <div className="min-w-0">
+          <p className="text-sm text-slate-500 font-medium">
+            Showing {filtered.length > 0 ? startIndex + 1 : 0}-
+            {Math.min(startIndex + ITEMS_PER_PAGE, filtered.length)} of{" "}
+            {filtered.length} submissions
+          </p>
+          {autoApproveMessage && (
+            <p className="mt-1 truncate text-xs font-medium text-slate-500">
+              {autoApproveMessage}
+            </p>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={handleAutoApprove}
+            disabled={isAutoApproving || filtered.length === 0}
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <WandSparkles size={16} />
+            {isAutoApproving ? "Checking..." : "Auto-approve clean"}
+          </button>
+
           <button
             onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
             disabled={safePage === 1}
