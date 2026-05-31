@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import axios from "axios";
@@ -14,6 +14,8 @@ const LoginForm = () => {
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
+  const loginRequestIdRef = useRef(0);
+  const isSubmittingRef = useRef(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -29,23 +31,35 @@ const LoginForm = () => {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
+
+    const requestId = loginRequestIdRef.current + 1;
+    loginRequestIdRef.current = requestId;
+    isSubmittingRef.current = true;
+
     setError("");
     setLoading(true);
     try {
       const res = await axios.post(
         `${import.meta.env.VITE_API_URL}/api/login`,
         {
-          email,
+          email: email.trim(),
           password,
         },
         { timeout: 8000 },
       );
+      if (loginRequestIdRef.current !== requestId) return;
       login(res.data.token, rememberMe);
       navigate("/");
     } catch {
-      setError("Invalid email or password.");
+      if (loginRequestIdRef.current === requestId) {
+        setError("Invalid email or password.");
+      }
     } finally {
-      setLoading(false);
+      if (loginRequestIdRef.current === requestId) {
+        setLoading(false);
+        isSubmittingRef.current = false;
+      }
     }
   };
 
