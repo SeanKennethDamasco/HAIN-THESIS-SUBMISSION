@@ -117,6 +117,72 @@ const toTextArrayOrNull = (value: unknown) => {
   return [String(value)];
 };
 
+const normalizeReviewTextValue = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map(normalizeReviewTextValue).join(" ");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+};
+
+const getPostReviewText = (post: Record<string, any>) =>
+  [
+    post.title,
+    post.description,
+    post.ingredients,
+    post.instructions,
+    post.substitutions ?? post.substitution,
+    post.meal_type,
+    post.course_type,
+    post.food_category,
+    post.allergens,
+    post.dietary_tags,
+    post.cuisine,
+  ]
+    .map(normalizeReviewTextValue)
+    .join(" ")
+    .trim();
+
+const containsBannedWord = (
+  text: string,
+  bannedWords: { word: string }[],
+) => {
+  const lower = text.toLowerCase();
+  return bannedWords.some((item) => lower.includes(item.word.toLowerCase()));
+};
+
+const hasMinimumAutoApprovalContent = (post: Record<string, any>) => {
+  const title = toNullableString(post.title);
+  const description = toNullableString(post.description);
+
+  if (post.post_type === "recipe") {
+    if (!title || title.length < 3) return false;
+
+    const ingredients = normalizeReviewTextValue(post.ingredients).trim();
+    const instructions = normalizeReviewTextValue(post.instructions).trim();
+    return ingredients.length >= 10 && instructions.length >= 10;
+  }
+
+  const imageUrl = toNullableString(post.image_url);
+  return Boolean(
+    description &&
+      (description.length >= 10 || (imageUrl && description.length >= 3)),
+  );
+};
+
+const approvePendingPost = async (
+  client: PoolClient,
+  post: Record<string, any>,
+) => {
+  await client.query(
+    `UPDATE posts SET status = 'APPROVED', reviewed_at = NOW() WHERE id = $1`,
+    [post.id],
+  );
+
+  if (post.post_type === "recipe") {
+    await syncApprovedRecipe(client, post);
+  }
+};
+
 const syncApprovedRecipe = async (
   client: PoolClient,
   post: Record<string, any>,
@@ -366,6 +432,128 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.post("/pending/auto-approve", verifyToken, async (req: Request, res: Response) => {
+  const adminId = (req as any).user?.id ?? null;
+  const requestedType = typeof req.body?.type === "string" ? req.body.type : "";
+
+  if (requestedType && !["recipe", "standard"].includes(requestedType)) {
+    return res.status(400).json({ message: "Invalid post type" });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const params: any[] = [];
+    const typeFilter = requestedType
+      ? (params.push(requestedType), `AND post_type = $${params.length}`)
+      : "";
+
+    const pendingResult = await client.query(
+      `SELECT *
+       FROM posts
+       WHERE UPPER(status::text) = 'PENDING'
+       ${typeFilter}
+       ORDER BY created_at ASC
+       FOR UPDATE SKIP LOCKED`,
+      params,
+    );
+
+    const bannedWordsResult = await client.query(
+      `SELECT word FROM banned_words ORDER BY LENGTH(word) DESC`,
+    );
+    const bannedWords: { word: string }[] = bannedWordsResult.rows;
+    const approved: { id: string; type: string; title: string | null }[] = [];
+    const skipped = {
+      insufficientContent: 0,
+      bannedWords: 0,
+    };
+
+    for (const post of pendingResult.rows) {
+      if (!hasMinimumAutoApprovalContent(post)) {
+        skipped.insufficientContent += 1;
+        continue;
+      }
+
+      if (containsBannedWord(getPostReviewText(post), bannedWords)) {
+        skipped.bannedWords += 1;
+        continue;
+      }
+
+      await approvePendingPost(client, post);
+      const postAuditLabel = getPostAuditLabel({
+        title: typeof post.title === "string" ? post.title : null,
+        id: post.id,
+      });
+      const isRecipe = post.post_type === "recipe";
+
+      await logAdminAction(
+        {
+          adminId,
+          module: isRecipe ? "recipes" : "moderation",
+          action: isRecipe ? "auto_approve_recipe" : "auto_approve_post",
+          entityType: isRecipe ? "recipe_submission" : "post",
+          entityId: post.id,
+          description: `${isRecipe ? "Recipe" : "Standard post"} ${postAuditLabel} auto-approved after passing appropriateness checks.`,
+          metadata: {
+            postId: String(post.id),
+            postType: post.post_type,
+            title: post.title ?? null,
+            previousStatus: post.status,
+            nextStatus: "APPROVED",
+            checks: {
+              bannedWords: "passed",
+              minimumContent: "passed",
+            },
+            autoApprovalNote:
+              "Content was auto-approved because it passed the configured appropriateness checks.",
+          },
+          ...getAuditRequestDetails(req),
+        },
+        client,
+      );
+      approved.push({
+        id: String(post.id),
+        type: post.post_type,
+        title: typeof post.title === "string" ? post.title : null,
+      });
+    }
+
+    if (approved.length > 0) {
+      await logAdminAction(
+        {
+          adminId,
+          module: "moderation",
+          action: "auto_approve_posts",
+          entityType: "post",
+          entityId: null,
+          description: `Auto-approved ${approved.length} pending post${approved.length === 1 ? "" : "s"}.`,
+          metadata: {
+            requestedType: requestedType || "all",
+            approved,
+            skipped,
+          },
+          ...getAuditRequestDetails(req),
+        },
+        client,
+      );
+    }
+
+    await client.query("COMMIT");
+    res.status(200).json({
+      approved: approved.length,
+      skipped,
+    });
+  } catch (error: any) {
+    await client.query("ROLLBACK");
+    console.error("[ERROR]: Auto-approve failed:", error);
+    res.status(500).json({ message: error.message || "Auto-approve failed" });
+  } finally {
+    client.release();
+  }
+});
+
 // PATCH: Accept, reject, or request revision for a pending post
 router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
@@ -402,14 +590,7 @@ router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => 
     if (!post) throw new Error("Post not found or already reviewed");
 
     if (newStatus === "APPROVED") {
-      await client.query(
-        `UPDATE posts SET status = 'APPROVED', reviewed_at = NOW() WHERE id = $1`,
-        [id],
-      );
-
-      if (type === "recipe") {
-        await syncApprovedRecipe(client, post);
-      }
+      await approvePendingPost(client, post);
     } else if (newStatus === "REJECTED") {
       await client.query(
         `UPDATE posts SET status = 'REJECTED', rejection_reason = $2, reviewed_at = NOW() WHERE id = $1`,
