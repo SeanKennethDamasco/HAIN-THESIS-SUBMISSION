@@ -26,6 +26,7 @@ import {
   OfficialRecipe,
 } from "../../api/feedApi";
 import UserBadge from "../../components/UserBadge";
+import { useTheme } from "../../hooks/useTheme";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const BRAND      = "#1B4332";
@@ -84,6 +85,7 @@ function HighlightText({
 // ─── SearchScreen ─────────────────────────────────────────────────────────────
 const SearchScreen = () => {
   const navigation     = useNavigation<Nav>();
+  const theme          = useTheme();
   const { user: me }   = useAuthStore();
 
   const [query, setQuery]             = useState("");
@@ -425,10 +427,10 @@ const SearchScreen = () => {
           activeOpacity={0.7}
           onPress={() => handleRecentPress(item.text)}
         >
-          <View style={styles.iconCircle}>
-            <Ionicons name="time-outline" size={18} color="#6b7280" />
+          <View style={[styles.iconCircle, { backgroundColor: theme.bgInput }]}>
+            <Ionicons name="time-outline" size={18} color={theme.textMuted} />
           </View>
-          <Text style={styles.recentText} numberOfLines={1}>{item.text}</Text>
+          <Text style={[styles.recentText, { color: theme.textSecondary }]} numberOfLines={1}>{item.text}</Text>
           <TouchableOpacity
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             onPress={() => removeRecentSearch(item.text)}
@@ -436,7 +438,7 @@ const SearchScreen = () => {
             <Ionicons
               name="arrow-up-outline"
               size={18}
-              color="#9ca3af"
+              color={theme.textFaint}
               style={{ transform: [{ rotate: "45deg" }] }}
             />
           </TouchableOpacity>
@@ -453,8 +455,8 @@ const SearchScreen = () => {
             <View style={[styles.emptyIconWrap, { backgroundColor: BRAND_LIGHT }]}>
               <Ionicons name="search" size={36} color={BRAND} />
             </View>
-            <Text style={styles.emptyTitle}>What are you craving?</Text>
-            <Text style={styles.emptySubtitle}>
+            <Text style={[styles.emptyTitle, { color: theme.text }]}>What are you craving?</Text>
+            <Text style={[styles.emptySubtitle, { color: theme.textFaint }]}>
               Search for recipes, dishes, or people by name or username.
             </Text>
             <Text style={styles.hintLabel}>Popular searches</Text>
@@ -483,11 +485,11 @@ const SearchScreen = () => {
       // No results state — searched but nothing found
       return (
         <View style={styles.emptyState}>
-          <View style={[styles.emptyIconWrap, { backgroundColor: "#f9fafb" }]}>
-            <Ionicons name="search-outline" size={36} color="#d1d5db" />
+          <View style={[styles.emptyIconWrap, { backgroundColor: theme.bgSurface }]}>
+            <Ionicons name="search-outline" size={36} color={theme.textFaint} />
           </View>
-          <Text style={styles.emptyTitle}>{`No results for "${query}"`}</Text>
-          <Text style={styles.emptySubtitle}>
+          <Text style={[styles.emptyTitle, { color: theme.text }]}>{`No results for "${query}"`}</Text>
+          <Text style={[styles.emptySubtitle, { color: theme.textFaint }]}>
             Try a different keyword or check for spelling mistakes.
           </Text>
           <Text style={styles.hintLabel}>Try searching for</Text>
@@ -524,7 +526,7 @@ const SearchScreen = () => {
 
       return (
         <TouchableOpacity
-          style={styles.userCard}
+          style={[styles.userCard]}
           activeOpacity={0.75}
           onPress={() => {
             if (isMe) {
@@ -538,8 +540,8 @@ const SearchScreen = () => {
           {u.avatar ? (
             <Image source={{ uri: u.avatar }} style={styles.avatar} />
           ) : (
-            <View style={[styles.avatar, styles.avatarFallback]}>
-              <Ionicons name="person" size={22} color="#9ca3af" />
+            <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: theme.bgInput }]}>
+              <Ionicons name="person" size={22} color={theme.textFaint} />
             </View>
           )}
 
@@ -549,20 +551,20 @@ const SearchScreen = () => {
               <HighlightText
                 text={u.name}
                 highlight={query}
-                style={styles.userName}
+                style={[styles.userName, { color: theme.text }]}
                 numberOfLines={1}
               />
               <UserBadge subscriptionTier={u.subscription_tier} />
             </View>
 
             {u.latestPost?.title ? (
-              <Text style={styles.userSnippet} numberOfLines={1}>
+              <Text style={[styles.userSnippet, { color: theme.textFaint }]} numberOfLines={1}>
                 <Text style={{ color: ACCENT, fontWeight: "600" }}>
                   {u.latestPost.title}
                 </Text>
               </Text>
             ) : (
-              <Text style={styles.userSnippet}>
+              <Text style={[styles.userSnippet, { color: theme.textFaint }]}>
                 {isFollowing ? "Following" : isSuggested ? "Suggested for you" : ""}
               </Text>
             )}
@@ -573,7 +575,7 @@ const SearchScreen = () => {
             <TouchableOpacity
               style={[
                 styles.followBtn,
-                (isFollowing || isPending) && styles.followBtnActive,
+                (isFollowing || isPending) && [styles.followBtnActive, { backgroundColor: theme.bgInput }],
                 isPending && { opacity: 0.85 },
               ]}
               activeOpacity={0.8}
@@ -585,7 +587,7 @@ const SearchScreen = () => {
               <Text
                 style={[
                   styles.followBtnText,
-                  (isFollowing || isPending) && styles.followBtnTextActive,
+                  (isFollowing || isPending) && [styles.followBtnTextActive, { color: theme.textSecondary }],
                 ]}
               >
                 {isPending ? "Requested" : isFollowing ? "Following" : "Follow"}
@@ -609,30 +611,30 @@ const SearchScreen = () => {
             activeOpacity={0.75}
             onPress={() => navigation.navigate("RecipeDetail", { postId: p.id })}
           >
-            <View style={styles.avatarThumb}>
+            <View style={[styles.avatarThumb, { backgroundColor: theme.bgInput }]}>
               {p.user.avatar ? (
                 <Image source={{ uri: p.user.avatar }} style={styles.avatarThumbImg} resizeMode="cover" />
               ) : (
-                <Ionicons name="person" size={24} color="#d1d5db" />
+                <Ionicons name="person" size={24} color={theme.textFaint} />
               )}
             </View>
             <View style={styles.recipeInfo}>
               <HighlightText
                 text={p.user.name}
                 highlight={query}
-                style={styles.standardPosterName}
+                style={[styles.standardPosterName, { color: theme.text }]}
                 numberOfLines={1}
               />
               {!!p.description && (
                 <HighlightText
                   text={p.description}
                   highlight={query}
-                  style={styles.standardCaption}
+                  style={[styles.standardCaption, { color: theme.textSecondary }]}
                   numberOfLines={1}
                 />
               )}
             </View>
-            <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+            <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
           </TouchableOpacity>
         );
       }
@@ -644,12 +646,12 @@ const SearchScreen = () => {
           activeOpacity={0.75}
           onPress={() => navigation.navigate("RecipeDetail", { postId: p.id })}
         >
-          <View style={styles.thumb}>
+          <View style={[styles.thumb, { backgroundColor: theme.bgInput }]}>
             {p.image ? (
               <Image source={{ uri: p.image }} style={styles.thumbImg} resizeMode="cover" />
             ) : (
-              <View style={[styles.thumbImg, styles.thumbFallback]}>
-                <Ionicons name="restaurant-outline" size={26} color="#9ca3af" />
+              <View style={[styles.thumbImg, styles.thumbFallback, { backgroundColor: theme.bgInput }]}>
+                <Ionicons name="restaurant-outline" size={26} color={theme.textFaint} />
               </View>
             )}
           </View>
@@ -657,11 +659,11 @@ const SearchScreen = () => {
             <HighlightText
               text={p.title ?? ""}
               highlight={query}
-              style={styles.recipeTitle}
+              style={[styles.recipeTitle, { color: theme.text }]}
               numberOfLines={1}
             />
           </View>
-          <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+          <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
         </TouchableOpacity>
       );
     }
@@ -688,22 +690,22 @@ const SearchScreen = () => {
             <HighlightText
               text={r.title}
               highlight={query}
-              style={styles.recipeTitle}
+              style={[styles.recipeTitle, { color: theme.text }]}
               numberOfLines={1}
             />
             {(r.cuisine || r.region) && (
-              <Text style={styles.recipeAuthor} numberOfLines={1}>
+              <Text style={[styles.recipeAuthor, { color: theme.textFaint }]} numberOfLines={1}>
                 {[r.cuisine, r.region].filter(Boolean).join(" · ")}
               </Text>
             )}
             {r.cookingTime ? (
               <View style={styles.metaRow}>
-                <Ionicons name="time-outline" size={12} color="#9ca3af" />
-                <Text style={styles.metaText}>{r.cookingTime}</Text>
+                <Ionicons name="time-outline" size={12} color={theme.textFaint} />
+                <Text style={[styles.metaText, { color: theme.textFaint }]}>{r.cookingTime}</Text>
               </View>
             ) : null}
           </View>
-          <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
+          <Ionicons name="chevron-forward" size={16} color={theme.textFaint} />
         </TouchableOpacity>
       );
     }
@@ -719,8 +721,8 @@ const SearchScreen = () => {
     const canViewAll = preview !== null && section.totalCount >= preview;
 
     return (
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionLabel}>{section.title}</Text>
+      <View style={[styles.sectionHeader, { backgroundColor: theme.bg }]}>
+        <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>{section.title}</Text>
         {section.key === "recent" && (
           <TouchableOpacity onPress={clearAllRecentSearches}>
             <Text style={styles.accentBtn}>Clear All</Text>
@@ -740,29 +742,29 @@ const SearchScreen = () => {
     );
   }, [clearAllRecentSearches, navigation, query]);
 
-  const renderSeparator = useCallback(() => <View style={styles.separator} />, []);
+  const renderSeparator = useCallback(() => <View style={[styles.separator, { backgroundColor: theme.borderSubtle }]} />, [theme]);
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={["top"]}>
 
       {/* ── Search Bar ── */}
-      <View style={styles.searchBarRow}>
+      <View style={[styles.searchBarRow, { borderBottomColor: theme.border }]}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
           style={styles.backBtn}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="arrow-back" size={24} color="#374151" />
+          <Ionicons name="arrow-back" size={24} color={theme.textSecondary} />
         </TouchableOpacity>
 
-        <View style={styles.inputWrap}>
-          <Ionicons name="search" size={18} color="#9ca3af" />
+        <View style={[styles.inputWrap, { backgroundColor: theme.bgInput }]}>
+          <Ionicons name="search" size={18} color={theme.textFaint} />
           <TextInput
             ref={inputRef}
-            style={styles.textInput}
+            style={[styles.textInput, { color: theme.text }]}
             placeholder="Search recipes, people..."
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={theme.textFaint}
             value={query}
             onChangeText={handleChangeText}
             onSubmitEditing={handleSubmitSearch}
@@ -772,7 +774,7 @@ const SearchScreen = () => {
           />
           {query.length > 0 && (
             <TouchableOpacity onPress={handleClearInput}>
-              <Ionicons name="close-circle" size={20} color="#9ca3af" />
+              <Ionicons name="close-circle" size={20} color={theme.textFaint} />
             </TouchableOpacity>
           )}
         </View>
@@ -786,8 +788,8 @@ const SearchScreen = () => {
       ) : searchError ? (
         <View style={styles.errorWrap}>
           <Ionicons name="cloud-offline-outline" size={40} color="#f87171" />
-          <Text style={styles.errorTitle}>Could not reach the server</Text>
-          <Text style={styles.errorMsg}>{searchError}</Text>
+          <Text style={[styles.errorTitle, { color: theme.text }]}>Could not reach the server</Text>
+          <Text style={[styles.errorMsg, { color: theme.textMuted }]}>{searchError}</Text>
           <TouchableOpacity
             style={styles.retryBtn}
             onPress={() => runSearch(query)}
@@ -821,7 +823,7 @@ const SearchScreen = () => {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff" },
+  container: { flex: 1, backgroundColor: "#fff" }, // overridden inline with theme
 
   // Search bar
   searchBarRow: {
@@ -830,7 +832,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: "#f1f5f9",
+    borderBottomColor: "#f1f5f9", // overridden inline with theme
     gap: 8,
   },
   backBtn: { padding: 6 },
@@ -838,13 +840,13 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#f1f5f9",
+    backgroundColor: "#f1f5f9", // overridden inline with theme
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
     gap: 8,
   },
-  textInput: { flex: 1, fontSize: 15, color: "#1f2937" },
+  textInput: { flex: 1, fontSize: 15, color: "#1f2937" }, // overridden inline with theme
 
   // Loading
   loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },

@@ -123,6 +123,11 @@ const cooldownStore = new Map();
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS dietary_restrictions JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS food_preferences JSONB DEFAULT '[]'::jsonb`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_tier TEXT DEFAULT 'free'`);
+  // Drop old constraint (may only allow free/premium/pro) and recreate with basic included
+  await run(`ALTER TABLE users DROP CONSTRAINT IF EXISTS chk_users_subscription`);
+  await run(`ALTER TABLE users ADD CONSTRAINT chk_users_subscription CHECK (subscription_tier IN ('free','freemium','basic','premium','pro'))`);
+  // Migrate any 'freemium' stored values to 'free'
+  await run(`UPDATE users SET subscription_tier = 'free' WHERE subscription_tier = 'freemium'`);
   await run(`ALTER TABLE users ALTER COLUMN username DROP NOT NULL`);
   await run(`ALTER TABLE users ALTER COLUMN first_name DROP NOT NULL`);
   await run(`ALTER TABLE users ALTER COLUMN last_name DROP NOT NULL`);

@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import RootNavigator, { rootNavigationRef } from "./src/navigation/RootNavigator";
 import { useAuthStore } from "./src/store/authStore";
+import { useUIStore } from "./src/store/uiStore";
 import { feedApi } from "./src/api/feedApi";
 import NotificationService from "./src/services/notifications/expoNotifications";
 import {
@@ -141,9 +142,11 @@ function AppNotificationBridge() {
 
 export default function App() {
   const { loadUser, isAuthenticated } = useAuthStore();
+  const { initDarkMode } = useUIStore();
 
   useEffect(() => {
     loadUser();
+    initDarkMode();
   }, []);
 
   useEffect(() => {
@@ -220,7 +223,7 @@ export default function App() {
         <NotificationToastProvider>
           <AppNotificationBridge />
           <RootNavigator />
-          <StatusBar style="auto" />
+          <StatusBar style="auto" animated />
         </NotificationToastProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

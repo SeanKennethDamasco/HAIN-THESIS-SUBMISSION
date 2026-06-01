@@ -433,30 +433,12 @@ router.post("/suggest", async (req, res) => {
 
     const finalSuggestions = finalPool.slice(0, 10);
 
-    // 7. (Optional) Use AI only for better descriptions — but recipe list is locked
-    try {
-      const recipeNames = finalSuggestions
-        .map((s) => `"${s.name}" (${s.region}, ${s.cooking_time})`)
-        .join(", ");
-      const descPrompt = `Write a short 1-2 sentence appetizing Filipino food description for each of these recipes: ${recipeNames}. Return JSON array: [{"name":"exact title","description":"your description"}]. Only JSON, no markdown.`;
-
-      const aiResponse = await callMistralAgent(descPrompt);
-      const jsonMatch = aiResponse.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        const descriptions = JSON.parse(jsonMatch[0]);
-        // Merge AI descriptions into our DB-verified suggestions
-        for (const desc of descriptions) {
-          const match = finalSuggestions.find(
-            (s) => s.name.toLowerCase() === desc.name?.toLowerCase(),
-          );
-          if (match && desc.description) {
-            match.description = desc.description;
-          }
-        }
-      }
-    } catch (descErr) {
-      // AI description failed — keep the default descriptions, no big deal
-      console.log("AI description enhancement skipped:", descErr.message);
+    // 7. Generate richer descriptions from recipe metadata (fast, no external call)
+    for (const s of finalSuggestions) {
+      const matchHint = s.match_count > 0
+        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
+        : "";
+      s.description = `A traditional ${s.region || "Filipino"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
     }
 
     console.log(
@@ -533,7 +515,7 @@ function buildMealPlanResponse(group, items) {
           servings: item.servings,
           cuisine: item.cuisine || null,
           region: item.region || null,
-          ingredients: item.ingredients || [],
+          ingredients: [],
           instructions: item.instructions || [],
           meal_type: item.recipe_meal_type || [],
           dietary_tags: item.dietary_tags || [],
@@ -589,7 +571,7 @@ router.get("/plan", async (req, res) => {
     const itemsResult = await query(
       `SELECT mpi.*,
               r.title, r.food_image, r.cooking_time,
-              r.cuisine, r.region, r.ingredients, r.instructions,
+              r.cuisine, r.region, r.instructions,
               r.meal_type AS recipe_meal_type,
               r.dietary_tags, r.food_category, r.course_type
        FROM meal_plan_items mpi
@@ -876,12 +858,22 @@ router.post("/start-cooking", async (req, res) => {
 router.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
+    res.setHeader("Cache-Control", "no-store");
     const result = await query(
       `SELECT recipe_id, title, cuisine, region, food_image, cooking_time, servings,
-              COALESCE(dietary_tags, '[]'::jsonb) AS dietary_tags,
-              COALESCE(ingredients, '[]'::jsonb) AS ingredients,
               COALESCE(to_jsonb(instructions), '[]'::jsonb) AS instructions,
-              COALESCE(source, 'official') AS source
+              COALESCE(source, 'official') AS source,
+              COALESCE(
+                (SELECT json_agg(json_build_object(
+                  'name', elem->>'name',
+                  'quantity', (elem->>'quantity')::numeric,
+                  'unit', elem->>'unit',
+                  'preparation', elem->>'preparation'
+                ))
+                FROM jsonb_array_elements(COALESCE(ingredients, '[]'::jsonb)) elem
+                WHERE elem->>'name' IS NOT NULL AND elem->>'name' != ''),
+                '[]'::json
+              ) AS ingredients
        FROM recipes
        WHERE recipe_id = $1`,
       [id]
@@ -892,18 +884,26 @@ router.get("/:id", async (req, res) => {
     }
 
     const row = result.rows[0];
+    const rawIngredients = Array.isArray(row.ingredients) ? row.ingredients : [];
+    const ingredients = rawIngredients.map((ing) => ({
+      name: ing.name || "",
+      amount: ing.quantity ?? 1,
+      unit: ing.unit || "pc",
+      preparation: ing.preparation || undefined,
+    }));
+
     return res.json({
-      id:          row.recipe_id,
-      title:       row.title,
-      cuisine:     row.cuisine || "",
-      region:      row.region  || "",
-      image:       row.food_image,
-      cookingTime: row.cooking_time || "",
-      servings:    row.servings || 0,
-      tags:        row.dietary_tags || [],
-      ingredients: row.ingredients  || [],
+      id:           row.recipe_id,
+      title:        row.title,
+      cuisine:      row.cuisine || "",
+      region:       row.region  || "",
+      image:        row.food_image,
+      cookingTime:  row.cooking_time || "",
+      servings:     row.servings || 0,
+      tags:         row.dietary_tags || [],
+      ingredients,
       instructions: row.instructions || [],
-      source:      row.source,
+      source:       row.source,
     });
   } catch (err) {
     console.error("GET /meals/:id error:", err);

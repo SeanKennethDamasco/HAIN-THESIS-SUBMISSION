@@ -18,6 +18,7 @@ const INTERESTS = [
   "International Dishes",
   "Filipino Cuisine",
   "Healthy Eating",
+  "tantadooo",
   "Baking & Desserts",
   "Quick & Easy Meals",
   "Advanced Cooking",

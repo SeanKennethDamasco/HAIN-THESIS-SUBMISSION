@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { createNavigationContainerRef, NavigationContainer } from "@react-navigation/native";
+import { createNavigationContainerRef, NavigationContainer, DarkTheme, DefaultTheme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { RootStackParamList } from "./types";
 import { useAuthStore } from "../store/authStore";
+import { useUIStore } from "../store/uiStore";
 import { View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -19,6 +20,7 @@ import OnboardingSuccessScreen from "../screens/AccountSetup/OnboardingSuccessSc
 import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
 // Import modal screens
+import AppModal from "../components/AppModal";
 import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
 import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
 import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
@@ -32,8 +34,33 @@ const ONBOARDING_KEY = "@hain_has_seen_onboarding";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 export const rootNavigationRef = createNavigationContainerRef<RootStackParamList>();
 
+const HAINDarkTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: "#0f0f0f",
+    card: "#1c1c1e",
+    text: "#f2f2f7",
+    border: "#2c2c2e",
+    primary: "#4d856d",
+  },
+};
+
+const HAINLightTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    background: "#ffffff",
+    card: "#ffffff",
+    text: "#111827",
+    border: "#e5e7eb",
+    primary: "#194132",
+  },
+};
+
 export const RootNavigator = () => {
   const { isAuthenticated, profileCompleted, user, showOnboardingSuccess } = useAuthStore();
+  const isDarkMode = useUIStore((s) => s.isDarkMode);
   const [showSplash, setShowSplash] = useState(true);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
     null,
@@ -101,7 +128,8 @@ export const RootNavigator = () => {
   }
 
   return (
-    <NavigationContainer ref={rootNavigationRef}>
+    <>
+    <NavigationContainer ref={rootNavigationRef} theme={isDarkMode ? HAINDarkTheme : HAINLightTheme}>
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
@@ -184,6 +212,8 @@ export const RootNavigator = () => {
         )}
       </Stack.Navigator>
     </NavigationContainer>
+    <AppModal />
+    </>
   );
 };
 

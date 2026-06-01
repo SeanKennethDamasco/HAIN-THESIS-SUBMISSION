@@ -29,7 +29,7 @@ import {
   sanitizeProfileBioInput,
 } from "../../utils/validation";
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 const INTERESTS = [
   "International Dishes",
@@ -51,11 +51,23 @@ const PREFERENCES = [
   "Gluten-free",
 ];
 
+const Allergens = [
+  "Milk",
+  "Egg",
+  "Fish",
+  "Shellfish",
+  "Tree Nuts",
+  "Peanuts",
+  "Wheat",
+  "Soybean",
+];
+
 const STEP_TITLES = [
   "",
   "Tell us about yourself",
   "Your Interests",
-  "Food Preferences",
+  "Dietary Restriction",
+  "Allergens",
   "Complete your profile",
 ];
 const ACTIONABLE_STEPS = TOTAL_STEPS - 1;
@@ -74,6 +86,9 @@ const AccountSetupScreen = () => {
 
   // Step 4 - Food Preferences
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
+
+  // Step 5 - Allergens
+  const [selectedAllergens, setSelectedAllergens] = useState<string[]>([]);
 
   // Step 4 - Profile
   const [displayName, setDisplayName] = useState("");
@@ -121,7 +136,10 @@ const AccountSetupScreen = () => {
       const uploaded = await uploadApi.uploadProfileImage(uri);
       setUploadedImageUrl(uploaded.url);
     } catch {
-      Alert.alert("Upload failed", "Could not upload profile image. Please try again.");
+      Alert.alert(
+        "Upload failed",
+        "Could not upload profile image. Please try again.",
+      );
       setProfileImageUri(null);
     } finally {
       setIsUploadingImage(false);
@@ -139,6 +157,8 @@ const AccountSetupScreen = () => {
       case 3:
         return selectedPrefs.length > 0;
       case 4:
+        return true; // allergens are optional
+      case 5:
         return !isUploadingImage;
       default:
         return false;
@@ -169,14 +189,19 @@ const AccountSetupScreen = () => {
       // Final step - submit
       const sanitizedDisplayName = sanitizeDisplayNameInput(displayName);
       const sanitizedBio = sanitizeProfileBioInput(bio);
-      const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
+      const displayNameError =
+        getDisplayNameValidationError(sanitizedDisplayName);
 
       if (displayNameError) {
         Alert.alert("Error", displayNameError);
         return;
       }
 
-      profileStore.setProfile({ displayName: sanitizedDisplayName, bio: sanitizedBio, profileImageUrl: "" });
+      profileStore.setProfile({
+        displayName: sanitizedDisplayName,
+        bio: sanitizedBio,
+        profileImageUrl: "",
+      });
       try {
         await completeProfile({
           preferredLanguage: undefined,
@@ -184,6 +209,7 @@ const AccountSetupScreen = () => {
           gender: gender || undefined,
           interests: selectedInterests,
           foodPreferences: selectedPrefs,
+          allergens: selectedAllergens,
           displayName: sanitizedDisplayName || undefined,
           bio: sanitizedBio || undefined,
           profileImageUrl: uploadedImageUrl ?? undefined,
@@ -192,7 +218,9 @@ const AccountSetupScreen = () => {
       } catch (error: any) {
         Alert.alert(
           "Error",
-          error.response?.data?.error || error.message || "Failed to complete profile. Please try again.",
+          error.response?.data?.error ||
+            error.message ||
+            "Failed to complete profile. Please try again.",
         );
       }
     }
@@ -229,7 +257,8 @@ const AccountSetupScreen = () => {
 
       <View className="mb-5">
         <Text className="text-sm font-semibold text-gray-800 mb-2">
-          What do you want us to call you? <Text className="text-red-500">*</Text>
+          What do you want us to call you?{" "}
+          <Text className="text-red-500">*</Text>
         </Text>
         <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
           <Ionicons
@@ -243,7 +272,9 @@ const AccountSetupScreen = () => {
             placeholder="Enter a display name"
             placeholderTextColor="#9ca3af"
             value={displayName}
-            onChangeText={(value) => setDisplayName(sanitizeDisplayNameInput(value))}
+            onChangeText={(value) =>
+              setDisplayName(sanitizeDisplayNameInput(value))
+            }
             editable={!isLoading}
             maxLength={50}
           />
@@ -349,7 +380,8 @@ const AccountSetupScreen = () => {
           {GENDER_OPTIONS.map((g, index) => {
             const isSelected = gender === g;
             const isLastOddItem =
-              GENDER_OPTIONS.length % 2 === 1 && index === GENDER_OPTIONS.length - 1;
+              GENDER_OPTIONS.length % 2 === 1 &&
+              index === GENDER_OPTIONS.length - 1;
             return (
               <TouchableOpacity
                 key={g}
@@ -379,7 +411,8 @@ const AccountSetupScreen = () => {
   const renderInterests = () => (
     <View className="flex-1 px-5">
       <Text className="text-sm text-gray-500 mb-6">
-        Select topics you&apos;re interested in <Text className="text-red-500">*</Text> so we can recommend great
+        Select topics you&apos;re interested in{" "}
+        <Text className="text-red-500">*</Text> so we can recommend great
         recipes.
       </Text>
       {INTERESTS.map((item) => {
@@ -415,7 +448,8 @@ const AccountSetupScreen = () => {
   const renderFoodPrefs = () => (
     <View className="flex-1 px-5">
       <Text className="text-sm text-gray-500 mb-6">
-        Do you have any dietary preferences or restrictions? <Text className="text-red-500">*</Text>
+        Do you have any dietary preferences or restrictions?{" "}
+        <Text className="text-red-500">*</Text>
       </Text>
       {PREFERENCES.map((item) => {
         const isSelected = selectedPrefs.includes(item);
@@ -428,6 +462,41 @@ const AccountSetupScreen = () => {
                 : "border-gray-200 bg-gray-50"
             }`}
             onPress={() => toggleItem(setSelectedPrefs, item)}
+          >
+            <View
+              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+                isSelected
+                  ? "bg-primary-500 border-primary-500"
+                  : "border-gray-300"
+              }`}
+            >
+              {isSelected && (
+                <Ionicons name="checkmark" size={16} color="#fff" />
+              )}
+            </View>
+            <Text className="text-base text-gray-800">{item}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderFoodAllergens = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm text-gray-500 mb-6">
+        Do you have any food allergens? Select all that apply.
+      </Text>
+      {Allergens.map((item) => {
+        const isSelected = selectedAllergens.includes(item);
+        return (
+          <TouchableOpacity
+            key={item}
+            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
+              isSelected
+                ? "border-primary-500 bg-primary-50"
+                : "border-gray-200 bg-gray-50"
+            }`}
+            onPress={() => toggleItem(setSelectedAllergens, item)}
           >
             <View
               className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
@@ -509,6 +578,8 @@ const AccountSetupScreen = () => {
       case 3:
         return renderFoodPrefs();
       case 4:
+        return renderFoodAllergens();
+      case 5:
         return renderCompleteProfile();
       default:
         return null;
@@ -561,7 +632,9 @@ const AccountSetupScreen = () => {
               <View className="mb-2 h-2 overflow-hidden rounded-full bg-gray-200">
                 <View
                   className="h-full rounded-full bg-amber-500"
-                  style={{ width: `${(currentProgressStep / ACTIONABLE_STEPS) * 100}%` }}
+                  style={{
+                    width: `${(currentProgressStep / ACTIONABLE_STEPS) * 100}%`,
+                  }}
                 />
               </View>
             </View>

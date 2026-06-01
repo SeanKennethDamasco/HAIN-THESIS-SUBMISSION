@@ -157,9 +157,7 @@ router.get("/gcash/status/:sourceId", authMiddleware, async (req, res) => {
       const payData = await payRes.json();
 
       if (payRes.ok && payData.data?.attributes?.status === "paid") {
-        // DB constraint only allows 'free','premium','pro' — map 'basic' → 'premium'
-        const dbTier = p.plan === "basic" ? "premium" : p.plan;
-        await query(`UPDATE users SET subscription_tier = $1 WHERE user_id = $2`, [dbTier, p.user_id]);
+        await query(`UPDATE users SET subscription_tier = $1 WHERE user_id = $2`, [p.plan, p.user_id]);
         await query(
           `UPDATE pending_payments SET status = 'paid', payment_id = $1, updated_at = NOW() WHERE source_id = $2`,
           [payData.data.id, sourceId],
@@ -221,8 +219,7 @@ router.post("/gcash/webhook", async (req, res) => {
       const payData = await payRes.json();
 
       if (payRes.ok) {
-        const dbTier = p.plan === "basic" ? "premium" : p.plan;
-        await query(`UPDATE users SET subscription_tier = $1 WHERE user_id = $2`, [dbTier, p.user_id]);
+        await query(`UPDATE users SET subscription_tier = $1 WHERE user_id = $2`, [p.plan, p.user_id]);
         await query(
           `UPDATE pending_payments SET status = 'paid', payment_id = $1, updated_at = NOW() WHERE source_id = $2`,
           [payData.data?.id, sourceId],

@@ -29,13 +29,13 @@ const SetupProfileScreen = () => {
 
       {/* Content */}
       <View className="flex-1 px-6 justify-center items-center">
-        <Image
+        {/* <Image
           source={require("../../../assets/images/accountcreatelogo.png")} // or your image path
           className=" mb-4"
           resizeMode="contain"
-        />
+        /> */}
         <Text className="text-5xl font-bold text-gray-800 text-center mb-4">
-          Welcome to Hain!
+          Welcome to Hainnnnnnn!
         </Text>
         <Text className="text-base text-gray-500 text-center mb-2">
           Let’s create your profile to help you find meaningful recipe that

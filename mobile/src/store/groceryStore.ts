@@ -12,6 +12,8 @@ export type GroceryFolder = {
   itemCount: number;
   category: string;
   icon: string; // matches MaterialCommunityIcons name string
+  imageUrl?: string; // optional meal image URL
+  recipeId?: string; // optional recipe ID for meal folders
 };
 
 export type GroceryMeta = {

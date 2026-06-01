@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -13,12 +13,16 @@ import {
   LayoutAnimation,
   UIManager,
   Platform,
+  Image,
   Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useFocusEffect, useNavigation, NavigationProp } from "@react-navigation/native";
+import { RootStackParamList } from "../../navigation/types";
 import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
+import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
 
 if (
   Platform.OS === "android" &&
@@ -26,18 +30,6 @@ if (
 ) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
-
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
-
-type GroceryFolder = {
-  id: string;
-  name: string;
-  itemCount: number;
-  category: string;
-  icon: string;
-};
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -138,13 +130,22 @@ const SwipeableFolderCard: React.FC<{
                   width: 56,
                   height: 56,
                   borderRadius: 28,
-                  backgroundColor: FOLDER_ICON_BG,
+                  backgroundColor: item.imageUrl ? "transparent" : FOLDER_ICON_BG,
                   alignItems: "center",
                   justifyContent: "center",
                   marginRight: 14,
+                  overflow: "hidden",
                 }}
               >
-                <CategoryIcon label={item.category} size={30} color={FOLDER_ICON_COLOR} />
+                {item.imageUrl ? (
+                  <Image
+                    source={{ uri: item.imageUrl }}
+                    style={{ width: 56, height: 56 }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <CategoryIcon label={item.category} size={30} color={FOLDER_ICON_COLOR} />
+                )}
               </View>
 
               <View style={{ flex: 1 }}>
@@ -170,7 +171,8 @@ const SwipeableFolderCard: React.FC<{
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 
 export default function GroceryListScreen() {
-  const [groceryFolders, setGroceryFolders] = useState<GroceryFolder[]>([]);
+  const { folders: groceryFolders, loadFolders, createFolder, deleteFolder } = useGroceryStore();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -180,6 +182,12 @@ export default function GroceryListScreen() {
   );
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadFolders();
+    }, [])
+  );
+
   const filteredFolders = searchQuery.trim()
     ? groceryFolders.filter((f) =>
         f.name.toLowerCase().includes(searchQuery.toLowerCase()),
@@ -187,7 +195,7 @@ export default function GroceryListScreen() {
     : groceryFolders;
 
   const handleDeleteFolder = (id: string) => {
-    setGroceryFolders((prev) => prev.filter((f) => f.id !== id));
+    deleteFolder(id);
   };
 
   const handleCloseCreateFolder = () => {
@@ -205,14 +213,12 @@ export default function GroceryListScreen() {
       setFolderNameError("Please enter a folder name");
       return;
     }
-    const newFolder: GroceryFolder = {
+    createFolder({
       id: Date.now().toString(),
       name: trimmed,
-      itemCount: 0,
       category: selectedCategory.label,
       icon: selectedCategory.label,
-    };
-    setGroceryFolders((prev) => [...prev, newFolder]);
+    });
     handleCloseCreateFolder();
   };
 
@@ -232,16 +238,24 @@ export default function GroceryListScreen() {
           borderBottomColor: "#f3f4f6",
         }}
       >
-        <Text
-          style={{
-            fontSize: 22,
-            fontWeight: "800",
-            color: "#1f2937",
-            marginBottom: 12,
-          }}
-        >
-          Grocery List
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={{ marginRight: 10, padding: 4 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="arrow-back" size={24} color="#1f2937" />
+          </TouchableOpacity>
+          <Text
+            style={{
+              fontSize: 22,
+              fontWeight: "800",
+              color: "#1f2937",
+            }}
+          >
+            Grocery List
+          </Text>
+        </View>
 
         <View
           style={{
@@ -296,7 +310,7 @@ export default function GroceryListScreen() {
             <SwipeableFolderCard
               key={item.id}
               item={item}
-              onPress={() => console.log("open folder:", item.id)}
+              onPress={() => navigation.navigate("GroceryItem", { folderId: item.id, folderName: item.name, folderCategory: item.category })}
               onDelete={() => handleDeleteFolder(item.id)}
             />
           ))

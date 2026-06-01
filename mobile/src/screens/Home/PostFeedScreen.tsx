@@ -612,11 +612,21 @@ const PostFeedScreen = () => {
                 onPress={() => openMediaViewer(item)}
                 className="px-5 mt-4"
               >
-                <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
-                  <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
-                    <Ionicons name="play" size={30} color="white" />
+                <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }}>
+                  <Image
+                    source={{ uri: item.video.replace("/video/upload/", "/video/upload/so_0,w_600,q_auto,f_jpg/").replace(/\.(mp4|mov|avi|webm)$/i, ".jpg") }}
+                    style={{ width: "100%", height: "100%" }}
+                    resizeMode="cover"
+                  />
+                  <View style={{
+                    position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+                    alignItems: "center", justifyContent: "center",
+                    backgroundColor: "rgba(0,0,0,0.25)",
+                  }}>
+                    <View style={{ width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.55)" }}>
+                      <Ionicons name="play" size={30} color="white" />
+                    </View>
                   </View>
-                  <Text className="text-sm text-gray-400 mt-2">Tap to play</Text>
                 </View>
               </TouchableOpacity>
             ) : null}
@@ -728,11 +738,21 @@ const PostFeedScreen = () => {
                 onPress={() => openMediaViewer(item)}
                 className="px-5 mt-4"
               >
-                <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }} className="bg-gray-100 items-center justify-center">
-                  <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
-                    <Ionicons name="play" size={30} color="white" />
+                <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }}>
+                  <Image
+                    source={{ uri: item.video.replace("/video/upload/", "/video/upload/so_0,w_600,q_auto,f_jpg/").replace(/\.(mp4|mov|avi|webm)$/i, ".jpg") }}
+                    style={{ width: "100%", height: "100%" }}
+                    resizeMode="cover"
+                  />
+                  <View style={{
+                    position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+                    alignItems: "center", justifyContent: "center",
+                    backgroundColor: "rgba(0,0,0,0.25)",
+                  }}>
+                    <View style={{ width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.55)" }}>
+                      <Ionicons name="play" size={30} color="white" />
+                    </View>
                   </View>
-                  <Text className="text-sm text-gray-400 mt-2">Tap to play</Text>
                 </View>
               </TouchableOpacity>
             ) : null}

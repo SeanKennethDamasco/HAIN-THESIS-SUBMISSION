@@ -29,10 +29,12 @@ import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
+import { useTheme } from "../../hooks/useTheme";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user, loadUser } = useAuthStore();
+  const theme = useTheme();
 
   const [activeTab, setActiveTab] = useState<"posts" | "saved">("posts");
   const [stats, setStats] = useState({
@@ -547,7 +549,7 @@ const ProfileScreen = () => {
     // ── User Header ──────────────────────────────────────────────────────────
     const UserHeader = (
       <View className="flex-row items-center px-5 pt-5 pb-4">
-        <View className="w-12 h-12 rounded-full bg-gray-100 items-center justify-center overflow-hidden">
+        <View className="w-12 h-12 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center overflow-hidden">
           {item.user.avatar ? (
             <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
           ) : (
@@ -560,10 +562,10 @@ const ProfileScreen = () => {
             <UserBadge subscriptionTier={item.user.subscription_tier} />
           </View>
           <View className="flex-row items-center mt-0.5">
-            <Text className="text-sm text-gray-400">{formatTimeAgo(item.createdAt)}</Text>
+            <Text className="text-sm text-gray-400 dark:text-[#8e8e93]">{formatTimeAgo(item.createdAt)}</Text>
             {item.visibility && (
               <>
-                <View className="w-1 h-1 rounded-full bg-gray-300 mx-1.5" />
+                <View className="w-1 h-1 rounded-full bg-gray-300 dark:bg-[#3a3a3c] mx-1.5" />
                 <Image
                   source={
                     item.visibility === "followers"
@@ -575,7 +577,7 @@ const ProfileScreen = () => {
                   style={{ width: 13, height: 13, tintColor: "#9ca3af" }}
                   resizeMode="contain"
                 />
-                <Text className="text-sm text-gray-400 ml-1 capitalize">{item.visibility}</Text>
+                <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-1 capitalize">{item.visibility}</Text>
               </>
             )}
           </View>
@@ -594,7 +596,7 @@ const ProfileScreen = () => {
     const Caption = !!item.description ? (
       <View className="px-5 mt-3">
         <Text
-          className="text-base text-gray-900 leading-[26px]"
+          className="text-base text-gray-900 dark:text-[#f2f2f7] leading-[26px]"
           numberOfLines={isCaptionExpanded ? undefined : 3}
         >
           {item.description}
@@ -606,7 +608,7 @@ const ProfileScreen = () => {
         )}
         {isCaptionExpanded && (
           <TouchableOpacity onPress={() => toggleCaption(item.id)} activeOpacity={0.6}>
-            <Text className="text-sm font-semibold text-gray-400 mt-1.5">See less</Text>
+            <Text className="text-sm font-semibold text-gray-400 dark:text-[#8e8e93] mt-1.5">See less</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -695,7 +697,7 @@ const ProfileScreen = () => {
             size={24}
             color={item.isLiked ? "#ef4444" : "#9ca3af"}
           />
-          <Text className={`text-base ml-2 ${item.isLiked ? "text-red-400" : "text-gray-400"}`}>
+          <Text className={`text-base ml-2 ${item.isLiked ? "text-red-400" : "text-gray-400 dark:text-[#8e8e93]"}`}>
             {formatCount(item.likesCount)}
           </Text>
         </TouchableOpacity>
@@ -707,7 +709,7 @@ const ProfileScreen = () => {
           disabled={!isApproved}
         >
           <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
-          <Text className="text-base text-gray-400 ml-2">{formatCount(item.commentsCount)}</Text>
+          <Text className="text-base text-gray-400 dark:text-[#8e8e93] ml-2">{formatCount(item.commentsCount)}</Text>
         </TouchableOpacity>
 
         <View className="flex-1" />
@@ -736,7 +738,7 @@ const ProfileScreen = () => {
     );
 
     return (
-      <View className="bg-white">
+      <View className="bg-white dark:bg-[#0f0f0f]">
         {UserHeader}
 
         {/* ══════════════════════════════════════
@@ -752,7 +754,7 @@ const ProfileScreen = () => {
                 onPress={() => (navigation as any).navigate("RecipeDetail", { postId: item.id })}
                 className="px-5 mt-2 mb-2"
               >
-                <Text className="text-2xl font-bold text-gray-900" numberOfLines={2}>
+                <Text className="text-2xl font-bold text-gray-900 dark:text-[#f2f2f7]" numberOfLines={2}>
                   {item.title}
                 </Text>
               </TouchableOpacity>
@@ -797,12 +799,12 @@ const ProfileScreen = () => {
               >
                 <View
                   style={{ height: 340, borderRadius: 20, overflow: "hidden" }}
-                  className="bg-gray-100 items-center justify-center"
+                  className="bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center"
                 >
                   <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
                     <Ionicons name="play" size={30} color="white" />
                   </View>
-                  <Text className="text-sm text-gray-400 mt-2">Tap to view recipe</Text>
+                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-2">Tap to view recipe</Text>
                 </View>
               </TouchableOpacity>
             ) : null}
@@ -835,12 +837,12 @@ const ProfileScreen = () => {
               >
                 <View
                   style={{ height: 340, borderRadius: 20, overflow: "hidden" }}
-                  className="bg-gray-100 items-center justify-center"
+                  className="bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center"
                 >
                   <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
                     <Ionicons name="play" size={30} color="white" />
                   </View>
-                  <Text className="text-sm text-gray-400 mt-2">Tap to play</Text>
+                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-2">Tap to play</Text>
                 </View>
               </TouchableOpacity>
             ) : null}
@@ -852,7 +854,7 @@ const ProfileScreen = () => {
         {EngagementBar}
 
         {/* Post spacer */}
-        <View className="h-4 bg-gray-50" />
+        <View className="h-4 bg-gray-50 dark:bg-[#1c1c1e]" />
       </View>
     );
   };
@@ -860,7 +862,7 @@ const ProfileScreen = () => {
   // ── Profile header ─────────────────────────────────────────────────────────
   // Fixed top bar
   const TopBar = (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: "#fff" }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: theme.bgCard }}>
       <Text style={{ fontSize: 30, fontWeight: "700", color: "#194132" }}>Profile</Text>
       <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
         <Image source={require("../../../assets/images/settings.png")} style={{ width: 24, height: 24 }} />
@@ -888,32 +890,32 @@ const ProfileScreen = () => {
 
 
   const Tabs = (
-    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#e5e7eb", backgroundColor: "#fff" }}>
+    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: theme.border, backgroundColor: theme.bgCard }}>
       <TouchableOpacity
         style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "posts" ? "#E8763A" : "transparent" }}
         onPress={() => setActiveTab("posts")}
       >
-        <Text style={{ fontSize: 14, fontWeight: activeTab === "posts" ? "700" : "500", color: activeTab === "posts" ? "#E8763A" : "#9ca3af" }}>Posts</Text>
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "posts" ? "700" : "500", color: activeTab === "posts" ? "#E8763A" : theme.textFaint }}>Posts</Text>
       </TouchableOpacity>
       <TouchableOpacity
         style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "saved" ? "#E8763A" : "transparent" }}
         onPress={() => setActiveTab("saved")}
       >
-        <Text style={{ fontSize: 14, fontWeight: activeTab === "saved" ? "700" : "500", color: activeTab === "saved" ? "#E8763A" : "#9ca3af" }}>Saved Recipes</Text>
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "saved" ? "700" : "500", color: activeTab === "saved" ? "#E8763A" : theme.textFaint }}>Saved Recipes</Text>
       </TouchableOpacity>
     </View>
   );
 
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-gray-50 justify-center items-center">
+      <SafeAreaView className="flex-1 bg-gray-50 dark:bg-[#0f0f0f] justify-center items-center">
         <ActivityIndicator size="large" color="#194132" />
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]">
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
@@ -926,7 +928,7 @@ const ProfileScreen = () => {
             left: 0,
             right: 0,
             height: PROFILE_INFO_HEIGHT,
-            backgroundColor: "#fff",
+            backgroundColor: theme.bgCard,
             zIndex: 5,
             transform: [{ translateY: headerTranslate }],
             opacity: headerOpacity,
@@ -952,10 +954,10 @@ const ProfileScreen = () => {
               </View>
             </TouchableOpacity>
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}>
-              <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827" }}>{user?.display_name}</Text>
+              <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text }}>{user?.display_name}</Text>
               <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
             </View>
-            {user?.bio ? <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{user.bio}</Text> : null}
+            {user?.bio ? <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{user.bio}</Text> : null}
           </View>
           {/* Stats row */}
           <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 32 }}>
@@ -963,22 +965,22 @@ const ProfileScreen = () => {
               style={{ alignItems: "center" }}
               onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers" })}
             >
-              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followersCount)}</Text>
-              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Followers</Text>
+              <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.followersCount)}</Text>
+              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Followers</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={{ alignItems: "center" }}
               onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "following" })}
             >
-              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.followingCount)}</Text>
-              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Following</Text>
+              <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.followingCount)}</Text>
+              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Following</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={{ alignItems: "center" }}
               onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
             >
-              <Text style={{ fontSize: 20, fontWeight: "800", color: "#111827" }}>{formatCount(stats.postsCount)}</Text>
-              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Posts</Text>
+              <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.postsCount)}</Text>
+              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Posts</Text>
             </TouchableOpacity>
           </View>
         </Animated.View>
@@ -991,7 +993,7 @@ const ProfileScreen = () => {
             left: 0,
             right: 0,
             zIndex: 6,
-            backgroundColor: "#fff",
+            backgroundColor: theme.bgCard,
             transform: [{ translateY: tabsTranslate }],
           }}
         >
@@ -1024,10 +1026,10 @@ const ProfileScreen = () => {
                 size={64}
                 color="#d1d5db"
               />
-              <Text className="text-lg font-semibold text-gray-400 mt-4 text-center">
+              <Text className="text-lg font-semibold text-gray-400 dark:text-[#8e8e93] mt-4 text-center">
                 {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
               </Text>
-              <Text className="text-sm text-gray-300 mt-2 text-center">
+              <Text className="text-sm text-gray-300 dark:text-[#636366] mt-2 text-center">
                 {activeTab === "posts"
                   ? "Create your first post to share with others"
                   : "Bookmark recipes from the feed to see them here"}
@@ -1070,10 +1072,10 @@ const ProfileScreen = () => {
           activeOpacity={1}
           onPress={() => setActiveDropdown(null)}
         >
-          <View className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
-            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-4" />
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+            <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-4" />
             {activeDropdown && (
-              <Text className="text-xs text-gray-400 px-5 mb-3 uppercase tracking-widest font-medium">
+              <Text className="text-xs text-gray-400 dark:text-[#8e8e93] px-5 mb-3 uppercase tracking-widest font-medium">
                 {activeDropdown.title || "Post options"}
               </Text>
             )}
@@ -1082,7 +1084,7 @@ const ProfileScreen = () => {
               /* ── OWNER ACTIONS ── */
               <>
                 <TouchableOpacity
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}
                   onPress={() => {
                     const post = activeDropdown;
                     setActiveDropdown(null);
@@ -1097,8 +1099,8 @@ const ProfileScreen = () => {
                     />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800">Edit Post</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
+                    <Text style={{ fontWeight: "600", color: theme.text }}>Edit Post</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>
                       {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
@@ -1107,7 +1109,7 @@ const ProfileScreen = () => {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}
                   onPress={() => setShowPrivacyPicker(true)}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f0f4ff" }}>
@@ -1118,15 +1120,15 @@ const ProfileScreen = () => {
                     />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800">Change Privacy</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5 capitalize">
+                    <Text style={{ fontWeight: "600", color: theme.text }}>Change Privacy</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2, textTransform: "capitalize" }}>
                       Currently: {activeDropdown.visibility ?? "public"}
                     </Text>
                   </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  className="flex-row items-center px-5 py-4"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16 }}
                   onPress={() => setShowDeleteConfirm(true)}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fef2f2" }}>
@@ -1138,7 +1140,7 @@ const ProfileScreen = () => {
                   </View>
                   <View>
                     <Text className="font-semibold text-red-500">Delete Post</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">This cannot be undone</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>This cannot be undone</Text>
                   </View>
                 </TouchableOpacity>
               </>
@@ -1146,7 +1148,7 @@ const ProfileScreen = () => {
               /* ── VIEWER ACTIONS (for saved posts from other users) ── */
               <>
                 <TouchableOpacity
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}
                   onPress={() => openReportModal("post")}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fef2f2" }}>
@@ -1157,16 +1159,16 @@ const ProfileScreen = () => {
                     />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800">Report Post</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">Report this post to our team</Text>
+                    <Text style={{ fontWeight: "600", color: theme.text }}>Report Post</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Report this post to our team</Text>
                   </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}
                   onPress={handleUnfollow}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f3f4f6" }}>
+                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: theme.bgSubtle }}>
                     <Image
                       source={require("../../../assets/images/remove-user-feed.png")}
                       style={{ width: 22, height: 22 }}
@@ -1174,15 +1176,15 @@ const ProfileScreen = () => {
                     />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800">Unfollow</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
+                    <Text style={{ fontWeight: "600", color: theme.text }}>Unfollow</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>
                       Stop seeing {activeDropdown?.user.name}&apos;s posts
                     </Text>
                   </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  className="flex-row items-center px-5 py-4"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16 }}
                   onPress={() => setShowBlockConfirm(true)}
                 >
                   <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fff7ed" }}>
@@ -1193,8 +1195,8 @@ const ProfileScreen = () => {
                     />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800">Block User</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">
+                    <Text style={{ fontWeight: "600", color: theme.text }}>Block User</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>
                       Block {activeDropdown?.user.name} from your feed
                     </Text>
                   </View>
@@ -1203,10 +1205,10 @@ const ProfileScreen = () => {
             )}
 
             <TouchableOpacity
-              className="mx-5 mt-4 py-3.5 rounded-2xl bg-gray-100 items-center"
+              style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 16, backgroundColor: theme.bgSubtle, alignItems: "center" }}
               onPress={() => setActiveDropdown(null)}
             >
-              <Text className="font-semibold text-gray-600">Cancel</Text>
+              <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -1224,11 +1226,11 @@ const ProfileScreen = () => {
           activeOpacity={1}
           onPress={() => setShowPrivacyPicker(false)}
         >
-          <View className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
-            <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
-            <View className="px-5 py-3 border-b border-gray-100">
-              <Text className="text-base font-bold text-gray-900">Change Privacy</Text>
-              <Text className="text-xs text-gray-400 mt-0.5">Who can see this post?</Text>
+          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+            <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-2" />
+            <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>Change Privacy</Text>
+              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Who can see this post?</Text>
             </View>
             {(["public", "followers", "private"] as const).map((v) => {
               const icons = { public: "globe-outline", followers: "people-outline", private: "lock-closed-outline" } as const;
@@ -1238,30 +1240,30 @@ const ProfileScreen = () => {
               return (
                 <TouchableOpacity
                   key={v}
-                  className="flex-row items-center px-5 py-4 border-b border-gray-50"
+                  style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}
                   onPress={() => handleUpdateVisibility(v)}
                   disabled={updatingPrivacy}
                 >
-                  <View className={`w-10 h-10 rounded-2xl items-center justify-center mr-3 ${isCurrent ? "bg-primary-50" : "bg-gray-100"}`}>
+                  <View style={{ width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", marginRight: 12, backgroundColor: isCurrent ? (theme.isDark ? "#1a3329" : "#f0fdf4") : theme.bgSubtle }}>
                     {updatingPrivacy && isCurrent ? (
                       <ActivityIndicator size="small" color="#194132" />
                     ) : (
-                      <Ionicons name={icons[v]} size={20} color={isCurrent ? "#194132" : "#9ca3af"} />
+                      <Ionicons name={icons[v]} size={20} color={isCurrent ? "#194132" : theme.textFaint} />
                     )}
                   </View>
-                  <View className="flex-1">
-                    <Text className={`font-semibold ${isCurrent ? "text-primary-800" : "text-gray-800"}`}>{labels[v]}</Text>
-                    <Text className="text-xs text-gray-400 mt-0.5">{descs[v]}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontWeight: "600", color: isCurrent ? "#194132" : theme.text }}>{labels[v]}</Text>
+                    <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>{descs[v]}</Text>
                   </View>
                   {isCurrent && <Ionicons name="checkmark" size={18} color="#194132" />}
                 </TouchableOpacity>
               );
             })}
             <TouchableOpacity
-              className="mx-5 mt-4 py-3.5 rounded-2xl bg-gray-100 items-center"
+              style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 16, backgroundColor: theme.bgSubtle, alignItems: "center" }}
               onPress={() => setShowPrivacyPicker(false)}
             >
-              <Text className="font-semibold text-gray-600">Cancel</Text>
+              <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -1275,7 +1277,7 @@ const ProfileScreen = () => {
         onRequestClose={() => setShowDeleteConfirm(false)}
       >
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <View className="bg-white rounded-3xl p-6 w-full">
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 24, padding: 24, width: "100%" }}>
             <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fef2f2" }}>
               <Image
                 source={require("../../../assets/images/trash-xmark-feed.png")}
@@ -1283,8 +1285,8 @@ const ProfileScreen = () => {
                 resizeMode="contain"
               />
             </View>
-            <Text className="text-lg font-bold text-gray-900 text-center">Delete Post?</Text>
-            <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
+            <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, textAlign: "center" }}>Delete Post?</Text>
+            <Text style={{ fontSize: 14, color: theme.textFaint, textAlign: "center", marginTop: 8, lineHeight: 20 }}>
               This will permanently remove the post
               {activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0)
                 ? " and its recipe"
@@ -1292,11 +1294,11 @@ const ProfileScreen = () => {
             </Text>
             <View className="flex-row gap-3 mt-6">
               <TouchableOpacity
-                className="flex-1 py-3.5 rounded-2xl bg-gray-100 items-center"
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 16, backgroundColor: theme.bgSubtle, alignItems: "center" }}
                 onPress={() => setShowDeleteConfirm(false)}
                 disabled={deletingPost}
               >
-                <Text className="font-semibold text-gray-600">Cancel</Text>
+                <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 py-3.5 rounded-2xl bg-red-500 items-center"
@@ -1322,7 +1324,7 @@ const ProfileScreen = () => {
         onRequestClose={() => setShowBlockConfirm(false)}
       >
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
-          <View className="bg-white rounded-3xl p-6 w-full">
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 24, padding: 24, width: "100%" }}>
             <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fff7ed" }}>
               <Image
                 source={require("../../../assets/images/user-forbidden-alt-feed.png")}
@@ -1330,19 +1332,19 @@ const ProfileScreen = () => {
                 resizeMode="contain"
               />
             </View>
-            <Text className="text-lg font-bold text-gray-900 text-center">
+            <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, textAlign: "center" }}>
               Block {activeDropdownRef.current?.user.name}?
             </Text>
-            <Text className="text-sm text-gray-400 text-center mt-2 leading-5">
+            <Text style={{ fontSize: 14, color: theme.textFaint, textAlign: "center", marginTop: 8, lineHeight: 20 }}>
               Their posts will no longer appear in your feed. You can unblock them later from your settings.
             </Text>
             <View className="flex-row gap-3 mt-6">
               <TouchableOpacity
-                className="flex-1 py-3.5 rounded-2xl bg-gray-100 items-center"
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 16, backgroundColor: theme.bgSubtle, alignItems: "center" }}
                 onPress={() => setShowBlockConfirm(false)}
                 disabled={blockingUser}
               >
-                <Text className="font-semibold text-gray-600">Cancel</Text>
+                <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 py-3.5 rounded-2xl items-center"
@@ -1367,13 +1369,13 @@ const ProfileScreen = () => {
         animationType="slide"
         onRequestClose={() => setShowEditModal(false)}
       >
-        <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.bgCard }} edges={["top"]}>
           <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-            <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-100">
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.border }}>
               <TouchableOpacity onPress={() => setShowEditModal(false)} disabled={savingEdit}>
-                <Text className="text-base text-gray-400">Cancel</Text>
+                <Text style={{ fontSize: 16, color: theme.textFaint }}>Cancel</Text>
               </TouchableOpacity>
-              <Text className="text-base font-bold text-gray-900">Edit Post</Text>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>Edit Post</Text>
               <TouchableOpacity onPress={saveEdit} disabled={savingEdit}>
                 {savingEdit ? (
                   <ActivityIndicator size="small" color="#194132" />
@@ -1386,7 +1388,7 @@ const ProfileScreen = () => {
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
               {/* Media Section */}
               <View className="px-5 pt-5 pb-4">
-                <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Media</Text>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textFaint, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Media</Text>
                 {editMedia !== null ? (
                   <View>
                     <View style={{ borderRadius: 16, overflow: "hidden" }}>
@@ -1401,11 +1403,11 @@ const ProfileScreen = () => {
                             ? post?.image || post?.video || ""
                             : (editMedia as { uri: string }).uri;
                         return isVideo ? (
-                          <View style={{ height: 180, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center" }}>
+                          <View style={{ height: 180, backgroundColor: theme.bgSubtle, alignItems: "center", justifyContent: "center" }}>
                             <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
                               <Ionicons name="play" size={22} color="white" />
                             </View>
-                            <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 8 }}>Video</Text>
+                            <Text style={{ fontSize: 13, color: theme.textFaint, marginTop: 8 }}>Video</Text>
                           </View>
                         ) : (
                           <Image source={{ uri }} style={{ width: "100%", height: 180 }} resizeMode="cover" />
@@ -1414,12 +1416,12 @@ const ProfileScreen = () => {
                     </View>
                     <View className="flex-row gap-2 mt-3">
                       <TouchableOpacity
-                        className="flex-1 flex-row items-center justify-center py-2.5 rounded-2xl bg-gray-100"
+                        style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingVertical: 10, borderRadius: 16, backgroundColor: theme.bgSubtle }}
                         onPress={pickEditMedia}
                         disabled={savingEdit}
                       >
-                        <Ionicons name="swap-horizontal-outline" size={16} color="#374151" />
-                        <Text className="text-sm font-medium text-gray-700 ml-1.5">Change</Text>
+                        <Ionicons name="swap-horizontal-outline" size={16} color={theme.textSecondary} />
+                        <Text style={{ fontSize: 14, fontWeight: "500", color: theme.textSecondary, marginLeft: 6 }}>Change</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         className="flex-1 flex-row items-center justify-center py-2.5 rounded-2xl bg-red-50"
@@ -1433,16 +1435,16 @@ const ProfileScreen = () => {
                   </View>
                 ) : (
                   <TouchableOpacity
-                    className="border-2 border-dashed border-gray-200 rounded-2xl items-center justify-center py-8"
+                    style={{ borderWidth: 2, borderStyle: "dashed", borderColor: theme.border, borderRadius: 16, alignItems: "center", justifyContent: "center", paddingVertical: 32 }}
                     onPress={pickEditMedia}
                     disabled={savingEdit}
                   >
-                    <Ionicons name="image-outline" size={28} color="#9ca3af" />
-                    <Text className="text-sm text-gray-400 mt-2">Add Photo or Video</Text>
+                    <Ionicons name="image-outline" size={28} color={theme.textFaint} />
+                    <Text style={{ fontSize: 14, color: theme.textFaint, marginTop: 8 }}>Add Photo or Video</Text>
                   </TouchableOpacity>
                 )}
               </View>
-              <View className="h-px bg-gray-100 mx-5 mb-1" />
+              <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: 20, marginBottom: 4 }} />
 
               {/* Recipe fields */}
               {activeDropdownRef.current &&
@@ -1451,19 +1453,19 @@ const ProfileScreen = () => {
                 (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   <View className="px-5 pt-5 pb-4">
-                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Food Title</Text>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textFaint, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Food Title</Text>
                     <TextInput
                       value={editTitle}
                       onChangeText={setEditTitle}
                       placeholder="Recipe name"
                       placeholderTextColor="#d1d5db"
-                      style={{ fontSize: 20, color: "#111827", paddingVertical: 4 }}
+                      style={{ fontSize: 20, color: theme.text, paddingVertical: 4 }}
                     />
                   </View>
-                  <View className="h-px bg-gray-100 mx-5" />
+                  <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: 20 }} />
 
                   <View className="px-5 pt-4 pb-4">
-                    <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Caption</Text>
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textFaint, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Caption</Text>
                     <TextInput
                       value={editDescription}
                       onChangeText={setEditDescription}
@@ -1471,14 +1473,14 @@ const ProfileScreen = () => {
                       placeholderTextColor="#d1d5db"
                       multiline
                       textAlignVertical="top"
-                      style={{ fontSize: 15, color: "#111827", lineHeight: 24, minHeight: 80 }}
+                      style={{ fontSize: 15, color: theme.text, lineHeight: 24, minHeight: 80 }}
                     />
                   </View>
-                  <View className="h-px bg-gray-100 mx-5" />
+                  <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: 20 }} />
 
                   <View className="px-5 pt-5 pb-2">
                     <View className="flex-row items-center justify-between mb-4">
-                      <Text className="text-base font-semibold text-gray-800">Ingredients</Text>
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: theme.text }}>Ingredients</Text>
                       <TouchableOpacity
                         onPress={() => setEditIngredients((p) => [...p, { name: "", amount: "" }])}
                         className="flex-row items-center"
@@ -1489,26 +1491,26 @@ const ProfileScreen = () => {
                     </View>
                     {editIngredients.map((ing, idx) => (
                       <View key={idx} className="flex-row items-center py-2">
-                        <View className="w-1.5 h-1.5 rounded-full bg-gray-300 mr-4 shrink-0" />
+                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.textFaint, marginRight: 16, flexShrink: 0 }} />
                         <TextInput
                           value={ing.name}
                           onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, name: v } : x))}
                           placeholder="Ingredient name"
                           placeholderTextColor="#d1d5db"
-                          style={{ flex: 1, fontSize: 15, color: "#111827", paddingVertical: 6 }}
+                          style={{ flex: 1, fontSize: 15, color: theme.text, paddingVertical: 6 }}
                         />
                         <TextInput
                           value={ing.amount}
                           onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, amount: v } : x))}
                           placeholder="Amount"
                           placeholderTextColor="#d1d5db"
-                          style={{ width: 84, fontSize: 14, color: "#6B7280", textAlign: "right", paddingVertical: 6, marginRight: 12 }}
+                          style={{ width: 84, fontSize: 14, color: theme.textMuted, textAlign: "right", paddingVertical: 6, marginRight: 12 }}
                         />
                         <TouchableOpacity
                           onPress={() => setEditIngredients((p) => p.filter((_, i) => i !== idx))}
                           disabled={editIngredients.length === 1}
                         >
-                          <Ionicons name="remove-circle-outline" size={20} color={editIngredients.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                          <Ionicons name="remove-circle-outline" size={20} color={editIngredients.length === 1 ? theme.border : theme.textFaint} />
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -1516,7 +1518,7 @@ const ProfileScreen = () => {
 
                   <View className="px-5 pt-5 pb-2">
                     <View className="flex-row items-center justify-between mb-4">
-                      <Text className="text-base font-semibold text-gray-800">Steps</Text>
+                      <Text style={{ fontSize: 16, fontWeight: "600", color: theme.text }}>Steps</Text>
                       <TouchableOpacity
                         onPress={() => setEditInstructions((p) => [...p, ""])}
                         className="flex-row items-center"
@@ -1527,7 +1529,7 @@ const ProfileScreen = () => {
                     </View>
                     {editInstructions.map((step, idx) => (
                       <View key={idx} className="flex-row items-start py-2">
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: "#9ca3af", minWidth: 22, paddingTop: 8, marginRight: 14 }}>
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: theme.textFaint, minWidth: 22, paddingTop: 8, marginRight: 14 }}>
                           {idx + 1}
                         </Text>
                         <TextInput
@@ -1537,14 +1539,14 @@ const ProfileScreen = () => {
                           placeholderTextColor="#d1d5db"
                           multiline
                           textAlignVertical="top"
-                          style={{ flex: 1, fontSize: 15, color: "#111827", lineHeight: 24, paddingVertical: 6, marginRight: 12 }}
+                          style={{ flex: 1, fontSize: 15, color: theme.text, lineHeight: 24, paddingVertical: 6, marginRight: 12 }}
                         />
                         <TouchableOpacity
                           onPress={() => setEditInstructions((p) => p.filter((_, i) => i !== idx))}
                           disabled={editInstructions.length === 1}
                           style={{ paddingTop: 8 }}
                         >
-                          <Ionicons name="remove-circle-outline" size={20} color={editInstructions.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                          <Ionicons name="remove-circle-outline" size={20} color={editInstructions.length === 1 ? theme.border : theme.textFaint} />
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -1553,7 +1555,7 @@ const ProfileScreen = () => {
               ) : (
                 /* Simple post — caption only */
                 <View className="px-5 pt-5">
-                  <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Caption</Text>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: theme.textFaint, textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>Caption</Text>
                   <TextInput
                     value={editDescription}
                     onChangeText={setEditDescription}
@@ -1561,7 +1563,7 @@ const ProfileScreen = () => {
                     placeholderTextColor="#d1d5db"
                     multiline
                     textAlignVertical="top"
-                    style={{ fontSize: 15, color: "#111827", lineHeight: 24, minHeight: 120 }}
+                    style={{ fontSize: 15, color: theme.text, lineHeight: 24, minHeight: 120 }}
                   />
                 </View>
               )}
@@ -1578,36 +1580,36 @@ const ProfileScreen = () => {
         onRequestClose={() => { setShowReportModal(false); setActiveDropdown(null); }}
       >
         <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
-            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+          <View style={{ flex: 1, backgroundColor: theme.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: theme.border, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}>
               <TouchableOpacity onPress={() => { setShowReportModal(false); setActiveDropdown(null); }}>
-                <Ionicons name="arrow-back" size={22} color="#374151" />
+                <Ionicons name="arrow-back" size={22} color={theme.textSecondary} />
               </TouchableOpacity>
-              <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>
+              <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>
                 {reportType === "post" ? "Report Post" : "Report User"}
               </Text>
               <View style={{ width: 22 }} />
             </View>
-            <Text style={{ fontSize: 13, color: "#6b7280", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
+            <Text style={{ fontSize: 13, color: theme.textMuted, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
               Why are you reporting this {reportType}?
             </Text>
             <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
               {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
-                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.divider }}
                   onPress={() => setSelectedReason(reason.key)}
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
-                    <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }}>{reason.label}</Text>
+                    <Text style={{ fontSize: 15, fontWeight: "700", color: theme.text }}>{reason.label}</Text>
                     {reason.sublabel ? (
-                      <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 3 }}>{reason.sublabel}</Text>
+                      <Text style={{ fontSize: 13, color: theme.textFaint, marginTop: 3 }}>{reason.sublabel}</Text>
                     ) : null}
                   </View>
                   <View style={{
                     width: 22, height: 22, borderRadius: 11, borderWidth: 2,
-                    borderColor: selectedReason === reason.key ? "#194132" : "#d1d5db",
+                    borderColor: selectedReason === reason.key ? "#194132" : theme.border,
                     backgroundColor: selectedReason === reason.key ? "#194132" : "transparent",
                     alignItems: "center", justifyContent: "center",
                   }}>
@@ -1625,20 +1627,20 @@ const ProfileScreen = () => {
                     multiline
                     textAlignVertical="top"
                     maxLength={300}
-                    style={{ borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 14, padding: 12, fontSize: 14, color: "#111827", minHeight: 80, lineHeight: 22 }}
+                    style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 14, padding: 12, fontSize: 14, color: theme.text, minHeight: 80, lineHeight: 22 }}
                   />
-                  <Text style={{ fontSize: 11, color: "#9ca3af", textAlign: "right", marginTop: 4 }}>
+                  <Text style={{ fontSize: 11, color: theme.textFaint, textAlign: "right", marginTop: 4 }}>
                     {otherReasonText.length}/300
                   </Text>
                 </View>
               )}
               <View style={{ height: 16 }} />
             </ScrollView>
-            <View style={{ paddingHorizontal: 20, paddingVertical: 16, borderTopWidth: 1, borderTopColor: "#f3f4f6" }}>
+            <View style={{ paddingHorizontal: 20, paddingVertical: 16, borderTopWidth: 1, borderTopColor: theme.borderSubtle }}>
               <TouchableOpacity
                 style={{
                   paddingVertical: 14, borderRadius: 16, alignItems: "center",
-                  backgroundColor: (selectedReason && !(selectedReason === "other" && !otherReasonText.trim())) ? "#ef4444" : "#f3f4f6",
+                  backgroundColor: (selectedReason && !(selectedReason === "other" && !otherReasonText.trim())) ? "#ef4444" : theme.bgSubtle,
                 }}
                 onPress={submitReport}
                 disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
@@ -1646,7 +1648,7 @@ const ProfileScreen = () => {
                 {submittingReport ? (
                   <ActivityIndicator size="small" color="white" />
                 ) : (
-                  <Text style={{ fontWeight: "600", fontSize: 15, color: (selectedReason && !(selectedReason === "other" && !otherReasonText.trim())) ? "white" : "#9ca3af" }}>
+                  <Text style={{ fontWeight: "600", fontSize: 15, color: (selectedReason && !(selectedReason === "other" && !otherReasonText.trim())) ? "white" : theme.textFaint }}>
                     Submit Report
                   </Text>
                 )}

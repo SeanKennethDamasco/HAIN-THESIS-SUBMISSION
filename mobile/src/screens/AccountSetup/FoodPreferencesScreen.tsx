@@ -63,9 +63,7 @@ const FoodPreferencesScreen = () => {
             onPress={() => navigation.goBack()}
           >
             <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-            <Text className="text-amber-500 text-sm font-medium">
-              Previous
-            </Text>
+            <Text className="text-amber-500 text-sm font-medium">Previous</Text>
           </TouchableOpacity>
         </View>
 

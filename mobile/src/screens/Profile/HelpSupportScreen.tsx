@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useUIStore } from "../../store/uiStore";
+import { useTheme } from "../../hooks/useTheme";
 
 if (Platform.OS === "android") {
   UIManager.setLayoutAnimationEnabledExperimental?.(true);
@@ -148,6 +149,7 @@ const CONTACTS: ContactItem[] = [
 
 export default function HelpSupportScreen() {
   const navigation = useNavigation();
+  const theme = useTheme();
   const setTabBarHidden = useUIStore((s) => s.setTabBarHidden);
 
   const [search, setSearch] = useState("");
@@ -186,16 +188,16 @@ export default function HelpSupportScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
+    <SafeAreaView className="flex-1 bg-gray-50 dark:bg-[#0f0f0f]">
       {/* Header */}
       <View
-        className="flex-row items-center px-4 bg-gray-50"
-        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#e5e7eb" }}
+        className="flex-row items-center px-4 bg-gray-50 dark:bg-[#0f0f0f]"
+        style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: theme.border }}
       >
         <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
-          <Ionicons name="arrow-back" size={26} color="#111827" />
+          <Ionicons name="arrow-back" size={26} color={theme.text} />
         </TouchableOpacity>
-        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: theme.text }}>
           Help Center
         </Text>
       </View>
@@ -213,19 +215,19 @@ export default function HelpSupportScreen() {
         </View>
 
         {/* Search */}
-        <View className="mx-5 mb-5 flex-row items-center bg-white rounded-2xl border border-gray-200 px-4 h-12 shadow-sm">
-          <Ionicons name="search-outline" size={18} color="#9ca3af" />
+        <View className="mx-5 mb-5 flex-row items-center bg-white dark:bg-[#1c1c1e] rounded-2xl border border-gray-200 dark:border-[#2c2c2e] px-4 h-12 shadow-sm">
+          <Ionicons name="search-outline" size={18} color={theme.textFaint} />
           <TextInput
-            className="flex-1 text-base text-gray-700 ml-2"
+            className="flex-1 text-base text-gray-700 dark:text-[#ebebf5] ml-2"
             placeholder="Search most asked questions..."
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={theme.textFaint}
             value={search}
             onChangeText={setSearch}
             returnKeyType="search"
           />
           {search.length > 0 && (
             <TouchableOpacity onPress={() => setSearch("")}>
-              <Ionicons name="close-circle" size={18} color="#9ca3af" />
+              <Ionicons name="close-circle" size={18} color={theme.textFaint} />
             </TouchableOpacity>
           )}
         </View>
@@ -246,12 +248,12 @@ export default function HelpSupportScreen() {
                 className={`px-5 py-2 rounded-full border ${
                   active
                     ? "bg-[#194132] border-[#194132]"
-                    : "bg-white border-gray-200"
+                    : "bg-white dark:bg-[#1c1c1e] border-gray-200 dark:border-[#2c2c2e]"
                 }`}
               >
                 <Text
                   className={`text-base font-medium ${
-                    active ? "text-white" : "text-gray-600"
+                    active ? "text-white" : "text-gray-600 dark:text-[#ebebf5]"
                   }`}
                 >
                   {cat}
@@ -262,11 +264,11 @@ export default function HelpSupportScreen() {
         </ScrollView>
 
         {/* FAQ accordion */}
-        <View className="mx-5 bg-white rounded-2xl border border-gray-100 shadow-sm mb-5 overflow-hidden">
+        <View className="mx-5 bg-white dark:bg-[#1c1c1e] rounded-2xl border border-gray-100 dark:border-[#2c2c2e] shadow-sm mb-5 overflow-hidden">
           {filtered.length === 0 ? (
             <View className="py-10 items-center">
-              <Ionicons name="search-outline" size={36} color="#d1d5db" />
-              <Text className="text-gray-400 mt-3 text-base">No results found</Text>
+              <Ionicons name="search-outline" size={36} color={theme.textFaint} />
+              <Text className="text-gray-400 dark:text-[#8e8e93] mt-3 text-base">No results found</Text>
             </View>
           ) : (
             filtered.map((faq, index) => {
@@ -275,25 +277,25 @@ export default function HelpSupportScreen() {
               return (
                 <View
                   key={faq.id}
-                  className={!isLast ? "border-b border-gray-100" : ""}
+                  className={!isLast ? "border-b border-gray-100 dark:border-[#2c2c2e]" : ""}
                 >
                   <TouchableOpacity
                     onPress={() => toggleFaq(faq.id)}
                     className="flex-row items-center justify-between px-4 py-4"
                     activeOpacity={0.7}
                   >
-                    <Text className="flex-1 text-base font-medium text-gray-800 pr-3">
+                    <Text className="flex-1 text-base font-medium text-gray-800 dark:text-[#f2f2f7] pr-3">
                       {faq.question}
                     </Text>
                     <Ionicons
                       name={isOpen ? "chevron-up" : "chevron-down"}
                       size={18}
-                      color="#6b7280"
+                      color={theme.textMuted}
                     />
                   </TouchableOpacity>
                   {isOpen && (
                     <View className="px-4 pb-4">
-                      <Text className="text-base text-gray-500 leading-6">
+                      <Text className="text-base text-gray-500 dark:text-[#8e8e93] leading-6">
                         {faq.answer}
                       </Text>
                     </View>
@@ -305,14 +307,14 @@ export default function HelpSupportScreen() {
         </View>
 
         {/* Contact / Website */}
-        <View className="mx-5 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <View className="mx-5 bg-white dark:bg-[#1c1c1e] rounded-2xl border border-gray-100 dark:border-[#2c2c2e] shadow-sm overflow-hidden">
           {CONTACTS.map((item, index) => {
             const isOpen = expandedContact === item.id;
             const isLast = index === CONTACTS.length - 1;
             return (
               <View
                 key={item.id}
-                className={!isLast ? "border-b border-gray-100" : ""}
+                className={!isLast ? "border-b border-gray-100 dark:border-[#2c2c2e]" : ""}
               >
                 <TouchableOpacity
                   onPress={() => toggleContact(item.id)}
@@ -320,15 +322,15 @@ export default function HelpSupportScreen() {
                   activeOpacity={0.7}
                 >
                   <View className="flex-row items-center gap-3">
-                    <Ionicons name={item.icon} size={22} color="#6b7280" />
-                    <Text className="text-base font-medium text-gray-800">
+                    <Ionicons name={item.icon} size={22} color={theme.textMuted} />
+                    <Text className="text-base font-medium text-gray-800 dark:text-[#f2f2f7]">
                       {item.title}
                     </Text>
                   </View>
                   <Ionicons
                     name={isOpen ? "chevron-up" : "chevron-down"}
                     size={18}
-                    color="#6b7280"
+                    color={theme.textMuted}
                   />
                 </TouchableOpacity>
                 {isOpen && item.detail && (

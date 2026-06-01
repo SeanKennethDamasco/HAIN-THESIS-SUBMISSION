@@ -166,12 +166,15 @@ apiClient.interceptors.response.use(
         const nextAccessToken = await refreshAccessToken();
         if (!nextAccessToken) {
           await clearSession();
+          onSessionExpiredCallback?.();
           return Promise.reject(error);
         }
 
         originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
         return apiClient(originalRequest);
       } catch (refreshError) {
+        await clearSession();
+        onSessionExpiredCallback?.();
         return Promise.reject(refreshError);
       }
     }
