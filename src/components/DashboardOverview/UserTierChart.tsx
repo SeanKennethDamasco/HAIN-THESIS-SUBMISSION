@@ -54,7 +54,7 @@ const UserTierChart: React.FC<{
   const premiumPct =
     tiers.total > 0 ? Math.round((tiers.premium / tiers.total) * 100) : 0;
   const circumference = 251.2;
-  const freeOffset = circumference - (freePct / 100) * circumference;
+  const premiumOffset = circumference - (premiumPct / 100) * circumference;
 
   return (
     <MotionPanel
@@ -67,7 +67,7 @@ const UserTierChart: React.FC<{
             User Tier Distribution
           </h3>
           <p className="text-sm text-slate-500">
-            Orange shows free-tier users, gray shows premium users.
+            Green shows free-tier users, amber shows premium users.
           </p>
         </div>
       </div>
@@ -109,7 +109,7 @@ const UserTierChart: React.FC<{
                   fill="transparent"
                   stroke="currentColor"
                   strokeWidth="12"
-                  className="text-secondary/10"
+                  className="text-primary"
                 />
                 <circle
                   cx="50"
@@ -119,8 +119,7 @@ const UserTierChart: React.FC<{
                   stroke="currentColor"
                   strokeWidth="12"
                   strokeDasharray={circumference}
-                  strokeDashoffset={freeOffset}
-                  strokeLinecap="round"
+                  strokeDashoffset={premiumOffset}
                   className="text-primary-accent"
                   style={{ animation: "dashboardDraw 700ms ease-out both" }}
                 />
@@ -164,7 +163,7 @@ const UserTierChart: React.FC<{
               <div className="rounded-lg border border-slate-200 bg-white p-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-3 w-3 flex-shrink-0 rounded-full bg-primary-accent" />
+                    <div className="h-3 w-3 flex-shrink-0 rounded-full bg-primary" />
                     <div>
                       <p className="text-sm font-bold text-primary">Free Tier</p>
                       <p className="text-xs text-slate-500">Standard user accounts</p>
@@ -176,35 +175,35 @@ const UserTierChart: React.FC<{
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                   <div
-                    className="h-full rounded-full bg-primary-accent transition-all duration-700"
+                    className="h-full rounded-full bg-primary transition-all duration-700"
                     style={{ width: loading ? "35%" : `${freePct}%` }}
                   />
                 </div>
-                <p className="mt-2 text-xs font-semibold text-slate-600">
+                <p className="mt-2 text-xs font-semibold text-primary">
                   {loading ? "N/A" : tiers.free.toLocaleString()} users
                 </p>
               </div>
 
-              <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <div className="rounded-lg border border-[#F3C37B] bg-[#FFF7ED] p-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-3 w-3 flex-shrink-0 rounded-full bg-slate-300" />
+                    <div className="h-3 w-3 flex-shrink-0 rounded-full bg-primary-accent" />
                     <div>
-                      <p className="text-sm font-bold text-primary">Premium Tier</p>
+                      <p className="text-sm font-bold text-[#B45309]">Premium Tier</p>
                       <p className="text-xs text-slate-500">Paid or upgraded accounts</p>
                     </div>
                   </div>
-                  <p className="text-sm font-bold text-primary">
+                  <p className="text-sm font-bold text-[#B45309]">
                     {loading ? "N/A" : `${premiumPct}%`}
                   </p>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                   <div
-                    className="h-full rounded-full bg-slate-300 transition-all duration-700"
+                    className="h-full rounded-full bg-primary-accent transition-all duration-700"
                     style={{ width: loading ? "20%" : `${premiumPct}%` }}
                   />
                 </div>
-                <p className="mt-2 text-xs font-semibold text-slate-600">
+                <p className="mt-2 text-xs font-semibold text-[#B45309]">
                   {loading ? "N/A" : tiers.premium.toLocaleString()} users
                 </p>
               </div>

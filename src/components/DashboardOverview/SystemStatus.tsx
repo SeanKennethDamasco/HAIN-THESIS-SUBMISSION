@@ -13,6 +13,8 @@ interface SystemData {
   pendingReports: number;
   underReviewReports: number;
   highPriorityReports: number;
+  backupWarning?: boolean;
+  performanceWarning?: boolean;
   lastBackup: string | null;
   lastBackupStatus: string | null;
   lastBackupNotes: string | null;
@@ -69,6 +71,16 @@ const SystemStatus: React.FC<{
 
   const health = system?.health ?? "operational";
   const hasErrors = (system?.criticalAlerts ?? 0) > 0;
+  const hasWarnings = (system?.warningAlerts ?? 0) > 0;
+  const warningIconClassName = "text-[#B45309]";
+  const checkIconClassName = "text-[#2F9E7E]";
+  const warningSummary = system?.backupWarning
+    ? "Backup status needs review."
+    : system?.performanceWarning
+      ? "Database response time is above the expected range."
+      : hasWarnings
+        ? "System checks need review."
+        : "Backup and database checks are within range.";
   const statusBadge =
     health === "critical"
       ? {
@@ -79,13 +91,13 @@ const SystemStatus: React.FC<{
       : health === "warning"
         ? {
             label: "WARNING",
-            className: "bg-amber-100 text-amber-700",
-            dotClassName: "bg-amber-500",
+            className: "text-[#B45309]",
+            dotClassName: "bg-[#B45309]",
           }
         : {
             label: "OPERATIONAL",
-            className: "bg-green-100 text-green-700",
-            dotClassName: "bg-green-500",
+            className: "bg-[#E7F7EF] text-[#19735B]",
+            dotClassName: "bg-[#2F9E7E]",
           };
 
   return (
@@ -96,7 +108,9 @@ const SystemStatus: React.FC<{
       <div className="flex justify-between items-center mb-8">
         <h3 className="text-lg font-bold text-primary">System Status</h3>
         <span
-          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${statusBadge.className}`}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+            loading ? "text-slate-500" : statusBadge.className
+          }`}
         >
           <span
             className={`w-2 h-2 rounded-full ${statusBadge.dotClassName} ${loading ? "animate-pulse" : ""}`}
@@ -143,7 +157,7 @@ const SystemStatus: React.FC<{
                 </div>
                 <span
                   className={`material-icons ${
-                    system?.api.status === "online" ? "text-green-500" : "text-red-500"
+                    system?.api.status === "online" ? checkIconClassName : "text-red-500"
                   }`}
                 >
                   {system?.api.status === "online" ? "check_circle" : "cancel"}
@@ -165,7 +179,7 @@ const SystemStatus: React.FC<{
                 <span
                   className={`material-icons ${
                     system?.database.status === "online"
-                      ? "text-green-500"
+                      ? checkIconClassName
                       : "text-red-500"
                   }`}
                 >
@@ -177,28 +191,40 @@ const SystemStatus: React.FC<{
                 <div className="flex items-center gap-4">
                   <span
                     className={`material-icons ${
-                      hasErrors ? "text-red-500" : "text-green-500"
+                      hasErrors
+                        ? "text-red-500"
+                        : hasWarnings
+                          ? warningIconClassName
+                          : checkIconClassName
                     }`}
                   >
-                    {hasErrors ? "error_outline" : "check_circle"}
+                    {hasErrors
+                      ? "error_outline"
+                      : hasWarnings
+                        ? "warning_amber"
+                        : "check_circle"}
                   </span>
                   <div>
                     <p className="text-sm font-bold text-primary">
                       Active Critical Alerts: {system?.criticalAlerts ?? 0}
                     </p>
                     <p className="text-xs text-slate-500">
-                      {system?.warningAlerts ?? 0} warning signals,{" "}
-                      {system?.pendingReports ?? 0} pending reports,{" "}
-                      {system?.underReviewReports ?? 0} under review.
+                      {system?.warningAlerts ?? 0} system warning
+                      {(system?.warningAlerts ?? 0) === 1 ? "" : "s"}.{" "}
+                      {warningSummary}
                     </p>
                   </div>
                 </div>
                 <span
                   className={`material-icons ${
-                    hasErrors ? "text-orange-500" : "text-green-500"
+                    hasErrors
+                      ? "text-red-500"
+                      : hasWarnings
+                        ? warningIconClassName
+                        : checkIconClassName
                   }`}
                 >
-                  {hasErrors ? "warning" : "check_circle"}
+                  {hasErrors || hasWarnings ? "warning_amber" : "check_circle"}
                 </span>
               </div>
             </>

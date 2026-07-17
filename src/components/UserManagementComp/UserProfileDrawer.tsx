@@ -32,13 +32,31 @@ interface UserProfileDrawerProps {
 }
 
 const STATUS_STYLES: Record<string, string> = {
-  active: "text-green-600",
+  active: "text-[#1FA76A] font-bold",
   suspended: "text-slate-800 font-bold",
   banned: "text-red-600",
   inactive: "text-slate-400",
   pending_deletion: "text-slate-800 font-bold",
   archived: "text-slate-500",
 };
+
+function tierBadgeClass(tier: string) {
+  const normalizedTier = tier?.toLowerCase();
+
+  if (normalizedTier === "premium") {
+    return "border-[#D97706] bg-white text-[#B45309]";
+  }
+
+  if (normalizedTier === "basic") {
+    return "border-[#2F9E7E] bg-white text-[#19735B]";
+  }
+
+  if (normalizedTier === "free") {
+    return "border-[#94A3B8] bg-white text-[#475569]";
+  }
+
+  return "border-slate-300 bg-white text-slate-500";
+}
 
 const POST_STATUS_STYLES: Record<string, string> = {
   APPROVED: "bg-green-50 text-green-700 border border-green-200",
@@ -182,11 +200,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
                       </span>
                       <span className="text-slate-200">·</span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-widest ${
-                          profile.subscription_tier === "premium"
-                            ? "border border-amber-200 bg-amber-100 text-amber-600"
-                            : "border border-slate-200 bg-slate-100 text-slate-500"
-                        }`}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-widest ${tierBadgeClass(profile.subscription_tier)}`}
                       >
                         {profile.subscription_tier}
                       </span>
