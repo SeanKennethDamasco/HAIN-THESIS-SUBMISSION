@@ -1,40 +1,18 @@
 import ReactDOM from "react-dom";
 import {
   useNotifications,
-  type NotifCategory,
   type NotificationEntry,
 } from "../context/NotificationContext";
+import {
+  getNotificationConfig,
+  type ReportView,
+} from "./NotificationsComponents/notificationConfig";
 
 interface NotificationModalProps {
   onClose: () => void;
   onViewAll: () => void;
+  onViewReport: (reportView: ReportView, reportId: string) => void;
 }
-
-const CATEGORY_CONFIG: Record<
-  NotifCategory,
-  { icon: string; iconClass: string; chipClass: string }
-> = {
-  post: {
-    icon: "article",
-    iconClass: "bg-amber-50 text-amber-600 ring-1 ring-amber-100",
-    chipClass: "bg-amber-50 text-amber-700",
-  },
-  recipe: {
-    icon: "restaurant_menu",
-    iconClass: "bg-rose-50 text-rose-600 ring-1 ring-rose-100",
-    chipClass: "bg-rose-50 text-rose-700",
-  },
-  comment: {
-    icon: "chat_bubble_outline",
-    iconClass: "bg-orange-50 text-orange-600 ring-1 ring-orange-100",
-    chipClass: "bg-orange-50 text-orange-700",
-  },
-  user: {
-    icon: "person_off",
-    iconClass: "bg-violet-50 text-violet-600 ring-1 ring-violet-100",
-    chipClass: "bg-violet-50 text-violet-700",
-  },
-};
 
 const timeAgo = (iso: string) => {
   const diff = Date.now() - new Date(iso).getTime();
@@ -60,7 +38,7 @@ const NotifRow = ({
   onRead: () => void;
   onNavigate: () => void;
 }) => {
-  const cfg = CATEGORY_CONFIG[notif.category];
+  const cfg = getNotificationConfig(notif.category);
 
   return (
     <div
@@ -72,7 +50,7 @@ const NotifRow = ({
       <div
         className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${cfg.iconClass}`}
       >
-        <span className="material-icons text-[18px]">{cfg.icon}</span>
+        <span className="material-icons text-[18px]">{cfg.materialIcon}</span>
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
@@ -103,7 +81,7 @@ const NotifRow = ({
   );
 };
 
-const NotificationModal = ({ onClose, onViewAll }: NotificationModalProps) => {
+const NotificationModal = ({ onClose, onViewAll, onViewReport }: NotificationModalProps) => {
   const { notifications, unreadCount, isLoading, markAsRead, markAllAsRead } =
     useNotifications();
   const preview = notifications.slice(0, 7);
@@ -184,7 +162,10 @@ const NotificationModal = ({ onClose, onViewAll }: NotificationModalProps) => {
                   key={n.id}
                   notif={n}
                   onRead={() => markAsRead(n.id)}
-                  onNavigate={onViewAll}
+                  onNavigate={() => {
+                    onClose();
+                    onViewReport(getNotificationConfig(n.category).reportView, n.id);
+                  }}
                 />
               ))
             )}

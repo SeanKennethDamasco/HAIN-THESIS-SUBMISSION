@@ -24,6 +24,7 @@ interface NotificationContextValue {
   notifications: NotificationEntry[];
   unreadCount: number;
   isLoading: boolean;
+  refreshNotifications: () => Promise<void>;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
   clearAll: () => void;
@@ -32,19 +33,20 @@ interface NotificationContextValue {
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
 const READ_IDS_KEY = "hain-admin-notif-read-ids";
+const DISMISSED_IDS_KEY = "hain-admin-notif-dismissed-ids";
 const POLL_INTERVAL = 60_000;
 
-const getReadIds = (): Set<string> => {
+const getStoredIds = (key: string): Set<string> => {
   try {
-    const raw = localStorage.getItem(READ_IDS_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? new Set<string>(JSON.parse(raw) as string[]) : new Set();
   } catch {
     return new Set();
   }
 };
 
-const persistReadIds = (ids: Set<string>) => {
-  localStorage.setItem(READ_IDS_KEY, JSON.stringify([...ids]));
+const persistStoredIds = (key: string, ids: Set<string>) => {
+  localStorage.setItem(key, JSON.stringify([...ids]));
 };
 
 const formatReason = (reason: string) =>
@@ -92,7 +94,8 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
   const { token } = useAuth();
   const [notifications, setNotifications] = useState<NotificationEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const readIdsRef = useRef(getReadIds());
+  const readIdsRef = useRef(getStoredIds(READ_IDS_KEY));
+  const dismissedIdsRef = useRef(getStoredIds(DISMISSED_IDS_KEY));
 
   const fetchNotifications = useCallback(async () => {
     if (!token) return;
@@ -114,8 +117,17 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
         reports?: Record<string, unknown>[];
       };
       const reports = Array.isArray(data.reports) ? data.reports : [];
+      const activeIds = new Set(
+        reports.map((report) => report.report_id as string).filter(Boolean),
+      );
+      dismissedIdsRef.current = new Set(
+        [...dismissedIdsRef.current].filter((id) => activeIds.has(id)),
+      );
+      persistStoredIds(DISMISSED_IDS_KEY, dismissedIdsRef.current);
       setNotifications(
-        reports.map((r) => buildEntry(r, readIdsRef.current)),
+        reports
+          .filter((r) => !dismissedIdsRef.current.has(r.report_id as string))
+          .map((r) => buildEntry(r, readIdsRef.current)),
       );
     } catch {
       // ignore transient failures
@@ -133,7 +145,7 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
 
   const markAsRead = useCallback((id: string) => {
     readIdsRef.current = new Set([...readIdsRef.current, id]);
-    persistReadIds(readIdsRef.current);
+    persistStoredIds(READ_IDS_KEY, readIdsRef.current);
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
     );
@@ -144,12 +156,21 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
       const updated = prev.map((n) => ({ ...n, isRead: true }));
       const allIds = new Set<string>(updated.map((n) => n.id));
       readIdsRef.current = new Set([...readIdsRef.current, ...allIds]);
-      persistReadIds(readIdsRef.current);
+      persistStoredIds(READ_IDS_KEY, readIdsRef.current);
       return updated;
     });
   }, []);
 
-  const clearAll = markAllAsRead;
+  const clearAll = useCallback(() => {
+    setNotifications((prev) => {
+      const allIds = new Set<string>(prev.map((n) => n.id));
+      readIdsRef.current = new Set([...readIdsRef.current, ...allIds]);
+      dismissedIdsRef.current = new Set([...dismissedIdsRef.current, ...allIds]);
+      persistStoredIds(READ_IDS_KEY, readIdsRef.current);
+      persistStoredIds(DISMISSED_IDS_KEY, dismissedIdsRef.current);
+      return [];
+    });
+  }, []);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
@@ -159,6 +180,7 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
         notifications,
         unreadCount,
         isLoading,
+        refreshNotifications: fetchNotifications,
         markAsRead,
         markAllAsRead,
         clearAll,

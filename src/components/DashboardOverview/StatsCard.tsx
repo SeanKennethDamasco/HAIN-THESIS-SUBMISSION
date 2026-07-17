@@ -195,8 +195,9 @@ const StatsCards: React.FC<{
         onClick={() => onNavigate?.({ view: "reports", reportView: "posts" })}
         ariaLabel="Open reports module"
       >
-        <div className="p-4 bg-orange-100 rounded-full">
-          <span className="material-icons text-primary-accent text-3xl">
+        <div className="relative flex h-12 w-12 items-center justify-center">
+          <span className="absolute h-9 w-9 rounded-full bg-red-100/70 blur-sm" />
+          <span className="material-icons relative text-[#B91C1C] text-4xl">
             flag
           </span>
         </div>
@@ -209,10 +210,10 @@ const StatsCards: React.FC<{
           <p className="text-secondary text-sm font-medium">
             Open Reports Count
           </p>
-          <p className="text-[10px] text-primary-accent font-semibold mt-1">
+          <p className="text-[10px] text-[#B91C1C] font-semibold mt-1 uppercase tracking-wider">
             {!loading && reportStats !== null
-              ? `${reportStats.pending} pending, ${reportStats.underReview} under review`
-              : "Requires Attention"}
+              ? `${reportStats.pending} flagged pending, ${reportStats.underReview} under review`
+              : "Flagged Reports"}
           </p>
         </div>
       </MotionPanel>

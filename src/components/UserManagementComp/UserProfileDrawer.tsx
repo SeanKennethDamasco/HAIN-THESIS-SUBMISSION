@@ -126,7 +126,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
       />
 
       <div
-        className="relative flex h-full w-1/3 min-w-72 flex-col overflow-hidden bg-white shadow-2xl"
+        className="relative flex h-full w-full max-w-[560px] flex-col overflow-hidden bg-white shadow-2xl sm:w-[82vw] lg:w-[44vw]"
         style={{
           animation: animatingOut
             ? "drawerSlideOut 300ms cubic-bezier(0.4, 0, 1, 1) both"
@@ -145,7 +145,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto hide-scrollbar">
           {loading ? (
             <DrawerSkeleton />
           ) : error ? (

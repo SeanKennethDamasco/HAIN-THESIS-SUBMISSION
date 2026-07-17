@@ -12,7 +12,6 @@ import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
-import { NotificationProvider } from "../context/NotificationContext";
 
 type ActiveView =
   | "dashboard"
@@ -24,6 +23,10 @@ type ActiveView =
   | "notifications"
   | "audit";
 type ReportView = "posts" | "recipes" | "comments" | "users";
+type ReportNavigationTarget = {
+  reportView: ReportView;
+  reportId?: string;
+};
 const ACTIVE_VIEW_STORAGE_KEY = "hain-admin-active-view";
 const activeViews: ActiveView[] = [
   "dashboard",
@@ -54,13 +57,14 @@ const getSavedActiveView = (): ActiveView => {
     : "dashboard";
 };
 
-const HomeContent = () => {
+const Home = () => {
   const [activeView, setActiveView] = useState<ActiveView>(getSavedActiveView);
   const [subView, setSubView] = useState("");
   const [notifModal, setNotifModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contentInitialType, setContentInitialType] = useState<PostType>("standard");
   const [reportsInitialView, setReportsInitialView] = useState<ReportView>("posts");
+  const [reportsInitialReportId, setReportsInitialReportId] = useState<string | undefined>();
 
   useEffect(() => {
     document.title = pageTitles[activeView];
@@ -100,6 +104,14 @@ const HomeContent = () => {
     setActiveView(target.view);
   };
 
+  const handleReportNavigate = ({ reportView, reportId }: ReportNavigationTarget) => {
+    setNotifModal(false);
+    setReportsInitialView(reportView);
+    setReportsInitialReportId(reportId);
+    setSubView(reportView);
+    setActiveView("reports");
+  };
+
   return (
     <div className="flex h-screen bg-[#EEF8F5]">
       <Sidebar
@@ -127,17 +139,16 @@ const HomeContent = () => {
           {activeView === "reports" && (
             <Reports
               initialView={reportsInitialView}
+              initialReportId={reportsInitialReportId}
               onSubViewChange={setSubView}
             />
           )}
           {activeView === "settings" && <Settings />}
           {activeView === "notifications" && (
             <Notifications
-              onViewReport={(reportView) => {
-                setReportsInitialView(reportView as ReportView);
-                setSubView(reportView);
-                setActiveView("reports");
-              }}
+              onViewReport={(reportView, reportId) =>
+                handleReportNavigate({ reportView: reportView as ReportView, reportId })
+              }
             />
           )}
           {activeView === "audit" && <AuditLogs />}
@@ -151,16 +162,13 @@ const HomeContent = () => {
             setNotifModal(false);
             handleViewChange("notifications");
           }}
+          onViewReport={(reportView, reportId) =>
+            handleReportNavigate({ reportView, reportId })
+          }
         />
       )}
     </div>
   );
 };
-
-const Home = () => (
-  <NotificationProvider>
-    <HomeContent />
-  </NotificationProvider>
-);
 
 export default Home;

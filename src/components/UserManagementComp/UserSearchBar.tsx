@@ -39,8 +39,8 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
       delayMs={280}
       className="w-full bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6"
     >
-      <div className="flex flex-row items-end gap-5">
-        <div className="flex-1 min-w-[300px]">
+      <div className="grid grid-cols-1 items-end gap-4 lg:grid-cols-[minmax(220px,1fr)_auto_12rem_auto]">
+        <div className="min-w-0">
           <Label>Search</Label>
           <div className="relative group">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg pointer-events-none group-focus-within:text-primary transition-colors">
@@ -56,27 +56,27 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
           </div>
         </div>
 
-        <div className="w-auto">
+        <div className="min-w-0">
           <Label>Joined Date</Label>
-          <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 h-[38px]">
+          <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 min-h-[38px]">
             <span className="text-[10px] font-black text-slate-300">From</span>
             <input
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
+              className="min-w-0 bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
             />
             <span className="text-[10px] font-black text-slate-300">To</span>
             <input
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
+              className="min-w-0 bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
             />
           </div>
         </div>
 
-        <div className="w-48">
+        <div className="min-w-0">
           <Label>Status</Label>
           <div className="relative">
             <select
@@ -98,7 +98,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
           </div>
         </div>
 
-        <div className="flex items-center pb-0.5">
+        <div className="flex items-center justify-end pb-0.5">
           <button
             onClick={resetFilters}
             className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-all duration-200 active:scale-95"

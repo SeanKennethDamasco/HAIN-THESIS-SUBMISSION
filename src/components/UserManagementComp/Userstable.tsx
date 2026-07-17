@@ -236,10 +236,10 @@ export default function UsersTable({
   return (
     <MotionPanel
       delayMs={340}
-      className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[750px]"
+      className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[min(750px,calc(100vh-220px))] min-h-[560px]"
     >
-      <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin relative bg-white">
-        <table className="w-full text-left border-separate border-spacing-0">
+      <div className="flex-1 overflow-x-auto overflow-y-auto hide-scrollbar relative bg-white">
+        <table className="w-full min-w-[820px] text-left border-separate border-spacing-0">
           <thead>
             <tr className="bg-slate-50">
               {[
@@ -311,11 +311,11 @@ export default function UsersTable({
                           {user.display_name?.[0]?.toUpperCase()}
                         </div>
                       )}
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-800">
                           @{user.display_name}
                         </p>
-                        <p className="text-xs text-slate-500">{user.email}</p>
+                        <p className="truncate text-xs text-slate-500">{user.email}</p>
                       </div>
                     </div>
                   </td>
@@ -363,13 +363,13 @@ export default function UsersTable({
         </table>
       </div>
 
-      <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between shrink-0 mt-auto">
+      <div className="gap-3 px-6 py-4 bg-white border-t border-slate-200 flex flex-col items-start justify-between shrink-0 mt-auto sm:flex-row sm:items-center">
         <p className="text-sm text-slate-500 font-medium">
           Showing {users.length > 0 ? (currentPage - 1) * limit + 1 : 0}-
           {Math.min(currentPage * limit, total)} of {total} users
         </p>
 
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full items-center gap-2 overflow-x-auto hide-scrollbar">
           <button
             onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
             disabled={currentPage === 1}
