@@ -22,7 +22,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
   }, [search, status, dateFrom, dateTo, onFilterChange]);
 
   const Label = ({ children }: { children: React.ReactNode }) => (
-    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 ml-0.5">
+    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 ml-0.5">
       {children}
     </span>
   );
@@ -39,7 +39,17 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
       delayMs={280}
       className="w-full bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6"
     >
-      <div className="grid grid-cols-1 items-end gap-4 lg:grid-cols-[minmax(220px,1fr)_auto_12rem_auto]">
+      <div
+        className="overflow-x-auto hide-scrollbar"
+        style={{
+          alignItems: "end",
+          display: "grid",
+          gap: "0.75rem",
+          gridTemplateColumns:
+            "minmax(280px, 1fr) minmax(420px, 1fr) minmax(180px, 0.45fr) 40px",
+          minWidth: "940px",
+        }}
+      >
         <div className="min-w-0">
           <Label>Search</Label>
           <div className="relative group">
@@ -51,27 +61,27 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
               placeholder="Search for name or email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm transition-all"
+              className="h-10 w-full pl-10 pr-4 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm transition-all"
             />
           </div>
         </div>
 
         <div className="min-w-0">
           <Label>Joined Date</Label>
-          <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 min-h-[38px]">
+          <div className="flex h-10 items-center gap-2 overflow-hidden bg-slate-50 border border-slate-200 rounded-lg px-3">
             <span className="text-[10px] font-black text-slate-300">From</span>
             <input
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="min-w-0 bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
+              className="min-w-[8.8rem] flex-1 bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
             />
             <span className="text-[10px] font-black text-slate-300">To</span>
             <input
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="min-w-0 bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
+              className="min-w-[8.8rem] flex-1 bg-transparent text-[13px] text-slate-600 focus:outline-none cursor-pointer uppercase"
             />
           </div>
         </div>
@@ -82,7 +92,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="w-full pl-4 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm text-slate-600 cursor-pointer font-medium appearance-none h-[38px]"
+              className="h-10 w-full pl-4 pr-10 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm text-slate-600 cursor-pointer font-medium appearance-none"
             >
               <option value="">All Status</option>
               <option value="active">Active</option>
@@ -98,10 +108,10 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
           </div>
         </div>
 
-        <div className="flex items-center justify-end pb-0.5">
+        <div className="flex items-end justify-end">
           <button
             onClick={resetFilters}
-            className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-all duration-200 active:scale-95"
+            className="flex h-10 w-10 items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-all duration-200 active:scale-95"
             title="Clear Filters"
           >
             <span className="material-symbols-outlined text-[22px]">

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
+import { Ban, PauseCircle, ShieldCheck, Users } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 
@@ -50,10 +51,30 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
       value: stats.total,
       sub: "All Users",
       variant: "primary" as const,
+      Icon: Users,
+      iconClassName: "bg-white/20 text-white",
     },
-    { label: "Active", value: stats.active, sub: "In-Good Standing" },
-    { label: "Suspended", value: stats.suspended, sub: "Temp Disabled" },
-    { label: "Banned", value: stats.banned, sub: "Permanently Blocked" },
+    {
+      label: "Active",
+      value: stats.active,
+      sub: "In-Good Standing",
+      Icon: ShieldCheck,
+      iconClassName: "bg-[#E7F7EF] text-[#2F9E7E]",
+    },
+    {
+      label: "Suspended",
+      value: stats.suspended,
+      sub: "Temp Disabled",
+      Icon: PauseCircle,
+      iconClassName: "bg-[#FFF4E5] text-[#F97316]",
+    },
+    {
+      label: "Banned",
+      value: stats.banned,
+      sub: "Permanently Blocked",
+      Icon: Ban,
+      iconClassName: "bg-[#FEE2E2] text-[#DC2626]",
+    },
   ];
 
   return (
@@ -69,19 +90,26 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
         <MotionPanel
           key={card.label}
           delayMs={80 + index * 60}
-          className={`rounded-xl p-6 flex flex-col gap-2 transition-all duration-300 ${
+          className={`rounded-xl p-6 flex min-h-[154px] flex-col gap-2 transition-all duration-300 ${
             card.variant === "primary"
               ? "bg-primary text-white shadow-xl shadow-primary/20"
               : "bg-white border border-slate-200 shadow-sm"
           }`}
         >
-          <span
-            className={`text-xs font-semibold tracking-widest uppercase ${
-              card.variant === "primary" ? "text-white/70" : "text-slate-500"
-            }`}
-          >
-            {card.label}
-          </span>
+          <div className="mb-2 flex h-11 items-start justify-between gap-4">
+            <span
+              className={`pt-1 text-xs font-black tracking-widest uppercase ${
+                card.variant === "primary" ? "text-white" : "text-[#123E30]"
+              }`}
+            >
+              {card.label}
+            </span>
+            <span
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${card.iconClassName}`}
+            >
+              <card.Icon size={24} strokeWidth={2.75} />
+            </span>
+          </div>
           <span
             className={`text-3xl font-bold ${
               card.variant === "primary" ? "text-white" : "text-primary"

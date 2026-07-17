@@ -39,7 +39,7 @@ interface UsersTableProps {
 
 function StatusBadge({ status }: { status: UserStatus }) {
   const styles = {
-    active: "text-green-600 font-semibold",
+    active: "text-[#1FA76A] font-bold",
     suspended: "text-slate-900 font-bold",
     banned: "text-red-600 font-semibold",
     inactive: "text-slate-400",
@@ -54,6 +54,24 @@ function StatusBadge({ status }: { status: UserStatus }) {
       {status.replace("_", " ")}
     </span>
   );
+}
+
+function tierBadgeClass(tier: string) {
+  const normalizedTier = tier?.toLowerCase();
+
+  if (normalizedTier === "premium") {
+    return "border-[#D97706] bg-white text-[#B45309]";
+  }
+
+  if (normalizedTier === "basic") {
+    return "border-[#2F9E7E] bg-white text-[#19735B]";
+  }
+
+  if (normalizedTier === "free") {
+    return "border-[#94A3B8] bg-white text-[#475569]";
+  }
+
+  return "border-slate-300 bg-white text-slate-500";
 }
 
 function ActionButtons({
@@ -73,7 +91,7 @@ function ActionButtons({
       {isBanned ? (
         <button
           onClick={() => onAction("unban", user)}
-          className="px-3 py-1.5 text-xs font-bold text-green-600 hover:bg-green-50 border border-green-200 rounded transition-colors"
+          className="px-3 py-1.5 text-xs font-bold text-[#1FA76A] hover:bg-[#E7F7EF] border border-[#9AD8C3] rounded transition-colors"
         >
           Unban
         </button>
@@ -324,11 +342,7 @@ export default function UsersTable({
                   </td>
                   <td className="px-6 py-4">
                     <span
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${
-                        user.subscription_tier === "premium"
-                          ? "bg-amber-100 text-amber-600 border border-amber-200"
-                          : "bg-slate-100 text-slate-500 border border-slate-200"
-                      }`}
+                      className={`px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest ${tierBadgeClass(user.subscription_tier)}`}
                     >
                       {user.subscription_tier}
                     </span>
