@@ -9,6 +9,7 @@ import {
   fadeUpStyle,
   DashboardMotionStyles,
 } from "../components/DashboardOverview/DashboardMotion";
+import { getNotificationConfig } from "../components/NotificationsComponents/notificationConfig";
 
 type FilterTab = "all" | NotifCategory;
 
@@ -19,39 +20,6 @@ const TABS: { label: string; value: FilterTab }[] = [
   { label: "Comment Reports", value: "comment" },
   { label: "User Reports", value: "user" },
 ];
-
-const CATEGORY_CONFIG: Record<
-  NotifCategory,
-  { icon: string; iconClass: string; label: string }
-> = {
-  post: {
-    icon: "article",
-    iconClass: "bg-amber-50 text-amber-600 ring-1 ring-amber-100",
-    label: "Post Report",
-  },
-  recipe: {
-    icon: "restaurant_menu",
-    iconClass: "bg-rose-50 text-rose-600 ring-1 ring-rose-100",
-    label: "Recipe Report",
-  },
-  comment: {
-    icon: "chat_bubble_outline",
-    iconClass: "bg-orange-50 text-orange-600 ring-1 ring-orange-100",
-    label: "Comment Report",
-  },
-  user: {
-    icon: "person_off",
-    iconClass: "bg-violet-50 text-violet-600 ring-1 ring-violet-100",
-    label: "User Report",
-  },
-};
-
-const REPORT_VIEW_MAP: Record<NotifCategory, string> = {
-  post: "posts",
-  recipe: "recipes",
-  comment: "comments",
-  user: "users",
-};
 
 const timeAgo = (iso: string) => {
   const diff = Date.now() - new Date(iso).getTime();
@@ -80,7 +48,7 @@ const NotificationCard = ({
   onMarkRead,
   onViewReport,
 }: NotificationCardProps) => {
-  const cfg = CATEGORY_CONFIG[notif.category];
+  const cfg = getNotificationConfig(notif.category);
 
   return (
     <div
@@ -91,7 +59,7 @@ const NotificationCard = ({
       <div
         className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${cfg.iconClass}`}
       >
-        <span className="material-icons text-[17px]">{cfg.icon}</span>
+        <span className="material-icons text-[17px]">{cfg.materialIcon}</span>
       </div>
 
       <div className="min-w-0 flex-1">
@@ -140,7 +108,7 @@ const NotificationCard = ({
 };
 
 interface NotificationsProps {
-  onViewReport?: (reportView: string) => void;
+  onViewReport?: (reportView: string, reportId: string) => void;
 }
 
 const Notifications = ({ onViewReport }: NotificationsProps) => {
@@ -266,7 +234,12 @@ const Notifications = ({ onViewReport }: NotificationsProps) => {
                 key={notif.id}
                 notif={notif}
                 onMarkRead={() => markAsRead(notif.id)}
-                onViewReport={() => onViewReport?.(REPORT_VIEW_MAP[notif.category])}
+                onViewReport={() =>
+                  onViewReport?.(
+                    getNotificationConfig(notif.category).reportView,
+                    notif.id,
+                  )
+                }
               />
             ))}
           </div>

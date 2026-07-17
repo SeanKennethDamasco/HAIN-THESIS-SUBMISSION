@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import UserReportDetailView, {
   formatUserDateTime,
@@ -27,8 +27,9 @@ import {
 
 const ITEMS_PER_PAGE = 7;
 
-const UserReports = () => {
+const UserReports = ({ initialReportId }: { initialReportId?: string }) => {
   const { token } = useAuth();
+  const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<UserReport[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -139,6 +140,23 @@ const UserReports = () => {
       setDetailLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (
+      !initialReportId ||
+      !token ||
+      selectedReport ||
+      openedInitialReportId.current === initialReportId
+    ) {
+      return;
+    }
+
+    openedInitialReportId.current = initialReportId;
+    const report =
+      reports.find((item) => item.report_id === initialReportId) ??
+      ({ report_id: initialReportId } as UserReport);
+    openDetail(report);
+  }, [initialReportId, reports, selectedReport, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;

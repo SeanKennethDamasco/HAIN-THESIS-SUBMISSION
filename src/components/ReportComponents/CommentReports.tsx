@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import CommentReportDetailView, {
   commentResolutionLabels,
@@ -28,8 +28,9 @@ import {
 
 const ITEMS_PER_PAGE = 7;
 
-const CommentReports = () => {
+const CommentReports = ({ initialReportId }: { initialReportId?: string }) => {
   const { token } = useAuth();
+  const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<CommentReport[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -140,6 +141,23 @@ const CommentReports = () => {
       setDetailLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (
+      !initialReportId ||
+      !token ||
+      selectedReport ||
+      openedInitialReportId.current === initialReportId
+    ) {
+      return;
+    }
+
+    openedInitialReportId.current = initialReportId;
+    const report =
+      reports.find((item) => item.report_id === initialReportId) ??
+      ({ report_id: initialReportId } as CommentReport);
+    openDetail(report);
+  }, [initialReportId, reports, selectedReport, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;

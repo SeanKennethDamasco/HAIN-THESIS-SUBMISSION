@@ -16,9 +16,10 @@ type ReportView = "posts" | "recipes" | "comments" | "users";
 interface ReportsProps {
   onSubViewChange?: (view: string) => void;
   initialView?: ReportView;
+  initialReportId?: string;
 }
 
-const Reports = ({ onSubViewChange, initialView = "posts" }: ReportsProps) => {
+const Reports = ({ onSubViewChange, initialView = "posts", initialReportId }: ReportsProps) => {
   const [activeView, setActiveView] = useState<ReportView>(initialView);
 
   useEffect(() => {
@@ -65,10 +66,10 @@ const Reports = ({ onSubViewChange, initialView = "posts" }: ReportsProps) => {
           </MotionPanel>
 
           <MotionPanel key={activeView} delayMs={110}>
-            {activeView === "posts" && <PostReports />}
-            {activeView === "recipes" && <RecipeReports />}
-            {activeView === "comments" && <CommentReports />}
-            {activeView === "users" && <UserReports />}
+            {activeView === "posts" && <PostReports initialReportId={initialReportId} />}
+            {activeView === "recipes" && <RecipeReports initialReportId={initialReportId} />}
+            {activeView === "comments" && <CommentReports initialReportId={initialReportId} />}
+            {activeView === "users" && <UserReports initialReportId={initialReportId} />}
           </MotionPanel>
         </div>
       </main>
