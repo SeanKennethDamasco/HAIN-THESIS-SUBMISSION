@@ -32,6 +32,14 @@ const RECIPE_FIELDS = [
 
 type RecipeField = (typeof RECIPE_FIELDS)[number];
 
+const ADMIN_MANAGED_RECIPE_FIELDS = new Set<RecipeField>([
+  "source",
+  "status",
+  "rejection_reason",
+  "recipe_no",
+  "user_post_id",
+]);
+
 const normalizeString = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 
@@ -97,10 +105,15 @@ const getRecipeTitle = (recipe: { title?: string | null; recipe_id?: string | nu
 const extractRecipePayload = (
   body: Record<string, unknown>,
   columns: Set<string>,
+  allowedFields?: Set<RecipeField>,
 ) => {
   const payload: Partial<Record<RecipeField, unknown>> = {};
 
   for (const field of RECIPE_FIELDS) {
+    if (allowedFields && !allowedFields.has(field)) {
+      continue;
+    }
+
     if (!hasColumn(columns, field) || !(field in body)) {
       continue;
     }
@@ -434,7 +447,11 @@ router.patch("/:recipeId", verifyToken, async (req: Request, res: Response) => {
       return res.status(404).json({ message: "Recipe not found" });
     }
 
-    const payload = extractRecipePayload(req.body, columns);
+    const payload = extractRecipePayload(
+      req.body,
+      columns,
+      ADMIN_MANAGED_RECIPE_FIELDS,
+    );
     const updates = Object.entries(payload).filter(([, value]) => value !== undefined);
 
     if (hasColumn(columns, "updated_at")) {
