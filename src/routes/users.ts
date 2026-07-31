@@ -37,7 +37,7 @@ router.get(
           30 - FLOOR(EXTRACT(EPOCH FROM (NOW() - deletion_requested_at)) / 86400)
         )::int AS "daysRemaining"
       FROM users 
-      WHERE status = 'pending_deletion'
+      WHERE (status = 'pending_deletion' OR deletion_requested_at IS NOT NULL)
       AND deleted_at IS NULL
       ORDER BY deletion_requested_at ASC
       LIMIT $1 OFFSET $2
@@ -48,7 +48,7 @@ router.get(
       const countResult = await pool.query(`
         SELECT COUNT(*)::int AS total
         FROM users
-        WHERE status = 'pending_deletion'
+        WHERE (status = 'pending_deletion' OR deletion_requested_at IS NOT NULL)
         AND deleted_at IS NULL
       `);
 
@@ -285,6 +285,8 @@ router.get(
       const commentsExpr = postCols.has("comments_count")
         ? "COALESCE(p.comments_count, 0)::int"
         : "0";
+      const optionalPostColumn = (column: string, alias = column) =>
+        postCols.has(column) ? `p.${column} AS ${alias}` : `NULL AS ${alias}`;
 
       const [userResult, postsResult] = await Promise.all([
         pool.query(
@@ -307,11 +309,19 @@ router.get(
               `SELECT
                 p.id::text AS id,
                 p.title,
+                ${optionalPostColumn("description")},
                 p.image_url,
                 p.post_type,
                 UPPER(p.status::text) AS status,
                 ${likesExpr} AS likes_count,
                 ${commentsExpr} AS comments_count,
+                ${optionalPostColumn("visibility")},
+                ${optionalPostColumn("ingredients")},
+                ${optionalPostColumn("instructions")},
+                ${optionalPostColumn(
+                  postCols.has("substitutions") ? "substitutions" : "substitution",
+                  "substitutions",
+                )},
                 p.created_at
               FROM posts p
               WHERE p.${authorCol} = $1

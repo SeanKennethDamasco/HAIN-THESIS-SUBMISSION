@@ -170,10 +170,8 @@ router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response
       (backupAgeHours !== null && backupAgeHours > 24);
     const performanceWarning = dbResponseTime >= 1000;
     const criticalAlerts =
-      highPriorityReports + (backupState === "failed" || backupState === "error" ? 1 : 0);
+      backupState === "failed" || backupState === "error" ? 1 : 0;
     const warningAlerts =
-      (pendingReports > 0 ? 1 : 0) +
-      (underReviewReports > 0 ? 1 : 0) +
       (backupWarning ? 1 : 0) +
       (performanceWarning ? 1 : 0);
     const health =
@@ -262,27 +260,7 @@ router.get("/system", verifyToken, async (req: Request, res: Response) => {
     await pool.query("SELECT 1");
     const dbResponseTime = Date.now() - dbStart;
 
-    const [reportCountsResult, latestBackup] = await Promise.all([
-      pool.query(`
-        SELECT
-          COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
-          COUNT(*) FILTER (WHERE status = 'under_review')::int AS under_review,
-          COUNT(*) FILTER (
-            WHERE status IN ('pending', 'under_review')
-            AND priority = 'high'
-          )::int AS high_priority
-        FROM reports
-      `),
-      getLatestBackupOrNull(),
-    ]);
-
-    const pendingReports = Number(reportCountsResult.rows[0]?.pending ?? 0);
-    const underReviewReports = Number(
-      reportCountsResult.rows[0]?.under_review ?? 0,
-    );
-    const highPriorityReports = Number(
-      reportCountsResult.rows[0]?.high_priority ?? 0,
-    );
+    const latestBackup = await getLatestBackupOrNull();
 
     const lastBackup = latestBackup?.started_at
       ? String(latestBackup.started_at)
@@ -299,10 +277,8 @@ router.get("/system", verifyToken, async (req: Request, res: Response) => {
     const performanceWarning = dbResponseTime >= 1000;
 
     const criticalAlerts =
-      highPriorityReports + (backupState === "failed" || backupState === "error" ? 1 : 0);
+      backupState === "failed" || backupState === "error" ? 1 : 0;
     const warningAlerts =
-      (pendingReports > 0 ? 1 : 0) +
-      (underReviewReports > 0 ? 1 : 0) +
       (backupWarning ? 1 : 0) +
       (performanceWarning ? 1 : 0);
 
@@ -319,9 +295,11 @@ router.get("/system", verifyToken, async (req: Request, res: Response) => {
       activeErrors: criticalAlerts,
       warningAlerts,
       criticalAlerts,
-      pendingReports,
-      underReviewReports,
-      highPriorityReports,
+      pendingReports: 0,
+      underReviewReports: 0,
+      highPriorityReports: 0,
+      backupWarning,
+      performanceWarning,
       lastBackup,
       lastBackupStatus: latestBackup?.status ?? null,
       lastBackupNotes: latestBackup?.notes ?? null,
