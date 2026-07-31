@@ -17,9 +17,15 @@ interface ReportsProps {
   onSubViewChange?: (view: string) => void;
   initialView?: ReportView;
   initialReportId?: string;
+  navigationKey?: number;
 }
 
-const Reports = ({ onSubViewChange, initialView = "posts", initialReportId }: ReportsProps) => {
+const Reports = ({
+  onSubViewChange,
+  initialView = "posts",
+  initialReportId,
+  navigationKey = 0,
+}: ReportsProps) => {
   const [activeView, setActiveView] = useState<ReportView>(initialView);
 
   useEffect(() => {
@@ -66,10 +72,30 @@ const Reports = ({ onSubViewChange, initialView = "posts", initialReportId }: Re
           </MotionPanel>
 
           <MotionPanel key={activeView} delayMs={110}>
-            {activeView === "posts" && <PostReports initialReportId={initialReportId} />}
-            {activeView === "recipes" && <RecipeReports initialReportId={initialReportId} />}
-            {activeView === "comments" && <CommentReports initialReportId={initialReportId} />}
-            {activeView === "users" && <UserReports initialReportId={initialReportId} />}
+            {activeView === "posts" && (
+              <PostReports
+                initialReportId={initialReportId}
+                navigationKey={navigationKey}
+              />
+            )}
+            {activeView === "recipes" && (
+              <RecipeReports
+                initialReportId={initialReportId}
+                navigationKey={navigationKey}
+              />
+            )}
+            {activeView === "comments" && (
+              <CommentReports
+                initialReportId={initialReportId}
+                navigationKey={navigationKey}
+              />
+            )}
+            {activeView === "users" && (
+              <UserReports
+                initialReportId={initialReportId}
+                navigationKey={navigationKey}
+              />
+            )}
           </MotionPanel>
         </div>
       </main>

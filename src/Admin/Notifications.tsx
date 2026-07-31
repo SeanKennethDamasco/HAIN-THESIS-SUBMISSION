@@ -173,7 +173,7 @@ const Notifications = ({ onViewReport }: NotificationsProps) => {
         </div>
 
         <div
-          className="mb-6 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm"
+          className="hide-scrollbar mb-6 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm"
           style={fadeUpStyle(40)}
         >
           {TABS.map((tab) => {

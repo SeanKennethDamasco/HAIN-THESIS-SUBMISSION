@@ -34,7 +34,7 @@ const NotificationContext = createContext<NotificationContextValue | null>(null)
 
 const READ_IDS_KEY = "hain-admin-notif-read-ids";
 const DISMISSED_IDS_KEY = "hain-admin-notif-dismissed-ids";
-const POLL_INTERVAL = 60_000;
+const POLL_INTERVAL = 15_000;
 
 const getStoredIds = (key: string): Set<string> => {
   try {
@@ -98,7 +98,10 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
   const dismissedIdsRef = useRef(getStoredIds(DISMISSED_IDS_KEY));
 
   const fetchNotifications = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      setNotifications([]);
+      return;
+    }
     try {
       setIsLoading(true);
       const params = new URLSearchParams({
@@ -141,6 +144,24 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
     fetchNotifications();
     const id = window.setInterval(fetchNotifications, POLL_INTERVAL);
     return () => window.clearInterval(id);
+  }, [fetchNotifications, token]);
+
+  useEffect(() => {
+    if (!token) return;
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchNotifications();
+      }
+    };
+
+    window.addEventListener("focus", fetchNotifications);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      window.removeEventListener("focus", fetchNotifications);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [fetchNotifications, token]);
 
   const markAsRead = useCallback((id: string) => {

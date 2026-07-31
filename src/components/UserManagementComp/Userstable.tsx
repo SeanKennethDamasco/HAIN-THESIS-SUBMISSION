@@ -60,11 +60,11 @@ function tierBadgeClass(tier: string) {
   const normalizedTier = tier?.toLowerCase();
 
   if (normalizedTier === "premium") {
-    return "border-[#D97706] bg-white text-[#B45309]";
+    return "border-[#16A34A] bg-[#F0FDF4] text-[#15803D]";
   }
 
   if (normalizedTier === "basic") {
-    return "border-[#2F9E7E] bg-white text-[#19735B]";
+    return "border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]";
   }
 
   if (normalizedTier === "free") {

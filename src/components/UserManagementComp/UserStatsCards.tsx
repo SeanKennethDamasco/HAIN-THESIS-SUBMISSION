@@ -59,21 +59,21 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
       value: stats.active,
       sub: "In-Good Standing",
       Icon: ShieldCheck,
-      iconClassName: "bg-[#E7F7EF] text-[#2F9E7E]",
+      iconClassName: "bg-[#E7F7EF] text-[#15803D]",
     },
     {
       label: "Suspended",
       value: stats.suspended,
       sub: "Temp Disabled",
       Icon: PauseCircle,
-      iconClassName: "bg-[#FFF4E5] text-[#F97316]",
+      iconClassName: "bg-[#FEF3C7] text-[#B45309]",
     },
     {
       label: "Banned",
       value: stats.banned,
       sub: "Permanently Blocked",
       Icon: Ban,
-      iconClassName: "bg-[#FEE2E2] text-[#DC2626]",
+      iconClassName: "bg-[#FEE2E2] text-[#E14B38]",
     },
   ];
 
@@ -81,8 +81,8 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
     <div
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-        gap: "1.5rem",
+        gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+        gap: "1rem",
         marginBottom: "2rem",
       }}
     >
@@ -90,7 +90,7 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
         <MotionPanel
           key={card.label}
           delayMs={80 + index * 60}
-          className={`rounded-xl p-6 flex min-h-[154px] flex-col gap-2 transition-all duration-300 ${
+          className={`rounded-xl p-5 flex min-h-[148px] flex-col gap-2 transition-all duration-300 ${
             card.variant === "primary"
               ? "bg-primary text-white shadow-xl shadow-primary/20"
               : "bg-white border border-slate-200 shadow-sm"
@@ -105,9 +105,9 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
               {card.label}
             </span>
             <span
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${card.iconClassName}`}
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.iconClassName}`}
             >
-              <card.Icon size={24} strokeWidth={2.75} />
+              <card.Icon size={21} strokeWidth={2.6} />
             </span>
           </div>
           <span
