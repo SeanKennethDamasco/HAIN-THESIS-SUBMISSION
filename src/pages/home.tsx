@@ -65,6 +65,7 @@ const Home = () => {
   const [contentInitialType, setContentInitialType] = useState<PostType>("standard");
   const [reportsInitialView, setReportsInitialView] = useState<ReportView>("posts");
   const [reportsInitialReportId, setReportsInitialReportId] = useState<string | undefined>();
+  const [reportsNavigationKey, setReportsNavigationKey] = useState(0);
 
   useEffect(() => {
     document.title = pageTitles[activeView];
@@ -108,6 +109,7 @@ const Home = () => {
     setNotifModal(false);
     setReportsInitialView(reportView);
     setReportsInitialReportId(reportId);
+    setReportsNavigationKey((key) => key + 1);
     setSubView(reportView);
     setActiveView("reports");
   };
@@ -140,6 +142,7 @@ const Home = () => {
             <Reports
               initialView={reportsInitialView}
               initialReportId={reportsInitialReportId}
+              navigationKey={reportsNavigationKey}
               onSubViewChange={setSubView}
             />
           )}

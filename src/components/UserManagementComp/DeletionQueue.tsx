@@ -79,9 +79,13 @@ export default function DeletionQueue() {
 
   const totalPages = Math.ceil(total / limit);
   const skeletonRows = Array.from({ length: 5 }, (_, index) => index);
+  const compactEmpty = !loading && queue.length === 0;
 
   return (
-    <MotionPanel delayMs={420} className="mt-8 flex flex-col h-[600px]">
+    <MotionPanel
+      delayMs={420}
+      className={`mt-8 flex w-full flex-col ${compactEmpty ? "" : "h-[600px]"}`}
+    >
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-slate-400">
@@ -96,8 +100,8 @@ export default function DeletionQueue() {
         </span>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col flex-1">
-        <div className="flex-1 overflow-x-auto overflow-y-auto scrollbar-thin relative bg-white">
+      <div className={`bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col ${compactEmpty ? "" : "flex-1"}`}>
+        <div className={`${compactEmpty ? "" : "flex-1"} overflow-x-auto overflow-y-auto scrollbar-thin relative bg-white`}>
           <table className="w-full text-left border-separate border-spacing-0">
             <thead>
               <tr className="bg-slate-50">
@@ -245,11 +249,19 @@ export default function DeletionQueue() {
                 })
               ) : (
                 <tr>
-                  <td
-                    colSpan={4}
-                    className="px-6 py-20 text-center text-slate-400 text-sm"
-                  >
-                    No accounts pending deletion.
+                  <td colSpan={4} className="px-6 py-12 text-center">
+                    <div className="mx-auto flex max-w-sm flex-col items-center gap-2 text-slate-400">
+                      <span className="material-symbols-outlined text-4xl text-slate-300">
+                        delete_sweep
+                      </span>
+                      <p className="text-sm font-semibold text-slate-500">
+                        No deletion requests
+                      </p>
+                      <p className="text-xs leading-5">
+                        Accounts requesting deletion will appear here during the
+                        30-day grace period.
+                      </p>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -258,6 +270,7 @@ export default function DeletionQueue() {
         </div>
 
         {/* Pagination Controls */}
+        {!compactEmpty && (
         <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between shrink-0">
           <p className="text-sm text-slate-500 font-medium">
             Showing {queue.length > 0 ? (currentPage - 1) * limit + 1 : 0}–
@@ -302,6 +315,7 @@ export default function DeletionQueue() {
             </button>
           </div>
         </div>
+        )}
       </div>
       <div className="mt-2 px-2">
         <p className="text-[11px] text-slate-500 font-medium italic">

@@ -48,7 +48,13 @@ const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
   );
 };
 
-const PostReports = ({ initialReportId }: { initialReportId?: string }) => {
+const PostReports = ({
+  initialReportId,
+  navigationKey = 0,
+}: {
+  initialReportId?: string;
+  navigationKey?: number;
+}) => {
   const { token } = useAuth();
   const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<PostReport[]>([]);
@@ -168,18 +174,17 @@ const PostReports = ({ initialReportId }: { initialReportId?: string }) => {
     if (
       !initialReportId ||
       !token ||
-      selectedReport ||
-      openedInitialReportId.current === initialReportId
+      openedInitialReportId.current === `${navigationKey}:${initialReportId}`
     ) {
       return;
     }
 
-    openedInitialReportId.current = initialReportId;
+    openedInitialReportId.current = `${navigationKey}:${initialReportId}`;
     const report =
       reports.find((item) => item.report_id === initialReportId) ??
       ({ report_id: initialReportId } as PostReport);
     openDetail(report);
-  }, [initialReportId, reports, selectedReport, token]);
+  }, [initialReportId, navigationKey, reports, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;

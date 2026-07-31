@@ -255,12 +255,22 @@ const formFromRecipe = (recipe: RecipeDetail): RecipeFormState => ({
   nerJson: stringifyJsonField(recipe.ner, "null"),
 });
 
-const buildPayload = (form: RecipeFormState) => {
+const buildPayload = (form: RecipeFormState, adminManagedOnly = false) => {
   const parseJsonText = (value: string, fallback: unknown) => {
     const trimmed = value.trim();
     if (!trimmed) return fallback;
     return JSON.parse(trimmed);
   };
+
+  if (adminManagedOnly) {
+    return {
+      source: normalizeString(form.source) || null,
+      status: normalizeString(form.status) || "approved",
+      recipe_no: normalizeString(form.recipeNo) || null,
+      user_post_id: normalizeString(form.userPostId) || null,
+      rejection_reason: normalizeString(form.rejectionReason) || null,
+    };
+  }
 
   return {
     title: normalizeString(form.title),
@@ -310,6 +320,7 @@ const Recipes = () => {
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [form, setForm] = useState<RecipeFormState>(emptyForm);
@@ -407,8 +418,9 @@ const Recipes = () => {
     }
   }, [selectedRecipeId, fetchRecipeDetail]);
 
-  const handleSelectRecipe = (recipeId: string) => {
+  const openDetailModal = (recipeId: string) => {
     setSelectedRecipeId(recipeId);
+    setDetailModalOpen(true);
   };
 
   const handleEditorChange = <K extends keyof RecipeFormState>(
@@ -429,13 +441,14 @@ const Recipes = () => {
     setEditingRecipeId(recipe.recipe_id);
     setForm(formFromRecipe(recipe));
     setFormError("");
+    setDetailModalOpen(false);
     setEditorOpen(true);
   };
 
   const handleSaveRecipe = async () => {
     if (!token) return;
 
-    if (!normalizeString(form.title)) {
+    if (!editingRecipeId && !normalizeString(form.title)) {
       setFormError("Recipe title is required.");
       return;
     }
@@ -452,7 +465,7 @@ const Recipes = () => {
       const response = await fetch(url, {
         method,
         headers: authHeaders(token, true),
-        body: JSON.stringify(buildPayload(form)),
+        body: JSON.stringify(buildPayload(form, Boolean(editingRecipeId))),
       });
 
       if (!response.ok) {
@@ -554,14 +567,14 @@ const Recipes = () => {
       <main className="flex flex-1 flex-col">
         <div className="flex-1 p-6 md:p-8">
           <div
-            className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
+            className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
             style={fadeUpStyle(0)}
           >
             <div>
-              <h1 className="text-2xl font-bold text-primary">Recipes</h1>
-              <p className="mt-1 text-secondary">
-                Browse and manage the actual records stored in the `recipes`
-                dataset, then create, edit, or archive them directly from admin.
+              <h1 className="text-3xl font-bold text-primary">Recipes</h1>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-secondary">
+                Manage recipe records, review system metadata, and archive records
+                without changing user-authored recipe content.
               </p>
             </div>
 
@@ -574,7 +587,7 @@ const Recipes = () => {
           </div>
 
           <MotionPanel delayMs={60}>
-            <div className="mb-6 grid gap-4 md:grid-cols-3 xl:grid-cols-6">
+            <div className="mb-5 grid gap-4 md:grid-cols-3">
               {[
                 { label: "Total DB Records", value: summary.total },
                 { label: "Active Records", value: summary.active },
@@ -582,9 +595,9 @@ const Recipes = () => {
               ].map((card) => (
                 <div
                   key={card.label}
-                  className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"
+                  className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm"
                 >
-                  <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
+                  <p className="text-xs font-black uppercase tracking-widest text-primary">
                     {card.label}
                   </p>
                   <p className="mt-2 text-2xl font-bold text-primary">
@@ -597,7 +610,7 @@ const Recipes = () => {
 
           <MotionPanel
             delayMs={110}
-            className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+            className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
           >
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
               <div className="xl:col-span-2">
@@ -608,7 +621,7 @@ const Recipes = () => {
                   type="text"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search title, recipe_no, recipe_id, cuisine, or source"
+                  placeholder="Search recipes..."
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700 focus:border-primary focus:bg-white focus:outline-none"
                 />
               </div>
@@ -656,21 +669,21 @@ const Recipes = () => {
             </div>
           </MotionPanel>
 
-          <div className="grid gap-6 xl:grid-cols-[1.65fr_minmax(320px,0.95fr)]">
+          <div className="grid gap-6">
             <MotionPanel
               delayMs={150}
-              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
             >
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
-                      <th className="px-6 py-4">Record</th>
-                      <th className="px-6 py-4">Cuisine</th>
-                      <th className="px-6 py-4">Source</th>
-                      <th className="px-6 py-4">Status</th>
-                      <th className="px-6 py-4">Updated</th>
-                      <th className="px-6 py-4 text-right">Actions</th>
+                      <th className="px-4 py-3">Record</th>
+                      <th className="px-4 py-3">Cuisine</th>
+                      <th className="px-4 py-3">Source</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Updated</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -678,7 +691,7 @@ const Recipes = () => {
                       Array.from({ length: pagination.limit }, (_, index) => (
                         <tr key={`recipe-skeleton-${index}`}>
                           {Array.from({ length: 6 }, (_, cell) => (
-                            <td key={cell} className="px-6 py-4">
+                            <td key={cell} className="px-4 py-3">
                               <SkeletonBlock className="h-3 w-full max-w-[140px]" />
                             </td>
                           ))}
@@ -695,32 +708,29 @@ const Recipes = () => {
                       </tr>
                     ) : (
                       recipes.map((recipe) => {
-                        const active = selectedRecipeId === recipe.recipe_id;
                         const archived = Boolean(recipe.archived_at);
 
                         return (
                           <tr
                             key={recipe.recipe_id}
-                            onClick={() => handleSelectRecipe(recipe.recipe_id)}
-                            className={`cursor-pointer transition-colors hover:bg-slate-50/70 ${
-                              active ? "bg-emerald-50/60" : ""
-                            }`}
+                            onClick={() => openDetailModal(recipe.recipe_id)}
+                            className="cursor-pointer transition-colors hover:bg-slate-50/70"
                           >
                             <td className="px-6 py-4">
-                              <p className="font-bold text-slate-800">
+                              <p className="font-bold text-primary">
                                 {recipeTitle(recipe)}
                               </p>
                               <p className="mt-1 text-xs text-slate-400">
                                 recipe_id: {recipe.recipe_id}
                               </p>
                             </td>
-                            <td className="px-6 py-4 text-slate-600">
+                            <td className="px-4 py-3 text-slate-600">
                               {recipe.cuisine || "N/A"}
                             </td>
-                            <td className="px-6 py-4 text-slate-600">
+                            <td className="px-4 py-3 text-slate-600">
                               {recipe.source || "N/A"}
                             </td>
-                            <td className="px-6 py-4">
+                            <td className="px-4 py-3">
                               <span
                                 className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest ${
                                   archived
@@ -731,15 +741,15 @@ const Recipes = () => {
                                 {archived ? "archived" : recipe.status || "active"}
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-slate-500">
+                            <td className="px-4 py-3 text-slate-500">
                               {formatDateTime(recipe.updated_at || recipe.created_at)}
                             </td>
-                            <td className="px-6 py-4">
+                            <td className="px-4 py-3">
                               <div className="flex justify-end gap-2">
                                 <button
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    handleSelectRecipe(recipe.recipe_id);
+                                    openDetailModal(recipe.recipe_id);
                                   }}
                                   className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50"
                                 >
@@ -840,45 +850,60 @@ const Recipes = () => {
               </div>
             </MotionPanel>
 
-            <MotionPanel
-              delayMs={190}
-              className="rounded-2xl border border-slate-200 bg-white shadow-sm"
-            >
-              <div className="border-b border-slate-200 px-6 py-4">
+          </div>
+
+          {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
+        </div>
+      </main>
+
+      {detailModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">
+          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
+              <div>
                 <h2 className="text-lg font-bold text-primary">Recipe Record Detail</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Inspect the selected `recipes` table row before editing or archiving it.
+                  Inspect the selected database record before editing metadata or archiving it.
                 </p>
               </div>
+              <button
+                onClick={() => setDetailModalOpen(false)}
+                className="rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+                aria-label="Close recipe detail"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
 
-              <div className="p-6">
-                {detailLoading ? (
-                  <div className="space-y-4">
-                    <SkeletonBlock className="h-44 w-full rounded-xl" />
-                    <SkeletonBlock className="h-5 w-2/3" />
-                    <SkeletonBlock className="h-4 w-full" />
-                    <SkeletonBlock className="h-4 w-full" />
-                  </div>
-                ) : selectedRecipe ? (
-                  <div className="space-y-5">
+            <div className="p-6">
+              {detailLoading ? (
+                <div className="space-y-4">
+                  <SkeletonBlock className="h-44 w-full rounded-xl" />
+                  <SkeletonBlock className="h-5 w-2/3" />
+                  <SkeletonBlock className="h-4 w-full" />
+                  <SkeletonBlock className="h-4 w-full" />
+                </div>
+              ) : selectedRecipe ? (
+                <div className="space-y-5">
+                  <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
                     {selectedRecipe.food_image ? (
                       <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
                         <img
                           src={selectedRecipe.food_image}
                           alt={recipeTitle(selectedRecipe)}
-                          className="h-56 w-full object-cover"
+                          className="h-64 w-full object-cover"
                         />
                       </div>
                     ) : (
-                      <div className="flex h-56 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-400">
+                      <div className="flex h-64 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-400">
                         <span className="material-symbols-outlined text-5xl">
                           restaurant_menu
                         </span>
                       </div>
                     )}
 
-                    <div>
-                      <h3 className="text-xl font-bold text-slate-800">
+                    <div className="min-w-0">
+                      <h3 className="text-2xl font-bold text-primary">
                         {recipeTitle(selectedRecipe)}
                       </h3>
                       <p className="mt-1 text-sm text-slate-500">
@@ -886,37 +911,39 @@ const Recipes = () => {
                         {selectedRecipe.region || "No region"} |{" "}
                         {selectedRecipe.source || "No source"}
                       </p>
-                    </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {([
-                        ["Recipe ID", selectedRecipe.recipe_id],
-                        ["Recipe No", selectedRecipe.recipe_no || "N/A"],
-                        ["User Post ID", selectedRecipe.user_post_id || "N/A"],
-                        ["Status", selectedRecipe.status || "N/A"],
-                        ["Source", selectedRecipe.source || "N/A"],
-                        ["Cooking Time", selectedRecipe.cooking_time || "N/A"],
-                        ["Servings", selectedRecipe.servings || "N/A"],
-                        ["Created", formatDateTime(selectedRecipe.created_at)],
-                        ["Updated", formatDateTime(selectedRecipe.updated_at)],
-                        ["Reviewed", formatDateTime(selectedRecipe.reviewed_at)],
-                        ["Rejected", selectedRecipe.rejection_reason || "N/A"],
-                        ["Archived", formatDateTime(selectedRecipe.archived_at)],
-                      ] as Array<[string, string]>).map(([label, value]) => (
-                        <div
-                          key={label}
-                          className="rounded-lg border border-slate-200 bg-slate-50 p-3"
-                        >
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                            {label}
-                          </p>
-                          <p className="mt-1 text-sm font-semibold text-slate-700">
-                            {value as string}
-                          </p>
-                        </div>
-                      ))}
+                      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                        {([
+                          ["Recipe ID", selectedRecipe.recipe_id],
+                          ["Recipe No", selectedRecipe.recipe_no || "N/A"],
+                          ["User Post ID", selectedRecipe.user_post_id || "N/A"],
+                          ["Status", selectedRecipe.status || "N/A"],
+                          ["Source", selectedRecipe.source || "N/A"],
+                          ["Cooking Time", selectedRecipe.cooking_time || "N/A"],
+                          ["Servings", selectedRecipe.servings || "N/A"],
+                          ["Created", formatDateTime(selectedRecipe.created_at)],
+                          ["Updated", formatDateTime(selectedRecipe.updated_at)],
+                          ["Reviewed", formatDateTime(selectedRecipe.reviewed_at)],
+                          ["Rejected", selectedRecipe.rejection_reason || "N/A"],
+                          ["Archived", formatDateTime(selectedRecipe.archived_at)],
+                        ] as Array<[string, string]>).map(([label, value]) => (
+                          <div
+                            key={label}
+                            className="rounded-lg border border-slate-200 bg-slate-50 p-3"
+                          >
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                              {label}
+                            </p>
+                            <p className="mt-1 break-words text-sm font-semibold text-slate-700">
+                              {value as string}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
+                  </div>
 
+                  <div className="grid gap-4 lg:grid-cols-2">
                     {([
                       ["Ingredients", detailLists.ingredients],
                       ["Instructions", detailLists.instructions],
@@ -945,56 +972,60 @@ const Recipes = () => {
                         )}
                       </div>
                     ))}
-
-                    <div className="rounded-lg border border-slate-200 bg-slate-950 p-4">
-                      <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                        Record Snapshot
-                      </p>
-                      <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs leading-5 text-slate-200">
-                        {toPrettyJson(selectedRecipe)}
-                      </pre>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={() => openEditEditor(selectedRecipe)}
-                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 transition-colors hover:bg-slate-50"
-                      >
-                        Edit Recipe
-                      </button>
-                      <button
-                        onClick={() => handleArchiveRecipe(selectedRecipe)}
-                        disabled={Boolean(selectedRecipe.archived_at)}
-                        className="rounded-lg border border-red-200 px-4 py-2 text-sm font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Archive Recipe
-                      </button>
-                    </div>
                   </div>
-                ) : (
-                  <div className="py-16 text-center text-sm text-slate-400">
-                    Select a recipe from the list to view its full details.
+
+                  <div className="rounded-lg border border-slate-200 bg-slate-950 p-4">
+                    <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
+                      Record Snapshot
+                    </p>
+                    <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs leading-5 text-slate-200">
+                      {toPrettyJson(selectedRecipe)}
+                    </pre>
                   </div>
-                )}
-              </div>
-            </MotionPanel>
+
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-5">
+                    <button
+                      onClick={() => openEditEditor(selectedRecipe)}
+                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 transition-colors hover:bg-slate-50"
+                    >
+                      Edit Metadata
+                    </button>
+                    <button
+                      onClick={() => handleArchiveRecipe(selectedRecipe)}
+                      disabled={Boolean(selectedRecipe.archived_at)}
+                      className="rounded-lg border border-red-200 px-4 py-2 text-sm font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Archive Recipe
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-16 text-center text-sm text-slate-400">
+                  Loading recipe details...
+                </div>
+              )}
+            </div>
           </div>
-
-          {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
         </div>
-      </main>
+      )}
 
       {editorOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+          <div
+            className={`max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl ${
+              editingRecipeId ? "max-w-2xl" : "max-w-5xl"
+            }`}
+          >
             <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-6 py-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-bold text-primary">
-                    {editingRecipeId ? "Edit Recipe" : "Add Recipe"}
+                    {editingRecipeId ? "Manage Recipe Record" : "Add Recipe"}
                   </h3>
                   <p className="mt-1 text-sm text-slate-500">
-                    Update fields from the `recipes` dataset row shown in admin.
+                    {editingRecipeId
+                      ? "Only admin-managed metadata can be changed here. User-authored title, ingredients, and instructions stay read-only."
+                      : "Create an admin-managed recipe record."}
                   </p>
                 </div>
                 <button
@@ -1010,19 +1041,28 @@ const Recipes = () => {
             </div>
 
             <div className="grid gap-4 p-6 md:grid-cols-2">
-              {[
-                ["title", "Title"],
-                ["cuisine", "Cuisine"],
-                ["region", "Region"],
-                ["source", "Source"],
-                ["status", "Status"],
-                ["foodImage", "Food Image URL"],
-                ["cookingTime", "Cooking Time"],
-                ["servings", "Servings"],
-                ["recipeNo", "Recipe No"],
-                ["userPostId", "User Post ID"],
-                ["rejectionReason", "Rejection Reason"],
-              ].map(([key, label]) => (
+              {(editingRecipeId
+                ? [
+                    ["status", "Status"],
+                    ["source", "Source"],
+                    ["recipeNo", "Recipe No"],
+                    ["userPostId", "User Post ID"],
+                    ["rejectionReason", "Rejection Reason"],
+                  ]
+                : [
+                    ["title", "Title"],
+                    ["cuisine", "Cuisine"],
+                    ["region", "Region"],
+                    ["source", "Source"],
+                    ["status", "Status"],
+                    ["foodImage", "Food Image URL"],
+                    ["cookingTime", "Cooking Time"],
+                    ["servings", "Servings"],
+                    ["recipeNo", "Recipe No"],
+                    ["userPostId", "User Post ID"],
+                    ["rejectionReason", "Rejection Reason"],
+                  ]
+              ).map(([key, label]) => (
                 <div key={key} className={key === "foodImage" ? "md:col-span-2" : ""}>
                   <label className="mb-1.5 ml-0.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">
                     {label}
@@ -1041,7 +1081,7 @@ const Recipes = () => {
                 </div>
               ))}
 
-              {[
+              {!editingRecipeId ? ([
                 ["ingredientsJson", "Ingredients JSONB"],
                 ["instructions", "Instructions"],
                 ["allergensJson", "Allergens JSONB"],
@@ -1074,7 +1114,19 @@ const Recipes = () => {
                     className="w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 focus:border-primary focus:bg-white focus:outline-none"
                   />
                 </div>
-              ))}
+              ))) : (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 md:col-span-2">
+                  <p className="text-sm font-semibold text-amber-900">
+                    Recipe content is read-only in admin.
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-amber-800">
+                    The original user owns the recipe title, ingredients,
+                    instructions, and other content fields. Use this form only for
+                    system metadata such as status, source, recipe number, linked
+                    user post, and rejection notes.
+                  </p>
+                </div>
+              )}
             </div>
 
             {formError ? (
@@ -1094,7 +1146,7 @@ const Recipes = () => {
                 disabled={saving}
                 className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-95 disabled:opacity-60"
               >
-                {saving ? "Saving..." : editingRecipeId ? "Save Changes" : "Create Recipe"}
+                {saving ? "Saving..." : editingRecipeId ? "Save Metadata" : "Create Recipe"}
               </button>
             </div>
           </div>

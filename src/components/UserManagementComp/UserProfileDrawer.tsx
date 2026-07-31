@@ -17,12 +17,17 @@ interface UserProfile {
 
 interface UserPost {
   id: string;
-  title: string;
+  title: unknown;
+  description: unknown;
   image_url: string | null;
-  post_type: string;
-  status: string;
+  post_type: unknown;
+  status: unknown;
   likes_count: number;
   comments_count: number;
+  visibility: unknown;
+  ingredients: unknown;
+  instructions: unknown;
+  substitutions: unknown;
   created_at: string;
 }
 
@@ -44,11 +49,11 @@ function tierBadgeClass(tier: string) {
   const normalizedTier = tier?.toLowerCase();
 
   if (normalizedTier === "premium") {
-    return "border-[#D97706] bg-white text-[#B45309]";
+    return "border-[#16A34A] bg-[#F0FDF4] text-[#15803D]";
   }
 
   if (normalizedTier === "basic") {
-    return "border-[#2F9E7E] bg-white text-[#19735B]";
+    return "border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]";
   }
 
   if (normalizedTier === "free") {
@@ -65,12 +70,44 @@ const POST_STATUS_STYLES: Record<string, string> = {
   REVISION: "bg-purple-50 text-purple-700 border border-purple-200",
 };
 
+function renderTextValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return "";
+
+    try {
+      return renderTextValue(JSON.parse(trimmed));
+    } catch {
+      return trimmed;
+    }
+  }
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) {
+    return value.map(renderTextValue).filter(Boolean).join("\n");
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const name = renderTextValue(record.name);
+    const amount = renderTextValue(record.amount);
+    const unit = renderTextValue(record.unit);
+
+    if (name || amount || unit) {
+      return [amount, unit, name].filter(Boolean).join(" ");
+    }
+
+    return Object.values(record).map(renderTextValue).filter(Boolean).join("\n");
+  }
+  return "";
+}
+
 export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawerProps) {
   const { token } = useAuth();
   const [isVisible, setIsVisible] = useState(false);
   const [animatingOut, setAnimatingOut] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [posts, setPosts] = useState<UserPost[]>([]);
+  const [selectedPost, setSelectedPost] = useState<UserPost | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
 
@@ -80,6 +117,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
       setAnimatingOut(false);
       setProfile(null);
       setPosts([]);
+      setSelectedPost(null);
       setError(false);
       fetchProfile(userId);
     }
@@ -235,10 +273,18 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {posts.map((post) => (
-                      <div
+                    {posts.map((post) => {
+                      const title = renderTextValue(post.title) || "Untitled";
+                      const description = renderTextValue(post.description);
+                      const status = renderTextValue(post.status).toUpperCase();
+                      const postType = renderTextValue(post.post_type) || "post";
+
+                      return (
+                      <button
+                        type="button"
                         key={post.id}
-                        className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 transition-colors hover:border-slate-200 hover:bg-slate-50/50"
+                        onClick={() => setSelectedPost(post)}
+                        className="flex w-full items-center gap-3 rounded-xl border border-slate-100 p-3 text-left transition-colors hover:border-primary/30 hover:bg-[#EEF8F5]"
                       >
                         {post.image_url ? (
                           <img
@@ -254,8 +300,13 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
 
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-slate-800">
-                            {post.title || "Untitled"}
+                            {title}
                           </p>
+                          {description ? (
+                            <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+                              {description}
+                            </p>
+                          ) : null}
                           <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
                             <span>
                               {new Date(post.created_at).toLocaleDateString("en-US", {
@@ -279,16 +330,17 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
 
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${POST_STATUS_STYLES[post.status] ?? "bg-slate-100 text-slate-500"}`}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${POST_STATUS_STYLES[status] ?? "bg-slate-100 text-slate-500"}`}
                           >
-                            {post.status}
+                            {status || "UNKNOWN"}
                           </span>
                           <span className="text-[10px] capitalize text-slate-400">
-                            {post.post_type}
+                            {postType}
                           </span>
                         </div>
-                      </div>
-                    ))}
+                      </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -296,8 +348,123 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
           ) : null}
         </div>
       </div>
+      {selectedPost ? (
+        <PostDetailModal
+          post={selectedPost}
+          onClose={() => setSelectedPost(null)}
+        />
+      ) : null}
     </div>,
     document.body,
+  );
+}
+
+function PostDetailModal({
+  post,
+  onClose,
+}: {
+  post: UserPost;
+  onClose: () => void;
+}) {
+  const title = renderTextValue(post.title) || "Untitled post";
+  const postType = renderTextValue(post.post_type) || "post";
+  const status = renderTextValue(post.status).toUpperCase();
+  const visibility = renderTextValue(post.visibility);
+  const description = renderTextValue(post.description);
+  const ingredients = renderTextValue(post.ingredients);
+  const instructions = renderTextValue(post.instructions);
+  const substitutions = renderTextValue(post.substitutions);
+
+  return (
+    <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/35 px-4">
+      <div className="flex max-h-[86vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-slate-900">
+              {title}
+            </p>
+            <p className="mt-0.5 text-xs capitalize text-slate-400">
+              {postType} post
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close post detail"
+          >
+            <span className="material-icons text-xl">close</span>
+          </button>
+        </div>
+
+        <div className="hide-scrollbar overflow-y-auto px-5 py-5">
+          {post.image_url ? (
+            <img
+              src={post.image_url}
+              alt=""
+              className="mb-4 h-56 w-full rounded-lg object-cover"
+            />
+          ) : null}
+
+          <div className="mb-4 flex flex-wrap gap-2">
+            <span
+              className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${POST_STATUS_STYLES[status] ?? "bg-slate-100 text-slate-500"}`}
+            >
+              {status || "UNKNOWN"}
+            </span>
+            {visibility ? (
+              <span className="rounded-full border border-slate-200 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                {visibility}
+              </span>
+            ) : null}
+          </div>
+
+          {description ? (
+            <section className="mb-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Description
+              </h3>
+              <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">
+                {description}
+              </p>
+            </section>
+          ) : null}
+
+          {ingredients ? (
+            <section className="mb-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Ingredients
+              </h3>
+              <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">
+                {ingredients}
+              </p>
+            </section>
+          ) : null}
+
+          {instructions ? (
+            <section className="mb-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Instructions
+              </h3>
+              <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">
+                {instructions}
+              </p>
+            </section>
+          ) : null}
+
+          {substitutions ? (
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Substitutions
+              </h3>
+              <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">
+                {substitutions}
+              </p>
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }
 

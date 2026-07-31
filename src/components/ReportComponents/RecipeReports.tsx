@@ -48,7 +48,13 @@ const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
   );
 };
 
-const RecipeReports = ({ initialReportId }: { initialReportId?: string }) => {
+const RecipeReports = ({
+  initialReportId,
+  navigationKey = 0,
+}: {
+  initialReportId?: string;
+  navigationKey?: number;
+}) => {
   const { token } = useAuth();
   const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<RecipeReport[]>([]);
@@ -166,18 +172,17 @@ const RecipeReports = ({ initialReportId }: { initialReportId?: string }) => {
     if (
       !initialReportId ||
       !token ||
-      selectedReport ||
-      openedInitialReportId.current === initialReportId
+      openedInitialReportId.current === `${navigationKey}:${initialReportId}`
     ) {
       return;
     }
 
-    openedInitialReportId.current = initialReportId;
+    openedInitialReportId.current = `${navigationKey}:${initialReportId}`;
     const report =
       reports.find((item) => item.report_id === initialReportId) ??
       ({ report_id: initialReportId } as RecipeReport);
     openDetail(report);
-  }, [initialReportId, reports, selectedReport, token]);
+  }, [initialReportId, navigationKey, reports, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;

@@ -28,7 +28,13 @@ import {
 
 const ITEMS_PER_PAGE = 7;
 
-const CommentReports = ({ initialReportId }: { initialReportId?: string }) => {
+const CommentReports = ({
+  initialReportId,
+  navigationKey = 0,
+}: {
+  initialReportId?: string;
+  navigationKey?: number;
+}) => {
   const { token } = useAuth();
   const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<CommentReport[]>([]);
@@ -146,18 +152,17 @@ const CommentReports = ({ initialReportId }: { initialReportId?: string }) => {
     if (
       !initialReportId ||
       !token ||
-      selectedReport ||
-      openedInitialReportId.current === initialReportId
+      openedInitialReportId.current === `${navigationKey}:${initialReportId}`
     ) {
       return;
     }
 
-    openedInitialReportId.current = initialReportId;
+    openedInitialReportId.current = `${navigationKey}:${initialReportId}`;
     const report =
       reports.find((item) => item.report_id === initialReportId) ??
       ({ report_id: initialReportId } as CommentReport);
     openDetail(report);
-  }, [initialReportId, reports, selectedReport, token]);
+  }, [initialReportId, navigationKey, reports, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;

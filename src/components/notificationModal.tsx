@@ -139,7 +139,7 @@ const NotificationModal = ({ onClose, onViewAll, onViewReport }: NotificationMod
             </div>
           </div>
 
-          <div className="max-h-[420px] overflow-y-auto">
+          <div className="hide-scrollbar max-h-[420px] overflow-y-auto">
             {isLoading && notifications.length === 0 ? (
               <div className="flex items-center justify-center py-12">
                 <span className="material-icons animate-spin text-3xl text-slate-300">
@@ -155,6 +155,16 @@ const NotificationModal = ({ onClose, onViewAll, onViewReport }: NotificationMod
                 <p className="max-w-[220px] text-xs leading-5 text-slate-400">
                   No pending reports right now.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onViewAll();
+                  }}
+                  className="mt-3 rounded-md border border-slate-200 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-[#EEF8F5]"
+                >
+                  Open notifications
+                </button>
               </div>
             ) : (
               preview.map((n) => (
@@ -171,17 +181,15 @@ const NotificationModal = ({ onClose, onViewAll, onViewReport }: NotificationMod
             )}
           </div>
 
-          {notifications.length > 0 && (
-            <div className="border-t border-slate-100 bg-slate-50 px-5 py-3.5 text-center">
-              <button
-                onClick={onViewAll}
-                className="text-sm font-semibold text-primary transition-opacity hover:opacity-75"
-              >
-                View all notifications
-                {notifications.length > 7 ? ` (${notifications.length})` : ""}
-              </button>
-            </div>
-          )}
+          <div className="border-t border-slate-100 bg-slate-50 px-5 py-3.5 text-center">
+            <button
+              onClick={onViewAll}
+              className="text-sm font-semibold text-primary transition-opacity hover:opacity-75"
+            >
+              View all notifications
+              {notifications.length > 7 ? ` (${notifications.length})` : ""}
+            </button>
+          </div>
         </div>
       </div>
     </>,
