@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, KeyRound, Save, Upload } from "lucide-react";
+import {
+  Activity,
+  ArrowLeft,
+  Bell,
+  Camera,
+  ChevronRight,
+  FileText,
+  Globe,
+  Info,
+  KeyRound,
+  Lock,
+  Save,
+  Shield,
+  Upload,
+} from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import Footer from "../components/Footer";
@@ -54,6 +68,7 @@ function headerToKey(header: string): string {
 }
 
 type DiagnosticStatus = "CRITICAL" | "WARNING" | "INFO";
+type SettingsModule = "hub" | "account" | "system" | "website";
 
 interface BackupStatus {
   started_at: string;
@@ -94,6 +109,154 @@ interface DiagnosticRow {
   status: DiagnosticStatus;
   logged_at: string;
 }
+
+const settingsModules: Array<{
+  id: Exclude<SettingsModule, "hub">;
+  title: string;
+  description: string;
+  icon: React.ReactNode;
+  meta: string;
+}> = [
+  {
+    id: "account",
+    title: "Account Settings",
+    description: "Manage admin identity, profile picture, and password access.",
+    icon: <Shield size={20} />,
+    meta: "Profile and security",
+  },
+  {
+    id: "system",
+    title: "System Status",
+    description: "Review diagnostics, backup status, and system export reports.",
+    icon: <Activity size={20} />,
+    meta: "Health and reports",
+  },
+  {
+    id: "website",
+    title: "Website Settings",
+    description: "Plan site-level content, legal, notification, and policy controls.",
+    icon: <Globe size={20} />,
+    meta: "Suggested modules",
+  },
+];
+
+const websiteSettingSuggestions = [
+  {
+    title: "About HAIN",
+    description: "Editable app description, mission statement, support email, and footer copy.",
+    icon: <Info size={18} />,
+  },
+  {
+    title: "Content Guidelines",
+    description: "Public posting rules, recipe submission rules, moderation notes, and banned-content policy.",
+    icon: <Shield size={18} />,
+  },
+  {
+    title: "Notifications",
+    description: "Default notification templates for reports, approvals, rejections, password events, and announcements.",
+    icon: <Bell size={18} />,
+  },
+  {
+    title: "Privacy and Terms",
+    description: "Links or editable sections for privacy policy, terms of use, account deletion notes, and data requests.",
+    icon: <FileText size={18} />,
+  },
+  {
+    title: "Access Rules",
+    description: "Future controls for admin roles, permission groups, session limits, and password requirements.",
+    icon: <Lock size={18} />,
+  },
+  {
+    title: "System Copy",
+    description: "Reusable labels, empty states, help text, and support messages shown across the website.",
+    icon: <Globe size={18} />,
+  },
+];
+
+const ModuleHeader = ({
+  title,
+  description,
+  onBack,
+}: {
+  title: string;
+  description: string;
+  onBack: () => void;
+}) => (
+  <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <button
+        type="button"
+        onClick={onBack}
+        className="mb-4 inline-flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-600 transition-colors hover:border-primary/30 hover:bg-primary/5 hover:text-primary"
+      >
+        <ArrowLeft size={16} />
+        Back
+      </button>
+      <h1 className="text-2xl font-bold text-primary">{title}</h1>
+      <p className="mt-1 max-w-3xl text-secondary">{description}</p>
+    </div>
+  </div>
+);
+
+const SettingsHub = ({
+  onOpenModule,
+}: {
+  onOpenModule: (module: Exclude<SettingsModule, "hub">) => void;
+}) => (
+  <MotionPanel delayMs={70}>
+    <div className="grid gap-4 md:grid-cols-3">
+      {settingsModules.map((module) => (
+        <button
+          key={module.id}
+          type="button"
+          onClick={() => onOpenModule(module.id)}
+          className="group flex min-h-44 flex-col justify-between rounded-lg border border-slate-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md"
+        >
+          <div>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                {module.icon}
+              </span>
+              <ChevronRight
+                size={18}
+                className="text-slate-300 transition-colors group-hover:text-primary"
+              />
+            </div>
+            <h2 className="text-base font-bold text-slate-800">{module.title}</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              {module.description}
+            </p>
+          </div>
+          <p className="mt-5 text-xs font-bold uppercase tracking-wide text-slate-400">
+            {module.meta}
+          </p>
+        </button>
+      ))}
+    </div>
+  </MotionPanel>
+);
+
+const WebsiteSettingsSuggestions = () => (
+  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    {websiteSettingSuggestions.map((item) => (
+      <div
+        key={item.title}
+        className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            {item.icon}
+          </span>
+          <h2 className="text-base font-bold text-slate-800">{item.title}</h2>
+        </div>
+        <p className="mt-3 text-sm leading-6 text-slate-500">{item.description}</p>
+        <span className="mt-4 inline-flex rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+          Suggested
+        </span>
+      </div>
+    ))}
+  </div>
+);
 
 const fileToDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -1063,6 +1226,7 @@ const DiagnosticsTable = ({
 const Settings = () => {
   const [overview, setOverview] = useState<SettingsOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [activeModule, setActiveModule] = useState<SettingsModule>("hub");
 
   useEffect(() => {
     const fetchOverview = async () => {
@@ -1095,6 +1259,7 @@ const Settings = () => {
   const defaultStartDate = overview?.filters.defaultStartDate ?? toFirstOfMonth();
   const defaultEndDate = overview?.filters.defaultEndDate ?? toLastOfMonth();
   const pageSize = overview?.filters.pageSize ?? 5;
+  const activeModuleConfig = settingsModules.find((module) => module.id === activeModule);
 
   return (
     <section
@@ -1105,41 +1270,78 @@ const Settings = () => {
 
       <main className="relative flex flex-1 flex-col">
         <div className="flex-1 p-6 md:p-8">
-          <div
-            className="flex flex-row justify-between items-end mb-8"
-            style={fadeUpStyle(0)}
-          >
-            <div>
-              <h1 className="text-2xl font-bold text-primary">Settings</h1>
-              <p className="text-secondary mt-1">
-                Monitor system health, manage database backups, and generate
-                performance diagnostic reports.
-              </p>
-            </div>
-          </div>
+          {activeModule === "hub" ? (
+            <>
+              <div
+                className="mb-8 flex flex-row items-end justify-between"
+                style={fadeUpStyle(0)}
+              >
+                <div>
+                  <h1 className="text-2xl font-bold text-primary">Settings</h1>
+                  <p className="mt-1 max-w-3xl text-secondary">
+                    Choose a settings area to manage account access, system health,
+                    or website-level configuration.
+                  </p>
+                </div>
+              </div>
 
-          <MotionPanel delayMs={50}>
-            <AccountSettingsCard />
-          </MotionPanel>
+              <SettingsHub onOpenModule={setActiveModule} />
+            </>
+          ) : null}
 
-          <MotionPanel delayMs={70}>
-            <div className="flex flex-col md:flex-row gap-6 mb-6">
-              <BackupCard initialStatus={overview?.backup ?? null} />
-              <ExportCard
-                reportTypes={reportTypes}
-                defaultStartDate={defaultStartDate}
-                defaultEndDate={defaultEndDate}
+          {activeModule === "account" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "Account Settings"}
+                description="Everything related to the signed-in admin account is managed here."
+                onBack={() => setActiveModule("hub")}
               />
-            </div>
-          </MotionPanel>
+              <MotionPanel delayMs={50}>
+                <AccountSettingsCard />
+              </MotionPanel>
+            </>
+          ) : null}
 
-          <MotionPanel delayMs={130}>
-            <DiagnosticsTable
-              filterOptions={filterOptions}
-              defaultFilter={defaultFilter}
-              pageSize={pageSize}
-            />
-          </MotionPanel>
+          {activeModule === "system" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "System Status"}
+                description="Monitor diagnostics, backup health, and export system status reports."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <div className="mb-6 flex flex-col gap-6 md:flex-row">
+                  <BackupCard initialStatus={overview?.backup ?? null} />
+                  <ExportCard
+                    reportTypes={reportTypes}
+                    defaultStartDate={defaultStartDate}
+                    defaultEndDate={defaultEndDate}
+                  />
+                </div>
+              </MotionPanel>
+
+              <MotionPanel delayMs={130}>
+                <DiagnosticsTable
+                  filterOptions={filterOptions}
+                  defaultFilter={defaultFilter}
+                  pageSize={pageSize}
+                />
+              </MotionPanel>
+            </>
+          ) : null}
+
+          {activeModule === "website" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "Website Settings"}
+                description="Suggested settings you can add next for public site content and operational controls."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <WebsiteSettingsSuggestions />
+              </MotionPanel>
+            </>
+          ) : null}
 
           {loadingOverview ? (
             <p className="mt-4 text-sm text-slate-500">Loading settings configuration...</p>
