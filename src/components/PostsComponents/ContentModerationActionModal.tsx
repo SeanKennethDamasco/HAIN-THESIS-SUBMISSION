@@ -16,9 +16,7 @@ const actionConfig = {
   approve: {
     title: "Approve Content?",
     confirmText: "Approve",
-    themeColor: "#1B4332",
-    icon: "check_circle",
-    subIcon: "verified",
+    confirmClassName: "bg-primary hover:bg-[#153729]",
     description:
       "This content will be approved and removed from the moderation queue.",
     prompt: "Are you sure you want to approve this submission?",
@@ -29,9 +27,7 @@ const actionConfig = {
   reject: {
     title: "Reject Content?",
     confirmText: "Reject",
-    themeColor: "#D62828",
-    icon: "cancel",
-    subIcon: "report",
+    confirmClassName: "bg-red-600 hover:bg-red-700",
     description:
       "This content will be rejected. You can add a reason for the author.",
     prompt: "Are you sure you want to reject this submission?",
@@ -42,9 +38,7 @@ const actionConfig = {
   revision: {
     title: "Request Revision?",
     confirmText: "Send Revision",
-    themeColor: "#d69f40",
-    icon: "edit_note",
-    subIcon: "rate_review",
+    confirmClassName: "bg-[#B7791F] hover:bg-[#975F18]",
     description:
       "This content will be sent back to the author with revision notes.",
     prompt: "What should the author revise before this can be approved?",
@@ -67,19 +61,40 @@ const ContentModerationActionModal: React.FC<
 > = ({ isOpen, action, post, isSubmitting, error, onClose, onConfirm }) => {
   const [notes, setNotes] = useState("");
   const [validationError, setValidationError] = useState("");
+  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [isLeaving, setIsLeaving] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
+      setShouldRender(true);
+      setIsLeaving(false);
       setNotes("");
       setValidationError("");
+      return;
     }
-  }, [isOpen, action, post?.id]);
 
-  if (!isOpen || !post) return null;
+    if (!shouldRender) return;
+
+    setIsLeaving(true);
+    const closeTimer = window.setTimeout(() => {
+      setShouldRender(false);
+      setIsLeaving(false);
+    }, 220);
+
+    return () => window.clearTimeout(closeTimer);
+  }, [isOpen, action, post?.id, shouldRender]);
+
+  if (!shouldRender || !post) return null;
 
   const current = actionConfig[action];
   const authorName = getAuthorName(post);
   const needsNotes = current.requiresNotes;
+
+  const handleClose = () => {
+    if (isSubmitting) return;
+    setIsLeaving(true);
+    window.setTimeout(onClose, 180);
+  };
 
   const handleConfirm = () => {
     if (needsNotes && !notes.trim()) {
@@ -92,70 +107,100 @@ const ContentModerationActionModal: React.FC<
 
   return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
+      <style>
+        {`
+          @keyframes contentActionBackdropIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+          }
+
+          @keyframes contentActionBackdropOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+          }
+
+          @keyframes contentActionModalIn {
+            from {
+              opacity: 0;
+              transform: translateY(14px) scale(0.97);
+            }
+            to {
+              opacity: 1;
+              transform: translateY(0) scale(1);
+            }
+          }
+
+          @keyframes contentActionModalOut {
+            from {
+              opacity: 1;
+              transform: translateY(0) scale(1);
+            }
+            to {
+              opacity: 0;
+              transform: translateY(10px) scale(0.98);
+            }
+          }
+        `}
+      </style>
+
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        style={{ animation: "dashboardFadeUp 160ms ease-out both" }}
-        onClick={isSubmitting ? undefined : onClose}
+        onClick={handleClose}
+        style={{
+          animation: isLeaving
+            ? "contentActionBackdropOut 180ms ease-in both"
+            : "contentActionBackdropIn 180ms ease-out both",
+        }}
       />
 
       <div
-        className="relative z-10 flex h-fit min-h-[300px] w-[340px] max-h-[90vh] max-w-[calc(100vw-48px)] shrink-0 flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
-        style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
+        className="relative z-10 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+        style={{
+          width: "min(420px, calc(100vw - 32px))",
+          animation: isLeaving
+            ? "contentActionModalOut 200ms ease-in both"
+            : "contentActionModalIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both",
+        }}
       >
-        <div
-          className="relative flex h-20 flex-shrink-0 items-center overflow-hidden px-8"
-          style={{ backgroundColor: current.themeColor }}
-        >
-          <div className="absolute -right-6 -top-6 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
-
-          <div className="z-10 flex items-center gap-3 text-white">
-            <h3 className="font-headline text-xl font-extrabold tracking-tight">
-              {current.title}
-            </h3>
-          </div>
+        <div className="border-b border-slate-100 px-6 py-5">
+          <h3 className="text-lg font-bold text-slate-900">{current.title}</h3>
+          <p className="mt-1 text-sm leading-5 text-slate-500">
+            {current.description}
+          </p>
         </div>
 
-        <div className="flex flex-col px-8 py-6">
-          <div className="mb-6 space-y-2">
-            <p className="font-headline text-md font-bold leading-tight text-slate-800">
-              {current.prompt}
-            </p>
-            <p className="font-body text-xs leading-relaxed text-slate-500">
-              {current.description}
-            </p>
-          </div>
+        <div className="px-6 py-5">
+          <p className="mb-4 text-sm font-semibold leading-5 text-slate-800">
+            {current.prompt}
+          </p>
 
-          <div className="mb-5 flex items-center gap-4 rounded-lg border border-slate-100 bg-slate-50 p-4">
-            <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-full border-2 border-white shadow-sm">
-              <img
-                src={
-                  post.author?.profileImageUrl || getFallbackImage(authorName)
-                }
-                alt={authorName}
-                className="h-full w-full object-cover"
-              />
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-white">
+                <img
+                  src={
+                    post.author?.profileImageUrl || getFallbackImage(authorName)
+                  }
+                  alt={authorName}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold text-slate-800">
+                  {post.title}
+                </p>
+                <p className="mt-0.5 truncate font-mono text-[10px] uppercase text-slate-500">
+                  {post.post_type}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-semibold text-slate-500">
+                  Posted by {authorName}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-body truncate text-sm font-bold text-slate-700">
-                {post.title}
-              </p>
-              <p className="font-mono truncate text-[10px] text-slate-400">
-                {post.post_type}
-              </p>
-              <p className="mt-1 truncate text-xs font-semibold text-slate-500">
-                Posted by {authorName}
-              </p>
-            </div>
-            <span
-              className="material-symbols-outlined text-sm opacity-40"
-              style={{ color: current.themeColor }}
-            >
-              {current.subIcon}
-            </span>
           </div>
 
           {current.fieldLabel && (
-            <label className="mb-4 block">
+            <label className="mt-5 block">
               <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.1em] text-slate-500">
                 {current.fieldLabel}
               </span>
@@ -167,7 +212,7 @@ const ContentModerationActionModal: React.FC<
                 }}
                 disabled={isSubmitting}
                 placeholder={current.fieldPlaceholder}
-                className="min-h-24 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-slate-400 disabled:cursor-not-allowed disabled:bg-slate-50"
+                className="min-h-24 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-primary/50 disabled:cursor-not-allowed disabled:bg-slate-50"
               />
               {(validationError || error) && (
                 <p className="mt-2 text-xs font-semibold text-red-600">
@@ -178,15 +223,15 @@ const ContentModerationActionModal: React.FC<
           )}
 
           {!current.fieldLabel && error && (
-            <p className="mb-6 text-xs font-semibold text-red-600">{error}</p>
+            <p className="mt-4 text-xs font-semibold text-red-600">{error}</p>
           )}
 
-          <div className="mt-4 flex items-center justify-end gap-3 pt-4">
+          <div className="mt-6 flex items-center justify-end gap-3">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSubmitting}
-              className="cursor-pointer rounded-lg px-5 py-2.5 font-label text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400 transition-all hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded-md border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
             >
               Cancel
             </button>
@@ -194,8 +239,7 @@ const ContentModerationActionModal: React.FC<
               type="button"
               onClick={handleConfirm}
               disabled={isSubmitting}
-              className="cursor-pointer rounded-lg px-7 py-2.5 font-label text-[11px] font-bold uppercase tracking-[0.1em] text-white shadow-md transition-all hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-70"
-              style={{ backgroundColor: current.themeColor }}
+              className={`rounded-md px-4 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${current.confirmClassName}`}
             >
               {isSubmitting ? "Processing..." : current.confirmText}
             </button>

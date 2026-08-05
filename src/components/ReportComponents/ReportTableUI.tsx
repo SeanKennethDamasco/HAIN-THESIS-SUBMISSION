@@ -17,8 +17,8 @@ export interface ReportAction {
 
 const STATUS_STYLES: Record<string, string> = {
   pending:      "bg-amber-50 text-amber-700 border-amber-200",
-  under_review: "bg-blue-50 text-blue-700 border-blue-200",
-  resolved:     "bg-green-50 text-green-700 border-green-200",
+  under_review: "bg-[#E5F2EC] text-primary border-primary/20",
+  resolved:     "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
 
 export const ReportStatusBadge = ({ status }: { status?: string | null }) => {
@@ -80,7 +80,19 @@ export const reportHeaderCellClass =
 export const reportCellClass = "px-6 py-4 align-middle";
 
 export const reportRowClass =
-  "report-row hover:bg-[#EEF8F5] transition-all duration-200";
+  "report-row hover:bg-[#E1ECE7] transition-all duration-200";
+
+export const reportDetailTitleClass =
+  "text-xl font-bold text-primary";
+
+export const reportDetailSectionTitleClass =
+  "text-base font-bold text-primary";
+
+export const reportDetailLabelClass =
+  "text-[11px] font-extrabold uppercase tracking-wider text-slate-500";
+
+export const startReviewButtonClass =
+  "inline-flex h-9 items-center justify-center rounded-md border border-primary bg-primary px-4 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#153729] hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-sm";
 
 interface ReportTableShellProps {
   children: ReactNode;
@@ -183,7 +195,7 @@ export const ReportPagination = ({
           type="button"
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
           disabled={currentPage === 1}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#E1ECE7] hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <span className="material-symbols-outlined text-lg">chevron_left</span>
         </button>
@@ -196,7 +208,7 @@ export const ReportPagination = ({
             className={`w-8 h-8 flex items-center justify-center rounded-md text-xs font-medium transition-colors ${
               currentPage === page
                 ? "bg-primary text-white font-bold"
-                : "text-slate-600 hover:bg-[#EEF8F5] hover:text-primary"
+                : "text-slate-600 hover:bg-[#E1ECE7] hover:text-primary"
             }`}
           >
             {page}
@@ -207,7 +219,7 @@ export const ReportPagination = ({
           type="button"
           onClick={() => onPageChange(Math.min(pageCount, currentPage + 1))}
           disabled={currentPage === pageCount}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#EEF8F5] hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#E1ECE7] hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <span className="material-symbols-outlined text-lg">chevron_right</span>
         </button>

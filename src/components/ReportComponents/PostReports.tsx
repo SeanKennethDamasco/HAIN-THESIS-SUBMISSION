@@ -285,7 +285,7 @@ const PostReports = ({
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               statusFilter === s
                 ? "bg-primary text-white"
-                : "border border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary"
+                : "border border-slate-200 bg-white text-slate-600 hover:border-primary/50 hover:bg-[#E1ECE7] hover:text-primary"
             }`}
           >
             {s.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}

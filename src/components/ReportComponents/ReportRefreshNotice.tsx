@@ -181,7 +181,7 @@ export const ReportRefreshNotice = ({
       type="button"
       onClick={onRefresh}
       disabled={isChecking}
-      className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-primary/20 bg-white px-4 py-2 text-sm font-bold text-primary transition hover:bg-[#EEF8F5] disabled:cursor-not-allowed disabled:opacity-60"
+      className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-primary/20 bg-white px-4 py-2 text-sm font-bold text-primary transition hover:bg-[#E1ECE7] disabled:cursor-not-allowed disabled:opacity-60"
       style={{
         animation: "reportRefreshPulse 2.4s ease-in-out infinite",
       }}

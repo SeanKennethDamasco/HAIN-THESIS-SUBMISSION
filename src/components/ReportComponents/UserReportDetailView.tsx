@@ -6,6 +6,10 @@ import {
   ReportBadge,
   ReportDetailSkeleton,
   ReportStatusBadge,
+  reportDetailLabelClass,
+  reportDetailSectionTitleClass,
+  reportDetailTitleClass,
+  startReviewButtonClass,
 } from "./ReportTableUI";
 
 export interface ReportUser {
@@ -111,7 +115,7 @@ const formatScalar = (value: unknown): string => {
 
 const DetailField = ({ label, value }: { label: string; value: unknown }) => (
   <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+    <p className={reportDetailLabelClass}>
       {label}
     </p>
     <p className="mt-1 break-words text-sm font-semibold text-slate-700">
@@ -165,7 +169,7 @@ const UserSummary = ({
 
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+      <p className={reportDetailLabelClass}>
         {label}
       </p>
       <div className="mt-3 flex items-center gap-3">
@@ -219,7 +223,7 @@ const UserReportDetailView = ({
             <span className="material-symbols-outlined text-lg">arrow_back</span>
             Back to user reports
           </button>
-          <h3 className="text-xl font-bold text-primary">User Report Details</h3>
+          <h3 className={reportDetailTitleClass}>User Report Details</h3>
           <p className="text-sm text-slate-500">
             Review the reported user before choosing an admin action.
           </p>
@@ -231,9 +235,8 @@ const UserReportDetailView = ({
               type="button"
               onClick={onStartReview}
               disabled={isStartingReview || isSubmitting}
-              className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-50"
+              className={startReviewButtonClass}
             >
-              <span className="material-icons text-sm">rate_review</span>
               {isStartingReview ? "Starting..." : "Start Review"}
             </button>
           )}
@@ -273,7 +276,7 @@ const UserReportDetailView = ({
                   }}
                 >
                   <UserAvatar user={target} />
-                  <h4 className="mt-4 max-w-full break-words text-lg font-bold text-slate-800">
+                  <h4 className="mt-4 max-w-full break-words text-lg font-extrabold text-primary">
                     {targetName}
                   </h4>
                   <p className="mt-1 max-w-full break-words text-sm text-slate-500">
@@ -324,7 +327,7 @@ const UserReportDetailView = ({
             <section className="rounded-lg border border-slate-200 bg-white p-5">
               <div>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <h4 className="text-base font-bold text-primary">Report Details</h4>
+                  <h4 className={reportDetailSectionTitleClass}>Report Details</h4>
                   <ReportBadge style={getUserReasonStyle(report.reason_category)}>
                     {report.reason_category}
                   </ReportBadge>

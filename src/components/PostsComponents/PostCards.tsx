@@ -248,7 +248,9 @@ const PostTypeBadge = ({ type }: { type: PostType }) => {
   return (
     <span
       className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold uppercase ${
-        isRecipe ? "bg-green-100 text-green-700" : "bg-sky-100 text-sky-700"
+        isRecipe
+          ? "bg-[#E5F2EC] text-primary"
+          : "bg-slate-100 text-slate-600"
       }`}
     >
       {isRecipe ? "Recipe" : "Standard"}
@@ -270,7 +272,7 @@ const ActionButtons = ({
         event.stopPropagation();
         onAction("approve", post.id, post.post_type);
       }}
-      className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-green-600 px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:opacity-90"
+      className="inline-flex h-8 min-w-32 items-center justify-center gap-1.5 rounded-md bg-primary px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#153729]"
     >
       Approve
     </button>
@@ -290,7 +292,7 @@ const ActionButtons = ({
         event.stopPropagation();
         onAction("revision", post.id, post.post_type);
       }}
-      className="inline-flex h-8 min-w-40 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:opacity-90"
+      className="inline-flex h-8 min-w-40 items-center justify-center gap-1.5 rounded-md bg-[#B7791F] px-5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#975F18]"
     >
       Needs Revision
     </button>
@@ -308,29 +310,29 @@ const RecipeSummary = ({
 }) => (
   <div className="mt-4 flex flex-wrap gap-2 text-xs text-slate-600">
     {post.cuisine && (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-        <span className="material-icons text-sm text-green-700">restaurant_menu</span>
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
+        <span className="material-icons text-[13px] text-secondary">restaurant_menu</span>
         {post.cuisine}
       </span>
     )}
     {post.cooking_time && (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-        <span className="material-icons text-sm text-green-700">schedule</span>
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
+        <span className="material-icons text-[13px] text-secondary">schedule</span>
         {post.cooking_time} mins
       </span>
     )}
     {post.servings && (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-        <span className="material-icons text-sm text-green-700">group</span>
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
+        <span className="material-icons text-[13px] text-secondary">group</span>
         {post.servings} servings
       </span>
     )}
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-      <span className="material-icons text-sm text-green-700">restaurant</span>
+    <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
+      <span className="material-icons text-[13px] text-secondary">restaurant</span>
       {ingredientsCount} ingredients
     </span>
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium">
-      <span className="material-icons text-sm text-green-700">list_alt</span>
+    <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
+      <span className="material-icons text-[13px] text-secondary">list_alt</span>
       {instructionsCount} steps
     </span>
   </div>
@@ -351,14 +353,14 @@ const RecipeDetails = ({
     <div className="grid h-auto gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <section>
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <span className="material-icons text-base text-green-700">restaurant</span>
+          <span className="material-icons text-[15px] text-secondary">restaurant</span>
           Ingredients
         </h4>
         {ingredients.length > 0 ? (
           <ul className="space-y-1.5 text-sm leading-6 text-slate-600">
             {ingredients.map((ingredient, index) => (
               <li key={`${post.id}-ingredient-${index}`} className="flex gap-2">
-                <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-green-500"></span>
+                <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-secondary"></span>
                 <span>{itemText(ingredient)}</span>
               </li>
             ))}
@@ -369,7 +371,7 @@ const RecipeDetails = ({
 
         <div className="mt-5">
           <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <span className="material-icons text-base text-green-700">swap_horiz</span>
+            <span className="material-icons text-[15px] text-secondary">swap_horiz</span>
             Substitutions
           </h4>
           {substitutions.length > 0 ? (
@@ -401,7 +403,7 @@ const RecipeDetails = ({
 
       <section>
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <span className="material-icons text-base text-green-700">list_alt</span>
+          <span className="material-icons text-[15px] text-secondary">list_alt</span>
           Instructions
         </h4>
         {instructions.length > 0 ? (
@@ -411,7 +413,7 @@ const RecipeDetails = ({
                 key={`${post.id}-instruction-${index}`}
                 className="flex gap-2"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-100 text-xs font-bold text-green-700">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#E5F2EC] text-xs font-bold text-primary">
                   {index + 1}
                 </span>
                 <span>{itemText(instruction)}</span>
@@ -453,7 +455,7 @@ const ModerationCard = ({
     <article
       onClick={toggleRecipeDetails}
       className={`flex w-full flex-row gap-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 ${
-        isRecipe ? "cursor-pointer hover:-translate-y-0.5 hover:border-green-200 hover:shadow-md" : "hover:shadow-md"
+        isRecipe ? "cursor-pointer hover:-translate-y-0.5 hover:border-primary/20 hover:shadow-md" : "hover:shadow-md"
       }`}
     >
       <div className="h-40 w-40 shrink-0 grow-0 basis-40 overflow-hidden rounded-lg bg-slate-100">
@@ -465,8 +467,8 @@ const ModerationCard = ({
             style={{ animation: "dashboardFadeUp 240ms ease-out both" }}
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-50 to-green-50 text-slate-400">
-            <span className="material-icons text-4xl text-green-700/50">hide_image</span>
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-50 to-[#F2F6F4] text-slate-400">
+            <span className="material-icons text-3xl text-secondary/55">hide_image</span>
             <span className="text-xs font-bold uppercase text-slate-500">No Photo</span>
           </div>
         )}
@@ -483,7 +485,7 @@ const ModerationCard = ({
                 style={{ animation: "dashboardFadeUp 220ms ease-out both" }}
               />
             ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-sm font-bold text-green-800">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E5F2EC] text-sm font-bold text-primary">
                 {initials || "U"}
               </div>
             )}
@@ -494,7 +496,7 @@ const ModerationCard = ({
                 <span>{getRelativeTime(post.created_at)}</span>
                 <span className="text-slate-300">|</span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="material-icons text-sm leading-none">{visibility.icon}</span>
+                  <span className="material-icons text-[13px] leading-none text-secondary">{visibility.icon}</span>
                   {visibility.label}
                 </span>
               </div>
@@ -525,11 +527,11 @@ const ModerationCard = ({
                   event.stopPropagation();
                   setIsExpanded((current) => !current);
                 }}
-                className="mt-4 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 px-3 text-xs font-bold text-green-700 transition-colors hover:bg-green-50"
+                className="mt-4 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 px-3 text-xs font-bold text-primary transition-colors hover:border-primary/25 hover:bg-[#F2F6F4]"
                 aria-expanded={isExpanded}
               >
                 {isExpanded ? "Show less" : "See more"}
-                <span className="material-icons text-base leading-none">
+                <span className="material-icons text-[15px] leading-none">
                   {isExpanded ? "expand_less" : "expand_more"}
                 </span>
               </button>
