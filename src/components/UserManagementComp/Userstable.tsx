@@ -4,6 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import ConfirmationModal from "./Modals/ConfirmationModal";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 import UserProfileDrawer from "./UserProfileDrawer";
+import Pagination from "../Pagination";
 
 type UserStatus =
   | "active"
@@ -377,48 +378,15 @@ export default function UsersTable({
         </table>
       </div>
 
-      <div className="gap-3 px-6 py-4 bg-white border-t border-slate-200 flex flex-col items-start justify-between shrink-0 mt-auto sm:flex-row sm:items-center">
-        <p className="text-sm text-slate-500 font-medium">
-          Showing {users.length > 0 ? (currentPage - 1) * limit + 1 : 0}-
-          {Math.min(currentPage * limit, total)} of {total} users
-        </p>
-
-        <div className="flex max-w-full items-center gap-2 overflow-x-auto hide-scrollbar">
-          <button
-            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-            disabled={currentPage === 1}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-          >
-            <span className="material-symbols-outlined text-base">
-              chevron_left
-            </span>
-          </button>
-
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-            <button
-              key={page}
-              onClick={() => setCurrentPage(page)}
-              className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                currentPage === page
-                  ? "bg-primary text-white"
-                  : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-              }`}
-            >
-              {page}
-            </button>
-          ))}
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-            disabled={currentPage === totalPages || total === 0}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-          >
-            <span className="material-symbols-outlined text-base">
-              chevron_right
-            </span>
-          </button>
-        </div>
-      </div>
+      <Pagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={total}
+        pageSize={limit}
+        itemLabel="users"
+        disabled={loading}
+        onPageChange={setCurrentPage}
+      />
       <ConfirmationModal
         isOpen={modal.isOpen}
         type={modal.type}

@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Camera, KeyRound, Save, Upload } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import Footer from "../components/Footer";
+import Pagination from "../components/Pagination";
 import {
   DashboardMotionStyles,
   fadeUpStyle,
   MotionPanel,
 } from "../components/DashboardOverview/DashboardMotion";
+import { useAuth } from "../context/AuthContext";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -92,6 +94,263 @@ interface DiagnosticRow {
   status: DiagnosticStatus;
   logged_at: string;
 }
+
+const fileToDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Unable to read file"));
+    reader.readAsDataURL(file);
+  });
+
+const AccountSettingsCard = () => {
+  const { admin, refreshSession } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [profilePicture, setProfilePicture] = useState(admin?.profile_picture ?? "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [profileStatus, setProfileStatus] = useState("");
+  const [passwordStatus, setPasswordStatus] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  useEffect(() => {
+    setProfilePicture(admin?.profile_picture ?? "");
+  }, [admin?.profile_picture]);
+
+  const fullName = admin
+    ? [admin.first_name, admin.middle_name, admin.last_name].filter(Boolean).join(" ")
+    : "Admin";
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setProfileStatus("Please choose an image file.");
+      return;
+    }
+
+    if (file.size > 1_200_000) {
+      setProfileStatus("Image must be 1.2 MB or smaller.");
+      return;
+    }
+
+    try {
+      setProfilePicture(await fileToDataUrl(file));
+      setProfileStatus("");
+    } catch {
+      setProfileStatus("Unable to load the selected image.");
+    }
+  };
+
+  const saveProfile = async () => {
+    setSavingProfile(true);
+    setProfileStatus("");
+
+    try {
+      const res = await fetch(`${API_URL}/api/me`, {
+        method: "PATCH",
+        headers: {
+          ...authHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ profile_picture: profilePicture || null }),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || typeof data?.token !== "string") {
+        throw new Error(data?.message || "Unable to update profile.");
+      }
+
+      refreshSession(data.token);
+      setProfileStatus("Profile picture updated.");
+    } catch (error) {
+      setProfileStatus(error instanceof Error ? error.message : "Unable to update profile.");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const savePassword = async () => {
+    setPasswordStatus("");
+
+    if (newPassword !== confirmPassword) {
+      setPasswordStatus("New passwords do not match.");
+      return;
+    }
+
+    setSavingPassword(true);
+
+    try {
+      const res = await fetch(`${API_URL}/api/me/password`, {
+        method: "PATCH",
+        headers: {
+          ...authHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        throw new Error(data?.message || "Unable to change password.");
+      }
+
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordStatus("Password changed.");
+    } catch (error) {
+      setPasswordStatus(error instanceof Error ? error.message : "Unable to change password.");
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  return (
+    <div className="mb-6 grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <Camera size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-800">Admin Profile</h2>
+            <p className="text-sm text-slate-500">{admin?.email}</p>
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
+          <div className="h-24 w-24 overflow-hidden rounded-full border-4 border-[#EEF8F5] bg-slate-100">
+            {profilePicture ? (
+              <img src={profilePicture} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-primary">
+                {fullName.charAt(0).toUpperCase()}
+              </div>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold text-slate-800">{fullName}</p>
+            <p className="mt-1 text-sm text-slate-500">{admin?.role ?? "System Administrator"}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 hover:border-primary/30 hover:bg-primary/5 hover:text-primary"
+              >
+                <Upload size={16} />
+                Upload
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfilePicture("")}
+                className="rounded-md border border-slate-200 px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <label className="mt-5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+          Image URL
+        </label>
+        <input
+          type="url"
+          value={profilePicture.startsWith("data:") ? "" : profilePicture}
+          onChange={(event) => setProfilePicture(event.target.value)}
+          placeholder="https://example.com/admin-photo.jpg"
+          className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+        />
+
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <p className="text-sm text-slate-500">{profileStatus}</p>
+          <button
+            type="button"
+            onClick={saveProfile}
+            disabled={savingProfile}
+            className="inline-flex items-center gap-2 rounded-md bg-[#E07B2A] px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Save size={16} />
+            {savingProfile ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-50 text-[#E07B2A]">
+            <KeyRound size={18} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-800">Password</h2>
+            <p className="text-sm text-slate-500">Change the signed-in admin password.</p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-3">
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Current
+            </span>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              New
+            </span>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Confirm
+            </span>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+            />
+          </label>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <p className="text-sm text-slate-500">{passwordStatus}</p>
+          <button
+            type="button"
+            onClick={savePassword}
+            disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Save size={16} />
+            {savingPassword ? "Saving..." : "Update Password"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const STATUS_META: Record<
   DiagnosticStatus,
@@ -789,41 +1048,14 @@ const DiagnosticsTable = ({
         </table>
       </div>
 
-      <div className="mt-auto flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6 py-4">
-        <p className="text-sm text-slate-500 font-medium">
-          Showing {rows.length > 0 ? (page - 1) * pageSize + 1 : 0}-
-          {Math.min(page * pageSize, rows.length)} of {rows.length} entries
-        </p>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page === 1}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-          >
-            <ChevronLeft size={16} />
-          </button>
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-            <button
-              key={p}
-              onClick={() => setPage(p)}
-              className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                page === p
-                  ? "bg-primary text-white"
-                  : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-          <button
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            disabled={page === totalPages}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      </div>
+      <Pagination
+        currentPage={page}
+        totalPages={totalPages}
+        totalItems={rows.length}
+        pageSize={pageSize}
+        itemLabel="entries"
+        onPageChange={setPage}
+      />
     </div>
   );
 };
@@ -885,6 +1117,10 @@ const Settings = () => {
               </p>
             </div>
           </div>
+
+          <MotionPanel delayMs={50}>
+            <AccountSettingsCard />
+          </MotionPanel>
 
           <MotionPanel delayMs={70}>
             <div className="flex flex-col md:flex-row gap-6 mb-6">

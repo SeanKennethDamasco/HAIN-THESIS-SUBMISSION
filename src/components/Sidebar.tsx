@@ -40,6 +40,8 @@ const systemItems = [
   { label: "Settings", icon: "settings", view: "settings" as ActiveView },
 ];
 
+const SIDEBAR_COLLAPSED_KEY = "hain-admin-sidebar-collapsed";
+
 const useIsDesktop = () => {
   const [isDesktop, setIsDesktop] = useState(
     () => typeof window !== "undefined" ? window.innerWidth >= 768 : true,
@@ -87,9 +89,16 @@ const Sidebar: React.FC<SidebarProps> = ({
   onClose,
 }) => {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  });
   const isDesktop = useIsDesktop();
   const { admin } = useAuth();
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed));
+  }, [isCollapsed]);
 
   const handleNavClick = (view: ActiveView) => {
     onViewChange(view);
@@ -100,9 +109,8 @@ const Sidebar: React.FC<SidebarProps> = ({
     ? `${admin.last_name}, ${admin.first_name}${admin.middle_name ? " " + admin.middle_name[0] + "." : ""}`
     : "Admin User";
 
-  // Collapse only makes sense on desktop
   const collapsed = isDesktop && isCollapsed;
-  const sidebarWidth = collapsed ? 64 : 256;
+  const sidebarWidth = collapsed ? 72 : 256;
 
   const asideStyle: React.CSSProperties = isDesktop
     ? {
@@ -137,8 +145,14 @@ const Sidebar: React.FC<SidebarProps> = ({
         className="bg-primary border-r border-primary/20 flex flex-col h-full text-white overflow-hidden"
       >
         {/* Header */}
-        <div
-          className={`h-16 flex items-center border-b border-white/10 flex-shrink-0 ${collapsed ? "justify-center px-2" : "gap-3 px-6"}`}
+        <button
+          type="button"
+          onClick={() => {
+            if (isDesktop) setIsCollapsed((current) => !current);
+          }}
+          title={isDesktop ? (collapsed ? "Expand sidebar" : "Collapse sidebar") : undefined}
+          aria-label={isDesktop ? (collapsed ? "Expand sidebar" : "Collapse sidebar") : "HAIN"}
+          className={`h-16 flex items-center border-b border-white/10 flex-shrink-0 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center px-2" : "gap-3 px-6"}`}
         >
           {collapsed ? (
             <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white/20 flex-shrink-0">
@@ -158,7 +172,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           {!collapsed && (
             <span className="font-bold text-xl whitespace-nowrap">HAIN</span>
           )}
-        </div>
+        </button>
 
         {/* Nav */}
         <nav className="flex-1 overflow-y-auto py-6 px-2 space-y-1">
@@ -219,24 +233,6 @@ const Sidebar: React.FC<SidebarProps> = ({
             />
           ))}
         </nav>
-
-        {/* Collapse toggle */}
-        {isDesktop && (
-          <div className="px-2 py-2 border-t border-white/10">
-            <button
-              onClick={() => setIsCollapsed((prev) => !prev)}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={`w-full flex items-center rounded-lg py-2.5 text-white/60 hover:bg-white/10 hover:text-white transition-colors ${collapsed ? "justify-center" : "gap-3 px-3"}`}
-            >
-              <span className="material-icons text-xl">
-                {collapsed ? "chevron_right" : "chevron_left"}
-              </span>
-              {!collapsed && (
-                <span className="text-sm font-medium">Collapse</span>
-              )}
-            </button>
-          </div>
-        )}
 
         {/* Admin Profile */}
         <div className="p-3 border-t border-white/10 flex-shrink-0">
