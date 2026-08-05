@@ -3,6 +3,7 @@ import {
   fadeUpStyle,
   SkeletonBlock,
 } from "../DashboardOverview/DashboardMotion";
+import Pagination from "../Pagination";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -179,54 +180,18 @@ interface ReportPaginationProps {
 export const ReportPagination = ({
   currentPage,
   totalPages,
-  visibleCount,
   totalCount,
   onPageChange,
-}: ReportPaginationProps) => {
-  const pageCount = Math.max(1, totalPages);
-
-  return (
-    <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col items-end gap-3 sm:flex-row sm:items-center sm:justify-end">
-      <p className="text-xs text-slate-500 font-medium">
-        Showing {visibleCount} of {totalCount} reports
-      </p>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-          disabled={currentPage === 1}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#E1ECE7] hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <span className="material-symbols-outlined text-lg">chevron_left</span>
-        </button>
-
-        {Array.from({ length: pageCount }, (_, i) => i + 1).map((page) => (
-          <button
-            type="button"
-            key={page}
-            onClick={() => onPageChange(page)}
-            className={`w-8 h-8 flex items-center justify-center rounded-md text-xs font-medium transition-colors ${
-              currentPage === page
-                ? "bg-primary text-white font-bold"
-                : "text-slate-600 hover:bg-[#E1ECE7] hover:text-primary"
-            }`}
-          >
-            {page}
-          </button>
-        ))}
-
-        <button
-          type="button"
-          onClick={() => onPageChange(Math.min(pageCount, currentPage + 1))}
-          disabled={currentPage === pageCount}
-          className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:bg-[#E1ECE7] hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <span className="material-symbols-outlined text-lg">chevron_right</span>
-        </button>
-      </div>
-    </div>
-  );
-};
+}: ReportPaginationProps) => (
+  <Pagination
+    currentPage={currentPage}
+    totalPages={totalPages}
+    totalItems={totalCount}
+    pageSize={7}
+    itemLabel="reports"
+    onPageChange={onPageChange}
+  />
+);
 
 interface ReportTableSkeletonProps {
   rows?: number;

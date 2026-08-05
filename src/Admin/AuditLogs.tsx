@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import Footer from "../components/Footer";
+import Pagination from "../components/Pagination";
 import {
   DashboardMotionStyles,
   fadeUpStyle,
@@ -60,6 +61,18 @@ const moduleOptions: Array<{ value: string; label: string }> = [
 
 const pageSizeOptions = [10, 20, 50];
 
+const moduleBadgeStyles: Record<string, string> = {
+  auth: "bg-sky-50 text-sky-700 ring-sky-200",
+  moderation: "bg-amber-50 text-amber-700 ring-amber-200",
+  reports: "bg-violet-50 text-violet-700 ring-violet-200",
+  recipes: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  backups: "bg-cyan-50 text-cyan-700 ring-cyan-200",
+};
+
+const getModuleBadgeClass = (module: string) =>
+  moduleBadgeStyles[module.toLowerCase()] ??
+  "bg-slate-100 text-slate-700 ring-slate-200";
+
 const authHeaders = (token: string | null): HeadersInit =>
   token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -91,22 +104,6 @@ const prettifyAction = (action: string) =>
   action
     .replace(/_/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
-
-const getPageRange = (current: number, total: number): (number | null)[] => {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-
-  const rangeStart = Math.max(3, current - 1);
-  const rangeEnd = Math.min(total - 2, current + 1);
-
-  const pages: (number | null)[] = [1, 2];
-  if (rangeStart > 3) pages.push(null);
-  for (let p = rangeStart; p <= rangeEnd; p++) pages.push(p);
-  if (rangeEnd < total - 2) pages.push(null);
-  pages.push(total - 1, total);
-
-  return pages;
-};
-
 
 const AuditLogs = () => {
   const { token } = useAuth();
@@ -274,7 +271,7 @@ const AuditLogs = () => {
           </div>
 
           <MotionPanel delayMs={70}>
-            <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-5 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
                 <div className="flex flex-col gap-2">
                   <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
@@ -370,80 +367,80 @@ const AuditLogs = () => {
           </MotionPanel>
 
           <MotionPanel delayMs={110}>
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+              <div className="overflow-x-auto xl:overflow-x-visible">
+                <table className="w-full min-w-[900px] table-fixed text-sm xl:min-w-0">
                   <thead>
                     <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
-                      <th className="px-6 py-4">Timestamp</th>
-                      <th className="px-6 py-4">Admin</th>
-                      <th className="px-6 py-4">Module</th>
-                      <th className="px-6 py-4">Action</th>
-                      <th className="px-6 py-4">Target</th>
-                      <th className="px-6 py-4">Summary</th>
+                      <th className="w-[150px] px-4 py-3">Timestamp</th>
+                      <th className="w-[190px] px-4 py-3">Admin</th>
+                      <th className="w-[120px] px-4 py-3">Module</th>
+                      <th className="w-[150px] px-4 py-3">Action</th>
+                      <th className="w-[135px] px-4 py-3">Target</th>
+                      <th className="px-4 py-3">Summary</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {loading ? (
                       Array.from({ length: limit }, (_, index) => (
                         <tr key={`audit-skeleton-${index}`}>
-                          <td className="px-6 py-4">
+                          <td className="px-4 py-3">
                             <div className="h-3 w-28 animate-pulse rounded bg-slate-200" />
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-4 py-3">
                             <div className="h-3 w-32 animate-pulse rounded bg-slate-200" />
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-4 py-3">
                             <div className="h-3 w-20 animate-pulse rounded bg-slate-200" />
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-4 py-3">
                             <div className="h-3 w-24 animate-pulse rounded bg-slate-200" />
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-4 py-3">
                             <div className="h-3 w-24 animate-pulse rounded bg-slate-200" />
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-4 py-3">
                             <div className="h-3 w-full animate-pulse rounded bg-slate-200" />
                           </td>
                         </tr>
                       ))
                     ) : logs.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-6 py-20 text-center text-slate-400">
+                        <td colSpan={6} className="px-4 py-16 text-center text-slate-400">
                           No audit logs found.
                         </td>
                       </tr>
                     ) : (
                       logs.map((row) => (
                         <tr key={row.id} className="align-top hover:bg-slate-50/80">
-                          <td className="whitespace-nowrap px-6 py-4 text-slate-500">
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
                             {formatDateTime(row.created_at)}
                           </td>
-                          <td className="px-6 py-4">
-                            <p className="font-semibold text-slate-800">
+                          <td className="px-4 py-3">
+                            <p className="truncate font-semibold text-slate-800">
                               {getAdminLabel(row.admin)}
                             </p>
-                            <p className="mt-1 text-xs text-slate-500">
+                            <p className="mt-1 truncate text-xs text-slate-500">
                               {row.admin?.email || "No email available"}
                             </p>
                           </td>
-                          <td className="px-6 py-4">
-                            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
+                          <td className="px-4 py-3">
+                            <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ring-1 ${getModuleBadgeClass(row.module)}`}>
                               {row.module}
                             </span>
                           </td>
-                          <td className="px-6 py-4 font-medium text-slate-700">
+                          <td className="px-4 py-3 font-medium text-slate-700">
                             {prettifyAction(row.action)}
                           </td>
-                          <td className="px-6 py-4 text-slate-500">
-                            <p>{row.entity_type || "-"}</p>
-                            <p className="mt-1 break-all text-xs text-slate-400">
+                          <td className="px-4 py-3 text-slate-500">
+                            <p className="truncate">{row.entity_type || "-"}</p>
+                            <p className="mt-1 truncate text-xs text-slate-400">
                               {row.entity_id || "No ID"}
                             </p>
                           </td>
-                          <td className="px-6 py-4">
-                            <p className="text-slate-700">{row.description}</p>
-                            <p className="mt-2 text-xs text-slate-400">
+                          <td className="px-4 py-3">
+                            <p className="line-clamp-2 text-slate-700">{row.description}</p>
+                            <p className="mt-1 truncate text-xs text-slate-400">
                               {(row.method || "N/A").toUpperCase()} {row.route || ""}
                             </p>
                           </td>
@@ -454,64 +451,15 @@ const AuditLogs = () => {
                 </table>
               </div>
 
-              <div className="mt-auto flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6 py-4">
-                <p className="text-sm font-medium text-slate-500">
-                  Showing {logs.length > 0 ? (safePage - 1) * pagination.limit + 1 : 0}-
-                  {Math.min(safePage * pagination.limit, pagination.total)} of{" "}
-                  {pagination.total} entries
-                </p>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setPage((current) => Math.max(current - 1, 1))}
-                    disabled={safePage === 1 || loading}
-                    className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-                    aria-label="Previous page"
-                  >
-                    <span className="material-symbols-outlined text-base">
-                      chevron_left
-                    </span>
-                  </button>
-
-                  {getPageRange(safePage, pagination.totalPages || 1).map((pageNumber, index) =>
-                    pageNumber === null ? (
-                      <span
-                        key={`ellipsis-${index}`}
-                        className="w-8 h-8 flex items-center justify-center text-slate-400 text-sm"
-                      >
-                        ...
-                      </span>
-                    ) : (
-                      <button
-                        key={pageNumber}
-                        onClick={() => setPage(pageNumber)}
-                        className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                          safePage === pageNumber
-                            ? "bg-primary text-white"
-                            : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-                        }`}
-                      >
-                        {pageNumber}
-                      </button>
-                    ),
-                  )}
-
-                  <button
-                    onClick={() =>
-                      setPage((current) =>
-                        Math.min(pagination.totalPages, current + 1),
-                      )
-                    }
-                    disabled={safePage === pagination.totalPages || pagination.totalPages === 0 || loading}
-                    className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-                    aria-label="Next page"
-                  >
-                    <span className="material-symbols-outlined text-base">
-                      chevron_right
-                    </span>
-                  </button>
-                </div>
-              </div>
+              <Pagination
+                currentPage={safePage}
+                totalPages={pagination.totalPages || 1}
+                totalItems={pagination.total}
+                pageSize={pagination.limit}
+                itemLabel="entries"
+                disabled={loading}
+                onPageChange={setPage}
+              />
             </div>
           </MotionPanel>
 

@@ -24,6 +24,7 @@ interface AuthContextType {
   token: string | null;
   admin: AdminData | null;
   login: (token: string, remember?: boolean) => void;
+  refreshSession: (token: string) => void;
   logout: (options?: { notifyServer?: boolean; reason?: string }) => Promise<void>;
   isAuthenticated: boolean;
 }
@@ -98,6 +99,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     sessionStorage.removeItem(LOGOUT_REASON_KEY);
     store.setItem(TOKEN_KEY, newToken);
     store.setItem(EXPIRY_KEY, expiry.toString());
+    setToken(newToken);
+    setAdmin(jwtDecode<AdminData>(newToken));
+  };
+
+  const refreshSession = (newToken: string) => {
+    const expiry = getTokenExpiry(newToken);
+    const activeStore =
+      localStorage.getItem(TOKEN_KEY) !== null ? localStorage : sessionStorage;
+
+    activeStore.setItem(TOKEN_KEY, newToken);
+    activeStore.setItem(EXPIRY_KEY, expiry.toString());
     setToken(newToken);
     setAdmin(jwtDecode<AdminData>(newToken));
   };
@@ -247,7 +259,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <AuthContext.Provider
-      value={{ token, admin, login, logout, isAuthenticated: !!token }}
+      value={{ token, admin, login, refreshSession, logout, isAuthenticated: !!token }}
     >
       {children}
     </AuthContext.Provider>

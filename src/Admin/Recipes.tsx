@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Footer from "../components/Footer";
+import Pagination from "../components/Pagination";
 import {
   DashboardMotionStyles,
   MotionPanel,
@@ -196,36 +197,6 @@ const toPrettyJson = (value: unknown) => {
   } catch {
     return String(value ?? "");
   }
-};
-
-const buildPaginationItems = (currentPage: number, totalPages: number) => {
-  if (totalPages <= 5) {
-    return Array.from({ length: totalPages }, (_, index) => index + 1);
-  }
-
-  const items = new Set<number>();
-  items.add(1);
-  items.add(totalPages);
-
-  for (
-    let pageNumber = Math.max(1, currentPage - 1);
-    pageNumber <= Math.min(totalPages, currentPage + 1);
-    pageNumber++
-  ) {
-    items.add(pageNumber);
-  }
-
-  const sortedItems = Array.from(items).sort((a, b) => a - b);
-  const result: Array<number | "ellipsis"> = [];
-
-  sortedItems.forEach((pageNumber, index) => {
-    if (index > 0 && pageNumber - sortedItems[index - 1] > 1) {
-      result.push("ellipsis");
-    }
-    result.push(pageNumber);
-  });
-
-  return result;
 };
 
 const formFromRecipe = (recipe: RecipeDetail): RecipeFormState => ({
@@ -539,10 +510,6 @@ const Recipes = () => {
   };
 
   const safePage = Math.min(page, pagination.totalPages || 1);
-  const paginationItems = buildPaginationItems(
-    safePage,
-    pagination.totalPages || 1,
-  );
 
   const detailLists = useMemo(
     () => ({
@@ -792,62 +759,14 @@ const Recipes = () => {
                 </table>
               </div>
 
-              <div className="mt-auto flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-6 py-4">
-                <p className="text-sm font-medium text-slate-500">
-                  Showing {recipes.length > 0 ? (safePage - 1) * pagination.limit + 1 : 0}-
-                  {Math.min(safePage * pagination.limit, pagination.total)} of{" "}
-                  {pagination.total} recipe records
-                </p>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setPage((current) => Math.max(current - 1, 1))}
-                    disabled={safePage === 1}
-                    className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-base">
-                      chevron_left
-                    </span>
-                  </button>
-
-                  {paginationItems.map((item, index) =>
-                    item === "ellipsis" ? (
-                      <span
-                        key={`ellipsis-${index}`}
-                        className="flex h-8 w-8 items-center justify-center text-sm font-medium text-slate-400"
-                      >
-                        ...
-                      </span>
-                    ) : (
-                      <button
-                        key={item}
-                        onClick={() => setPage(item)}
-                        className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                          safePage === item
-                            ? "bg-primary text-white"
-                            : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-                        }`}
-                      >
-                        {item}
-                      </button>
-                    ),
-                  )}
-
-                  <button
-                    onClick={() =>
-                      setPage((current) =>
-                        Math.min(pagination.totalPages, current + 1),
-                      )
-                    }
-                    disabled={safePage === pagination.totalPages || pagination.totalPages === 0}
-                    className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-base">
-                      chevron_right
-                    </span>
-                  </button>
-                </div>
-              </div>
+              <Pagination
+                currentPage={safePage}
+                totalPages={pagination.totalPages || 1}
+                totalItems={pagination.total}
+                pageSize={pagination.limit}
+                itemLabel="recipe records"
+                onPageChange={setPage}
+              />
             </MotionPanel>
 
           </div>

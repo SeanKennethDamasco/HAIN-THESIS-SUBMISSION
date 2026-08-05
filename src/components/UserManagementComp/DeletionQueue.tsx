@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
+import Pagination from "../Pagination";
 
 interface DeletionEntry {
   userId: string;
@@ -269,52 +270,16 @@ export default function DeletionQueue() {
           </table>
         </div>
 
-        {/* Pagination Controls */}
         {!compactEmpty && (
-        <div className="px-6 py-4 bg-white border-t border-slate-200 flex items-center justify-between shrink-0">
-          <p className="text-sm text-slate-500 font-medium">
-            Showing {queue.length > 0 ? (currentPage - 1) * limit + 1 : 0}–
-            {Math.min(currentPage * limit, total)} of {total}
-          </p>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-              disabled={currentPage === 1 || loading}
-              className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-            >
-              <span className="material-symbols-outlined text-base">
-                chevron_left
-              </span>
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                  currentPage === page
-                    ? "bg-primary text-white"
-                    : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-                }`}
-              >
-                {page}
-              </button>
-            ))}
-
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-              disabled={
-                currentPage === totalPages || totalPages === 0 || loading
-              }
-              className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-            >
-              <span className="material-symbols-outlined text-base">
-                chevron_right
-              </span>
-            </button>
-          </div>
-        </div>
+          <Pagination
+            currentPage={currentPage}
+            totalPages={Math.max(1, totalPages)}
+            totalItems={total}
+            pageSize={limit}
+            itemLabel="accounts"
+            disabled={loading}
+            onPageChange={setCurrentPage}
+          />
         )}
       </div>
       <div className="mt-2 px-2">
@@ -325,3 +290,4 @@ export default function DeletionQueue() {
     </MotionPanel>
   );
 }
+

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, WandSparkles } from "lucide-react";
+import { Check, WandSparkles } from "lucide-react";
 import {
   fadeUpStyle,
   MotionPanel,
@@ -9,6 +9,7 @@ import { useAuth } from "../../context/AuthContext";
 import ContentModerationActionModal from "./ContentModerationActionModal";
 import PostCard, { type ModerationAction, type Post } from "./PostCards";
 import { type PostType } from "./PostsNavbar";
+import Pagination from "../Pagination";
 
 interface PostModerationListProps {
   activeType: PostType;
@@ -416,67 +417,31 @@ export default function PostModerationList({
         )}
       </div>
 
-      <div className="mt-auto flex shrink-0 items-center justify-between gap-4 border-t border-slate-200 bg-white px-6 py-4">
-        <div className="min-w-0">
-          <p className="text-sm text-slate-500 font-medium">
-            Showing {filtered.length > 0 ? startIndex + 1 : 0}-
-            {Math.min(startIndex + ITEMS_PER_PAGE, filtered.length)} of{" "}
-            {filtered.length} submissions
-          </p>
-          {autoApproveMessage && (
-            <p className="mt-1 truncate text-xs font-medium text-slate-500">
+      <Pagination
+        currentPage={safePage}
+        totalPages={totalPages}
+        totalItems={filtered.length}
+        pageSize={ITEMS_PER_PAGE}
+        itemLabel="submissions"
+        onPageChange={setCurrentPage}
+        extraContent={
+          autoApproveMessage ? (
+            <p className="truncate text-xs font-medium text-slate-500">
               {autoApproveMessage}
             </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
+          ) : null
+        }
+        actions={
           <button
             onClick={handleAutoApprove}
             disabled={isAutoApproving || filtered.length === 0}
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <WandSparkles size={16} />
             {isAutoApproving ? "Checking..." : "Auto-approve clean"}
           </button>
-
-          <button
-            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-            disabled={safePage === 1}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-            aria-label="Previous page"
-          >
-            <ChevronLeft size={16} />
-          </button>
-
-          {Array.from({ length: totalPages }, (_, index) => index + 1).map(
-            (page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
-                  safePage === page
-                    ? "bg-primary text-white"
-                    : "text-slate-600 hover:bg-slate-50 border border-transparent hover:border-slate-200"
-                }`}
-              >
-                {page}
-              </button>
-            ),
-          )}
-
-          <button
-            onClick={() =>
-              setCurrentPage((page) => Math.min(totalPages, page + 1))
-            }
-            disabled={safePage === totalPages || totalPages === 0}
-            className="p-2 border border-slate-200 rounded-lg text-slate-400 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-            aria-label="Next page"
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       <ContentModerationActionModal
         isOpen={actionModal.isOpen}
