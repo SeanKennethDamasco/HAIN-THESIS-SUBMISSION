@@ -22,7 +22,7 @@ const ReportsNavbar = ({ activeView, onViewChange }: ReportsNavbarProps) => {
           className={`px-6 py-3 text-[14px] whitespace-nowrap transition-all duration-200 ${
             activeView === tab.view
               ? "font-bold border-b-2 border-primary text-primary"
-              : "font-bold text-slate-500 hover:text-primary hover:bg-white/50"
+              : "font-bold text-slate-500 hover:text-primary hover:bg-[#E1ECE7]"
           }`}
         >
           {tab.label}

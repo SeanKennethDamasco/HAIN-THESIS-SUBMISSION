@@ -67,10 +67,10 @@ const ContentModeration = ({
                   className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200 ${
                     active
                       ? "bg-primary text-white shadow-sm"
-                      : "bg-white text-gray-500 border border-gray-200 hover:border-primary hover:text-primary hover:shadow-sm"
+                      : "bg-white text-slate-500 border border-slate-200 hover:border-primary/40 hover:bg-[#F6FAF8] hover:text-primary hover:shadow-sm"
                   }`}
                 >
-                  <span className="material-icons text-[16px]">{icon}</span>
+                  <span className="material-icons text-[15px]">{icon}</span>
                   {label}
                   <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
                     active ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"
@@ -94,10 +94,10 @@ const ContentModeration = ({
               className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px ${
                 mainTab === tab.id
                   ? "border-primary text-primary"
-                  : "border-transparent text-slate-500 hover:text-slate-700"
+                  : "border-transparent text-slate-500 hover:bg-white/45 hover:text-primary"
               }`}
             >
-              <span className="material-icons text-base">{tab.icon}</span>
+              <span className="material-icons text-[15px]">{tab.icon}</span>
               {tab.label}
             </button>
           ))}

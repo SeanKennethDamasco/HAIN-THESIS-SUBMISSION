@@ -245,7 +245,7 @@ const UserReports = ({
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {["pending", "under_review", "resolved"].map((s) => (
           <button key={s} onClick={() => { setStatusFilter(s); setCurrentPage(1); }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${statusFilter === s ? "bg-primary text-white" : "border border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary"}`}>
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${statusFilter === s ? "bg-primary text-white" : "border border-slate-200 bg-white text-slate-600 hover:border-primary/50 hover:bg-[#E1ECE7] hover:text-primary"}`}>
             {s.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
           </button>
         ))}
