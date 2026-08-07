@@ -5,7 +5,9 @@ import { AppState, AppStateStatus } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import RootNavigator, { rootNavigationRef } from "./src/navigation/RootNavigator";
+import RootNavigator, {
+  rootNavigationRef,
+} from "./src/navigation/RootNavigator";
 import { useAuthStore } from "./src/store/authStore";
 import { useUIStore } from "./src/store/uiStore";
 import { feedApi } from "./src/api/feedApi";
@@ -14,14 +16,26 @@ import {
   NotificationToastProvider,
   useNotificationToast,
 } from "./src/context/NotificationToastContext";
+import {
+  useFonts,
+  Montserrat_400Regular,
+  Montserrat_500Medium,
+  Montserrat_600SemiBold,
+  Montserrat_700Bold,
+} from "@expo-google-fonts/montserrat";
 
 const MODERATION_TYPES = new Set([
-  "POST_ACCEPTED", "POST_REJECTED", "POST_NEEDS_REVISION",
-  "POST_UNDER_REVIEW", "REPORT_ACTION", "REPORT_SENT",
+  "POST_ACCEPTED",
+  "POST_REJECTED",
+  "POST_NEEDS_REVISION",
+  "POST_UNDER_REVIEW",
+  "REPORT_ACTION",
+  "REPORT_SENT",
 ]);
 
 function AppNotificationBridge() {
-  const { showNotificationToast, showLaunchToast, resetLaunchToast } = useNotificationToast();
+  const { showNotificationToast, showLaunchToast, resetLaunchToast } =
+    useNotificationToast();
   const { isAuthenticated } = useAuthStore();
   const shownIdsRef = useRef<Set<string>>(new Set());
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
@@ -30,11 +44,13 @@ function AppNotificationBridge() {
   // added to shownIdsRef — prevents the poll from re-showing the same toast
   const trackAndShow = useCallback(
     (data: Record<string, any>, body?: string) => {
-      const notifId = data?.notification_id ? String(data.notification_id) : null;
+      const notifId = data?.notification_id
+        ? String(data.notification_id)
+        : null;
       if (notifId) shownIdsRef.current.add(notifId);
       showNotificationToast(data, body);
     },
-    [showNotificationToast]
+    [showNotificationToast],
   );
 
   // 1. Foreground push → toast
@@ -64,7 +80,10 @@ function AppNotificationBridge() {
 
       // Collect ALL new unread moderation notifications not yet shown
       const freshOnes = notifications.filter(
-        (n) => !n.isRead && MODERATION_TYPES.has(n.type) && !shownIdsRef.current.has(String(n.id))
+        (n) =>
+          !n.isRead &&
+          MODERATION_TYPES.has(n.type) &&
+          !shownIdsRef.current.has(String(n.id)),
       );
 
       if (freshOnes.length > 0) {
@@ -79,16 +98,24 @@ function AppNotificationBridge() {
           freshOnes.forEach((n) => {
             counts[n.type] = (counts[n.type] || 0) + 1;
           });
-          showNotificationToast(
-            { type: "MODERATION_SUMMARY", category: "system", counts, total: freshOnes.length }
-          );
+          showNotificationToast({
+            type: "MODERATION_SUMMARY",
+            category: "system",
+            counts,
+            total: freshOnes.length,
+          });
         } else {
           // Show a toast for EACH fresh notification — the context queues them
           // so they appear one after another instead of all at once
           freshOnes.forEach((n) => {
             showNotificationToast(
-              { ...n.data, type: n.type, notification_id: n.id, category: n.category },
-              n.message
+              {
+                ...n.data,
+                type: n.type,
+                notification_id: n.id,
+                category: n.category,
+              },
+              n.message,
             );
           });
         }
@@ -110,7 +137,8 @@ function AppNotificationBridge() {
 
     const handleAppStateChange = (nextState: AppStateStatus) => {
       const wasBackground =
-        appStateRef.current === "background" || appStateRef.current === "inactive";
+        appStateRef.current === "background" ||
+        appStateRef.current === "inactive";
       appStateRef.current = nextState;
       if (nextState === "active" && wasBackground) {
         // Reset so the launch toast can show again after returning from background.
@@ -150,7 +178,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const openNotificationTarget = async (data: Record<string, any>, attempt = 0) => {
+    const openNotificationTarget = async (
+      data: Record<string, any>,
+      attempt = 0,
+    ) => {
       const postId = data?.post_id;
       if (!postId) return;
       if (!rootNavigationRef.isReady()) {
@@ -165,12 +196,17 @@ export default function App() {
       let commentParams = {};
       if (data?.comment_id) {
         try {
-          const status = await feedApi.getCommentStatus(postId, data.comment_id);
+          const status = await feedApi.getCommentStatus(
+            postId,
+            data.comment_id,
+          );
           commentParams = {
             openComments: true,
             commentId: data.comment_id,
-            parentCommentId: status.parentCommentId ?? data.parent_comment_id ?? null,
-            commentAncestorIds: status.ancestorIds || data.comment_ancestor_ids || [],
+            parentCommentId:
+              status.parentCommentId ?? data.parent_comment_id ?? null,
+            commentAncestorIds:
+              status.ancestorIds || data.comment_ancestor_ids || [],
             focusCommentInput: type === "COMMENT_REPLY",
             hideTabBar: true,
             fromNotification: true,
@@ -190,7 +226,10 @@ export default function App() {
       if (postType === "recipe") {
         rootNavigationRef.navigate("Main", {
           screen: "FeedTab",
-          params: { screen: "RecipeDetail", params: { postId, directLoad: true, ...commentParams } },
+          params: {
+            screen: "RecipeDetail",
+            params: { postId, directLoad: true, ...commentParams },
+          },
         });
         return;
       }
@@ -199,7 +238,12 @@ export default function App() {
         screen: "FeedTab",
         params: {
           screen: "PostFeed",
-          params: { postId, singlePostOnly: true, directLoad: true, ...commentParams },
+          params: {
+            postId,
+            singlePostOnly: true,
+            directLoad: true,
+            ...commentParams,
+          },
         },
       });
     };
@@ -217,6 +261,14 @@ export default function App() {
       .catch(() => {});
   }, [isAuthenticated]);
 
+  const [fontsLoaded] = useFonts({
+    Montserrat_400Regular,
+    Montserrat_500Medium,
+    Montserrat_600SemiBold,
+    Montserrat_700Bold,
+  });
+
+  if (!fontsLoaded) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>

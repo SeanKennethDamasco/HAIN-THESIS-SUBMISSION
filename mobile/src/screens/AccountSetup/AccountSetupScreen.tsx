@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -10,8 +9,8 @@ import {
   Alert,
   Image,
   Modal,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -235,14 +234,14 @@ const AccountSetupScreen = () => {
   const renderWelcome = () => (
     <View className="flex-1 justify-center items-center px-6">
       <Image
-        source={require("../../../assets/images/accountcreatelogo.png")}
-        className="mb-4"
+        source={require("../../../assets/images/inoRobot.png")}
+        className="mb-4 w-full h-80"
         resizeMode="contain"
       />
-      <Text className="text-5xl font-bold text-gray-800 text-center mb-4">
+      <Text className="text-5xl font-montserrat-bold-italic text-gray-800 text-center mb-4">
         Welcome to Hain!
       </Text>
-      <Text className="text-base text-gray-500 text-center mb-2">
+      <Text className="text-base font-montserrat text-gray-500 text-center mb-2">
         Let&apos;s create your profile to help you find meaningful recipe that
         matches to your taste.
       </Text>
@@ -251,12 +250,12 @@ const AccountSetupScreen = () => {
 
   const renderAboutYou = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
         This helps us personalize your experience.
       </Text>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
           What do you want us to call you?{" "}
           <Text className="text-red-500">*</Text>
         </Text>
@@ -268,7 +267,7 @@ const AccountSetupScreen = () => {
             style={{ marginRight: 12 }}
           />
           <TextInput
-            className="flex-1 h-14 text-base text-gray-800"
+            className="flex-1 h-14 text-base font-montserrat text-gray-800"
             placeholder="Enter a display name"
             placeholderTextColor="#9ca3af"
             value={displayName}
@@ -282,7 +281,7 @@ const AccountSetupScreen = () => {
       </View>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
           Birthdate <Text className="text-red-500">*</Text>
         </Text>
         <TouchableOpacity
@@ -297,7 +296,7 @@ const AccountSetupScreen = () => {
             style={{ marginRight: 12 }}
           />
           <Text
-            className={`flex-1 text-base ${
+            className={`flex-1 font-montserrat text-base ${
               birthdate ? "text-gray-800" : "text-gray-400"
             }`}
           >
@@ -373,7 +372,7 @@ const AccountSetupScreen = () => {
       </View>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
           Gender <Text className="text-red-500">*</Text>
         </Text>
         <View className="flex-row flex-wrap gap-3">
@@ -394,7 +393,7 @@ const AccountSetupScreen = () => {
                 onPress={() => setGender(g)}
               >
                 <Text
-                  className={`text-base font-medium ${
+                  className={`text-base font-montserrat-medium ${
                     isSelected ? "text-primary-700" : "text-gray-600"
                   }`}
                 >
@@ -410,9 +409,8 @@ const AccountSetupScreen = () => {
 
   const renderInterests = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
-        Select topics you&apos;re interested in{" "}
-        <Text className="text-red-500">*</Text> so we can recommend great
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
+        Select topics you&apos;re interested in so we can recommend great
         recipes.
       </Text>
       {INTERESTS.map((item) => {
@@ -438,7 +436,9 @@ const AccountSetupScreen = () => {
                 <Ionicons name="checkmark" size={16} color="#fff" />
               )}
             </View>
-            <Text className="text-base text-gray-800">{item}</Text>
+            <Text className="text-base font-montserrat-medium text-gray-800">
+              {item}
+            </Text>
           </TouchableOpacity>
         );
       })}
@@ -447,7 +447,7 @@ const AccountSetupScreen = () => {
 
   const renderFoodPrefs = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
         Do you have any dietary preferences or restrictions?{" "}
         <Text className="text-red-500">*</Text>
       </Text>
@@ -474,7 +474,9 @@ const AccountSetupScreen = () => {
                 <Ionicons name="checkmark" size={16} color="#fff" />
               )}
             </View>
-            <Text className="text-base text-gray-800">{item}</Text>
+            <Text className="text-base font-montserrat-medium text-gray-800">
+              {item}
+            </Text>
           </TouchableOpacity>
         );
       })}
@@ -483,7 +485,7 @@ const AccountSetupScreen = () => {
 
   const renderFoodAllergens = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
         Do you have any food allergens? Select all that apply.
       </Text>
       {Allergens.map((item) => {
@@ -509,7 +511,9 @@ const AccountSetupScreen = () => {
                 <Ionicons name="checkmark" size={16} color="#fff" />
               )}
             </View>
-            <Text className="text-base text-gray-800">{item}</Text>
+            <Text className="text-base font-montserrat-medium text-gray-800">
+              {item}
+            </Text>
           </TouchableOpacity>
         );
       })}
@@ -518,7 +522,7 @@ const AccountSetupScreen = () => {
 
   const renderCompleteProfile = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
         Add a display name and bio so others can get to know you.
       </Text>
 
@@ -542,16 +546,18 @@ const AccountSetupScreen = () => {
             </View>
           )}
         </View>
-        <Text className="text-sm text-gray-500 mt-2">
+        <Text className="text-sm font-montserrat text-gray-500 mt-2">
           {profileImageUri ? "Change Photo" : "Add Photo"}
         </Text>
       </TouchableOpacity>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">Bio</Text>
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
+          Bio
+        </Text>
         <View className="bg-gray-50 rounded-xl border border-gray-200 px-4 pt-3">
           <TextInput
-            className="text-base text-gray-800"
+            className="text-base font-montserrat-medium text-gray-800"
             placeholder="Tell us about yourself..."
             placeholderTextColor="#9ca3af"
             value={bio}
@@ -608,7 +614,7 @@ const AccountSetupScreen = () => {
                 onPress={handlePrevious}
               >
                 <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-                <Text className="text-base font-medium text-amber-500">
+                <Text className="text-base font-montserrat-medium text-amber-500">
                   Previous
                 </Text>
               </TouchableOpacity>
@@ -616,13 +622,13 @@ const AccountSetupScreen = () => {
 
             {/* Title */}
             <View className="mb-3 mt-2 px-5">
-              <Text className="mb-2 text-xs font-semibold uppercase tracking-[2px] text-primary-700">
+              <Text className="mb-2 text-xs font-montserrat-semiboldsemibold uppercase tracking-[2px] text-primary-700">
                 Profile Setup
               </Text>
-              <Text className="text-2xl font-bold text-gray-800">
+              <Text className="text-2xl font-montserrat-bold text-gray-800">
                 {STEP_TITLES[step]}
               </Text>
-              <Text className="mt-2 text-sm text-gray-500">
+              <Text className="mt-2 text-sm font-montserrat text-gray-500">
                 Step {step} of {ACTIONABLE_STEPS}
               </Text>
             </View>
@@ -663,13 +669,13 @@ const AccountSetupScreen = () => {
             onPress={handleNext}
             disabled={!canProceed() || isLoading}
           >
-            <Text className="text-white text-xl font-semibold">
+            <Text className="text-white font-montserrat-bold text-xl font-semibold">
               {getButtonLabel()}
             </Text>
           </TouchableOpacity>
 
           {step === 0 && (
-            <Text className="mt-10 text-center text-gray-500">
+            <Text className="mt-10 font-montserrat-medium text-center text-gray-400">
               Your information is secure with us and will only be used to help
               you find best matches
             </Text>

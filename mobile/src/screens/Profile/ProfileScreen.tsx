@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Image,
@@ -13,8 +12,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   TextInput,
-  Animated,
-} from "react-native";
+  Animated } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
-  Text,
   FlatList,
   ScrollView,
   TouchableOpacity,
@@ -14,8 +13,8 @@ import {
   Alert,
   StyleSheet,
   Keyboard,
-  Animated,
-} from "react-native";
+  Animated } from "react-native";
+import Text from "./Text";
 import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../api/uploadApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -901,7 +900,7 @@ export default function CommentModal({
 
             <View style={styles.sheet}>
               {/* Handle */}
-              <View style={styles.handle} />
+              <View style={[styles.handle, { marginTop: insets.top + 10 }]} />
 
               {/* Header */}
               <View style={styles.header}>

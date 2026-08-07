@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
-  Text,
   FlatList,
   TouchableOpacity,
   Image,
@@ -16,12 +15,15 @@ import {
   Alert,
   Animated,
   Linking,
-  StyleSheet,
-} from "react-native";
+  StyleSheet } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useNotificationToast } from "../../context/NotificationToastContext";
 import { useFeedStore } from "../../store/feedStore";
@@ -45,7 +47,10 @@ import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
-import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
+import {
+  POST_REPORT_REASONS,
+  USER_REPORT_REASONS,
+} from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
 
@@ -87,7 +92,8 @@ const FeedScreen = () => {
   const [showComments, setShowComments] = useState(false);
   const [selectedPost, setSelectedPost] = useState<FeedPost | null>(null);
 
-  const navigation = useNavigation<NativeStackNavigationProp<FeedStackParamList>>();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<FeedStackParamList>>();
 
   // Notifications state
   const [unreadCount, setUnreadCount] = useState(0);
@@ -103,7 +109,7 @@ const FeedScreen = () => {
     useCallback(() => {
       setToastEnabled(true);
       return () => setToastEnabled(false);
-    }, [setToastEnabled])
+    }, [setToastEnabled]),
   );
 
   useFocusEffect(
@@ -111,7 +117,7 @@ const FeedScreen = () => {
       if (!postJustSubmitted) return;
       showPostSubmittedToast();
       clearPostSubmittedBanner();
-    }, [postJustSubmitted])
+    }, [postJustSubmitted]),
   );
 
   // Create-post bar hide/show on scroll
@@ -120,36 +126,43 @@ const FeedScreen = () => {
   const lastScrollY = useRef(0);
   const CREATE_POST_HEIGHT = 72;
 
-  const handleFeedScroll = useCallback((event: any) => {
-    const currentY = event.nativeEvent.contentOffset.y;
-    const diff = currentY - lastScrollY.current;
-    lastScrollY.current = currentY;
+  const handleFeedScroll = useCallback(
+    (event: any) => {
+      const currentY = event.nativeEvent.contentOffset.y;
+      const diff = currentY - lastScrollY.current;
+      lastScrollY.current = currentY;
 
-    // Only react after scrolling past a small threshold to avoid jitter
-    if (Math.abs(diff) < 4) return;
+      // Only react after scrolling past a small threshold to avoid jitter
+      if (Math.abs(diff) < 4) return;
 
-    const scrollingDown = diff > 0; // content moving up = user scrolling down
-    if (scrollingDown && isCreatePostVisible.current) {
-      isCreatePostVisible.current = false;
-      Animated.timing(createPostAnim, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: false,
-      }).start();
-    } else if (!scrollingDown && !isCreatePostVisible.current) {
-      isCreatePostVisible.current = true;
-      Animated.timing(createPostAnim, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [createPostAnim]);
+      const scrollingDown = diff > 0; // content moving up = user scrolling down
+      if (scrollingDown && isCreatePostVisible.current) {
+        isCreatePostVisible.current = false;
+        Animated.timing(createPostAnim, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: false,
+        }).start();
+      } else if (!scrollingDown && !isCreatePostVisible.current) {
+        isCreatePostVisible.current = true;
+        Animated.timing(createPostAnim, {
+          toValue: 1,
+          duration: 220,
+          useNativeDriver: false,
+        }).start();
+      }
+    },
+    [createPostAnim],
+  );
 
   // Caption "See More" expand
-  const [expandedCaptions,     setExpandedCaptions]     = useState<Set<string>>(new Set());
-  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(new Set());
-  const [expandedSteps,       setExpandedSteps]       = useState<Set<string>>(new Set());
+  const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(
+    new Set(),
+  );
+  const [expandedIngredients, setExpandedIngredients] = useState<Set<string>>(
+    new Set(),
+  );
+  const [expandedSteps, setExpandedSteps] = useState<Set<string>>(new Set());
 
   // Dropdown & report state
   const [activeDropdown, setActiveDropdown] = useState<FeedPost | null>(null);
@@ -170,9 +183,13 @@ const FeedScreen = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
-  const [editIngredients, setEditIngredients] = useState<{ name: string; amount: string }[]>([]);
+  const [editIngredients, setEditIngredients] = useState<
+    { name: string; amount: string }[]
+  >([]);
   const [editInstructions, setEditInstructions] = useState<string[]>([]);
-  const [editMedia, setEditMedia] = useState<{ uri: string; type: "image" | "video" } | "keep" | null>(null);
+  const [editMedia, setEditMedia] = useState<
+    { uri: string; type: "image" | "video" } | "keep" | null
+  >(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -200,15 +217,18 @@ const FeedScreen = () => {
   const [submittingDetailComment, setSubmittingDetailComment] = useState(false);
   const detailCommentInputRef = useRef<TextInput>(null);
 
-  const reportReasons = reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
+  const reportReasons =
+    reportType === "user" ? USER_REPORT_REASONS : POST_REPORT_REASONS;
 
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFirstRender = useRef(true);
 
-  const loadData = useCallback(async (silent = false) => {
-    await Promise.all([fetchFeed(silent), fetchSuggestedUsers()]);
-  }, [fetchFeed, fetchSuggestedUsers]);
-
+  const loadData = useCallback(
+    async (silent = false) => {
+      await Promise.all([fetchFeed(silent), fetchSuggestedUsers()]);
+    },
+    [fetchFeed, fetchSuggestedUsers],
+  );
 
   // ── Recent searches persistence ────────────────────────────────────────
   const RECENT_KEY = "hain_recent_searches";
@@ -233,7 +253,7 @@ const FeedScreen = () => {
       if (!currentUser) {
         loadUser().catch(() => {});
       }
-    }, [currentUser, loadRecentSearches, loadUser])
+    }, [currentUser, loadRecentSearches, loadUser]),
   );
 
   // Listen for FAB trigger — navigate to CreatePost screen
@@ -306,24 +326,27 @@ const FeedScreen = () => {
   }, []);
 
   // On Enter or suggestion click → run full search AND save to recent
-  const handleSubmitSearch = useCallback(async (q: string) => {
-    const trimmed = q.trim();
-    if (trimmed.length < 2) return;
-    Keyboard.dismiss();
-    setSearchQuery(trimmed);
-    setSuggestions([]);
-    setHasSubmittedSearch(true);
-    setIsSearching(true);
-    try {
-      const results = await feedApi.search(trimmed);
-      setSearchData(results);
-      saveRecentSearch(trimmed);
-    } catch {
-      setSearchData(null);
-    } finally {
-      setIsSearching(false);
-    }
-  }, [saveRecentSearch]);
+  const handleSubmitSearch = useCallback(
+    async (q: string) => {
+      const trimmed = q.trim();
+      if (trimmed.length < 2) return;
+      Keyboard.dismiss();
+      setSearchQuery(trimmed);
+      setSuggestions([]);
+      setHasSubmittedSearch(true);
+      setIsSearching(true);
+      try {
+        const results = await feedApi.search(trimmed);
+        setSearchData(results);
+        saveRecentSearch(trimmed);
+      } catch {
+        setSearchData(null);
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [saveRecentSearch],
+  );
 
   const handleFollowFromSearch = async (userId: string) => {
     await toggleFollow(userId);
@@ -343,7 +366,6 @@ const FeedScreen = () => {
     setSelectedPost(post);
     setShowComments(true);
   };
-
 
   const formatCount = (count: number): string => {
     if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`;
@@ -406,7 +428,9 @@ const FeedScreen = () => {
         "Thank you for your report. We will review it shortly.",
       );
     } catch (err: any) {
-      const msg = err?.response?.data?.error || "Failed to submit report. Please try again.";
+      const msg =
+        err?.response?.data?.error ||
+        "Failed to submit report. Please try again.";
       Alert.alert("Error", msg);
     } finally {
       setSubmittingReport(false);
@@ -418,9 +442,9 @@ const FeedScreen = () => {
     setEditTitle(post.title ?? "");
     setEditDescription(post.description ?? "");
     setEditIngredients(
-      (post.ingredients && post.ingredients.length > 0)
+      post.ingredients && post.ingredients.length > 0
         ? (post.ingredients as { name: string; amount: string }[])
-        : []
+        : [],
     );
     setEditInstructions(
       (() => {
@@ -431,24 +455,26 @@ const FeedScreen = () => {
               line
                 .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
                 .replace(/^\s*[-*•]\s*/, "")
-                .trim()
+                .trim(),
             )
             .filter(Boolean);
 
         const sources = [post.instructions, post.steps, (post as any).methods];
         for (const value of sources) {
           if (!Array.isArray(value)) continue;
-          const steps = value.flatMap((s: any) =>
-            splitInstructionText(
-              typeof s === "string"
-                ? s
-                : String(s?.text ?? s?.step ?? s ?? "").trim()
+          const steps = value
+            .flatMap((s: any) =>
+              splitInstructionText(
+                typeof s === "string"
+                  ? s
+                  : String(s?.text ?? s?.step ?? s ?? "").trim(),
+              ),
             )
-          ).filter((step) => step.length > 0);
+            .filter((step) => step.length > 0);
           if (steps.length > 0) return steps;
         }
         return [];
-      })()
+      })(),
     );
     setEditMedia(post.image || post.video ? "keep" : null);
     setActiveDropdown(null);
@@ -463,7 +489,10 @@ const FeedScreen = () => {
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
-      setEditMedia({ uri: asset.uri, type: asset.type === "video" ? "video" : "image" });
+      setEditMedia({
+        uri: asset.uri,
+        type: asset.type === "video" ? "video" : "image",
+      });
     }
   };
 
@@ -473,9 +502,9 @@ const FeedScreen = () => {
     setSavingEdit(true);
     try {
       const isRecipe =
-      (target.ingredients && target.ingredients.length > 0) ||
-      (target.instructions && target.instructions.length > 0) ||
-      (target.steps && target.steps.length > 0);
+        (target.ingredients && target.ingredients.length > 0) ||
+        (target.instructions && target.instructions.length > 0) ||
+        (target.steps && target.steps.length > 0);
 
       // Resolve media changes
       let imageUpdate: string | null | undefined = undefined; // undefined = no change
@@ -506,15 +535,19 @@ const FeedScreen = () => {
       const updated = await feedApi.updatePost(target.id, {
         title: isRecipe ? editTitle || null : null,
         description: editDescription || null,
-        ingredients: isRecipe ? editIngredients.filter((i) => i.name.trim()) : null,
-        instructions: isRecipe ? editInstructions.filter((s) => s.trim()) : null,
+        ingredients: isRecipe
+          ? editIngredients.filter((i) => i.name.trim())
+          : null,
+        instructions: isRecipe
+          ? editInstructions.filter((s) => s.trim())
+          : null,
         ...(imageUpdate !== undefined && { image: imageUpdate }),
         ...(videoUpdate !== undefined && { video: videoUpdate }),
       });
 
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
-          p.id === target.id ? { ...p, ...updated } : p
+          p.id === target.id ? { ...p, ...updated } : p,
         ),
       }));
       setShowEditModal(false);
@@ -544,7 +577,9 @@ const FeedScreen = () => {
   };
 
   // ─── Owner: update visibility ────────────────────────────────────────────
-  const handleUpdateVisibility = async (v: "public" | "followers" | "private") => {
+  const handleUpdateVisibility = async (
+    v: "public" | "followers" | "private",
+  ) => {
     const target = activeDropdownRef.current;
     if (!target || updatingPrivacy) return;
     setUpdatingPrivacy(true);
@@ -552,7 +587,7 @@ const FeedScreen = () => {
       await feedApi.updatePostVisibility(target.id, v);
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
-          p.id === target.id ? { ...p, visibility: v } : p
+          p.id === target.id ? { ...p, visibility: v } : p,
         ),
       }));
       setShowPrivacyPicker(false);
@@ -596,11 +631,16 @@ const FeedScreen = () => {
     useFeedStore.setState((state) => ({
       posts: state.posts.map((p) =>
         p.user.id === target.user.id
-          ? { ...p, user: { ...p.user, isFollowing: false, followStatus: "none" } }
-          : p
+          ? {
+              ...p,
+              user: { ...p.user, isFollowing: false, followStatus: "none" },
+            }
+          : p,
       ),
       suggestedUsers: state.suggestedUsers.map((u) =>
-        u.id === target.user.id ? { ...u, isFollowing: false, followStatus: "none" } : u
+        u.id === target.user.id
+          ? { ...u, isFollowing: false, followStatus: "none" }
+          : u,
       ),
     }));
 
@@ -611,11 +651,20 @@ const FeedScreen = () => {
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
           p.user.id === target.user.id
-            ? { ...p, user: { ...p.user, isFollowing: prevIsFollowing, followStatus: prevStatus } }
-            : p
+            ? {
+                ...p,
+                user: {
+                  ...p.user,
+                  isFollowing: prevIsFollowing,
+                  followStatus: prevStatus,
+                },
+              }
+            : p,
         ),
         suggestedUsers: state.suggestedUsers.map((u) =>
-          u.id === target.user.id ? { ...u, isFollowing: prevIsFollowing, followStatus: prevStatus } : u
+          u.id === target.user.id
+            ? { ...u, isFollowing: prevIsFollowing, followStatus: prevStatus }
+            : u,
         ),
       }));
       Alert.alert("Error", "Failed to unfollow. Please try again.");
@@ -632,23 +681,37 @@ const FeedScreen = () => {
     try {
       const fetched = await feedApi.getComments(post.id);
       setDetailComments(fetched || []);
-    } catch {}
-    finally { setLoadingDetailComments(false); }
+    } catch {
+    } finally {
+      setLoadingDetailComments(false);
+    }
   };
 
   const handleDetailLike = async () => {
     if (!detailPost) return;
     await toggleLike(detailPost.id);
     // Sync detailPost from store after toggle so count stays consistent
-    const updated = useFeedStore.getState().posts.find((p) => p.id === detailPost.id);
-    if (updated) setDetailPost((p) => p ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount } : p);
+    const updated = useFeedStore
+      .getState()
+      .posts.find((p) => p.id === detailPost.id);
+    if (updated)
+      setDetailPost((p) =>
+        p
+          ? { ...p, isLiked: updated.isLiked, likesCount: updated.likesCount }
+          : p,
+      );
   };
 
   const handleDetailBookmark = async () => {
     if (!detailPost) return;
     await toggleBookmark(detailPost.id);
-    const updated = useFeedStore.getState().posts.find((p) => p.id === detailPost.id);
-    if (updated) setDetailPost((p) => p ? { ...p, isBookmarked: updated.isBookmarked } : p);
+    const updated = useFeedStore
+      .getState()
+      .posts.find((p) => p.id === detailPost.id);
+    if (updated)
+      setDetailPost((p) =>
+        p ? { ...p, isBookmarked: updated.isBookmarked } : p,
+      );
   };
 
   const handleOpenShare = (post: FeedPost) => {
@@ -666,19 +729,28 @@ const FeedScreen = () => {
     const id = mediaViewerPost.id;
     const wasLiked = mediaViewerPost.isLiked;
     // Immediate optimistic update — viewer feels instant
-    setMediaViewerPost((p) => p ? {
-      ...p,
-      isLiked: !wasLiked,
-      likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
-    } : p);
+    setMediaViewerPost((p) =>
+      p
+        ? {
+            ...p,
+            isLiked: !wasLiked,
+            likesCount: wasLiked ? p.likesCount - 1 : p.likesCount + 1,
+          }
+        : p,
+    );
     await toggleLike(id);
     // Sync with server-confirmed values from store
     const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
-    if (confirmed) setMediaViewerPost((p) => p ? {
-      ...p,
-      isLiked: confirmed.isLiked,
-      likesCount: confirmed.likesCount,
-    } : p);
+    if (confirmed)
+      setMediaViewerPost((p) =>
+        p
+          ? {
+              ...p,
+              isLiked: confirmed.isLiked,
+              likesCount: confirmed.likesCount,
+            }
+          : p,
+      );
   };
 
   const handleMediaBookmark = async () => {
@@ -686,11 +758,14 @@ const FeedScreen = () => {
     const id = mediaViewerPost.id;
     const wasBookmarked = mediaViewerPost.isBookmarked;
     // Immediate optimistic update
-    setMediaViewerPost((p) => p ? { ...p, isBookmarked: !wasBookmarked } : p);
+    setMediaViewerPost((p) => (p ? { ...p, isBookmarked: !wasBookmarked } : p));
     await toggleBookmark(id);
     // Sync with server-confirmed value
     const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
-    if (confirmed) setMediaViewerPost((p) => p ? { ...p, isBookmarked: confirmed.isBookmarked } : p);
+    if (confirmed)
+      setMediaViewerPost((p) =>
+        p ? { ...p, isBookmarked: confirmed.isBookmarked } : p,
+      );
   };
 
   const handleMediaComment = () => {
@@ -707,32 +782,44 @@ const FeedScreen = () => {
   };
 
   const submitDetailComment = async () => {
-    if (!detailNewComment.trim() || !detailPost || submittingDetailComment) return;
+    if (!detailNewComment.trim() || !detailPost || submittingDetailComment)
+      return;
     Keyboard.dismiss();
     setSubmittingDetailComment(true);
     try {
-      const result = await feedApi.addComment(detailPost.id, detailNewComment.trim());
+      const result = await feedApi.addComment(
+        detailPost.id,
+        detailNewComment.trim(),
+      );
       setDetailComments((prev) => [...prev, result.comment]);
       setDetailNewComment("");
-      setDetailPost((p) => p ? { ...p, commentsCount: result.commentsCount } : p);
+      setDetailPost((p) =>
+        p ? { ...p, commentsCount: result.commentsCount } : p,
+      );
       useFeedStore.setState((state) => ({
         posts: state.posts.map((p) =>
-          p.id === detailPost.id ? { ...p, commentsCount: result.commentsCount } : p
+          p.id === detailPost.id
+            ? { ...p, commentsCount: result.commentsCount }
+            : p,
         ),
       }));
-    } catch {}
-    finally { setSubmittingDetailComment(false); }
+    } catch {
+    } finally {
+      setSubmittingDetailComment(false);
+    }
   };
 
   // ─── Render: Post card ───────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
-    const isCaptionExpanded   = expandedCaptions.has(item.id);
-    const isOwn               = isOwnPost(item.user.id);
-    const isRecipePost        = item.postType === "recipe" || !!(
-      (item.ingredients && item.ingredients.length > 0) ||
-      (item.instructions && item.instructions.length > 0) ||
-      (item.steps && item.steps.length > 0)
-    );
+    const isCaptionExpanded = expandedCaptions.has(item.id);
+    const isOwn = isOwnPost(item.user.id);
+    const isRecipePost =
+      item.postType === "recipe" ||
+      !!(
+        (item.ingredients && item.ingredients.length > 0) ||
+        (item.instructions && item.instructions.length > 0) ||
+        (item.steps && item.steps.length > 0)
+      );
 
     // ── Shared: User Header ──────────────────────────────────────────────
     const UserHeader = (
@@ -750,7 +837,10 @@ const FeedScreen = () => {
         >
           <View className="w-12 h-12 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center overflow-hidden">
             {item.user.avatar ? (
-              <Image source={{ uri: item.user.avatar }} className="w-full h-full" />
+              <Image
+                source={{ uri: item.user.avatar }}
+                className="w-full h-full"
+              />
             ) : (
               <Ionicons name="person" size={24} color="#9ca3af" />
             )}
@@ -823,15 +913,21 @@ const FeedScreen = () => {
         >
           {item.description}
         </Text>
-        {!isCaptionExpanded && (item.description.length > 120) && (
-          <TouchableOpacity onPress={() => toggleCaption(item.id)} activeOpacity={0.6}>
+        {!isCaptionExpanded && item.description.length > 120 && (
+          <TouchableOpacity
+            onPress={() => toggleCaption(item.id)}
+            activeOpacity={0.6}
+          >
             <Text className="text-sm font-semibold text-primary-700 mt-1.5">
               See more
             </Text>
           </TouchableOpacity>
         )}
         {isCaptionExpanded && (
-          <TouchableOpacity onPress={() => toggleCaption(item.id)} activeOpacity={0.6}>
+          <TouchableOpacity
+            onPress={() => toggleCaption(item.id)}
+            activeOpacity={0.6}
+          >
             <Text className="text-sm font-semibold text-gray-400 dark:text-[#8e8e93] mt-1.5">
               See less
             </Text>
@@ -842,7 +938,11 @@ const FeedScreen = () => {
 
     // ── Shared: Media (tappable → opens full-screen media viewer) ──────────
     const Media = item.image ? (
-      <TouchableOpacity activeOpacity={0.92} onPress={() => openMediaViewer(item)} className="px-5 mt-4">
+      <TouchableOpacity
+        activeOpacity={0.92}
+        onPress={() => openMediaViewer(item)}
+        className="px-5 mt-4"
+      >
         <Image
           source={{ uri: item.image }}
           style={{ width: "100%", height: 340, borderRadius: 20 }}
@@ -850,19 +950,40 @@ const FeedScreen = () => {
         />
       </TouchableOpacity>
     ) : item.video ? (
-      <TouchableOpacity activeOpacity={0.92} onPress={() => openMediaViewer(item)} className="px-5 mt-4">
+      <TouchableOpacity
+        activeOpacity={0.92}
+        onPress={() => openMediaViewer(item)}
+        className="px-5 mt-4"
+      >
         <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }}>
           <Image
-            source={{ uri: item.video.replace("/video/upload/", "/video/upload/so_0,w_600,q_auto,f_jpg/").replace(/\.(mp4|mov|avi|webm)$/i, ".jpg") }}
+            source={{
+              uri: item.video
+                .replace(
+                  "/video/upload/",
+                  "/video/upload/so_0,w_600,q_auto,f_jpg/",
+                )
+                .replace(/\.(mp4|mov|avi|webm)$/i, ".jpg"),
+            }}
             style={{ width: "100%", height: "100%" }}
             resizeMode="cover"
           />
-          <View style={{
-            position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-            alignItems: "center", justifyContent: "center",
-            backgroundColor: "rgba(0,0,0,0.25)",
-          }}>
-            <View className="w-16 h-16 rounded-full items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.55)" }}>
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "rgba(0,0,0,0.25)",
+            }}
+          >
+            <View
+              className="w-16 h-16 rounded-full items-center justify-center"
+              style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
+            >
               <Ionicons name="play" size={30} color="white" />
             </View>
           </View>
@@ -883,7 +1004,9 @@ const FeedScreen = () => {
             size={24}
             color={item.isLiked ? "#ef4444" : "#9ca3af"}
           />
-          <Text className={`text-base ml-2 ${item.isLiked ? "text-red-400" : "text-gray-400 dark:text-[#8e8e93]"}`}>
+          <Text
+            className={`text-base ml-2 ${item.isLiked ? "text-red-400" : "text-gray-400 dark:text-[#8e8e93]"}`}
+          >
             {formatCount(item.likesCount)}
           </Text>
         </TouchableOpacity>
@@ -913,7 +1036,10 @@ const FeedScreen = () => {
           />
         </TouchableOpacity>
 
-        <TouchableOpacity activeOpacity={0.6} onPress={() => handleOpenShare(item)}>
+        <TouchableOpacity
+          activeOpacity={0.6}
+          onPress={() => handleOpenShare(item)}
+        >
           <Ionicons name="share-outline" size={24} color="#9ca3af" />
         </TouchableOpacity>
       </View>
@@ -933,10 +1059,15 @@ const FeedScreen = () => {
             {!!item.title && (
               <TouchableOpacity
                 activeOpacity={0.75}
-                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                onPress={() =>
+                  navigation.navigate("RecipeDetail", { postId: item.id })
+                }
                 className="px-5 mt-2 mb-2"
               >
-                <Text className="text-2xl font-bold text-gray-900 dark:text-[#f2f2f7]" numberOfLines={2}>
+                <Text
+                  className="text-2xl font-bold text-gray-900 dark:text-[#f2f2f7]"
+                  numberOfLines={2}
+                >
                   {item.title}
                 </Text>
               </TouchableOpacity>
@@ -947,11 +1078,19 @@ const FeedScreen = () => {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}
+                contentContainerStyle={{
+                  paddingHorizontal: 20,
+                  paddingBottom: 6,
+                }}
               >
                 {item.tags.map((tag, index) => (
-                  <View key={index} className="bg-primary-50 px-4 py-1.5 rounded-full mr-2">
-                    <Text className="text-sm font-medium text-primary-700">{tag}</Text>
+                  <View
+                    key={index}
+                    className="bg-primary-50 px-4 py-1.5 rounded-full mr-2"
+                  >
+                    <Text className="text-sm font-medium text-primary-700">
+                      {tag}
+                    </Text>
                   </View>
                 ))}
               </ScrollView>
@@ -964,7 +1103,9 @@ const FeedScreen = () => {
             {item.image ? (
               <TouchableOpacity
                 activeOpacity={0.92}
-                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                onPress={() =>
+                  navigation.navigate("RecipeDetail", { postId: item.id })
+                }
                 className="px-5 mt-4"
               >
                 <Image
@@ -976,7 +1117,9 @@ const FeedScreen = () => {
             ) : item.video ? (
               <TouchableOpacity
                 activeOpacity={0.92}
-                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                onPress={() =>
+                  navigation.navigate("RecipeDetail", { postId: item.id })
+                }
                 className="px-5 mt-4"
               >
                 <View
@@ -986,7 +1129,9 @@ const FeedScreen = () => {
                   <View className="w-16 h-16 rounded-full bg-primary-700 items-center justify-center">
                     <Ionicons name="play" size={30} color="white" />
                   </View>
-                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-2">Tap to view recipe</Text>
+                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-2">
+                    Tap to view recipe
+                  </Text>
                 </View>
               </TouchableOpacity>
             ) : null}
@@ -1039,7 +1184,10 @@ const FeedScreen = () => {
       {/* Name + badges */}
       <View className="flex-1 ml-3">
         <View className="flex-row items-center flex-wrap">
-          <Text className="font-semibold text-gray-900 dark:text-[#f2f2f7] text-base" numberOfLines={1}>
+          <Text
+            className="font-montserrat-semibold text-gray-900 dark:text-[#f2f2f7] text-base"
+            numberOfLines={1}
+          >
             {item.name}
           </Text>
           <UserBadge subscriptionTier={item.subscription_tier} />
@@ -1056,7 +1204,11 @@ const FeedScreen = () => {
           style={{ backgroundColor: theme.bgSubtle }}
         >
           {item.latestPost?.image ? (
-            <Image source={{ uri: item.latestPost.image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
+            <Image
+              source={{ uri: item.latestPost.image }}
+              style={{ width: "100%", height: "100%" }}
+              resizeMode="cover"
+            />
           ) : (
             <View className="flex-1 items-center justify-center">
               <Ionicons name="restaurant-outline" size={20} color="#9ca3af" />
@@ -1068,11 +1220,20 @@ const FeedScreen = () => {
       {/* Follow / Following button */}
       <TouchableOpacity
         className={`px-3 py-2 rounded-xl ${item.isFollowing ? "bg-gray-100 dark:bg-[#2c2c2e]" : "bg-primary-600"}`}
-        onPress={(e) => { e.stopPropagation(); handleFollowFromSearch(item.id); }}
+        onPress={(e) => {
+          e.stopPropagation();
+          handleFollowFromSearch(item.id);
+        }}
         activeOpacity={0.8}
       >
-        <Text className={`text-sm font-semibold ${item.isFollowing ? "text-gray-600 dark:text-[#ebebf5]" : "text-white"}`}>
-          {item.followStatus === "pending" ? "Requested" : item.isFollowing ? "Following" : "Follow"}
+        <Text
+          className={`text-sm font-semibold ${item.isFollowing ? "text-gray-600 dark:text-[#ebebf5]" : "text-white"}`}
+        >
+          {item.followStatus === "pending"
+            ? "Requested"
+            : item.isFollowing
+              ? "Following"
+              : "Follow"}
         </Text>
       </TouchableOpacity>
     </TouchableOpacity>
@@ -1081,10 +1242,11 @@ const FeedScreen = () => {
   // ─── Main Render ─────────────────────────────────────────────────────────
   return (
     <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
-
       {/* ── Top Bar ── */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
-        <Text className="text-3xl font-bold text-[#194132]">Food Feed</Text>
+        <Text className="text-3xl font-montserrat-bold text-[#194132]">
+          Food Feed
+        </Text>
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity
@@ -1148,7 +1310,14 @@ const FeedScreen = () => {
                   paddingHorizontal: 3,
                 }}
               >
-                <Text style={{ color: "#fff", fontSize: 10, fontWeight: "700", lineHeight: 16 }}>
+                <Text
+                  style={{
+                    color: "#fff",
+                    fontSize: 10,
+                    fontWeight: "700",
+                    lineHeight: 16,
+                  }}
+                >
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </Text>
               </View>
@@ -1168,10 +1337,21 @@ const FeedScreen = () => {
           opacity: createPostAnim,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 16,
+            paddingTop: 8,
+            paddingBottom: 12,
+          }}
+        >
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => (navigation as any).getParent()?.navigate("ProfileTab")}
+            onPress={() =>
+              (navigation as any).getParent()?.navigate("ProfileTab")
+            }
             style={{
               width: 48,
               height: 48,
@@ -1205,7 +1385,9 @@ const FeedScreen = () => {
                 paddingVertical: 16,
               }}
             >
-              <Text className="text-base text-gray-400 dark:text-[#8e8e93]">What&apos;s today&apos;s meal?</Text>
+              <Text className="text-base font-montserrat text-gray-400 dark:text-[#8e8e93]">
+                What&apos;s today&apos;s meals?
+              </Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -1218,7 +1400,10 @@ const FeedScreen = () => {
         animationType="fade"
         statusBarTranslucent
       >
-        <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
+        <SafeAreaView
+          className="flex-1 bg-white dark:bg-[#0f0f0f]"
+          edges={["top"]}
+        >
           {/* Search bar */}
           <View className="flex-row items-center px-4 py-3 border-b border-gray-100 dark:border-[#2c2c2e]">
             <TouchableOpacity
@@ -1232,7 +1417,11 @@ const FeedScreen = () => {
               }}
               className="p-2 -ml-2"
             >
-              <Ionicons name="arrow-back" size={24} color={theme.textSecondary} />
+              <Ionicons
+                name="arrow-back"
+                size={24}
+                color={theme.textSecondary}
+              />
             </TouchableOpacity>
             <View className="flex-1 flex-row items-center bg-gray-100 dark:bg-[#2c2c2e] rounded-xl px-4 py-2.5 ml-2">
               <Ionicons name="search" size={18} color={theme.textFaint} />
@@ -1267,7 +1456,6 @@ const FeedScreen = () => {
               <View className="items-center justify-center py-12">
                 <ActivityIndicator size="large" color="#194132" />
               </View>
-
             ) : hasSubmittedSearch && searchData ? (
               /* ── Full search results (after Enter / click) ── */
               (() => {
@@ -1281,12 +1469,16 @@ const FeedScreen = () => {
                   return (
                     <View className="items-center justify-center py-16 px-6">
                       <View className="w-20 h-20 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center mb-4">
-                        <Ionicons name="search-outline" size={40} color="#d1d5db" />
+                        <Ionicons
+                          name="search-outline"
+                          size={40}
+                          color="#d1d5db"
+                        />
                       </View>
-                      <Text className="text-lg font-semibold text-gray-800 dark:text-[#f2f2f7] text-center">
+                      <Text className="text-lg font-montserrat-semibold text-gray-800 dark:text-[#f2f2f7] text-center">
                         No results found for &quot;{searchQuery}&quot;
                       </Text>
-                      <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1 text-center">
+                      <Text className="text-sm font-montserrat-semibold text-gray-400 dark:text-[#8e8e93] mt-1 text-center">
                         Try a different term or check the spelling
                       </Text>
                       <TouchableOpacity
@@ -1299,7 +1491,9 @@ const FeedScreen = () => {
                         className="mt-5 px-6 py-2.5 rounded-full border border-gray-300 dark:border-[#3a3a3c]"
                         activeOpacity={0.7}
                       >
-                        <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">Clear Search</Text>
+                        <Text className="text-sm font-montserrat-semibold text-gray-600 dark:text-[#ebebf5]">
+                          Clear Search
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   );
@@ -1309,142 +1503,208 @@ const FeedScreen = () => {
                 // If people score > recipe scores → People first
                 // User recipe posts ALWAYS render before official recipes
                 const showPeopleFirst =
-                  searchData.userScore > (searchData.postScore + searchData.officialScore);
+                  searchData.userScore >
+                  searchData.postScore + searchData.officialScore;
 
                 // ── People section ─────────────────────────────────────────
-                const PeopleSection = searchData.users.length > 0 ? (
-                  <>
-                    <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider">
-                      People
-                    </Text>
-                    {searchData.users.map((item) => (
-                      <React.Fragment key={item.id}>
-                        {renderSearchResult({ item })}
-                        <View className="h-px bg-gray-50 dark:bg-[#1c1c1e] mx-4" />
-                      </React.Fragment>
-                    ))}
-                  </>
-                ) : null;
+                const PeopleSection =
+                  searchData.users.length > 0 ? (
+                    <>
+                      <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider">
+                        People
+                      </Text>
+                      {searchData.users.map((item) => (
+                        <React.Fragment key={item.id}>
+                          {renderSearchResult({ item })}
+                          <View className="h-px bg-gray-50 dark:bg-[#1c1c1e] mx-4" />
+                        </React.Fragment>
+                      ))}
+                    </>
+                  ) : null;
 
                 // ── User recipe posts ──────────────────────────────────────
-                const UserPostsSection = searchData.posts.length > 0 ? (
-                  <>
-                    <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider">
-                      Recipes
-                    </Text>
-                    {searchData.posts.map((item) => (
-                      <TouchableOpacity
-                        key={item.id}
-                        className="flex-row items-center px-4 py-3"
-                        activeOpacity={0.7}
-                        onPress={() => {
-                          setShowSearchResults(false);
-                          setHasSubmittedSearch(false);
-                          navigation.navigate("PostFeed", { postId: item.id, query: searchQuery });
-                        }}
-                      >
-                        {/* Recipe image or food icon */}
-                        <View
-                          className="w-14 h-14 rounded-xl overflow-hidden"
-                          style={{ backgroundColor: theme.bgSubtle }}
-                        >
-                          {item.image ? (
-                            <Image source={{ uri: item.image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
-                          ) : (
-                            <View className="flex-1 items-center justify-center">
-                              <Ionicons name="restaurant-outline" size={26} color="#9ca3af" />
-                            </View>
-                          )}
-                        </View>
-
-                        <View className="flex-1 ml-4">
-                          <Text className="font-semibold text-gray-900 dark:text-[#f2f2f7] text-base" numberOfLines={1}>
-                            {item.title}
-                          </Text>
-                          <View className="flex-row items-center mt-0.5 flex-wrap">
-                            <Text className="text-sm text-gray-400 dark:text-[#8e8e93]" numberOfLines={1}>
-                              {item.user.name}
-                            </Text>
-                            <UserBadge subscriptionTier={item.user.subscription_tier} />
-                          </View>
-                          {item.tags && item.tags.length > 0 && (
-                            <Text className="text-xs text-gray-300 dark:text-[#636366] mt-0.5" numberOfLines={1}>
-                              {item.tags.slice(0, 3).join(" · ")}
-                            </Text>
-                          )}
-                        </View>
-                        <Ionicons name="chevron-forward" size={16} color="#d1d5db" />
-                      </TouchableOpacity>
-                    ))}
-                  </>
-                ) : null;
-
-                // ── Official HAIN Library (always below user posts) ────────
-                const OfficialSection = searchData.officialRecipes.length > 0 ? (
-                  <>
-                    {/* Only show header if there are no user posts above (to avoid double "Recipes" label) */}
-                    {searchData.posts.length === 0 && (
+                const UserPostsSection =
+                  searchData.posts.length > 0 ? (
+                    <>
                       <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider">
                         Recipes
                       </Text>
-                    )}
-                    <Text className="px-4 pt-2 pb-1 text-xs font-medium text-gray-300 dark:text-[#636366]">
-                      From HAIN Library
-                    </Text>
-                    {searchData.officialRecipes.map((item: OfficialRecipe) => (
-                      <TouchableOpacity
-                        key={item.id}
-                        className="flex-row items-center px-4 py-3"
-                        activeOpacity={0.7}
-                        onPress={() => {
-                          setShowSearchResults(false);
-                          setHasSubmittedSearch(false);
-                          navigation.navigate("OfficialRecipeDetail", { recipeId: item.id, title: item.title });
-                        }}
-                      >
-                        {/* Recipe image or HAIN leaf icon */}
-                        <View
-                          className="w-14 h-14 rounded-xl overflow-hidden items-center justify-center"
-                          style={{ backgroundColor: "#e8f5f0" }}
+                      {searchData.posts.map((item) => (
+                        <TouchableOpacity
+                          key={item.id}
+                          className="flex-row items-center px-4 py-3"
+                          activeOpacity={0.7}
+                          onPress={() => {
+                            setShowSearchResults(false);
+                            setHasSubmittedSearch(false);
+                            navigation.navigate("PostFeed", {
+                              postId: item.id,
+                              query: searchQuery,
+                            });
+                          }}
                         >
-                          {item.image ? (
-                            <Image source={{ uri: item.image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
-                          ) : (
-                            <Ionicons name="leaf-outline" size={26} color="#194132" />
-                          )}
-                        </View>
+                          {/* Recipe image or food icon */}
+                          <View
+                            className="w-14 h-14 rounded-xl overflow-hidden"
+                            style={{ backgroundColor: theme.bgSubtle }}
+                          >
+                            {item.image ? (
+                              <Image
+                                source={{ uri: item.image }}
+                                style={{ width: "100%", height: "100%" }}
+                                resizeMode="cover"
+                              />
+                            ) : (
+                              <View className="flex-1 items-center justify-center">
+                                <Ionicons
+                                  name="restaurant-outline"
+                                  size={26}
+                                  color="#9ca3af"
+                                />
+                              </View>
+                            )}
+                          </View>
 
-                        <View className="flex-1 ml-4">
-                          <View className="flex-row items-center flex-wrap">
-                            <Text className="font-semibold text-gray-900 dark:text-[#f2f2f7] text-base mr-2" numberOfLines={1} style={{ flexShrink: 1 }}>
+                          <View className="flex-1 ml-4">
+                            <Text
+                              className="font-semibold text-gray-900 dark:text-[#f2f2f7] text-base"
+                              numberOfLines={1}
+                            >
                               {item.title}
                             </Text>
+                            <View className="flex-row items-center mt-0.5 flex-wrap">
+                              <Text
+                                className="text-sm text-gray-400 dark:text-[#8e8e93]"
+                                numberOfLines={1}
+                              >
+                                {item.user.name}
+                              </Text>
+                              <UserBadge
+                                subscriptionTier={item.user.subscription_tier}
+                              />
+                            </View>
+                            {item.tags && item.tags.length > 0 && (
+                              <Text
+                                className="text-xs text-gray-300 dark:text-[#636366] mt-0.5"
+                                numberOfLines={1}
+                              >
+                                {item.tags.slice(0, 3).join(" · ")}
+                              </Text>
+                            )}
+                          </View>
+                          <Ionicons
+                            name="chevron-forward"
+                            size={16}
+                            color="#d1d5db"
+                          />
+                        </TouchableOpacity>
+                      ))}
+                    </>
+                  ) : null;
+
+                // ── Official HAIN Library (always below user posts) ────────
+                const OfficialSection =
+                  searchData.officialRecipes.length > 0 ? (
+                    <>
+                      {/* Only show header if there are no user posts above (to avoid double "Recipes" label) */}
+                      {searchData.posts.length === 0 && (
+                        <Text className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider">
+                          Recipes
+                        </Text>
+                      )}
+                      <Text className="px-4 pt-2 pb-1 text-xs font-medium text-gray-300 dark:text-[#636366]">
+                        From HAIN Library
+                      </Text>
+                      {searchData.officialRecipes.map(
+                        (item: OfficialRecipe) => (
+                          <TouchableOpacity
+                            key={item.id}
+                            className="flex-row items-center px-4 py-3"
+                            activeOpacity={0.7}
+                            onPress={() => {
+                              setShowSearchResults(false);
+                              setHasSubmittedSearch(false);
+                              navigation.navigate("OfficialRecipeDetail", {
+                                recipeId: item.id,
+                                title: item.title,
+                              });
+                            }}
+                          >
+                            {/* Recipe image or HAIN leaf icon */}
                             <View
-                              className="px-1.5 py-0.5 rounded-full"
+                              className="w-14 h-14 rounded-xl overflow-hidden items-center justify-center"
+                              style={{ backgroundColor: "#e8f5f0" }}
+                            >
+                              {item.image ? (
+                                <Image
+                                  source={{ uri: item.image }}
+                                  style={{ width: "100%", height: "100%" }}
+                                  resizeMode="cover"
+                                />
+                              ) : (
+                                <Ionicons
+                                  name="leaf-outline"
+                                  size={26}
+                                  color="#194132"
+                                />
+                              )}
+                            </View>
+
+                            <View className="flex-1 ml-4">
+                              <View className="flex-row items-center flex-wrap">
+                                <Text
+                                  className="font-semibold text-gray-900 dark:text-[#f2f2f7] text-base mr-2"
+                                  numberOfLines={1}
+                                  style={{ flexShrink: 1 }}
+                                >
+                                  {item.title}
+                                </Text>
+                                <View
+                                  className="px-1.5 py-0.5 rounded-full"
+                                  style={{ backgroundColor: "#194132" }}
+                                >
+                                  <Text
+                                    style={{
+                                      color: "white",
+                                      fontSize: 9,
+                                      fontWeight: "700",
+                                    }}
+                                  >
+                                    OFFICIAL
+                                  </Text>
+                                </View>
+                              </View>
+                              <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-0.5">
+                                HAIN Official
+                              </Text>
+                              {item.cookingTime ? (
+                                <Text className="text-xs text-gray-300 dark:text-[#636366] mt-0.5">
+                                  {item.cookingTime}
+                                  {item.cuisine ? ` · ${item.cuisine}` : ""}
+                                </Text>
+                              ) : null}
+                            </View>
+
+                            {/* "Cook" action — navigates to detail screen */}
+                            <View
+                              className="px-3 py-1.5 rounded-xl"
                               style={{ backgroundColor: "#194132" }}
                             >
-                              <Text style={{ color: "white", fontSize: 9, fontWeight: "700" }}>OFFICIAL</Text>
+                              <Text
+                                style={{
+                                  color: "white",
+                                  fontSize: 12,
+                                  fontWeight: "600",
+                                }}
+                              >
+                                Cook
+                              </Text>
                             </View>
-                          </View>
-                          <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-0.5">HAIN Official</Text>
-                          {item.cookingTime ? (
-                            <Text className="text-xs text-gray-300 dark:text-[#636366] mt-0.5">
-                              {item.cookingTime}{item.cuisine ? ` · ${item.cuisine}` : ""}
-                            </Text>
-                          ) : null}
-                        </View>
-
-                        {/* "Cook" action — navigates to detail screen */}
-                        <View
-                          className="px-3 py-1.5 rounded-xl"
-                          style={{ backgroundColor: "#194132" }}
-                        >
-                          <Text style={{ color: "white", fontSize: 12, fontWeight: "600" }}>Cook</Text>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </>
-                ) : null;
+                          </TouchableOpacity>
+                        ),
+                      )}
+                    </>
+                  ) : null;
 
                 return (
                   <ScrollView
@@ -1454,20 +1714,31 @@ const FeedScreen = () => {
                   >
                     {showPeopleFirst ? (
                       // People-intent: People → User Recipe Posts → Official
-                      <>{PeopleSection}{UserPostsSection}{OfficialSection}</>
+                      <>
+                        {PeopleSection}
+                        {UserPostsSection}
+                        {OfficialSection}
+                      </>
                     ) : (
                       // Recipe-intent: User Recipe Posts → Official → People
-                      <>{UserPostsSection}{OfficialSection}{PeopleSection}</>
+                      <>
+                        {UserPostsSection}
+                        {OfficialSection}
+                        {PeopleSection}
+                      </>
                     )}
                   </ScrollView>
                 );
               })()
-
             ) : !hasSubmittedSearch && searchQuery.length >= 2 ? (
               /* ── Suggestions while typing (no recent save) ── */
               <View className="px-4 pt-2">
                 {isSuggesting ? (
-                  <ActivityIndicator size="small" color="#194132" style={{ marginTop: 20 }} />
+                  <ActivityIndicator
+                    size="small"
+                    color="#194132"
+                    style={{ marginTop: 20 }}
+                  />
                 ) : suggestions.length > 0 ? (
                   suggestions.map((s) => (
                     <TouchableOpacity
@@ -1476,14 +1747,28 @@ const FeedScreen = () => {
                       activeOpacity={0.7}
                       onPress={() => handleSubmitSearch(s)}
                     >
-                      <Ionicons name="search-outline" size={17} color={theme.textFaint} />
-                      <Text className="flex-1 ml-3 text-sm text-gray-700 dark:text-[#ebebf5]">{s}</Text>
+                      <Ionicons
+                        name="search-outline"
+                        size={17}
+                        color={theme.textFaint}
+                      />
+                      <Text className="flex-1 ml-3 text-sm text-gray-700 dark:text-[#ebebf5]">
+                        {s}
+                      </Text>
                       {/* Diagonal arrow = fill search bar with this term */}
                       <TouchableOpacity
-                        onPress={() => { setSearchQuery(s); handleSearch(s); }}
+                        onPress={() => {
+                          setSearchQuery(s);
+                          handleSearch(s);
+                        }}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
-                        <Ionicons name="arrow-up-outline" size={16} color="#d1d5db" style={{ transform: [{ rotate: "45deg" }] }} />
+                        <Ionicons
+                          name="arrow-up-outline"
+                          size={16}
+                          color="#d1d5db"
+                          style={{ transform: [{ rotate: "45deg" }] }}
+                        />
                       </TouchableOpacity>
                     </TouchableOpacity>
                   ))
@@ -1494,20 +1779,26 @@ const FeedScreen = () => {
                     activeOpacity={0.7}
                     onPress={() => handleSubmitSearch(searchQuery)}
                   >
-                    <Ionicons name="search-outline" size={17} color={theme.textFaint} />
+                    <Ionicons
+                      name="search-outline"
+                      size={17}
+                      color={theme.textFaint}
+                    />
                     <Text className="flex-1 ml-3 text-sm text-gray-700 dark:text-[#ebebf5]">
-                      Search for &quot;<Text className="font-semibold">{searchQuery}</Text>&quot;
+                      Search for &quot;
+                      <Text className="font-semibold">{searchQuery}</Text>&quot;
                     </Text>
                   </TouchableOpacity>
                 )}
               </View>
-
             ) : (
               /* ── Default: Recent searches (up to 5) ── */
               <View className="px-4 pt-4">
                 {recentSearches.length > 0 ? (
                   <>
-                    <Text className="text-sm font-semibold text-gray-700 dark:text-[#ebebf5] mb-2">Recent</Text>
+                    <Text className="text-sm font-semibold text-gray-700 dark:text-[#ebebf5] mb-2">
+                      Recent
+                    </Text>
                     {recentSearches.slice(0, 5).map((s) => (
                       <TouchableOpacity
                         key={s}
@@ -1516,14 +1807,28 @@ const FeedScreen = () => {
                         onPress={() => handleSubmitSearch(s)}
                       >
                         {/* Clock icon on left */}
-                        <Ionicons name="time-outline" size={18} color={theme.textFaint} />
-                        <Text className="flex-1 ml-3 text-sm text-gray-700 dark:text-[#ebebf5]">{s}</Text>
+                        <Ionicons
+                          name="time-outline"
+                          size={18}
+                          color={theme.textFaint}
+                        />
+                        <Text className="flex-1 ml-3 text-sm text-gray-700 dark:text-[#ebebf5]">
+                          {s}
+                        </Text>
                         {/* Diagonal arrow on right (tap to fill the search bar) */}
                         <TouchableOpacity
-                          onPress={() => { setSearchQuery(s); handleSearch(s); }}
+                          onPress={() => {
+                            setSearchQuery(s);
+                            handleSearch(s);
+                          }}
                           hitSlop={{ top: 8, bottom: 8, left: 12, right: 8 }}
                         >
-                          <Ionicons name="arrow-up-outline" size={16} color="#9ca3af" style={{ transform: [{ rotate: "45deg" }] }} />
+                          <Ionicons
+                            name="arrow-up-outline"
+                            size={16}
+                            color="#9ca3af"
+                            style={{ transform: [{ rotate: "45deg" }] }}
+                          />
                         </TouchableOpacity>
                       </TouchableOpacity>
                     ))}
@@ -1533,8 +1838,12 @@ const FeedScreen = () => {
                     <View className="w-20 h-20 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center mb-4">
                       <Ionicons name="search" size={36} color="#d1d5db" />
                     </View>
-                    <Text className="text-lg font-semibold text-gray-800 dark:text-[#f2f2f7]">Search Hain</Text>
-                    <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1">Find people and recipes</Text>
+                    <Text className="text-lg font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                      Search Hain
+                    </Text>
+                    <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1">
+                      Find people and recipes
+                    </Text>
                   </View>
                 )}
               </View>
@@ -1610,7 +1919,7 @@ const FeedScreen = () => {
         onCommentsCountChange={(postId, count) => {
           useFeedStore.setState((state) => ({
             posts: state.posts.map((p) =>
-              p.id === postId ? { ...p, commentsCount: count } : p
+              p.id === postId ? { ...p, commentsCount: count } : p,
             ),
           }));
         }}
@@ -1647,13 +1956,24 @@ const FeedScreen = () => {
                     setTimeout(() => openEditModal(post), 300);
                   }}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
-                    <Image source={require("../../../assets/images/edit-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  <View
+                    className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                    style={{ backgroundColor: "#e8f5f0" }}
+                  >
+                    <Image
+                      source={require("../../../assets/images/edit-feed.png")}
+                      style={{ width: 22, height: 22 }}
+                      resizeMode="contain"
+                    />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">Edit Post</Text>
+                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                      Edit Post
+                    </Text>
                     <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
-                      {(activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0
+                      {(activeDropdown.ingredients?.length ?? 0) > 0 ||
+                      (activeDropdown.instructions?.length ?? 0) > 0 ||
+                      (activeDropdown.steps?.length ?? 0) > 0
                         ? "Edit title, caption, ingredients & steps"
                         : "Edit your caption"}
                     </Text>
@@ -1666,11 +1986,20 @@ const FeedScreen = () => {
                     setShowPrivacyPicker(true);
                   }}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f0f4ff" }}>
-                    <Image source={require("../../../assets/images/eye-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  <View
+                    className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                    style={{ backgroundColor: "#f0f4ff" }}
+                  >
+                    <Image
+                      source={require("../../../assets/images/eye-feed.png")}
+                      style={{ width: 22, height: 22 }}
+                      resizeMode="contain"
+                    />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">Change Privacy</Text>
+                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                      Change Privacy
+                    </Text>
                     <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5 capitalize">
                       Currently: {activeDropdown.visibility ?? "public"}
                     </Text>
@@ -1683,12 +2012,23 @@ const FeedScreen = () => {
                     setShowDeleteConfirm(true);
                   }}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fef2f2" }}>
-                    <Image source={require("../../../assets/images/trash-xmark-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  <View
+                    className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                    style={{ backgroundColor: "#fef2f2" }}
+                  >
+                    <Image
+                      source={require("../../../assets/images/trash-xmark-feed.png")}
+                      style={{ width: 22, height: 22 }}
+                      resizeMode="contain"
+                    />
                   </View>
                   <View>
-                    <Text className="font-semibold text-red-500">Delete Post</Text>
-                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">This cannot be undone</Text>
+                    <Text className="font-semibold text-red-500">
+                      Delete Post
+                    </Text>
+                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
+                      This cannot be undone
+                    </Text>
                   </View>
                 </TouchableOpacity>
               </>
@@ -1699,12 +2039,19 @@ const FeedScreen = () => {
                   className="flex-row items-center px-5 py-4 border-b border-gray-50 dark:border-[#2c2c2e]"
                   onPress={() => openReportModal("post")}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fef2f2" }}>
-                    <Image source={require("../../../assets/images/pennant-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  <View
+                    className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                    style={{ backgroundColor: "#fee2e2" }}
+                  >
+                    <Ionicons name="flag-outline" size={20} color="#dc2626" />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">Report Post</Text>
-                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">Report this post to our team</Text>
+                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                      Report Post
+                    </Text>
+                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
+                      Report this post
+                    </Text>
                   </View>
                 </TouchableOpacity>
 
@@ -1712,13 +2059,18 @@ const FeedScreen = () => {
                   className="flex-row items-center px-5 py-4 border-b border-gray-50 dark:border-[#2c2c2e]"
                   onPress={() => openReportModal("user")}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fff7ed" }}>
-                    <Image source={require("../../../assets/images/user-forbidden-alt-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                  <View
+                    className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                    style={{ backgroundColor: "#ffedd5" }}
+                  >
+                    <Ionicons name="person-remove-outline" size={20} color="#f97316" />
                   </View>
                   <View>
-                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">Report User</Text>
+                    <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                      Report User
+                    </Text>
                     <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
-                      Report {activeDropdown?.user.name} to our team
+                      Report {activeDropdown?.user.name}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -1732,11 +2084,16 @@ const FeedScreen = () => {
                       if (target) toggleFollow(target.user.id);
                     }}
                   >
-                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
-                      <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                    <View
+                      className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                      style={{ backgroundColor: "#EEF8F5" }}
+                    >
+                      <Ionicons name="person-add-outline" size={20} color="#194132" />
                     </View>
                     <View>
-                      <Text className="font-semibold text-primary-700">Follow</Text>
+                      <Text className="font-semibold text-primary-700">
+                        Follow
+                      </Text>
                       <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
                         Follow {activeDropdown?.user.name}
                       </Text>
@@ -1747,11 +2104,16 @@ const FeedScreen = () => {
                     className="flex-row items-center px-5 py-4"
                     onPress={handleUnfollow}
                   >
-                    <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: theme.bgSubtle }}>
-                      <Image source={require("../../../assets/images/remove-user-feed.png")} style={{ width: 22, height: 22 }} resizeMode="contain" />
+                    <View
+                      className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
+                      style={{ backgroundColor: theme.bgSubtle }}
+                    >
+                      <Ionicons name="person-outline" size={20} color={theme.textSecondary} />
                     </View>
                     <View>
-                      <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">Unfollow</Text>
+                      <Text className="font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                        Unfollow
+                      </Text>
                       <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
                         Stop seeing {activeDropdown?.user.name}&apos;s posts
                       </Text>
@@ -1765,26 +2127,55 @@ const FeedScreen = () => {
               className="mx-5 mt-4 py-3.5 rounded-2xl bg-gray-100 dark:bg-[#2c2c2e] items-center"
               onPress={() => setActiveDropdown(null)}
             >
-              <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">Cancel</Text>
+              <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">
+                Cancel
+              </Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
       </Modal>
 
       {/* ── Privacy Picker Modal ── */}
-      <Modal visible={showPrivacyPicker} animationType="slide" transparent onRequestClose={() => setShowPrivacyPicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowPrivacyPicker(false)}>
+      <Modal
+        visible={showPrivacyPicker}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowPrivacyPicker(false)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          activeOpacity={1}
+          onPress={() => setShowPrivacyPicker(false)}
+        >
           <View className="absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1c1c1e] rounded-t-3xl pb-10">
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-2" />
             <View className="px-5 py-3 border-b border-gray-100 dark:border-[#2c2c2e]">
-              <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">Change Privacy</Text>
-              <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">Who can see this post?</Text>
+              <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">
+                Change Privacy
+              </Text>
+              <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
+                Who can see this post?
+              </Text>
             </View>
             {(["public", "followers", "private"] as const).map((v) => {
-              const icons = { public: "globe-outline", followers: "people-outline", private: "lock-closed-outline" } as const;
-              const labels = { public: "Public", followers: "Followers only", private: "Only me" };
-              const descs = { public: "Anyone can see this post", followers: "Only your accepted followers", private: "Only visible to you" };
-              const isCurrent = activeDropdown?.visibility === v || (!activeDropdown?.visibility && v === "public");
+              const icons = {
+                public: "globe-outline",
+                followers: "people-outline",
+                private: "lock-closed-outline",
+              } as const;
+              const labels = {
+                public: "Public",
+                followers: "Followers only",
+                private: "Only me",
+              };
+              const descs = {
+                public: "Anyone can see this post",
+                followers: "Only your accepted followers",
+                private: "Only visible to you",
+              };
+              const isCurrent =
+                activeDropdown?.visibility === v ||
+                (!activeDropdown?.visibility && v === "public");
               return (
                 <TouchableOpacity
                   key={v}
@@ -1792,37 +2183,86 @@ const FeedScreen = () => {
                   onPress={() => handleUpdateVisibility(v)}
                   disabled={updatingPrivacy}
                 >
-                  <View className={`w-10 h-10 rounded-2xl items-center justify-center mr-3 ${isCurrent ? "bg-primary-50" : "bg-gray-100 dark:bg-[#2c2c2e]"}`}>
-                    {updatingPrivacy && isCurrent
-                      ? <ActivityIndicator size="small" color="#194132" />
-                      : <Ionicons name={icons[v]} size={20} color={isCurrent ? "#194132" : "#9ca3af"} />
-                    }
+                  <View
+                    className={`w-10 h-10 rounded-2xl items-center justify-center mr-3 ${isCurrent ? "bg-primary-50" : "bg-gray-100 dark:bg-[#2c2c2e]"}`}
+                  >
+                    {updatingPrivacy && isCurrent ? (
+                      <ActivityIndicator size="small" color="#194132" />
+                    ) : (
+                      <Ionicons
+                        name={icons[v]}
+                        size={20}
+                        color={isCurrent ? "#194132" : "#9ca3af"}
+                      />
+                    )}
                   </View>
                   <View className="flex-1">
-                    <Text className={`font-semibold ${isCurrent ? "text-primary-800" : "text-gray-800 dark:text-[#f2f2f7]"}`}>{labels[v]}</Text>
-                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">{descs[v]}</Text>
+                    <Text
+                      className={`font-semibold ${isCurrent ? "text-primary-800" : "text-gray-800 dark:text-[#f2f2f7]"}`}
+                    >
+                      {labels[v]}
+                    </Text>
+                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
+                      {descs[v]}
+                    </Text>
                   </View>
-                  {isCurrent && <Ionicons name="checkmark" size={18} color="#194132" />}
+                  {isCurrent && (
+                    <Ionicons name="checkmark" size={18} color="#194132" />
+                  )}
                 </TouchableOpacity>
               );
             })}
-            <TouchableOpacity className="mx-5 mt-4 py-3.5 rounded-2xl bg-gray-100 dark:bg-[#2c2c2e] items-center" onPress={() => setShowPrivacyPicker(false)}>
-              <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">Cancel</Text>
+            <TouchableOpacity
+              className="mx-5 mt-4 py-3.5 rounded-2xl bg-gray-100 dark:bg-[#2c2c2e] items-center"
+              onPress={() => setShowPrivacyPicker(false)}
+            >
+              <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">
+                Cancel
+              </Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
       </Modal>
 
       {/* ── Delete Confirmation Modal ── */}
-      <Modal visible={showDeleteConfirm} animationType="fade" transparent onRequestClose={() => setShowDeleteConfirm(false)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <Modal
+        visible={showDeleteConfirm}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setShowDeleteConfirm(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+          }}
+        >
           <View className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-6 w-full">
-            <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fef2f2" }}>
-              <Image source={require("../../../assets/images/trash-xmark-feed.png")} style={{ width: 30, height: 30 }} resizeMode="contain" />
+            <View
+              className="w-14 h-14 rounded-full items-center justify-center self-center mb-4"
+              style={{ backgroundColor: "#fef2f2" }}
+            >
+              <Image
+                source={require("../../../assets/images/trash-xmark-feed.png")}
+                style={{ width: 30, height: 30 }}
+                resizeMode="contain"
+              />
             </View>
-            <Text className="text-lg font-bold text-gray-900 dark:text-[#f2f2f7] text-center">Delete Post?</Text>
+            <Text className="text-lg font-bold text-gray-900 dark:text-[#f2f2f7] text-center">
+              Delete Post?
+            </Text>
             <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center mt-2 leading-5">
-              This will permanently remove the post{activeDropdown && ((activeDropdown.ingredients?.length ?? 0) > 0 || (activeDropdown.instructions?.length ?? 0) > 0 || (activeDropdown.steps?.length ?? 0) > 0) ? " and its recipe" : ""}. This cannot be undone.
+              This will permanently remove the post
+              {activeDropdown &&
+              ((activeDropdown.ingredients?.length ?? 0) > 0 ||
+                (activeDropdown.instructions?.length ?? 0) > 0 ||
+                (activeDropdown.steps?.length ?? 0) > 0)
+                ? " and its recipe"
+                : ""}
+              . This cannot be undone.
             </Text>
             <View className="flex-row gap-3 mt-6">
               <TouchableOpacity
@@ -1830,17 +2270,20 @@ const FeedScreen = () => {
                 onPress={() => setShowDeleteConfirm(false)}
                 disabled={deletingPost}
               >
-                <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">Cancel</Text>
+                <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">
+                  Cancel
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 py-3.5 rounded-2xl bg-red-500 items-center"
                 onPress={confirmDelete}
                 disabled={deletingPost}
               >
-                {deletingPost
-                  ? <ActivityIndicator size="small" color="white" />
-                  : <Text className="font-semibold text-white">Delete</Text>
-                }
+                {deletingPost ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text className="font-semibold text-white">Delete</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -1848,17 +2291,38 @@ const FeedScreen = () => {
       </Modal>
 
       {/* ── Block Confirmation Modal ── */}
-      <Modal visible={showBlockConfirm} animationType="fade" transparent onRequestClose={() => setShowBlockConfirm(false)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <Modal
+        visible={showBlockConfirm}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setShowBlockConfirm(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+          }}
+        >
           <View className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-6 w-full">
-            <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fff7ed" }}>
-              <Image source={require("../../../assets/images/user-forbidden-alt-feed.png")} style={{ width: 30, height: 30 }} resizeMode="contain" />
+            <View
+              className="w-14 h-14 rounded-full items-center justify-center self-center mb-4"
+              style={{ backgroundColor: "#fff7ed" }}
+            >
+              <Image
+                source={require("../../../assets/images/user-forbidden-alt-feed.png")}
+                style={{ width: 30, height: 30 }}
+                resizeMode="contain"
+              />
             </View>
             <Text className="text-lg font-bold text-gray-900 dark:text-[#f2f2f7] text-center">
               Block {activeDropdownRef.current?.user.name}?
             </Text>
             <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center mt-2 leading-5">
-              Their posts will no longer appear in your feed. You can unblock them later from your settings.
+              Their posts will no longer appear in your feed. You can unblock
+              them later from your settings.
             </Text>
             <View className="flex-row gap-3 mt-6">
               <TouchableOpacity
@@ -1866,7 +2330,9 @@ const FeedScreen = () => {
                 onPress={() => setShowBlockConfirm(false)}
                 disabled={blockingUser}
               >
-                <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">Cancel</Text>
+                <Text className="font-semibold text-gray-600 dark:text-[#ebebf5]">
+                  Cancel
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 py-3.5 rounded-2xl items-center"
@@ -1874,10 +2340,11 @@ const FeedScreen = () => {
                 onPress={confirmBlock}
                 disabled={blockingUser}
               >
-                {blockingUser
-                  ? <ActivityIndicator size="small" color="white" />
-                  : <Text className="font-semibold text-white">Block</Text>
-                }
+                {blockingUser ? (
+                  <ActivityIndicator size="small" color="white" />
+                ) : (
+                  <Text className="font-semibold text-white">Block</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -1885,27 +2352,52 @@ const FeedScreen = () => {
       </Modal>
 
       {/* ── Edit Post Modal ── */}
-      <Modal visible={showEditModal} animationType="slide" onRequestClose={() => setShowEditModal(false)}>
-        <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+      <Modal
+        visible={showEditModal}
+        animationType="slide"
+        onRequestClose={() => setShowEditModal(false)}
+      >
+        <SafeAreaView
+          className="flex-1 bg-white dark:bg-[#0f0f0f]"
+          edges={["top"]}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={{ flex: 1 }}
+          >
             {/* Header */}
             <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-[#2c2c2e]">
-              <TouchableOpacity onPress={() => setShowEditModal(false)} disabled={savingEdit}>
-                <Text className="text-base text-gray-400 dark:text-[#8e8e93]">Cancel</Text>
+              <TouchableOpacity
+                onPress={() => setShowEditModal(false)}
+                disabled={savingEdit}
+              >
+                <Text className="text-base text-gray-400 dark:text-[#8e8e93]">
+                  Cancel
+                </Text>
               </TouchableOpacity>
-              <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">Edit Post</Text>
+              <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">
+                Edit Post
+              </Text>
               <TouchableOpacity onPress={saveEdit} disabled={savingEdit}>
-                {savingEdit
-                  ? <ActivityIndicator size="small" color="#194132" />
-                  : <Text className="text-base font-semibold text-primary-800">Save</Text>
-                }
+                {savingEdit ? (
+                  <ActivityIndicator size="small" color="#194132" />
+                ) : (
+                  <Text className="text-base font-semibold text-primary-800">
+                    Save
+                  </Text>
+                )}
               </TouchableOpacity>
             </View>
 
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 40 }}
+            >
               {/* ── Media Section ── */}
               <View className="px-5 pt-5 pb-4">
-                <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-3">Media</Text>
+                <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-3">
+                  Media
+                </Text>
                 {editMedia !== null ? (
                   <View>
                     {/* Preview */}
@@ -1915,20 +2407,49 @@ const FeedScreen = () => {
                         const isVideo =
                           editMedia === "keep"
                             ? !post?.image && !!post?.video
-                            : (editMedia as { uri: string; type: string }).type === "video";
+                            : (editMedia as { uri: string; type: string })
+                                .type === "video";
                         const uri =
                           editMedia === "keep"
-                            ? (post?.image || post?.video || "")
+                            ? post?.image || post?.video || ""
                             : (editMedia as { uri: string }).uri;
                         return isVideo ? (
-                          <View style={{ height: 180, backgroundColor: theme.bgSubtle, alignItems: "center", justifyContent: "center" }}>
-                            <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
+                          <View
+                            style={{
+                              height: 180,
+                              backgroundColor: theme.bgSubtle,
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: 52,
+                                height: 52,
+                                borderRadius: 26,
+                                backgroundColor: "#194132",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
                               <Ionicons name="play" size={22} color="white" />
                             </View>
-                            <Text style={{ fontSize: 13, color: theme.textFaint, marginTop: 8 }}>Video</Text>
+                            <Text
+                              style={{
+                                fontSize: 13,
+                                color: theme.textFaint,
+                                marginTop: 8,
+                              }}
+                            >
+                              Video
+                            </Text>
                           </View>
                         ) : (
-                          <Image source={{ uri }} style={{ width: "100%", height: 180 }} resizeMode="cover" />
+                          <Image
+                            source={{ uri }}
+                            style={{ width: "100%", height: 180 }}
+                            resizeMode="cover"
+                          />
                         );
                       })()}
                     </View>
@@ -1939,8 +2460,14 @@ const FeedScreen = () => {
                         onPress={pickEditMedia}
                         disabled={savingEdit}
                       >
-                        <Ionicons name="swap-horizontal-outline" size={16} color={theme.textSecondary} />
-                        <Text className="text-sm font-medium text-gray-700 dark:text-[#ebebf5] ml-1.5">Change</Text>
+                        <Ionicons
+                          name="swap-horizontal-outline"
+                          size={16}
+                          color={theme.textSecondary}
+                        />
+                        <Text className="text-sm font-medium text-gray-700 dark:text-[#ebebf5] ml-1.5">
+                          Change
+                        </Text>
                       </TouchableOpacity>
                       {/* Remove */}
                       <TouchableOpacity
@@ -1948,8 +2475,14 @@ const FeedScreen = () => {
                         onPress={() => setEditMedia(null)}
                         disabled={savingEdit}
                       >
-                        <Ionicons name="trash-outline" size={16} color="#ef4444" />
-                        <Text className="text-sm font-medium text-red-500 ml-1.5">Remove</Text>
+                        <Ionicons
+                          name="trash-outline"
+                          size={16}
+                          color="#ef4444"
+                        />
+                        <Text className="text-sm font-medium text-red-500 ml-1.5">
+                          Remove
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -1960,32 +2493,49 @@ const FeedScreen = () => {
                     onPress={pickEditMedia}
                     disabled={savingEdit}
                   >
-                    <Ionicons name="image-outline" size={28} color={theme.textFaint} />
-                    <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-2">Add Photo or Video</Text>
+                    <Ionicons
+                      name="image-outline"
+                      size={28}
+                      color={theme.textFaint}
+                    />
+                    <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-2">
+                      Add Photo or Video
+                    </Text>
                   </TouchableOpacity>
                 )}
               </View>
               <View className="h-px bg-gray-100 dark:bg-[#2c2c2e] mx-5 mb-1" />
 
               {/* Recipe post fields */}
-              {activeDropdownRef.current && ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 || (activeDropdownRef.current.instructions?.length ?? 0) > 0 || (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
+              {activeDropdownRef.current &&
+              ((activeDropdownRef.current.ingredients?.length ?? 0) > 0 ||
+                (activeDropdownRef.current.instructions?.length ?? 0) > 0 ||
+                (activeDropdownRef.current.steps?.length ?? 0) > 0) ? (
                 <>
                   {/* Title */}
                   <View className="px-5 pt-5 pb-4">
-                    <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-2">Food Title</Text>
+                    <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-2">
+                      Food Title
+                    </Text>
                     <TextInput
                       value={editTitle}
                       onChangeText={setEditTitle}
                       placeholder="Recipe name"
                       placeholderTextColor={theme.textFaint}
-                      style={{ fontSize: 20, color: theme.text, paddingVertical: 4 }}
+                      style={{
+                        fontSize: 20,
+                        color: theme.text,
+                        paddingVertical: 4,
+                      }}
                     />
                   </View>
                   <View className="h-px bg-gray-100 dark:bg-[#2c2c2e] mx-5" />
 
                   {/* Caption */}
                   <View className="px-5 pt-4 pb-4">
-                    <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-2">Caption</Text>
+                    <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-2">
+                      Caption
+                    </Text>
                     <TextInput
                       value={editDescription}
                       onChangeText={setEditDescription}
@@ -1993,7 +2543,12 @@ const FeedScreen = () => {
                       placeholderTextColor={theme.textFaint}
                       multiline
                       textAlignVertical="top"
-                      style={{ fontSize: 15, color: theme.text, lineHeight: 24, minHeight: 80 }}
+                      style={{
+                        fontSize: 15,
+                        color: theme.text,
+                        lineHeight: 24,
+                        minHeight: 80,
+                      }}
                     />
                   </View>
                   <View className="h-px bg-gray-100 dark:bg-[#2c2c2e] mx-5" />
@@ -2001,13 +2556,22 @@ const FeedScreen = () => {
                   {/* Ingredients */}
                   <View className="px-5 pt-5 pb-2">
                     <View className="flex-row items-center justify-between mb-4">
-                      <Text className="text-base font-semibold text-gray-800 dark:text-[#f2f2f7]">Ingredients</Text>
+                      <Text className="text-base font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                        Ingredients
+                      </Text>
                       <TouchableOpacity
-                        onPress={() => setEditIngredients((p) => [...p, { name: "", amount: "" }])}
+                        onPress={() =>
+                          setEditIngredients((p) => [
+                            ...p,
+                            { name: "", amount: "" },
+                          ])
+                        }
                         className="flex-row items-center"
                       >
                         <Ionicons name="add" size={18} color="#194132" />
-                        <Text className="text-sm text-primary-800 font-medium ml-0.5">Add</Text>
+                        <Text className="text-sm text-primary-800 font-medium ml-0.5">
+                          Add
+                        </Text>
                       </TouchableOpacity>
                     </View>
                     {editIngredients.map((ing, idx) => (
@@ -2015,20 +2579,59 @@ const FeedScreen = () => {
                         <View className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-[#3a3a3c] mr-4 shrink-0" />
                         <TextInput
                           value={ing.name}
-                          onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, name: v } : x))}
+                          onChangeText={(v) =>
+                            setEditIngredients((p) =>
+                              p.map((x, i) =>
+                                i === idx ? { ...x, name: v } : x,
+                              ),
+                            )
+                          }
                           placeholder="Ingredient name"
                           placeholderTextColor={theme.textFaint}
-                          style={{ flex: 1, fontSize: 15, color: theme.text, paddingVertical: 6 }}
+                          style={{
+                            flex: 1,
+                            fontSize: 15,
+                            color: theme.text,
+                            paddingVertical: 6,
+                          }}
                         />
                         <TextInput
                           value={ing.amount}
-                          onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, amount: v } : x))}
+                          onChangeText={(v) =>
+                            setEditIngredients((p) =>
+                              p.map((x, i) =>
+                                i === idx ? { ...x, amount: v } : x,
+                              ),
+                            )
+                          }
                           placeholder="Amount"
                           placeholderTextColor={theme.textFaint}
-                          style={{ width: 84, fontSize: 14, color: theme.textMuted, textAlign: "right", paddingVertical: 6, marginRight: 12 }}
+                          style={{
+                            width: 84,
+                            fontSize: 14,
+                            color: theme.textMuted,
+                            textAlign: "right",
+                            paddingVertical: 6,
+                            marginRight: 12,
+                          }}
                         />
-                        <TouchableOpacity onPress={() => setEditIngredients((p) => p.filter((_, i) => i !== idx))} disabled={editIngredients.length === 1}>
-                          <Ionicons name="remove-circle-outline" size={20} color={editIngredients.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                        <TouchableOpacity
+                          onPress={() =>
+                            setEditIngredients((p) =>
+                              p.filter((_, i) => i !== idx),
+                            )
+                          }
+                          disabled={editIngredients.length === 1}
+                        >
+                          <Ionicons
+                            name="remove-circle-outline"
+                            size={20}
+                            color={
+                              editIngredients.length === 1
+                                ? "#e5e7eb"
+                                : "#d1d5db"
+                            }
+                          />
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -2037,31 +2640,75 @@ const FeedScreen = () => {
                   {/* Steps */}
                   <View className="px-5 pt-5 pb-2">
                     <View className="flex-row items-center justify-between mb-4">
-                      <Text className="text-base font-semibold text-gray-800 dark:text-[#f2f2f7]">Steps</Text>
+                      <Text className="text-base font-semibold text-gray-800 dark:text-[#f2f2f7]">
+                        Steps
+                      </Text>
                       <TouchableOpacity
                         onPress={() => setEditInstructions((p) => [...p, ""])}
                         className="flex-row items-center"
                       >
                         <Ionicons name="add" size={18} color="#194132" />
-                        <Text className="text-sm text-primary-800 font-medium ml-0.5">Add step</Text>
+                        <Text className="text-sm text-primary-800 font-medium ml-0.5">
+                          Add step
+                        </Text>
                       </TouchableOpacity>
                     </View>
                     {editInstructions.map((step, idx) => (
                       <View key={idx} className="flex-row items-start py-2">
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: theme.textFaint, minWidth: 22, paddingTop: 8, marginRight: 14 }}>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: "700",
+                            color: theme.textFaint,
+                            minWidth: 22,
+                            paddingTop: 8,
+                            marginRight: 14,
+                          }}
+                        >
                           {idx + 1}
                         </Text>
                         <TextInput
                           value={step}
-                          onChangeText={(v) => setEditInstructions((p) => p.map((x, i) => i === idx ? v : x))}
-                          placeholder={idx === 0 ? "First, what do you do?" : `Step ${idx + 1}...`}
+                          onChangeText={(v) =>
+                            setEditInstructions((p) =>
+                              p.map((x, i) => (i === idx ? v : x)),
+                            )
+                          }
+                          placeholder={
+                            idx === 0
+                              ? "First, what do you do?"
+                              : `Step ${idx + 1}...`
+                          }
                           placeholderTextColor={theme.textFaint}
                           multiline
                           textAlignVertical="top"
-                          style={{ flex: 1, fontSize: 15, color: theme.text, lineHeight: 24, paddingVertical: 6, marginRight: 12 }}
+                          style={{
+                            flex: 1,
+                            fontSize: 15,
+                            color: theme.text,
+                            lineHeight: 24,
+                            paddingVertical: 6,
+                            marginRight: 12,
+                          }}
                         />
-                        <TouchableOpacity onPress={() => setEditInstructions((p) => p.filter((_, i) => i !== idx))} disabled={editInstructions.length === 1} style={{ paddingTop: 8 }}>
-                          <Ionicons name="remove-circle-outline" size={20} color={editInstructions.length === 1 ? "#e5e7eb" : "#d1d5db"} />
+                        <TouchableOpacity
+                          onPress={() =>
+                            setEditInstructions((p) =>
+                              p.filter((_, i) => i !== idx),
+                            )
+                          }
+                          disabled={editInstructions.length === 1}
+                          style={{ paddingTop: 8 }}
+                        >
+                          <Ionicons
+                            name="remove-circle-outline"
+                            size={20}
+                            color={
+                              editInstructions.length === 1
+                                ? "#e5e7eb"
+                                : "#d1d5db"
+                            }
+                          />
                         </TouchableOpacity>
                       </View>
                     ))}
@@ -2070,7 +2717,9 @@ const FeedScreen = () => {
               ) : (
                 /* Simple post - caption only */
                 <View className="px-5 pt-5">
-                  <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-3">Caption</Text>
+                  <Text className="text-xs font-semibold text-gray-400 dark:text-[#8e8e93] uppercase tracking-wider mb-3">
+                    Caption
+                  </Text>
                   <TextInput
                     value={editDescription}
                     onChangeText={setEditDescription}
@@ -2078,7 +2727,12 @@ const FeedScreen = () => {
                     placeholderTextColor={theme.textFaint}
                     multiline
                     textAlignVertical="top"
-                    style={{ fontSize: 15, color: theme.text, lineHeight: 24, minHeight: 120 }}
+                    style={{
+                      fontSize: 15,
+                      color: theme.text,
+                      lineHeight: 24,
+                      minHeight: 120,
+                    }}
                   />
                 </View>
               )}
@@ -2094,13 +2748,31 @@ const FeedScreen = () => {
         transparent
         onRequestClose={() => setShowReportModal(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-          <View style={{ flex: 1, backgroundColor: theme.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            paddingTop: insets.top,
+          }}
+        >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: theme.bgCard,
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              overflow: "hidden",
+            }}
+          >
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-1" />
             {/* Header */}
             <View className="flex-row items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-[#2c2c2e]">
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
-                <Ionicons name="arrow-back" size={24} color={theme.textSecondary} />
+                <Ionicons
+                  name="arrow-back"
+                  size={24}
+                  color={theme.textSecondary}
+                />
               </TouchableOpacity>
               <Text className="text-lg font-bold text-gray-900 dark:text-[#f2f2f7]">
                 {reportType === "post" ? "Report Post" : "Report User"}
@@ -2111,7 +2783,10 @@ const FeedScreen = () => {
               Why are you reporting this {reportType}?
             </Text>
             {/* Scrollable reasons */}
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={{ flex: 1 }}
+              showsVerticalScrollIndicator={false}
+            >
               {reportReasons.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
@@ -2120,9 +2795,13 @@ const FeedScreen = () => {
                   onPress={() => setSelectedReason(reason.key)}
                 >
                   <View style={{ flex: 1, marginRight: 16 }}>
-                    <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">{reason.label}</Text>
+                    <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">
+                      {reason.label}
+                    </Text>
                     {reason.sublabel && (
-                      <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1">{reason.sublabel}</Text>
+                      <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1">
+                        {reason.sublabel}
+                      </Text>
                     )}
                   </View>
                   <View
@@ -2139,7 +2818,13 @@ const FeedScreen = () => {
                 </TouchableOpacity>
               ))}
               {selectedReason === "other" && (
-                <View style={{ paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 }}>
+                <View
+                  style={{
+                    paddingHorizontal: 24,
+                    paddingTop: 16,
+                    paddingBottom: 8,
+                  }}
+                >
                   <TextInput
                     value={otherReasonText}
                     onChangeText={setOtherReasonText}
@@ -2159,7 +2844,14 @@ const FeedScreen = () => {
                       lineHeight: 22,
                     }}
                   />
-                  <Text style={{ fontSize: 12, color: theme.textFaint, textAlign: "right", marginTop: 6 }}>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: theme.textFaint,
+                      textAlign: "right",
+                      marginTop: 6,
+                    }}
+                  >
                     {otherReasonText.length}/300
                   </Text>
                 </View>
@@ -2167,22 +2859,35 @@ const FeedScreen = () => {
               <View style={{ height: 16 }} />
             </ScrollView>
             {/* Submit button */}
-            <View style={{ paddingHorizontal: 24, paddingVertical: 16, borderTopWidth: 1, borderTopColor: theme.borderSubtle }}>
+            <View
+              style={{
+                paddingHorizontal: 24,
+                paddingVertical: 16,
+                borderTopWidth: 1,
+                borderTopColor: theme.borderSubtle,
+              }}
+            >
               <TouchableOpacity
                 className={`py-4 rounded-2xl items-center ${
-                  selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
+                  selectedReason &&
+                  !(selectedReason === "other" && !otherReasonText.trim())
                     ? "bg-red-500"
                     : "bg-gray-100 dark:bg-[#2c2c2e]"
                 }`}
                 onPress={submitReport}
-                disabled={!selectedReason || submittingReport || (selectedReason === "other" && !otherReasonText.trim())}
+                disabled={
+                  !selectedReason ||
+                  submittingReport ||
+                  (selectedReason === "other" && !otherReasonText.trim())
+                }
               >
                 {submittingReport ? (
                   <ActivityIndicator size="small" color="white" />
                 ) : (
                   <Text
                     className={`text-base font-semibold ${
-                      selectedReason && !(selectedReason === "other" && !otherReasonText.trim())
+                      selectedReason &&
+                      !(selectedReason === "other" && !otherReasonText.trim())
                         ? "text-white"
                         : "text-gray-400 dark:text-[#636366]"
                     }`}
@@ -2201,19 +2906,38 @@ const FeedScreen = () => {
         animationType="slide"
         onRequestClose={() => setShowPostDetail(false)}
       >
-        <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+        <SafeAreaView
+          className="flex-1 bg-white dark:bg-[#0f0f0f]"
+          edges={["top"]}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={{ flex: 1 }}
+          >
             {/* Header */}
             <View className="flex-row items-center px-4 py-3 border-b border-gray-100 dark:border-[#2c2c2e]">
-              <TouchableOpacity onPress={() => setShowPostDetail(false)} className="p-1 -ml-1">
-                <Ionicons name="arrow-back" size={24} color={theme.textSecondary} />
+              <TouchableOpacity
+                onPress={() => setShowPostDetail(false)}
+                className="p-1 -ml-1"
+              >
+                <Ionicons
+                  name="arrow-back"
+                  size={24}
+                  color={theme.textSecondary}
+                />
               </TouchableOpacity>
-              <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7] ml-3 flex-1" numberOfLines={1}>
+              <Text
+                className="text-base font-bold text-gray-900 dark:text-[#f2f2f7] ml-3 flex-1"
+                numberOfLines={1}
+              >
                 {detailPost?.title || "Post"}
               </Text>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 24 }}
+            >
               {/* Hero image */}
               {detailPost?.image && (
                 <Image
@@ -2223,11 +2947,35 @@ const FeedScreen = () => {
                 />
               )}
               {!detailPost?.image && detailPost?.video && (
-                <View style={{ height: 300, backgroundColor: theme.bgSubtle, alignItems: "center", justifyContent: "center" }}>
-                  <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
+                <View
+                  style={{
+                    height: 300,
+                    backgroundColor: theme.bgSubtle,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 64,
+                      height: 64,
+                      borderRadius: 32,
+                      backgroundColor: "#194132",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
                     <Ionicons name="play" size={28} color="white" />
                   </View>
-                  <Text style={{ fontSize: 13, color: theme.textFaint, marginTop: 8 }}>Video</Text>
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      color: theme.textFaint,
+                      marginTop: 8,
+                    }}
+                  >
+                    Video
+                  </Text>
                 </View>
               )}
 
@@ -2235,14 +2983,22 @@ const FeedScreen = () => {
               {detailPost && (
                 <View className="flex-row items-center px-5 pt-4 pb-2">
                   <View className="w-10 h-10 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center overflow-hidden">
-                    {detailPost.user.avatar
-                      ? <Image source={{ uri: detailPost.user.avatar }} className="w-full h-full" />
-                      : <Ionicons name="person" size={20} color="#9ca3af" />
-                    }
+                    {detailPost.user.avatar ? (
+                      <Image
+                        source={{ uri: detailPost.user.avatar }}
+                        className="w-full h-full"
+                      />
+                    ) : (
+                      <Ionicons name="person" size={20} color="#9ca3af" />
+                    )}
                   </View>
                   <View className="ml-3 flex-1">
-                    <Text className="text-sm font-semibold text-gray-900 dark:text-[#f2f2f7]">{detailPost.user.name}</Text>
-                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">{formatTimeAgo(detailPost.createdAt)}</Text>
+                    <Text className="text-sm font-semibold text-gray-900 dark:text-[#f2f2f7]">
+                      {detailPost.user.name}
+                    </Text>
+                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">
+                      {formatTimeAgo(detailPost.createdAt)}
+                    </Text>
                   </View>
                 </View>
               )}
@@ -2250,9 +3006,19 @@ const FeedScreen = () => {
               {/* Engagement bar */}
               {detailPost && (
                 <View className="flex-row items-center px-5 py-2">
-                  <TouchableOpacity className="flex-row items-center mr-6" onPress={handleDetailLike} activeOpacity={0.6}>
-                    <Ionicons name={detailPost.isLiked ? "heart" : "heart-outline"} size={24} color={detailPost.isLiked ? "#ef4444" : "#9ca3af"} />
-                    <Text className={`text-sm ml-1.5 ${detailPost.isLiked ? "text-red-400" : "text-gray-400 dark:text-[#8e8e93]"}`}>
+                  <TouchableOpacity
+                    className="flex-row items-center mr-6"
+                    onPress={handleDetailLike}
+                    activeOpacity={0.6}
+                  >
+                    <Ionicons
+                      name={detailPost.isLiked ? "heart" : "heart-outline"}
+                      size={24}
+                      color={detailPost.isLiked ? "#ef4444" : "#9ca3af"}
+                    />
+                    <Text
+                      className={`text-sm ml-1.5 ${detailPost.isLiked ? "text-red-400" : "text-gray-400 dark:text-[#8e8e93]"}`}
+                    >
                       {formatCount(detailPost.likesCount)}
                     </Text>
                   </TouchableOpacity>
@@ -2261,16 +3027,32 @@ const FeedScreen = () => {
                     activeOpacity={0.6}
                     onPress={() => detailCommentInputRef.current?.focus()}
                   >
-                    <Ionicons name="chatbubble-outline" size={22} color="#9ca3af" />
-                    <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-1.5">{formatCount(detailPost.commentsCount)}</Text>
+                    <Ionicons
+                      name="chatbubble-outline"
+                      size={22}
+                      color="#9ca3af"
+                    />
+                    <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-1.5">
+                      {formatCount(detailPost.commentsCount)}
+                    </Text>
                   </TouchableOpacity>
-                  <TouchableOpacity activeOpacity={0.6} onPress={() => detailPost && handleOpenShare(detailPost)}>
+                  <TouchableOpacity
+                    activeOpacity={0.6}
+                    onPress={() => detailPost && handleOpenShare(detailPost)}
+                  >
                     <Ionicons name="share-outline" size={22} color="#9ca3af" />
                   </TouchableOpacity>
                   <View className="flex-1" />
-                  <TouchableOpacity onPress={handleDetailBookmark} activeOpacity={0.6}>
+                  <TouchableOpacity
+                    onPress={handleDetailBookmark}
+                    activeOpacity={0.6}
+                  >
                     <Ionicons
-                      name={detailPost.isBookmarked ? "bookmark" : "bookmark-outline"}
+                      name={
+                        detailPost.isBookmarked
+                          ? "bookmark"
+                          : "bookmark-outline"
+                      }
                       size={22}
                       color={detailPost.isBookmarked ? "#194132" : "#9ca3af"}
                     />
@@ -2282,15 +3064,30 @@ const FeedScreen = () => {
 
               {/* Title */}
               {detailPost?.title && (
-                <Text className="px-5 pt-5 text-2xl font-bold text-gray-900 dark:text-[#f2f2f7]">{detailPost.title}</Text>
+                <Text className="px-5 pt-5 text-2xl font-bold text-gray-900 dark:text-[#f2f2f7]">
+                  {detailPost.title}
+                </Text>
               )}
 
               {/* Tags */}
               {detailPost?.tags && detailPost.tags.length > 0 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 2 }}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{
+                    paddingHorizontal: 20,
+                    paddingTop: 10,
+                    paddingBottom: 2,
+                  }}
+                >
                   {detailPost.tags.map((tag, i) => (
-                    <View key={i} className="bg-primary-50 px-4 py-1.5 rounded-full mr-2">
-                      <Text className="text-sm font-medium text-primary-700">{tag}</Text>
+                    <View
+                      key={i}
+                      className="bg-primary-50 px-4 py-1.5 rounded-full mr-2"
+                    >
+                      <Text className="text-sm font-medium text-primary-700">
+                        {tag}
+                      </Text>
                     </View>
                   ))}
                 </ScrollView>
@@ -2298,19 +3095,31 @@ const FeedScreen = () => {
 
               {/* Caption */}
               {!!detailPost?.description && (
-                <Text className="px-5 pt-3 text-base text-gray-800 dark:text-[#f2f2f7] leading-7">{detailPost.description}</Text>
+                <Text className="px-5 pt-3 text-base text-gray-800 dark:text-[#f2f2f7] leading-7">
+                  {detailPost.description}
+                </Text>
               )}
 
               {(() => {
-                const rawIngredients = Array.isArray(detailPost?.ingredients) ? detailPost!.ingredients : [];
-                const recipeIngredients = rawIngredients.map((ing: any) => {
-                  if (typeof ing === "string") return { name: ing.trim(), amount: "" };
-                  const name    = String(ing?.name ?? ing?.ingredient ?? "").trim();
-                  const raw     = String(ing?.amount ?? ing?.qty ?? "").trim();
-                  const unit    = String(ing?.unit ?? "").trim();
-                  const amount  = (unit && raw.endsWith(unit)) ? raw : [raw, unit].filter(Boolean).join(" ").trim();
-                  return { name, amount };
-                }).filter((i: any) => i.name.length > 0);
+                const rawIngredients = Array.isArray(detailPost?.ingredients)
+                  ? detailPost!.ingredients
+                  : [];
+                const recipeIngredients = rawIngredients
+                  .map((ing: any) => {
+                    if (typeof ing === "string")
+                      return { name: ing.trim(), amount: "" };
+                    const name = String(
+                      ing?.name ?? ing?.ingredient ?? "",
+                    ).trim();
+                    const raw = String(ing?.amount ?? ing?.qty ?? "").trim();
+                    const unit = String(ing?.unit ?? "").trim();
+                    const amount =
+                      unit && raw.endsWith(unit)
+                        ? raw
+                        : [raw, unit].filter(Boolean).join(" ").trim();
+                    return { name, amount };
+                  })
+                  .filter((i: any) => i.name.length > 0);
 
                 const splitInstructionText = (text: string): string[] =>
                   text
@@ -2319,12 +3128,14 @@ const FeedScreen = () => {
                       line
                         .replace(/^\s*(?:step\s*)?\d+[\.\)]\s*/i, "")
                         .replace(/^\s*[-*•]\s*/, "")
-                        .trim()
+                        .trim(),
                     )
                     .filter(Boolean);
 
                 const sourceArrays = [
-                  Array.isArray(detailPost?.instructions) ? detailPost!.instructions : [],
+                  Array.isArray(detailPost?.instructions)
+                    ? detailPost!.instructions
+                    : [],
                   Array.isArray(detailPost?.steps) ? detailPost!.steps : [],
                 ];
                 const recipeSteps = (() => {
@@ -2334,8 +3145,8 @@ const FeedScreen = () => {
                         splitInstructionText(
                           typeof s === "string"
                             ? s
-                            : String(s?.text ?? s?.step ?? s ?? "").trim()
-                        )
+                            : String(s?.text ?? s?.step ?? s ?? "").trim(),
+                        ),
                       )
                       .filter((s: string) => s.length > 0);
                     if (steps.length > 0) return steps;
@@ -2343,12 +3154,18 @@ const FeedScreen = () => {
                   return [];
                 })();
 
-                const postId         = detailPost?.id ?? "";
-                const ingOpen        = expandedIngredients.has(postId);
-                const stepsOpen      = expandedSteps.has(postId);
-                const detailIsRecipe = detailPost?.postType === "recipe" || recipeIngredients.length > 0 || recipeSteps.length > 0;
-                const stepsLabel     = `${recipeSteps.length} ${recipeSteps.length === 1 ? "step" : "steps"}`;
-                const toggleSet      = (set: Set<string>, setFn: (v: Set<string>) => void) => {
+                const postId = detailPost?.id ?? "";
+                const ingOpen = expandedIngredients.has(postId);
+                const stepsOpen = expandedSteps.has(postId);
+                const detailIsRecipe =
+                  detailPost?.postType === "recipe" ||
+                  recipeIngredients.length > 0 ||
+                  recipeSteps.length > 0;
+                const stepsLabel = `${recipeSteps.length} ${recipeSteps.length === 1 ? "step" : "steps"}`;
+                const toggleSet = (
+                  set: Set<string>,
+                  setFn: (v: Set<string>) => void,
+                ) => {
                   const next = new Set(set);
                   next.has(postId) ? next.delete(postId) : next.add(postId);
                   setFn(next);
@@ -2360,31 +3177,65 @@ const FeedScreen = () => {
                     {detailIsRecipe && (
                       <View className="px-5 mt-6">
                         <TouchableOpacity
-                          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6 }}
-                          onPress={() => toggleSet(expandedIngredients, setExpandedIngredients)}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            paddingVertical: 6,
+                          }}
+                          onPress={() =>
+                            toggleSet(
+                              expandedIngredients,
+                              setExpandedIngredients,
+                            )
+                          }
                           activeOpacity={0.7}
                         >
-                          <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
-                            <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">Ingredients</Text>
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "flex-end",
+                            }}
+                          >
+                            <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">
+                              Ingredients
+                            </Text>
                             <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-2">
                               {`${recipeIngredients.length} ${recipeIngredients.length === 1 ? "ingredient" : "ingredients"}`}
                             </Text>
                           </View>
-                          <Ionicons name={ingOpen ? "chevron-up" : "chevron-down"} size={20} color={theme.text} />
+                          <Ionicons
+                            name={ingOpen ? "chevron-up" : "chevron-down"}
+                            size={20}
+                            color={theme.text}
+                          />
                         </TouchableOpacity>
-                        {ingOpen && (
-                          recipeIngredients.length > 0 ? (
+                        {ingOpen &&
+                          (recipeIngredients.length > 0 ? (
                             recipeIngredients.map((ing: any, i: number) => (
-                              <View key={i} className="flex-row items-center py-3.5 border-b border-gray-50 dark:border-[#2c2c2e]">
-                                <View className="w-2 h-2 rounded-full mr-4 shrink-0" style={{ backgroundColor: "#194132" }} />
-                                <Text className="text-base text-gray-900 dark:text-[#f2f2f7] flex-1">{ing.name}</Text>
-                                {!!ing.amount && <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-2">{ing.amount}</Text>}
+                              <View
+                                key={i}
+                                className="flex-row items-center py-3.5 border-b border-gray-50 dark:border-[#2c2c2e]"
+                              >
+                                <View
+                                  className="w-2 h-2 rounded-full mr-4 shrink-0"
+                                  style={{ backgroundColor: "#194132" }}
+                                />
+                                <Text className="text-base text-gray-900 dark:text-[#f2f2f7] flex-1">
+                                  {ing.name}
+                                </Text>
+                                {!!ing.amount && (
+                                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-2">
+                                    {ing.amount}
+                                  </Text>
+                                )}
                               </View>
                             ))
                           ) : (
-                            <Text className="text-base text-gray-400 dark:text-[#8e8e93] py-3.5">No ingredients added yet.</Text>
-                          )
-                        )}
+                            <Text className="text-base text-gray-400 dark:text-[#8e8e93] py-3.5">
+                              No ingredients added yet.
+                            </Text>
+                          ))}
                       </View>
                     )}
 
@@ -2392,33 +3243,73 @@ const FeedScreen = () => {
                     {detailIsRecipe && (
                       <View className="px-5 mt-6">
                         <TouchableOpacity
-                          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6 }}
-                          onPress={() => toggleSet(expandedSteps, setExpandedSteps)}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            paddingVertical: 6,
+                          }}
+                          onPress={() =>
+                            toggleSet(expandedSteps, setExpandedSteps)
+                          }
                           activeOpacity={0.7}
                         >
-                          <View style={{ flexDirection: "row", alignItems: "flex-end", flex: 1, paddingRight: 12 }}>
-                            <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">Steps</Text>
-                            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-2">{stepsLabel}</Text>
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "flex-end",
+                              flex: 1,
+                              paddingRight: 12,
+                            }}
+                          >
+                            <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">
+                              Steps
+                            </Text>
+                            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-2">
+                              {stepsLabel}
+                            </Text>
                           </View>
-                          <Ionicons name={stepsOpen ? "chevron-up" : "chevron-down"} size={20} color={theme.text} />
+                          <Ionicons
+                            name={stepsOpen ? "chevron-up" : "chevron-down"}
+                            size={20}
+                            color={theme.text}
+                          />
                         </TouchableOpacity>
-                        {stepsOpen && (
-                          recipeSteps.length > 0 ? (
+                        {stepsOpen &&
+                          (recipeSteps.length > 0 ? (
                             recipeSteps.map((step: string, i: number) => (
-                              <View key={i} className="flex-row items-start py-4 border-b border-gray-50 dark:border-[#2c2c2e]">
+                              <View
+                                key={i}
+                                className="flex-row items-start py-4 border-b border-gray-50 dark:border-[#2c2c2e]"
+                              >
                                 <View
                                   className="items-center justify-center rounded-full mr-4 shrink-0"
-                                  style={{ width: 28, height: 28, backgroundColor: "#e8f5f0" }}
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    backgroundColor: "#e8f5f0",
+                                  }}
                                 >
-                                  <Text style={{ fontSize: 13, fontWeight: "700", color: "#194132" }}>{i + 1}</Text>
+                                  <Text
+                                    style={{
+                                      fontSize: 13,
+                                      fontWeight: "700",
+                                      color: "#194132",
+                                    }}
+                                  >
+                                    {i + 1}
+                                  </Text>
                                 </View>
-                                <Text className="text-base text-gray-900 dark:text-[#f2f2f7] flex-1 leading-7 pt-0.5">{step}</Text>
+                                <Text className="text-base text-gray-900 dark:text-[#f2f2f7] flex-1 leading-7 pt-0.5">
+                                  {step}
+                                </Text>
                               </View>
                             ))
                           ) : (
-                            <Text className="text-base text-gray-400 dark:text-[#8e8e93] py-3.5">No steps added yet.</Text>
-                          )
-                        )}
+                            <Text className="text-base text-gray-400 dark:text-[#8e8e93] py-3.5">
+                              No steps added yet.
+                            </Text>
+                          ))}
                       </View>
                     )}
                   </>
@@ -2428,25 +3319,43 @@ const FeedScreen = () => {
               {/* Comments */}
               <View className="px-5 mt-6">
                 <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7] mb-4">
-                  Comments{detailPost?.commentsCount ? ` (${detailPost.commentsCount})` : ""}
+                  Comments
+                  {detailPost?.commentsCount
+                    ? ` (${detailPost.commentsCount})`
+                    : ""}
                 </Text>
                 {loadingDetailComments ? (
                   <ActivityIndicator size="small" color="#194132" />
                 ) : detailComments.length === 0 ? (
-                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center py-4">No comments yet. Be the first!</Text>
+                  <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center py-4">
+                    No comments yet. Be the first!
+                  </Text>
                 ) : (
                   detailComments.map((comment) => (
-                    <View key={comment.id} className="flex-row items-start mb-4">
+                    <View
+                      key={comment.id}
+                      className="flex-row items-start mb-4"
+                    >
                       <View className="w-8 h-8 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center overflow-hidden mr-3 shrink-0">
-                        {comment.user.avatar
-                          ? <Image source={{ uri: comment.user.avatar }} className="w-full h-full" />
-                          : <Ionicons name="person" size={16} color="#9ca3af" />
-                        }
+                        {comment.user.avatar ? (
+                          <Image
+                            source={{ uri: comment.user.avatar }}
+                            className="w-full h-full"
+                          />
+                        ) : (
+                          <Ionicons name="person" size={16} color="#9ca3af" />
+                        )}
                       </View>
                       <View className="flex-1 bg-gray-50 dark:bg-[#1c1c1e] rounded-2xl px-4 py-3">
-                        <Text className="text-sm font-semibold text-gray-800 dark:text-[#f2f2f7] mb-1">{comment.user.name}</Text>
-                        <Text className="text-sm text-gray-700 dark:text-[#ebebf5] leading-5">{comment.content}</Text>
-                        <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-1.5">{formatTimeAgo(comment.createdAt)}</Text>
+                        <Text className="text-sm font-semibold text-gray-800 dark:text-[#f2f2f7] mb-1">
+                          {comment.user.name}
+                        </Text>
+                        <Text className="text-sm text-gray-700 dark:text-[#ebebf5] leading-5">
+                          {comment.content}
+                        </Text>
+                        <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-1.5">
+                          {formatTimeAgo(comment.createdAt)}
+                        </Text>
                       </View>
                     </View>
                   ))
@@ -2457,10 +3366,14 @@ const FeedScreen = () => {
             {/* Comment input — fixed at bottom */}
             <View className="flex-row items-center px-4 py-3 border-t border-gray-100 dark:border-[#2c2c2e]">
               <View className="w-8 h-8 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center overflow-hidden mr-3 shrink-0">
-                {currentUser?.profile_image_url
-                  ? <Image source={{ uri: currentUser.profile_image_url }} className="w-full h-full" />
-                  : <Ionicons name="person" size={16} color="#9ca3af" />
-                }
+                {currentUser?.profile_image_url ? (
+                  <Image
+                    source={{ uri: currentUser.profile_image_url }}
+                    className="w-full h-full"
+                  />
+                ) : (
+                  <Ionicons name="person" size={16} color="#9ca3af" />
+                )}
               </View>
               <View className="flex-1 flex-row items-center bg-gray-100 dark:bg-[#2c2c2e] rounded-full px-4 py-2.5">
                 <TextInput
@@ -2474,11 +3387,16 @@ const FeedScreen = () => {
                   onSubmitEditing={submitDetailComment}
                 />
                 {detailNewComment.trim().length > 0 && (
-                  <TouchableOpacity onPress={submitDetailComment} disabled={submittingDetailComment} style={{ marginLeft: 8 }}>
-                    {submittingDetailComment
-                      ? <ActivityIndicator size="small" color="#194132" />
-                      : <Ionicons name="send" size={18} color="#194132" />
-                    }
+                  <TouchableOpacity
+                    onPress={submitDetailComment}
+                    disabled={submittingDetailComment}
+                    style={{ marginLeft: 8 }}
+                  >
+                    {submittingDetailComment ? (
+                      <ActivityIndicator size="small" color="#194132" />
+                    ) : (
+                      <Ionicons name="send" size={18} color="#194132" />
+                    )}
                   </TouchableOpacity>
                 )}
               </View>
@@ -2503,7 +3421,6 @@ const FeedScreen = () => {
         onBookmark={handleMediaBookmark}
         onShare={handleMediaShare}
       />
-
     </SafeAreaView>
   );
 };

@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   View,
-  Text,
   SectionList,
   TouchableOpacity,
   ActivityIndicator,
@@ -11,8 +10,8 @@ import {
   AppStateStatus,
   ScrollView,
   Platform,
-  Alert,
-} from "react-native";
+  Alert } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -133,7 +132,7 @@ function getSubBadge(type: string): BadgeCfg | null {
     case "FOLLOW_REQUEST":
       return { name: "person-add", color: "#2563eb", bg: "#dbeafe" };
     case "FOLLOW_SUCCESS":
-      return { name: "checkmark-circle", color: "#16a34a", bg: "#dcfce7" };
+      return { name: "checkmark-circle", color: "#194132", bg: "#EEF8F5" };
     default:
       return null;
   }
@@ -148,7 +147,7 @@ type IconCfg = {
 function getSystemIcon(type: string): IconCfg {
   switch (normalizeType(type)) {
     case "MEAL_REMINDER":
-      return { name: "restaurant-outline", color: "#194132", bg: "#d1fae5" };
+      return { name: "restaurant-outline", color: "#194132", bg: "#EEF8F5" };
     case "chatbot_session":
       return { name: "hardware-chip-outline", color: "#7c3aed", bg: "#ede9fe" };
     case "REPORT_SENT":
@@ -1072,7 +1071,7 @@ const NotificationsScreen = () => {
           style={{
             marginTop: 10, alignSelf: "flex-start",
             paddingVertical: 7, paddingHorizontal: 16,
-            borderRadius: 10, backgroundColor: "#d1fae5",
+            borderRadius: 10, backgroundColor: "#EEF8F5",
           }}
           activeOpacity={0.8}
           onPress={() => handleNotifPress(notif)}

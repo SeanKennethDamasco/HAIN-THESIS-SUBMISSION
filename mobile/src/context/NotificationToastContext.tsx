@@ -12,6 +12,7 @@ import {
   Text,
   Image,
   StyleSheet,
+  PanResponder,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { createAudioPlayer, setIsAudioActiveAsync } from "expo-audio";
@@ -495,8 +496,9 @@ export function NotificationToastProvider({
       const count = deferredLaunchCountRef.current;
       deferredLaunchCountRef.current = 0;
       setTimeout(() => {
-        // Guard: re-defer if something appeared during the 800ms pause.
-        if (isShowingRef.current || toastQueueRef.current.length > 0) {
+        // Guard: re-defer if something appeared during the 800ms pause,
+        // or if the Feed tab is no longer focused (launch toast is social-only).
+        if (isShowingRef.current || toastQueueRef.current.length > 0 || !toastEnabledRef.current) {
           if (deferredLaunchCountRef.current === 0) deferredLaunchCountRef.current = count;
           return;
         }
@@ -682,6 +684,28 @@ export function NotificationToastProvider({
     );
   }, [showActionToast]);
 
+  const swipePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gs) => {
+        // Capture horizontal swipe-left or vertical swipe-up
+        return (
+          (gs.dx < -10 && Math.abs(gs.dx) > Math.abs(gs.dy)) ||
+          (gs.dy < -10 && Math.abs(gs.dy) > Math.abs(gs.dx))
+        );
+      },
+      onPanResponderRelease: (_, gs) => {
+        const isSwipeLeft = gs.dx < -40 && Math.abs(gs.dx) > Math.abs(gs.dy);
+        const isSwipeUp = gs.dy < -30 && Math.abs(gs.dy) > Math.abs(gs.dx);
+        if (isSwipeLeft || isSwipeUp) {
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          socialCountRef.current = 0;
+          animateOut(() => processQueueRef.current());
+        }
+      },
+    })
+  ).current;
+
   const handlePress = useCallback(() => {
     const { isInformational: isInfo, navigationTarget: navTarget } = toastState;
 
@@ -754,6 +778,7 @@ export function NotificationToastProvider({
       <Animated.View
         style={[styles.container, { transform: [{ translateY: toastAnim }] }]}
         pointerEvents="box-none"
+        {...swipePanResponder.panHandlers}
       >
         <TouchableOpacity
           activeOpacity={0.85}

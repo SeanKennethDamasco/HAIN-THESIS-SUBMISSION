@@ -1,12 +1,11 @@
 import React, { useLayoutEffect } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Image,
-  Switch,
-} from "react-native";
+  Switch } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -33,7 +32,7 @@ const AccountProfileSettings = () => {
       onPress: () => navigation.navigate("Update" as never),
     },
     {
-      icon: "star-outline" as const,
+      icon: "diamond-outline" as const,
       title: "Subscriptions",
       onPress: () => navigation.navigate("Subscriptions" as never),
     },
@@ -51,17 +50,17 @@ const AccountProfileSettings = () => {
 
   const preferences = [
     {
-      icon: "sparkles-outline" as const,
+      icon: "heart-outline" as const,
       title: "Interests",
       onPress: () => navigation.navigate("Interests" as never),
     },
     {
-      icon: "nutrition-outline" as const,
+      icon: "warning-outline" as const,
       title: "Food Restrictions",
       onPress: () => navigation.navigate("FoodRestrictions" as never),
     },
     {
-      icon: "leaf-outline" as const,
+      icon: "restaurant-outline" as const,
       title: "Dietary Choices",
       onPress: () => navigation.navigate("DietaryChoices" as never),
     },
@@ -79,7 +78,7 @@ const AccountProfileSettings = () => {
       onPress: () => navigation.navigate("TermsAndPrivacy" as never),
     },
     {
-      icon: "trash-outline" as const,
+      icon: "trash-bin-outline" as const,
       title: "Delete Account",
       onPress: () => navigation.navigate("DeleteAccount" as never),
     },

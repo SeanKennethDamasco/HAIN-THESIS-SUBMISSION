@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   ScrollView,
   TextInput,
@@ -9,8 +8,8 @@ import {
   Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
-} from "react-native";
+  Platform } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -216,11 +215,20 @@ const FoodLogScreen = () => {
 
   return (
     <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
-      <View className="flex-row items-center px-6 pt-2 pb-1 gap-3">
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={24} color="#194132" />
+      <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
+        <View className="flex-row items-center gap-3">
+          <TouchableOpacity onPress={() => navigation.goBack()}>
+            <Ionicons name="arrow-back" size={24} color="#194132" />
+          </TouchableOpacity>
+          <Text className="text-3xl font-bold text-[#194132]">Food Log</Text>
+        </View>
+        <TouchableOpacity
+          onPress={() => navigation.navigate("FoodLogHistory", { selectedDate: dateKey })}
+          className="flex-row items-center gap-1 bg-[#EEF8F5] rounded-full px-3 py-1.5"
+        >
+          <Ionicons name="calendar-outline" size={15} color="#194132" />
+          <Text className="text-xs font-semibold text-[#194132]">History</Text>
         </TouchableOpacity>
-        <Text className="text-3xl font-bold text-[#194132]">Food Log</Text>
       </View>
 
       <View className="flex-row items-center justify-between mx-6 mt-3 mb-1">
@@ -273,42 +281,8 @@ const FoodLogScreen = () => {
                     : "Start building your food record for this day."}
                 </Text>
               </View>
-              <View className="ml-4">
-                <View className="flex-row items-center bg-white rounded-full px-1.5 py-1">
-                  <TouchableOpacity
-                    onPress={() => setSelectedDate((date) => subDays(date, 1))}
-                    className="w-9 h-9 rounded-full items-center justify-center"
-                  >
-                    <Ionicons name="chevron-back" size={18} color="#194132" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setSelectedDate((date) => addDays(date, 1))}
-                    className="w-9 h-9 rounded-full items-center justify-center"
-                    disabled={isToday(selectedDate)}
-                    style={{ opacity: isToday(selectedDate) ? 0.3 : 1 }}
-                  >
-                    <Ionicons name="chevron-forward" size={18} color="#194132" />
-                  </TouchableOpacity>
-                </View>
-              </View>
             </View>
 
-            <View className="mt-3 flex-row" style={{ gap: 10 }}>
-              <TouchableOpacity
-                onPress={() =>
-                  navigation.navigate("FoodLogHistory", {
-                    selectedDate: dateKey,
-                  })
-                }
-                className="flex-1 flex-row items-center justify-center rounded-2xl bg-white py-3"
-              >
-                <Ionicons name="calendar-outline" size={16} color="#194132" />
-                <Text className="ml-2 text-sm font-semibold text-[#194132]">
-                  History
-                </Text>
-              </TouchableOpacity>
-              <View className="flex-1" />
-            </View>
           </View>
 
           {todayLog.labels.length === 0 ? (
@@ -394,13 +368,6 @@ const FoodLogScreen = () => {
                           </TouchableOpacity>
                         </View>
                       ))}
-                      <TouchableOpacity
-                        onPress={() => openAddEntry(labelLog.id)}
-                        className="flex-row items-center px-4 py-2.5 border-t border-gray-100"
-                      >
-                        <Ionicons name="add" size={14} color="#9ca3af" />
-                        <Text className="text-xs text-gray-400 ml-1.5">Add more</Text>
-                      </TouchableOpacity>
                     </View>
                   )}
                 </View>

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   ScrollView,
   TextInput,
@@ -11,8 +10,8 @@ import {
   Platform,
   KeyboardAvoidingView,
   Modal,
-  FlatList,
-} from "react-native";
+  FlatList } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -45,19 +44,15 @@ const DEFAULT_OPTIONS: RecipeOptions = {
 const SectionHeader = ({ icon, title, subtitle, onAdd }: { icon: string; title: string; subtitle?: string; onAdd?: () => void }) => (
   <View style={{ paddingHorizontal: 20, paddingTop: 28, paddingBottom: 12 }}>
     <View style={{ flexDirection: "row", alignItems: "center", marginBottom: subtitle ? 4 : 0 }}>
-      <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
-        <Ionicons name={icon as any} size={15} color="#194132" />
-      </View>
+      <Ionicons name={icon as any} size={18} color="#194132" style={{ marginRight: 10 }} />
       <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", flex: 1 }}>{title}</Text>
       {onAdd && (
         <TouchableOpacity onPress={onAdd} activeOpacity={0.7} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-          <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: "#e8f5f0", alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="add" size={17} color="#194132" />
-          </View>
+          <Ionicons name="add" size={20} color="#194132" />
         </TouchableOpacity>
       )}
     </View>
-    {subtitle ? <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2, marginLeft: 38 }}>{subtitle}</Text> : null}
+    {subtitle ? <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 2, marginLeft: 28 }}>{subtitle}</Text> : null}
   </View>
 );
 
@@ -560,7 +555,7 @@ const CreatePostScreen = () => {
         <ScrollView
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 80 }}
+          contentContainerStyle={{ paddingBottom: 160 }}
         >
           {/* ════════════════════════════
               MEDIA
@@ -824,9 +819,12 @@ const CreatePostScreen = () => {
                         style={{ paddingLeft: 14, paddingBottom: 8 }}
                       >
                         <Text style={{ fontSize: 12, color: "#c4c4c4" }}>
-                          {ing.substitutions.length > 0
-                            ? `${ing.substitutions.length} substitute${ing.substitutions.length > 1 ? "s" : ""}`
-                            : "+ substitute"}
+                          {(() => {
+                            const filled = ing.substitutions.filter((s) => s.trim()).length;
+                            return filled > 0
+                              ? `${filled} substitute${filled > 1 ? "s" : ""}`
+                              : "+ substitute";
+                          })()}
                         </Text>
                       </TouchableOpacity>
                     )}
@@ -883,16 +881,16 @@ const CreatePostScreen = () => {
                     <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
                       Cooking Time
                     </Text>
-                    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", overflow: "hidden" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fafafa", borderRadius: 10, borderWidth: 1, borderColor: "#e5e7eb", overflow: "hidden" }}>
                       <TouchableOpacity
                         onPress={() => {
                           const v = Math.max(0, (parseInt(cookingTime || "0", 10)) - 5);
                           setCookingTime(v === 0 ? "" : String(v));
                         }}
                         activeOpacity={0.6}
-                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: "#f3f4f6" }}
                       >
-                        <Ionicons name="remove" size={16} color="#6b7280" />
+                        <Ionicons name="remove" size={14} color="#6b7280" />
                       </TouchableOpacity>
                       <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center" }}>
                         <TextInput
@@ -901,9 +899,9 @@ const CreatePostScreen = () => {
                           value={cookingTime}
                           onChangeText={(v) => setCookingTime(v.replace(/\D/g, ""))}
                           keyboardType="number-pad"
-                          style={{ fontSize: 16, fontWeight: "600", color: "#111827", textAlign: "center", minWidth: 32 }}
+                          style={{ fontSize: 13, fontWeight: "600", color: "#111827", textAlign: "center", minWidth: 28 }}
                         />
-                        {cookingTime ? <Text style={{ fontSize: 12, color: "#9ca3af", marginLeft: 4 }}>min</Text> : null}
+                        {cookingTime ? <Text style={{ fontSize: 11, color: "#9ca3af", marginLeft: 3 }}>min</Text> : null}
                       </View>
                       <TouchableOpacity
                         onPress={() => {
@@ -911,9 +909,9 @@ const CreatePostScreen = () => {
                           setCookingTime(String(v));
                         }}
                         activeOpacity={0.6}
-                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: "#f3f4f6" }}
                       >
-                        <Ionicons name="add" size={16} color="#194132" />
+                        <Ionicons name="add" size={14} color="#194132" />
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -922,16 +920,16 @@ const CreatePostScreen = () => {
                     <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
                       Servings
                     </Text>
-                    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", overflow: "hidden" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fafafa", borderRadius: 10, borderWidth: 1, borderColor: "#e5e7eb", overflow: "hidden" }}>
                       <TouchableOpacity
                         onPress={() => {
                           const v = Math.max(1, (parseInt(servings || "1", 10)) - 1);
                           setServings(String(v));
                         }}
                         activeOpacity={0.6}
-                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: "#f3f4f6" }}
                       >
-                        <Ionicons name="remove" size={16} color="#6b7280" />
+                        <Ionicons name="remove" size={14} color="#6b7280" />
                       </TouchableOpacity>
                       <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center" }}>
                         <TextInput
@@ -940,9 +938,9 @@ const CreatePostScreen = () => {
                           value={servings}
                           onChangeText={(v) => setServings(v.replace(/\D/g, ""))}
                           keyboardType="number-pad"
-                          style={{ fontSize: 16, fontWeight: "600", color: "#111827", textAlign: "center", minWidth: 32 }}
+                          style={{ fontSize: 13, fontWeight: "600", color: "#111827", textAlign: "center", minWidth: 28 }}
                         />
-                        {servings ? <Text style={{ fontSize: 12, color: "#9ca3af", marginLeft: 4 }}>pax</Text> : null}
+                        {servings ? <Text style={{ fontSize: 11, color: "#9ca3af", marginLeft: 3 }}>pax</Text> : null}
                       </View>
                       <TouchableOpacity
                         onPress={() => {
@@ -950,9 +948,9 @@ const CreatePostScreen = () => {
                           setServings(String(v));
                         }}
                         activeOpacity={0.6}
-                        style={{ paddingHorizontal: 14, paddingVertical: 12, backgroundColor: "#f3f4f6" }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: "#f3f4f6" }}
                       >
-                        <Ionicons name="add" size={16} color="#194132" />
+                        <Ionicons name="add" size={14} color="#194132" />
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -976,17 +974,17 @@ const CreatePostScreen = () => {
                     style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
                   >
                     <Text style={{ fontSize: 14, color: mealTypes.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
-                      {mealTypes.length > 0 ? mealTypes.join(", ") : "Select meal type(s)..."}
+                      {mealTypes.length > 0 ? `${mealTypes.length} selected` : "Select meal type(s)..."}
                     </Text>
                     <Ionicons name="chevron-down" size={16} color="#9ca3af" />
                   </TouchableOpacity>
                   {mealTypes.length > 0 && (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
                       {mealTypes.map((m) => (
-                        <View key={m} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#dbeafe", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#1d4ed8" }}>{m}</Text>
+                        <View key={m} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#EEF8F5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#194132" }}>{m}</Text>
                           <TouchableOpacity onPress={() => toggleMulti(mealTypes, setMealTypes, m)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                            <Ionicons name="close" size={12} color="#1d4ed8" style={{ marginLeft: 5 }} />
+                            <Ionicons name="close" size={12} color="#194132" style={{ marginLeft: 5 }} />
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -1005,17 +1003,17 @@ const CreatePostScreen = () => {
                     style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
                   >
                     <Text style={{ fontSize: 14, color: courses.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
-                      {courses.length > 0 ? courses.join(", ") : "Select course(s)..."}
+                      {courses.length > 0 ? `${courses.length} selected` : "Select course(s)..."}
                     </Text>
                     <Ionicons name="chevron-down" size={16} color="#9ca3af" />
                   </TouchableOpacity>
                   {courses.length > 0 && (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
                       {courses.map((c) => (
-                        <View key={c} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#ede9fe", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#6d28d9" }}>{c}</Text>
+                        <View key={c} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#EEF8F5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#194132" }}>{c}</Text>
                           <TouchableOpacity onPress={() => toggleMulti(courses, setCourses, c)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                            <Ionicons name="close" size={12} color="#6d28d9" style={{ marginLeft: 5 }} />
+                            <Ionicons name="close" size={12} color="#194132" style={{ marginLeft: 5 }} />
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -1034,17 +1032,17 @@ const CreatePostScreen = () => {
                     style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
                   >
                     <Text style={{ fontSize: 14, color: foodCategories.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
-                      {foodCategories.length > 0 ? foodCategories.join(", ") : "Select food category(s)..."}
+                      {foodCategories.length > 0 ? `${foodCategories.length} selected` : "Select food category(s)..."}
                     </Text>
                     <Ionicons name="chevron-down" size={16} color="#9ca3af" />
                   </TouchableOpacity>
                   {foodCategories.length > 0 && (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
                       {foodCategories.map((c) => (
-                        <View key={c} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#ffedd5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#c2410c" }}>{c}</Text>
+                        <View key={c} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#EEF8F5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#194132" }}>{c}</Text>
                           <TouchableOpacity onPress={() => toggleMulti(foodCategories, setFoodCategories, c)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                            <Ionicons name="close" size={12} color="#c2410c" style={{ marginLeft: 5 }} />
+                            <Ionicons name="close" size={12} color="#194132" style={{ marginLeft: 5 }} />
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -1070,17 +1068,17 @@ const CreatePostScreen = () => {
                     style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
                   >
                     <Text style={{ fontSize: 14, color: allergens.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
-                      {allergens.length > 0 ? allergens.join(", ") : "Select allergens..."}
+                      {allergens.length > 0 ? `${allergens.length} selected` : "Select allergens..."}
                     </Text>
                     <Ionicons name="chevron-down" size={16} color="#9ca3af" />
                   </TouchableOpacity>
                   {allergens.length > 0 && (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
                       {allergens.map((a) => (
-                        <View key={a} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#fee2e2", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#b91c1c" }}>{a}</Text>
+                        <View key={a} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#EEF8F5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#194132" }}>{a}</Text>
                           <TouchableOpacity onPress={() => toggleMulti(allergens, setAllergens, a)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                            <Ionicons name="close" size={12} color="#b91c1c" style={{ marginLeft: 5 }} />
+                            <Ionicons name="close" size={12} color="#194132" style={{ marginLeft: 5 }} />
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -1099,17 +1097,17 @@ const CreatePostScreen = () => {
                     style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: "#fafafa", borderRadius: 12, borderWidth: 1, borderColor: "#e5e7eb", paddingHorizontal: 14, paddingVertical: 12 }}
                   >
                     <Text style={{ fontSize: 14, color: dietaryTags.length > 0 ? "#111827" : "#d1d5db", flex: 1 }} numberOfLines={1}>
-                      {dietaryTags.length > 0 ? dietaryTags.join(", ") : "Select dietary tags..."}
+                      {dietaryTags.length > 0 ? `${dietaryTags.length} selected` : "Select dietary tags..."}
                     </Text>
                     <Ionicons name="chevron-down" size={16} color="#9ca3af" />
                   </TouchableOpacity>
                   {dietaryTags.length > 0 && (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8, gap: 6 }}>
                       {dietaryTags.map((d) => (
-                        <View key={d} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#dcfce7", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#15803d" }}>{d}</Text>
+                        <View key={d} style={{ flexDirection: "row", alignItems: "center", backgroundColor: "#EEF8F5", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#194132" }}>{d}</Text>
                           <TouchableOpacity onPress={() => toggleMulti(dietaryTags, setDietaryTags, d)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                            <Ionicons name="close" size={12} color="#15803d" style={{ marginLeft: 5 }} />
+                            <Ionicons name="close" size={12} color="#194132" style={{ marginLeft: 5 }} />
                           </TouchableOpacity>
                         </View>
                       ))}
@@ -1165,10 +1163,10 @@ const CreatePostScreen = () => {
                     activeOpacity={0.7}
                     style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
                   >
-                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#0ea5e9" : "#d1d5db", backgroundColor: selected ? "#0ea5e9" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#000000" : "#d1d5db", backgroundColor: selected ? "#000000" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
                       {selected && <Ionicons name="checkmark" size={13} color="white" />}
                     </View>
-                    <Text style={{ fontSize: 15, color: selected ? "#0c4a6e" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                    <Text style={{ fontSize: 15, color: selected ? "#194132" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1197,10 +1195,10 @@ const CreatePostScreen = () => {
                     activeOpacity={0.7}
                     style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
                   >
-                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#8b5cf6" : "#d1d5db", backgroundColor: selected ? "#8b5cf6" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#000000" : "#d1d5db", backgroundColor: selected ? "#000000" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
                       {selected && <Ionicons name="checkmark" size={13} color="white" />}
                     </View>
-                    <Text style={{ fontSize: 15, color: selected ? "#4c1d95" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                    <Text style={{ fontSize: 15, color: selected ? "#194132" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1229,10 +1227,10 @@ const CreatePostScreen = () => {
                     activeOpacity={0.7}
                     style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
                   >
-                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#f97316" : "#d1d5db", backgroundColor: selected ? "#f97316" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#000000" : "#d1d5db", backgroundColor: selected ? "#000000" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
                       {selected && <Ionicons name="checkmark" size={13} color="white" />}
                     </View>
-                    <Text style={{ fontSize: 15, color: selected ? "#7c2d12" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                    <Text style={{ fontSize: 15, color: selected ? "#194132" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1261,10 +1259,10 @@ const CreatePostScreen = () => {
                     activeOpacity={0.7}
                     style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
                   >
-                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#ef4444" : "#d1d5db", backgroundColor: selected ? "#ef4444" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#000000" : "#d1d5db", backgroundColor: selected ? "#000000" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
                       {selected && <Ionicons name="checkmark" size={13} color="white" />}
                     </View>
-                    <Text style={{ fontSize: 15, color: selected ? "#7f1d1d" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                    <Text style={{ fontSize: 15, color: selected ? "#194132" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -1293,10 +1291,10 @@ const CreatePostScreen = () => {
                     activeOpacity={0.7}
                     style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: idx === 0 ? 1 : 0, borderBottomWidth: 1, borderColor: "#f3f4f6" }}
                   >
-                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#16a34a" : "#d1d5db", backgroundColor: selected ? "#16a34a" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                    <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 2, borderColor: selected ? "#000000" : "#d1d5db", backgroundColor: selected ? "#000000" : "white", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
                       {selected && <Ionicons name="checkmark" size={13} color="white" />}
                     </View>
-                    <Text style={{ fontSize: 15, color: selected ? "#14532d" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
+                    <Text style={{ fontSize: 15, color: selected ? "#194132" : "#374151", fontWeight: selected ? "600" : "400" }}>{item}</Text>
                   </TouchableOpacity>
                 );
               })}

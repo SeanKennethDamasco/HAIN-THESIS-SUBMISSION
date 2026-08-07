@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -17,8 +16,8 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
-  Keyboard,
-} from "react-native";
+  Keyboard } from "react-native";
+import Text from "../../components/Text";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -463,8 +462,8 @@ const PantryTabScreen = () => {
     const meta = parseNotes(item);
     if (meta.servings)
       parts.push(`${meta.servings} serving${meta.servings === "1" ? "" : "s"}`);
-    if (item.quantity && item.unit) parts.push(`${item.quantity} ${item.unit}`);
-    else if (item.quantity) parts.push(String(item.quantity));
+    if (item.quantity && item.unit) parts.push(`${parseFloat(String(item.quantity))} ${item.unit}`);
+    else if (item.quantity) parts.push(String(parseFloat(String(item.quantity))));
     return parts.join(" | ");
   };
 
@@ -504,10 +503,27 @@ const PantryTabScreen = () => {
     return items;
   })();
 
-  const filteredMealSuggestions = searchQuery.trim()
-    ? mealSuggestions.filter((m) =>
-        m.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    : mealSuggestions;
+  const filteredMealSuggestions = (() => {
+    let meals = searchQuery.trim()
+      ? mealSuggestions.filter((m) =>
+          m.name.toLowerCase().includes(searchQuery.toLowerCase()))
+      : [...mealSuggestions];
+
+    if (excludeAllergens) {
+      meals = meals.filter(
+        (m) => !m.disliked_warning || m.disliked_warning.length === 0
+      );
+    } else {
+      // Sort allergen dishes to the bottom
+      meals.sort((a, b) => {
+        const aHas = a.disliked_warning && a.disliked_warning.length > 0 ? 1 : 0;
+        const bHas = b.disliked_warning && b.disliked_warning.length > 0 ? 1 : 0;
+        return aHas - bHas;
+      });
+    }
+
+    return meals;
+  })();
 
   // ─── Grocery handlers ────────────────────────────────────────────────────
 
@@ -620,7 +636,7 @@ const PantryTabScreen = () => {
         onPress={() => openDetail(item)}
       >
         <View style={{ width: "100%", height: 88, backgroundColor: isAllergen ? "#fef2f2" : isDisliked ? "#fff7ed" : theme.bgSubtle, borderRadius: 12, marginBottom: 8, justifyContent: "center", alignItems: "center", overflow: "hidden" }}>
-          <CategoryIcon label={item.category ?? ""} size={40} context="pantry" color={isAllergen ? "#ef4444" : isDisliked ? "#f97316" : "#16a34a"} />
+          <CategoryIcon label={item.category ?? ""} size={40} context="pantry" color={isAllergen ? "#ef4444" : isDisliked ? "#f97316" : "#194132"} />
           {(isAllergen || isDisliked) && (
             <View style={{ position: "absolute", top: 6, right: 6, backgroundColor: isAllergen ? "#ef4444" : "#f97316", borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2 }}>
               <Text style={{ color: "#fff", fontSize: 9, fontWeight: "700" }}>
@@ -679,9 +695,7 @@ const PantryTabScreen = () => {
                     : `${pantryUsed} / ${pantryLimit} pantry slots used`}
                 </Text>
                 {userTier === "free" && (
-                  <View style={{ backgroundColor: "#fef3c7", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 }}>
-                    <Text style={{ fontSize: 10, color: "#92400e", fontWeight: "700", letterSpacing: 0.5 }}>FREE PLAN</Text>
-                  </View>
+                  <Text style={{ fontSize: 10, color: "#92400e", fontWeight: "700", letterSpacing: 0.5 }}>FREE PLAN</Text>
                 )}
               </View>
               <View style={{ height: 5, backgroundColor: theme.bgMuted, borderRadius: 99, overflow: "hidden" }}>
@@ -718,6 +732,9 @@ const PantryTabScreen = () => {
       )}
     </ScrollView>
   );
+
+  const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
+  const [excludeAllergens, setExcludeAllergens] = useState(false);
 
   const onRefreshMeals = async () => {
     await fetchMealSuggestions();
@@ -821,6 +838,40 @@ const PantryTabScreen = () => {
           </View>
         )}
 
+        {/* Allergen filter toggle */}
+        <TouchableOpacity
+          onPress={() => setExcludeAllergens((v) => !v)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            backgroundColor: excludeAllergens ? "#fef2f2" : theme.bgSubtle,
+            borderRadius: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            marginBottom: 14,
+            borderWidth: 1,
+            borderColor: excludeAllergens ? "#fecaca" : theme.border,
+          }}
+          activeOpacity={0.8}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Ionicons name="warning-outline" size={16} color={excludeAllergens ? "#dc2626" : theme.textMuted} />
+            <Text style={{ fontSize: 13, fontWeight: "600", color: excludeAllergens ? "#dc2626" : theme.textSecondary }}>
+              Exclude dishes with allergens
+            </Text>
+          </View>
+          <View style={{
+            width: 40, height: 24, borderRadius: 12,
+            backgroundColor: excludeAllergens ? "#dc2626" : theme.bgMuted,
+            justifyContent: "center",
+            paddingHorizontal: 2,
+            alignItems: excludeAllergens ? "flex-end" : "flex-start",
+          }}>
+            <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: "#fff" }} />
+          </View>
+        </TouchableOpacity>
+
         {filteredMealSuggestions.length > 0 ? (
           filteredMealSuggestions.map((meal) => (
             <TouchableOpacity
@@ -867,53 +918,70 @@ const PantryTabScreen = () => {
                   )}
                 </View>
                 <View className="p-4">
-                  <View className="flex-row items-center justify-between">
-                    <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7] flex-1">{meal.name}</Text>
-                    {meal.similarity_score != null && (
-                      <View className="px-2 py-0.5 ml-2">
-                        <Text className="text-xs text-blue-700 font-medium">{meal.similarity_score}%</Text>
+                  {/* Title + cooking time + region inline */}
+                  <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]" style={{ flex: 1 }} numberOfLines={2}>{meal.name}</Text>
+                    {meal.cooking_time ? (
+                      <View style={{ flexDirection: "row", alignItems: "center", marginLeft: 8 }}>
+                        <Ionicons name="time-outline" size={12} color="#6b7280" />
+                        <Text className="text-xs text-gray-500 dark:text-[#8e8e93]" style={{ marginLeft: 3 }}>{meal.cooking_time}</Text>
                       </View>
-                    )}
-                    <View className="px-2 py-0.5 ml-2">
-                      <Text className="text-xs text-blue-700 font-medium">{meal.region}</Text>
-                    </View>
+                    ) : null}
+                    {meal.region ? (
+                      <View className="px-2 py-0.5 ml-2">
+                        <Text className="text-xs text-blue-700 font-medium">{meal.region}</Text>
+                      </View>
+                    ) : null}
                   </View>
                   <Text className="text-sm text-gray-600 dark:text-[#ebebf5] mt-1">{meal.description}</Text>
-                  <View className="flex-row mt-2">
-                    {meal.difficulty ? (
-                      <View className="px-3 py-1 mr-2">
-                        <Text className="text-xs text-purple-700 font-medium">{meal.difficulty}</Text>
-                      </View>
-                    ) : null}
-                    {meal.cooking_time ? (
-                      <View className="px-3 py-1">
-                        <Text className="text-xs text-blue-700 font-medium">{meal.cooking_time}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  {meal.matched_ingredients && meal.matched_ingredients.length > 0 && (
-                    <View className="mt-2">
-                      <Text className="text-xs text-gray-500 dark:text-[#8e8e93] mb-1">You have:</Text>
-                      <View className="flex-row flex-wrap">
-                        {meal.matched_ingredients.map((ing, i) => (
-                          <View key={`matched-${ing}-${i}`} className="px-3 py-1 mr-2 mb-1">
-                            <Text className="text-xs text-green-800 font-medium">{ing}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    </View>
+
+                  {/* Collapsible ingredients toggle */}
+                  {((meal.matched_ingredients && meal.matched_ingredients.length > 0) || (meal.missing_ingredients && meal.missing_ingredients.length > 0)) && (
+                    <TouchableOpacity
+                      onPress={() => setExpandedIngredients((prev) => ({ ...prev, [meal.name]: !prev[meal.name] }))}
+                      style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={{ fontSize: 12, color: "#194132", fontWeight: "600", marginRight: 4 }}>
+                        {expandedIngredients[meal.name] ? "Hide ingredients" : "Show ingredients"}
+                      </Text>
+                      <Ionicons
+                        name={expandedIngredients[meal.name] ? "chevron-up" : "chevron-down"}
+                        size={12}
+                        color="#194132"
+                      />
+                    </TouchableOpacity>
                   )}
-                  {meal.missing_ingredients && meal.missing_ingredients.length > 0 && (
-                    <View className="mt-2">
-                      <Text className="text-xs text-gray-500 dark:text-[#8e8e93] mb-1">You need:</Text>
-                      <View className="flex-row flex-wrap">
-                        {meal.missing_ingredients.map((ing, i) => (
-                          <View key={`missing-${ing}-${i}`} className="px-3 py-1 mr-2 mb-1">
-                            <Text className="text-xs text-amber-700 font-medium">{ing}</Text>
+
+                  {/* Ingredients — collapsed by default */}
+                  {expandedIngredients[meal.name] && (
+                    <>
+                      {meal.matched_ingredients && meal.matched_ingredients.length > 0 && (
+                        <View className="mt-2">
+                          <Text className="text-xs text-gray-500 dark:text-[#8e8e93] mb-1">You have:</Text>
+                          <View className="flex-row flex-wrap">
+                            {[...new Set(meal.matched_ingredients.map((ing) => ing.toLowerCase()))]
+                              .map((ing, i) => (
+                                <View key={`matched-${ing}-${i}`} className="px-3 py-1 mr-2 mb-1">
+                                  <Text className="text-xs text-green-800 font-medium">{ing}</Text>
+                                </View>
+                              ))}
                           </View>
-                        ))}
-                      </View>
-                    </View>
+                        </View>
+                      )}
+                      {meal.missing_ingredients && meal.missing_ingredients.length > 0 && (
+                        <View className="mt-2">
+                          <Text className="text-xs text-gray-500 dark:text-[#8e8e93] mb-1">You need:</Text>
+                          <View className="flex-row flex-wrap">
+                            {meal.missing_ingredients.map((ing, i) => (
+                              <View key={`missing-${ing}-${i}`} className="px-3 py-1 mr-2 mb-1">
+                                <Text className="text-xs text-amber-700 font-medium">{ing}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        </View>
+                      )}
+                    </>
                   )}
                 </View>
               </View>
@@ -1010,14 +1078,9 @@ const PantryTabScreen = () => {
           <Text style={{ fontSize: 26, fontWeight: "800", color: "#194132" }}>
             {TABS.find((t) => t.key === activeTab)?.label}
           </Text>
-          <View className="flex-row items-center gap-4">
-            <TouchableOpacity>
-              <Ionicons name="notifications-outline" size={24} color={theme.textSecondary} />
-            </TouchableOpacity>
-            <TouchableOpacity>
-              <Ionicons name="mail-outline" size={24} color={theme.textSecondary} />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity onPress={() => navigation.navigate("Main" as any, { screen: "FeedTab", params: { screen: "Notifications" } })}>
+            <Ionicons name="notifications-outline" size={24} color={theme.textSecondary} />
+          </TouchableOpacity>
         </View>
         <View className="flex-row items-center gap-3">
           <View className="flex-1 flex-row items-center bg-gray-100 dark:bg-[#2c2c2e] rounded-xl px-3 h-11">
@@ -1260,7 +1323,7 @@ const PantryTabScreen = () => {
                   <View className="flex-row items-center mb-1">
                     <Ionicons name="scale-outline" size={14} color={theme.textMuted} />
                     <Text style={{ fontSize: 14, color: theme.textSecondary, marginLeft: 4 }}>
-                      {selectedItem.quantity} {selectedItem.unit || ""}
+                      {parseFloat(String(selectedItem.quantity))} {selectedItem.unit || ""}
                     </Text>
                   </View>
                 )}
@@ -1731,12 +1794,9 @@ const PantryTabScreen = () => {
                 {isLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
-                  <>
-                    <Ionicons name="add-circle-outline" size={22} color="#fff" />
-                    <Text style={{ color: "#fff", fontSize: 17, fontWeight: "700" }}>
-                      Add Item
-                    </Text>
-                  </>
+                  <Text style={{ color: "#fff", fontSize: 17, fontWeight: "700" }}>
+                    Add Item
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>

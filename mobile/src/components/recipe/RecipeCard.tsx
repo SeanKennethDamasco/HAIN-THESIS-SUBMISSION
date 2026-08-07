@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import Text from "../Text";
 import { Ionicons } from '@expo/vector-icons';
 import { Recipe } from '../../api/recipesApi';
 

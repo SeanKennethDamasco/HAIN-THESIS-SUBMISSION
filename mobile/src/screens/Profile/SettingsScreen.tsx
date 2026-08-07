@@ -1,12 +1,11 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Switch,
-  Alert,
-} from "react-native";
+  Alert } from "react-native";
+import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useAuthStore } from "../../store/authStore";

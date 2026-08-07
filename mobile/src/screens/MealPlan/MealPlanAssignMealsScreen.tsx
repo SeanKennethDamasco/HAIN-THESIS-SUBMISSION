@@ -1,12 +1,11 @@
 import React from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Image,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { format, isToday } from "date-fns";
 
@@ -173,7 +172,7 @@ export default function MealPlanAssignMealsScreen({
               </View>
 
               {/* Meal type groups */}
-              <View className="bg-white">
+              <View style={{ backgroundColor: "#f7fbf9" }}>
                 {groups.map((group, groupIdx) => {
                   const icon = getMealIcon(group.label);
                   const filledEntries = group.entries.filter((e) => e.slot.recipe);
@@ -184,16 +183,16 @@ export default function MealPlanAssignMealsScreen({
                       key={group.label}
                       style={{
                         borderTopWidth: groupIdx === 0 ? 0 : 1,
-                        borderTopColor: "#f3f4f6",
+                        borderTopColor: "#d4ece5",
                       }}
                     >
                       {/* Meal type label row */}
                       <View className="flex-row items-center px-4 pt-3 pb-2">
                         <View
                           className="w-7 h-7 rounded-full items-center justify-center mr-2.5"
-                          style={{ backgroundColor: "#FEF3C7" }}
+                          style={{ backgroundColor: "#d4ece5" }}
                         >
-                          <Ionicons name={icon} size={14} color="#D97706" />
+                          <Ionicons name={icon} size={14} color="#194132" />
                         </View>
                         <Text className="flex-1 text-sm font-bold text-gray-700">
                           {group.label}

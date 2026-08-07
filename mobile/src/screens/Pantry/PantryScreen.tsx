@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, FlatList, TouchableOpacity, RefreshControl } from "react-native";
+import { View, FlatList, TouchableOpacity, RefreshControl } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { usePantryStore } from "../../store/pantryStore";

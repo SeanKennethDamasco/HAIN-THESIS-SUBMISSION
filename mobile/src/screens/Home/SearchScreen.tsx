@@ -1,7 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   SectionList,
@@ -9,8 +8,8 @@ import {
   ActivityIndicator,
   Keyboard,
   StyleSheet,
-  Alert,
-} from "react-native";
+  Alert } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";

@@ -1,14 +1,13 @@
 import React, { useEffect, useRef } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   Modal,
   Animated,
   TouchableWithoutFeedback,
   Linking,
-  Image,
-} from "react-native";
+  Image } from "react-native";
+import Text from "./Text";
 import * as Clipboard from "expo-clipboard";
 import { FeedPost } from "../api/feedApi";
 

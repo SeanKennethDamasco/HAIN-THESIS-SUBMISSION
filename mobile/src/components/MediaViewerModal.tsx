@@ -6,15 +6,14 @@ import {
   Modal,
   StatusBar,
   StyleSheet,
-  Text,
   Dimensions,
   ScrollView,
   Pressable,
   TextInput,
   Keyboard,
   Platform,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "./Text";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,

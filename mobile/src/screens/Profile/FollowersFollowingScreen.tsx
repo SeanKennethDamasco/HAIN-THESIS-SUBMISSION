@@ -1,8 +1,8 @@
 import React, { useCallback, useRef, useState } from "react";
 import {
-  View, Text, FlatList, Image, TextInput, TouchableOpacity,
-  ActivityIndicator, Modal, Animated,
-} from "react-native";
+  View, FlatList, Image, TextInput, TouchableOpacity,
+  ActivityIndicator, Modal, Animated } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";

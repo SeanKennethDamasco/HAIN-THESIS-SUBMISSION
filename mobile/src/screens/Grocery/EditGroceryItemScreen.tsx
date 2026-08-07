@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -13,8 +12,8 @@ import {
   UIManager,
   ActivityIndicator,
   Animated,
-  PanResponder,
-} from "react-native";
+  PanResponder } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -324,7 +323,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
 
             {/* Right: count stepper or Added ✓ */}
             {isAdded ? (
-              <Text style={{ fontSize: 12, color: "#16a34a" }}>Added ✓</Text>
+              <Text style={{ fontSize: 12, color: "#194132" }}>Added ✓</Text>
             ) : (
               <View
                 style={{
@@ -1055,7 +1054,7 @@ export default function EditGroceryItemScreen() {
                             <Text
                               style={{
                                 fontSize: 14,
-                                color: isSelected ? "#16a34a" : "#374151",
+                                color: isSelected ? "#194132" : "#374151",
                                 fontWeight: isSelected ? "600" : "400",
                               }}
                             >

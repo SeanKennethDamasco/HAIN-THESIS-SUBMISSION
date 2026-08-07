@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   ScrollView,
   TextInput,
   Alert,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,7 +17,7 @@ import { useUIStore } from "../../store/uiStore";
 
 const COMMON_ALLERGENS = [
   "Milk", "Egg", "Fish", "Shellfish", "Tree Nuts",
-  "Peanuts", "Wheat", "Soybean", "Sesame", "Mustard", "Celery",
+  "Peanuts", "Wheat", "Soybean", "Sesame", "Mustard", "Celery", "Other",
 ];
 
 // ─── Extended search list (shown in dropdown only) ───────────────────────────
@@ -147,6 +146,8 @@ export default function AllergensScreen() {
   const [showDropdown, setShowDropdown] = useState(false);
   const [isFetching, setIsFetching] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [showOtherInput, setShowOtherInput] = useState(false);
+  const [otherValue, setOtherValue] = useState("");
 
   // Hide tab bar while on screen
   useFocusEffect(
@@ -328,6 +329,33 @@ export default function AllergensScreen() {
           </Text>
           <View className="flex-row flex-wrap gap-2">
             {filteredAllergens.map((item) => {
+              if (item === "Other") {
+                return (
+                  <TouchableOpacity
+                    key="Other"
+                    onPress={() => setShowOtherInput((v) => !v)}
+                    activeOpacity={0.75}
+                    className={`flex-row items-center rounded-full px-3 py-2 border ${
+                      showOtherInput
+                        ? "bg-[#E8763A] border-[#E8763A]"
+                        : "bg-white border-gray-200"
+                    }`}
+                  >
+                    <Text
+                      className={`text-sm font-medium mr-1.5 ${
+                        showOtherInput ? "text-white" : "text-gray-700"
+                      }`}
+                    >
+                      Other
+                    </Text>
+                    <Ionicons
+                      name={showOtherInput ? "chevron-up" : "add-circle-outline"}
+                      size={16}
+                      color={showOtherInput ? "white" : "#6B7280"}
+                    />
+                  </TouchableOpacity>
+                );
+              }
               const isSelected = selected.includes(item);
               return (
                 <TouchableOpacity
@@ -356,6 +384,35 @@ export default function AllergensScreen() {
               );
             })}
           </View>
+          {showOtherInput && (
+            <View className="mt-3 flex-row items-center gap-2">
+              <View className="flex-1 flex-row items-center bg-white border border-gray-200 rounded-2xl px-4 py-2 shadow-sm">
+                <TextInput
+                  className="flex-1 text-sm text-gray-700"
+                  placeholder="Enter allergen..."
+                  placeholderTextColor="#9CA3AF"
+                  value={otherValue}
+                  onChangeText={setOtherValue}
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    addFromDropdown(otherValue);
+                    setOtherValue("");
+                    setShowOtherInput(false);
+                  }}
+                />
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  addFromDropdown(otherValue);
+                  setOtherValue("");
+                  setShowOtherInput(false);
+                }}
+                className="bg-[#E8763A] rounded-2xl px-4 py-2.5"
+              >
+                <Text className="text-white text-sm font-semibold">Add</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </ScrollView>
 

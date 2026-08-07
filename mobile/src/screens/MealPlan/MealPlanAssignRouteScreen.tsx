@@ -2,11 +2,10 @@ import React, { useEffect, useState } from "react";
 import {
   Alert,
   Modal,
-  Text,
   TextInput,
   TouchableOpacity,
-  View,
-} from "react-native";
+  View } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { format } from "date-fns";
 import { useNavigation, NavigationProp } from "@react-navigation/native";

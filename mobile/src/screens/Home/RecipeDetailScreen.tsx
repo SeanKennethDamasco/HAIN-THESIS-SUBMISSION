@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Image,
@@ -10,8 +9,8 @@ import {
   Modal,
   Platform,
   TextInput,
-  KeyboardAvoidingView,
-} from "react-native";
+  KeyboardAvoidingView } from "react-native";
+import Text from "../../components/Text";
 import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../../api/uploadApi";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,7 +23,6 @@ import { FeedPost, ReportReason, feedApi } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
-import InlineCommentsBlock from "../../components/InlineCommentsBlock";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
@@ -250,10 +248,10 @@ const RecipeDetailScreen = () => {
             icon: "checkmark-circle" as const,
             label: "Post Approved",
             message: "Your post is now live and visible to the community.",
-            bg: "#f0fdf4",
-            iconColor: "#16a34a",
-            labelColor: "#166534",
-            messageColor: "#14532d",
+            bg: "#EEF8F5",
+            iconColor: "#194132",
+            labelColor: "#194132",
+            messageColor: "#2d5a4a",
           };
         case "POST_REJECTED":
           return {
@@ -927,11 +925,6 @@ const RecipeDetailScreen = () => {
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity className="flex-row items-center" activeOpacity={0.6} onPress={openComments}>
-            <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
-            <Text className="text-sm text-gray-400 ml-1.5">{formatCount(post.commentsCount)}</Text>
-          </TouchableOpacity>
-
           <View className="flex-1" />
 
           <TouchableOpacity className="mr-6" onPress={handleBookmark} activeOpacity={0.6}>
@@ -947,24 +940,6 @@ const RecipeDetailScreen = () => {
           </TouchableOpacity>
         </View>
 
-        <InlineCommentsBlock
-          post={post}
-          currentUser={currentUser}
-          highlightCommentId={activeHighlightCommentId}
-          parentCommentId={parentCommentId}
-          commentAncestorIds={commentAncestorIds}
-          focusCommentInput={focusCommentInput}
-          deletedCommentMessage={deletedCommentMessage}
-          onCommentsCountChange={(postId, count) => {
-            setPost((prev) => prev ? { ...prev, commentsCount: count } : prev);
-            useFeedStore.setState((state) => ({
-              posts: state.posts.map((p) =>
-                p.id === postId ? { ...p, commentsCount: count } : p
-              ),
-            }));
-          }}
-          onSubmitDone={() => scrollRef.current?.scrollToEnd({ animated: true })}
-        />
       </ScrollView>
 
       {/* ── MEDIA VIEWER ── */}

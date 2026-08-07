@@ -1,5 +1,6 @@
 import React from "react";
-import { Modal, View, Text, TouchableOpacity, Image, StyleSheet } from "react-native";
+import { Modal, View, TouchableOpacity, Image, StyleSheet } from "react-native";
+import Text from "./Text";
 import { useModalStore } from "../store/modalStore";
 
 export default function AppModal() {

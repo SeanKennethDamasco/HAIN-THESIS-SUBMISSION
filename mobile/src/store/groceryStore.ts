@@ -56,6 +56,9 @@ interface GroceryState {
   /** Update a single folder's itemCount in state and AsyncStorage. */
   updateFolderItemCount: (folderId: string, count: number) => void;
 
+  /** Rename a folder in state and AsyncStorage. */
+  renameFolder: (folderId: string, newName: string) => Promise<void>;
+
   /**
    * Fetch all grocery items from the backend and recalculate itemCount
    * for every folder by matching notes.folderId.
@@ -106,6 +109,16 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
     );
     set({ folders: updated });
     AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated)).catch(() => {});
+  },
+
+  renameFolder: async (folderId, newName) => {
+    const updated = get().folders.map((f) =>
+      f.id === folderId ? { ...f, name: newName } : f,
+    );
+    set({ folders: updated });
+    try {
+      await AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated));
+    } catch {}
   },
 
   syncFolderCounts: async () => {

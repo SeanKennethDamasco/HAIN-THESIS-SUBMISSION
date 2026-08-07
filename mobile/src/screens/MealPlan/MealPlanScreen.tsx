@@ -7,7 +7,6 @@ import React, {
 } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   RefreshControl,
@@ -23,8 +22,8 @@ import {
   LayoutAnimation,
   Animated,
   Dimensions,
-  InteractionManager,
-} from "react-native";
+  InteractionManager } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import ReAnimated, {
@@ -2589,7 +2588,7 @@ const MealPlanScreen = () => {
                 </View>
 
                 {/* Meal type groups */}
-                <View className="bg-white rounded-b-2xl border border-gray-100 overflow-hidden">
+                <View className="rounded-b-2xl border border-gray-100 overflow-hidden" style={{ backgroundColor: "#f7fbf9" }}>
                   {groups.map((group, gIdx) => {
                     const icon = getMealIcon(group.label);
                     return (
@@ -2597,14 +2596,14 @@ const MealPlanScreen = () => {
                         key={group.label}
                         className={
                           gIdx < groups.length - 1
-                            ? "border-b border-gray-100"
+                            ? "border-b border-[#d4ece5]"
                             : ""
                         }
                       >
                         {/* Meal type label row */}
                         <View className="flex-row items-center px-4 pt-3 pb-1">
-                          <View className="w-6 h-6 rounded-full bg-amber-100 items-center justify-center mr-2">
-                            <Ionicons name={icon} size={13} color="#d97706" />
+                          <View className="w-6 h-6 rounded-full items-center justify-center mr-2" style={{ backgroundColor: "#d4ece5" }}>
+                            <Ionicons name={icon} size={13} color="#194132" />
                           </View>
                           <Text className="text-sm font-bold text-gray-700 flex-1">
                             {group.label}
@@ -3026,6 +3025,15 @@ const MealPlanScreen = () => {
         </View>
       ) : null}
 
+      {/* Week Calendar */}
+      <View className="px-4 pt-2 pb-3 border-b border-gray-100 dark:border-[#2c2c2e]">
+        <WeekCalendar
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+          markedDates={markedDates}
+        />
+      </View>
+
       {/* Content */}
       <ScrollView
         contentContainerStyle={{
@@ -3185,9 +3193,10 @@ const MealPlanScreen = () => {
                       key={d}
                       className={`flex-row items-center p-3 rounded-2xl mb-2 border ${
                         checked
-                          ? "bg-amber-50 border-amber-300"
+                          ? "border-[#194132]"
                           : "bg-gray-50 dark:bg-[#2c2c2e] border-gray-100 dark:border-[#3a3a3c]"
                       }`}
+                      style={checked ? { backgroundColor: "#EEF8F5" } : undefined}
                       onPress={() => {
                         setCopyTargetDates((prev) => {
                           const next = new Set(prev);
@@ -3199,9 +3208,10 @@ const MealPlanScreen = () => {
                       <View
                         className={`w-5 h-5 rounded-full border-2 mr-3 items-center justify-center ${
                           checked
-                            ? "bg-amber-500 border-amber-500"
+                            ? "border-[#194132]"
                             : "border-gray-300"
                         }`}
+                        style={checked ? { backgroundColor: "#194132" } : undefined}
                       >
                         {checked && (
                           <Ionicons name="checkmark" size={11} color="#fff" />
@@ -3229,7 +3239,7 @@ const MealPlanScreen = () => {
               </TouchableOpacity>
               <TouchableOpacity
                 className={`flex-1 rounded-2xl py-3 items-center ${
-                  copyTargetDates.size === 0 ? "bg-amber-200" : "bg-amber-500"
+                  copyTargetDates.size === 0 ? "bg-[#5f9080]" : "bg-[#194132]"
                 }`}
                 onPress={() =>
                   copySourceDate &&

@@ -1,13 +1,12 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   View,
-  Text,
   FlatList,
   TouchableOpacity,
   Image,
   ScrollView,
-  Alert,
-} from "react-native";
+  Alert } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import RecipeMetaRow from "../../components/recipe/RecipeMetaRow";
@@ -20,7 +19,6 @@ import { useFeedStore } from "../../store/feedStore";
 import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
-import InlineCommentsBlock from "../../components/InlineCommentsBlock";
 import UserBadge from "../../components/UserBadge";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
@@ -61,7 +59,6 @@ const PostFeedScreen = () => {
   const [selectedPost, setSelectedPost]           = useState<FeedPost | null>(null);
   const [openedInitialComments, setOpenedInitialComments] = useState(false);
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
-  const [activeInlineCommentId, setActiveInlineCommentId] = useState<string | null>(null);
 
   // Share modal
   const [showShareModal, setShowShareModal] = useState(false);
@@ -95,18 +92,13 @@ const PostFeedScreen = () => {
   useEffect(() => {
     setOpenedInitialComments(false);
     setActiveHighlightCommentId(null);
-    setActiveInlineCommentId(null);
   }, [postId, shouldOpenComments]);
 
   useEffect(() => {
     if (!shouldOpenComments || openedInitialComments || !focalPost) return;
-    if (singlePostOnly) {
-      setActiveInlineCommentId(highlightCommentId ?? null);
-    } else {
-      setSelectedPost(focalPost);
-      setActiveHighlightCommentId(highlightCommentId ?? null);
-      setShowComments(true);
-    }
+    setSelectedPost(focalPost);
+    setActiveHighlightCommentId(highlightCommentId ?? null);
+    setShowComments(true);
     setOpenedInitialComments(true);
   }, [focalPost, openedInitialComments, shouldOpenComments, highlightCommentId, singlePostOnly]);
 
@@ -206,20 +198,20 @@ const PostFeedScreen = () => {
             icon: "time-outline" as const,
             label: "Under Review",
             message: "Your post is being reviewed by our admin team.",
-            bg: "#fffbeb",
-            iconColor: "#d97706",
-            labelColor: "#92400e",
-            messageColor: "#78350f",
+            bg: "#FFF4EE",
+            iconColor: "#E8763A",
+            labelColor: "#c05621",
+            messageColor: "#7c3a1a",
           };
         case "POST_ACCEPTED":
           return {
             icon: "checkmark-circle" as const,
             label: "Post Approved",
             message: "Your post is now live and visible to the community.",
-            bg: "#f0fdf4",
-            iconColor: "#16a34a",
-            labelColor: "#166534",
-            messageColor: "#14532d",
+            bg: "#EEF8F5",
+            iconColor: "#194132",
+            labelColor: "#194132",
+            messageColor: "#2d5a4a",
           };
         case "POST_REJECTED":
           return {
@@ -824,29 +816,7 @@ const PostFeedScreen = () => {
         keyExtractor={(item, i) => `${item.id}-${i}`}
         contentContainerStyle={{ paddingBottom: singlePostOnly ? 24 : 110 }}
         showsVerticalScrollIndicator={false}
-        ListFooterComponent={
-          singlePostOnly ? (
-            <InlineCommentsBlock
-              post={focalPost}
-              currentUser={currentUser}
-              highlightCommentId={activeInlineCommentId}
-              parentCommentId={parentCommentId}
-              commentAncestorIds={commentAncestorIds}
-              focusCommentInput={focusCommentInput}
-              deletedCommentMessage={deletedCommentMessage}
-              onCommentsCountChange={(postId, count) => {
-                updateLocalPost(postId, (p) => ({ ...p, commentsCount: count }));
-                useFeedStore.setState((state) => ({
-                  posts: state.posts.map((p) =>
-                    p.id === postId ? { ...p, commentsCount: count } : p
-                  ),
-                }));
-              }}
-            />
-          ) : (
-            <ListFooter />
-          )
-        }
+        ListFooterComponent={<ListFooter />}
         removeClippedSubviews={true}
         maxToRenderPerBatch={5}
         windowSize={5}

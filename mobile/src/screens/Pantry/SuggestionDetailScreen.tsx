@@ -1,14 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
-  Text,
   Image,
   ScrollView,
   TouchableOpacity,
   Alert,
   ActivityIndicator,
-  Modal,
-} from "react-native";
+  Modal } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   useNavigation,
@@ -22,6 +21,81 @@ import { usePantryStore } from "../../store/pantryStore";
 import { useGroceryStore } from "../../store/groceryStore";
 import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
+
+const SUBSTITUTIONS: Record<string, string[]> = {
+  // vinegars
+  "sukang tuba": ["white vinegar", "apple cider vinegar", "rice vinegar"],
+  "suka": ["white vinegar", "apple cider vinegar", "lemon juice"],
+  // soy sauce
+  "toyo": ["coconut aminos", "tamari", "worcestershire sauce"],
+  "soy sauce": ["coconut aminos", "tamari", "fish sauce"],
+  // bay leaf
+  "dahon ng laurel": ["dried thyme", "dried oregano", "Italian seasoning"],
+  "bay leaf": ["dried thyme", "dried oregano", "Italian seasoning"],
+  // black pepper
+  "paminta": ["white pepper", "cayenne (less)", "lemon pepper"],
+  "black pepper": ["white pepper", "cayenne (less)", "lemon pepper"],
+  // garlic
+  "bawang": ["garlic powder", "garlic paste", "shallots"],
+  "garlic": ["garlic powder", "garlic paste", "shallots"],
+  // onion
+  "sibuyas": ["shallots", "leeks", "onion powder"],
+  "onion": ["shallots", "leeks", "onion powder"],
+  // cooking oil
+  "mantika": ["vegetable oil", "coconut oil", "canola oil"],
+  "cooking oil": ["vegetable oil", "coconut oil", "canola oil"],
+  // water
+  "tubig": ["broth", "coconut water", "stock"],
+  "water": ["broth", "stock", "coconut water"],
+  // pork
+  "baboy": ["chicken", "beef", "tofu"],
+  "pork": ["chicken", "beef", "tofu"],
+  // chicken
+  "manok": ["pork", "tofu", "fish fillet"],
+  "chicken": ["pork", "tofu", "fish fillet"],
+  // fish sauce
+  "patis": ["soy sauce", "salt", "oyster sauce"],
+  "fish sauce": ["soy sauce", "salt", "oyster sauce"],
+  // coconut milk
+  "gata": ["evaporated milk", "heavy cream", "almond milk"],
+  "coconut milk": ["evaporated milk", "heavy cream", "almond milk"],
+  // shrimp paste
+  "bagoong": ["fish sauce + salt", "miso paste", "anchovy paste"],
+  // tamarind
+  "sampalok": ["lime juice", "lemon juice", "calamansi juice"],
+  "tamarind": ["lime juice", "lemon juice", "calamansi juice"],
+  // calamansi
+  "calamansi": ["lime juice", "lemon juice", "orange juice"],
+  // ginger
+  "luya": ["ginger powder", "galangal", "turmeric (milder)"],
+  "ginger": ["ginger powder", "galangal", "ground ginger"],
+  // lemongrass
+  "tanglad": ["lemon zest", "lemon verbena", "lemon juice"],
+  "lemongrass": ["lemon zest", "lemon verbena", "lime zest"],
+  // tomato
+  "kamatis": ["tomato paste + water", "canned tomatoes", "tomato sauce"],
+  "tomato": ["tomato paste + water", "canned tomatoes", "tomato sauce"],
+  // eggplant
+  "talong": ["zucchini", "mushrooms", "squash"],
+  "eggplant": ["zucchini", "mushrooms", "squash"],
+  // bitter melon
+  "ampalaya": ["zucchini", "cucumber", "green beans"],
+  "bitter melon": ["zucchini", "cucumber", "green beans"],
+  // green onion
+  "sibuyas dahon": ["chives", "leeks", "spring onion"],
+  "green onion": ["chives", "leeks", "spring onion"],
+  // annatto
+  "atsuete": ["paprika", "turmeric", "tomato paste (for color)"],
+  "annatto": ["paprika", "turmeric", "tomato paste (for color)"],
+};
+
+function getSubstitutions(ingName: string): string[] {
+  const lower = ingName.toLowerCase().trim();
+  for (const [key, subs] of Object.entries(SUBSTITUTIONS)) {
+    if (lower.includes(key) || key.includes(lower)) return subs;
+  }
+  return [];
+}
 
 const REPORT_REASONS = [
   {
@@ -88,6 +162,7 @@ const SuggestionDetailScreen = () => {
   const [selectedReason, setSelectedReason] = useState("");
   const [isReporting, setIsReporting] = useState(false);
   const [isAddingToGrocery, setIsAddingToGrocery] = useState(false);
+  const [expandedSubs, setExpandedSubs] = useState<Set<number>>(new Set());
 
   const { addItem } = usePantryStore();
   const { createFolder } = useGroceryStore();
@@ -365,7 +440,9 @@ const SuggestionDetailScreen = () => {
 
   const formatAmount = (amount: number | string) => {
     if (typeof amount === "string") return amount;
+    if (isNaN(Number(amount))) return "—";
     const scaled = amount * scale;
+    if (isNaN(scaled)) return "—";
     if (scaled % 1 === 0) return String(scaled);
     return scaled.toFixed(1).replace(/\.0$/, "");
   };
@@ -426,7 +503,7 @@ const SuggestionDetailScreen = () => {
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 160 }}
         showsVerticalScrollIndicator={false}
       >
         <View className="px-5 pt-4">
@@ -491,60 +568,103 @@ const SuggestionDetailScreen = () => {
               .filter((ing) => ing.name)
               .map((ing, index) => {
                 const missing = isMissing(ing.name);
+                const subs = missing && !addedIngredients.has(ing.name)
+                  ? getSubstitutions(ing.name)
+                  : [];
+                const isSubExpanded = expandedSubs.has(index);
                 return (
-                  <View
-                    key={index}
-                    className="flex-row items-center py-3 border-b border-gray-100"
-                  >
-                    {/* Icon */}
-                    <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3">
-                      <Ionicons name="leaf-outline" size={18} color="#6b7280" />
-                    </View>
+                  <View key={index} className="border-b border-gray-100">
+                    <View className="flex-row items-center py-3">
+                      {/* Icon */}
+                      <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3">
+                        <Ionicons name="leaf-outline" size={18} color="#6b7280" />
+                      </View>
 
-                    {/* Name + missing label */}
-                    <View className="flex-1">
-                      <Text className="text-sm font-medium text-gray-800">
-                        {ing.name}
-                      </Text>
-                      {missing && !addedIngredients.has(ing.name) && (
-                        <Text className="text-xs text-[#E8763A] mt-0.5">
-                          Missing ingredient
+                      {/* Name + missing label + substitution toggle */}
+                      <View className="flex-1">
+                        <Text className="text-sm font-medium text-gray-800">
+                          {ing.name}
                         </Text>
-                      )}
+                        {missing && !addedIngredients.has(ing.name) && (
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
+                            <Text className="text-xs text-[#E8763A]">
+                              Missing ingredient
+                            </Text>
+                            {subs.length > 0 && (
+                              <TouchableOpacity
+                                onPress={() =>
+                                  setExpandedSubs((prev) => {
+                                    const next = new Set(prev);
+                                    next.has(index) ? next.delete(index) : next.add(index);
+                                    return next;
+                                  })
+                                }
+                                style={{ flexDirection: "row", alignItems: "center" }}
+                                activeOpacity={0.7}
+                              >
+                                <Text style={{ fontSize: 10, color: "#194132", fontWeight: "600" }}>
+                                  {isSubExpanded ? "hide subs" : "substitutes?"}
+                                </Text>
+                                <Ionicons
+                                  name={isSubExpanded ? "chevron-up" : "chevron-down"}
+                                  size={10}
+                                  color="#194132"
+                                />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Amount */}
+                      <Text className="text-sm text-gray-600 mr-3">
+                        {formatAmount(ing.amount)}
+                        {ing.unit && ing.unit !== "pc" ? ` ${ing.unit}` : ""}
+                      </Text>
+
+                      {/* Status button */}
+                      <TouchableOpacity
+                        onPress={() => missing && handleAddIngredient(ing.name)}
+                        activeOpacity={
+                          missing &&
+                          !addedIngredients.has(ing.name) &&
+                          !loadingIngredients.has(ing.name)
+                            ? 0.7
+                            : 1
+                        }
+                        className="w-8 h-8 rounded-full items-center justify-center bg-[#E8763A]"
+                      >
+                        {loadingIngredients.has(ing.name) ? (
+                          <ActivityIndicator size="small" color="white" />
+                        ) : (
+                          <Ionicons
+                            name={
+                              !missing || addedIngredients.has(ing.name)
+                                ? "checkmark"
+                                : "add"
+                            }
+                            size={16}
+                            color="white"
+                          />
+                        )}
+                      </TouchableOpacity>
                     </View>
 
-                    {/* Amount */}
-                    <Text className="text-sm text-gray-600 mr-3">
-                      {formatAmount(ing.amount)}
-                      {ing.unit && ing.unit !== "pc" ? ` ${ing.unit}` : ""}
-                    </Text>
-
-                    {/* Status button */}
-                    <TouchableOpacity
-                      onPress={() => missing && handleAddIngredient(ing.name)}
-                      activeOpacity={
-                        missing &&
-                        !addedIngredients.has(ing.name) &&
-                        !loadingIngredients.has(ing.name)
-                          ? 0.7
-                          : 1
-                      }
-                      className="w-8 h-8 rounded-full items-center justify-center bg-[#E8763A]"
-                    >
-                      {loadingIngredients.has(ing.name) ? (
-                        <ActivityIndicator size="small" color="white" />
-                      ) : (
-                        <Ionicons
-                          name={
-                            !missing || addedIngredients.has(ing.name)
-                              ? "checkmark"
-                              : "add"
-                          }
-                          size={16}
-                          color="white"
-                        />
-                      )}
-                    </TouchableOpacity>
+                    {/* Substitutions panel */}
+                    {isSubExpanded && subs.length > 0 && (
+                      <View style={{ backgroundColor: "#f3f4f6", borderRadius: 10, marginHorizontal: 2, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#6b7280", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
+                          Possible substitutes
+                        </Text>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                          {subs.map((sub, i) => (
+                            <View key={i} style={{ backgroundColor: "#ffffff", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: "#e5e7eb" }}>
+                              <Text style={{ fontSize: 12, color: "#111827", fontWeight: "500" }}>{sub}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      </View>
+                    )}
                   </View>
                 );
               })

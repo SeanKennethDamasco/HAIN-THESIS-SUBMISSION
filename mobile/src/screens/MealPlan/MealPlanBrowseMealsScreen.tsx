@@ -1,15 +1,14 @@
 import React from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   TextInput,
   ScrollView,
   FlatList,
   ActivityIndicator,
   Animated,
-  Platform,
-} from "react-native";
+  Platform } from "react-native";
+import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { Recipe } from "../../api/recipesApi";
 

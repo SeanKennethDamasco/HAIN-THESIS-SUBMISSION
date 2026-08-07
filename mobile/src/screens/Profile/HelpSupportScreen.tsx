@@ -1,15 +1,14 @@
 import React, { useState, useMemo } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
   Linking,
   LayoutAnimation,
   Platform,
-  UIManager,
-} from "react-native";
+  UIManager } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
