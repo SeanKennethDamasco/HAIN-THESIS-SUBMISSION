@@ -414,6 +414,7 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
               'title', post_target.title,
               'description', post_target.description,
               'image_url', post_target.image_url,
+              'video_url', post_target.video_url,
               'post_type', post_target.post_type,
               'status', post_target.status,
               'created_at', post_target.created_at
