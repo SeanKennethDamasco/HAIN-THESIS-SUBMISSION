@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { Ban, PauseCircle, ShieldCheck, Users } from "lucide-react";
+import { Ban, ShieldCheck, UserMinus, Users } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 
@@ -52,88 +52,86 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
       sub: "All Users",
       variant: "primary" as const,
       Icon: Users,
-      iconClassName: "bg-white/20 text-white",
+      iconClassName: "bg-white/15 text-white",
     },
     {
       label: "Active",
       value: stats.active,
       sub: "In-Good Standing",
       Icon: ShieldCheck,
-      iconClassName: "bg-[#E7F7EF] text-[#15803D]",
+      iconClassName: "bg-slate-100 text-slate-600",
     },
     {
       label: "Suspended",
       value: stats.suspended,
       sub: "Temp Disabled",
-      Icon: PauseCircle,
-      iconClassName: "bg-[#FEF3C7] text-[#B45309]",
+      Icon: UserMinus,
+      iconClassName: "bg-slate-100 text-slate-600",
     },
     {
       label: "Banned",
       value: stats.banned,
       sub: "Permanently Blocked",
       Icon: Ban,
-      iconClassName: "bg-[#FEE2E2] text-[#E14B38]",
+      iconClassName: "bg-slate-100 text-slate-600",
     },
   ];
 
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-        gap: "1rem",
-        marginBottom: "2rem",
-      }}
+      className="mb-8 grid grid-cols-4 gap-2 sm:gap-4"
     >
       {cards.map((card, index) => (
         <MotionPanel
           key={card.label}
           delayMs={80 + index * 60}
-          className={`rounded-xl p-5 flex min-h-[148px] flex-col gap-2 transition-all duration-300 ${
+          ariaLabel={`${card.label}: ${card.value ?? "loading"}`}
+          className={`flex min-h-[104px] flex-col rounded-xl p-3 text-left transition-all duration-300 sm:min-h-[148px] sm:p-5 ${
             card.variant === "primary"
               ? "bg-primary text-white shadow-xl shadow-primary/20"
               : "bg-white border border-slate-200 shadow-sm"
           }`}
         >
-          <div className="mb-2 flex h-11 items-start justify-between gap-4">
+          <div className="flex h-8 items-start justify-between gap-2 sm:h-11 sm:gap-4">
             <span
-              className={`pt-1 text-xs font-black tracking-widest uppercase ${
+              className={`pt-1 text-[9px] font-black uppercase leading-tight sm:text-xs sm:tracking-widest ${
                 card.variant === "primary" ? "text-white" : "text-[#123E30]"
               }`}
             >
               {card.label}
             </span>
             <span
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${card.iconClassName}`}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-10 sm:w-10 ${card.iconClassName}`}
             >
-              <card.Icon size={21} strokeWidth={2.6} />
+              <card.Icon size={18} strokeWidth={2.6} className="sm:h-[21px] sm:w-[21px]" />
             </span>
           </div>
-          <span
-            className={`text-3xl font-bold ${
-              card.variant === "primary" ? "text-white" : "text-primary"
-            }`}
-          >
-            {card.value !== null ? (
-              <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
-                {card.value.toLocaleString()}
-              </span>
-            ) : (
-              <SkeletonBlock
-                className={`h-9 w-24 ${
-                  card.variant === "primary" ? "bg-white/30" : ""
-                }`}
-              />
-            )}
-          </span>
-          <span
-            className={`text-sm ${
-              card.variant === "primary" ? "text-white/80" : "text-slate-500"
-            }`}
-          >
-            {card.sub}
-          </span>
+          <div className="mt-auto">
+            <span
+              className={`text-2xl font-bold leading-none sm:text-4xl ${
+                card.variant === "primary" ? "text-white" : "text-primary"
+              }`}
+            >
+              {card.value !== null ? (
+                <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
+                  {card.value.toLocaleString()}
+                </span>
+              ) : (
+                <SkeletonBlock
+                  className={`h-9 w-24 ${
+                    card.variant === "primary" ? "bg-white/30" : ""
+                  }`}
+                />
+              )}
+            </span>
+            <span
+              className={`mt-2 block text-xs leading-tight sm:text-base ${
+                card.variant === "primary" ? "text-white/80" : "text-slate-500"
+              }`}
+            >
+              {card.sub}
+            </span>
+          </div>
         </MotionPanel>
       ))}
     </div>

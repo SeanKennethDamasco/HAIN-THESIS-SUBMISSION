@@ -120,6 +120,30 @@ export const formatDateTime = (value?: string | null) => {
 export const getReasonStyle = (reason: string) =>
   reasonStyles[reason.trim().toLowerCase()] || reasonStyles.default;
 
+export const getVideoSources = (url: string) => {
+  const sources: { url: string; mimeType?: string }[] = [];
+  const cloudinaryMp4 = url.replace(
+    /\/video\/upload\/(?:[^/]+\/)?v(\d+)\//,
+    "/video/upload/f_mp4,q_auto/v$1/",
+  );
+  const mp4Url = cloudinaryMp4.replace(/\.(mov|quicktime)(\?.*)?$/i, ".mp4$2");
+
+  if (mp4Url !== url) {
+    sources.push({ url: mp4Url, mimeType: "video/mp4" });
+  }
+
+  sources.push({
+    url,
+    mimeType: /\.mp4(\?.*)?$/i.test(url)
+      ? "video/mp4"
+      : /\.mov(\?.*)?$/i.test(url)
+        ? "video/quicktime"
+        : undefined,
+  });
+
+  return sources;
+};
+
 const parseData = (data: unknown): unknown => {
   if (!data) return null;
   if (typeof data !== "string") return data;
@@ -469,6 +493,39 @@ const DetailImage = ({ src, alt }: { src?: string | null; alt: string }) => {
   );
 };
 
+const DetailMedia = ({
+  imageUrl,
+  videoUrl,
+  alt,
+}: {
+  imageUrl?: string | null;
+  videoUrl?: string | null;
+  alt: string;
+}) => {
+  if (!videoUrl) {
+    return <DetailImage src={imageUrl} alt={alt} />;
+  }
+
+  return (
+    <div
+      className="w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-950 shadow-sm"
+      style={{ aspectRatio: "1 / 1" }}
+    >
+      <video
+        controls
+        preload="metadata"
+        poster={imageUrl ?? undefined}
+        className="h-full w-full bg-slate-950 object-contain"
+      >
+        {getVideoSources(videoUrl).map((source) => (
+          <source key={source.url} src={source.url} type={source.mimeType} />
+        ))}
+        Your browser does not support the video tag.
+      </video>
+    </div>
+  );
+};
+
 const UserSummary = ({
   label,
   user,
@@ -618,7 +675,11 @@ const PostReportDetailView = ({
                   maxWidth: "380px",
                 }}
               >
-                <DetailImage src={target.image_url} alt={title} />
+                <DetailMedia
+                  imageUrl={target.image_url}
+                  videoUrl={target.video_url}
+                  alt={title}
+                />
               </div>
 
               <section className="min-w-0 flex-1">

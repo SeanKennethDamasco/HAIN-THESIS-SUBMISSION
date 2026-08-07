@@ -5,6 +5,7 @@ import PostReportDetailView, {
   getDisplayName,
   getInitials,
   getReasonStyle,
+  getVideoSources,
   resolutionLabels,
   type PostReport,
   type PostReportDetailResponse,
@@ -27,8 +28,37 @@ import {
 
 const ITEMS_PER_PAGE = 7;
 
-const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
+const Thumbnail = ({
+  src,
+  videoUrl,
+  alt,
+}: {
+  src?: string | null;
+  videoUrl?: string | null;
+  alt: string;
+}) => {
   const [hasError, setHasError] = useState(false);
+
+  if (videoUrl && !hasError) {
+    return (
+      <div className="relative h-full w-full bg-slate-950">
+        <video
+          muted
+          preload="metadata"
+          poster={src ?? undefined}
+          onError={() => setHasError(true)}
+          className="h-full w-full object-cover"
+        >
+          {getVideoSources(videoUrl).map((source) => (
+            <source key={source.url} src={source.url} type={source.mimeType} />
+          ))}
+        </video>
+        <span className="material-symbols-outlined absolute inset-0 m-auto flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-[18px] text-white">
+          play_arrow
+        </span>
+      </div>
+    );
+  }
 
   if (!src || hasError) {
     return (
@@ -383,7 +413,11 @@ const PostReports = ({
                   <td className={reportCellClass}>
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-md bg-slate-100 flex-shrink-0 overflow-hidden border border-slate-200">
-                        <Thumbnail src={report.target?.image_url} alt={title} />
+                        <Thumbnail
+                          src={report.target?.image_url}
+                          videoUrl={report.target?.video_url}
+                          alt={title}
+                        />
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-800">{title}</p>

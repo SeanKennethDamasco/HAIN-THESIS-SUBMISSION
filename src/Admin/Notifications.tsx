@@ -118,7 +118,6 @@ const Notifications = ({ onViewReport }: NotificationsProps) => {
     isLoading,
     markAsRead,
     markAllAsRead,
-    clearAll,
   } = useNotifications();
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
 
@@ -161,13 +160,6 @@ const Notifications = ({ onViewReport }: NotificationsProps) => {
                   Mark all as read
                 </button>
               )}
-              <button
-                onClick={clearAll}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700"
-              >
-                <span className="material-icons text-base">clear_all</span>
-                Clear all
-              </button>
             </div>
           )}
         </div>
