@@ -441,6 +441,8 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     const {
       search = "",
       status = "",
+      tier = "",
+      tierSort = "",
       dateFrom = "",
       dateTo = "",
       page = "1",
@@ -456,6 +458,16 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     const params: any[] = [];
     let paramCount = 1;
     let conditions = ["u.deleted_at IS NULL"];
+    const normalizedTierSort = String(tierSort).toLowerCase();
+    const orderBy =
+      normalizedTierSort === "asc" || normalizedTierSort === "desc"
+        ? `ORDER BY CASE LOWER(COALESCE(u.subscription_tier, 'free'))
+             WHEN 'free' THEN 1
+             WHEN 'basic' THEN 2
+             WHEN 'premium' THEN 3
+             ELSE 4
+           END ${normalizedTierSort === "desc" ? "DESC" : "ASC"}, u.created_at DESC`
+        : "ORDER BY u.created_at DESC";
 
     if (search) {
       conditions.push(
@@ -468,6 +480,12 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     if (status) {
       conditions.push(`u.status = $${paramCount}`);
       params.push(status);
+      paramCount++;
+    }
+
+    if (tier) {
+      conditions.push(`LOWER(COALESCE(u.subscription_tier, 'free')) = $${paramCount}`);
+      params.push(String(tier).toLowerCase());
       paramCount++;
     }
 
@@ -503,7 +521,7 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
     FROM users u
     LEFT JOIN user_moderation um ON u.user_id = um.user_id
     ${whereClause}
-    ORDER BY u.created_at DESC
+    ${orderBy}
     LIMIT $${paramCount} OFFSET $${paramCount + 1}
   `,
       [...params, pageLimit, offset],
