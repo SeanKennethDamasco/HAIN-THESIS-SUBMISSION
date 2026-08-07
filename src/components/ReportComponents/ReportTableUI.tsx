@@ -78,7 +78,7 @@ export const ActionHistory = ({ actions }: { actions?: ReportAction[] }) => {
 export const reportHeaderCellClass =
   "px-6 py-4 text-xs font-bold text-slate-500 uppercase tracking-wider";
 
-export const reportCellClass = "px-6 py-4 align-middle";
+export const reportCellClass = "min-w-0 px-6 py-4 align-middle";
 
 export const reportRowClass =
   "report-row hover:bg-[#E1ECE7] transition-all duration-200";
@@ -127,14 +127,19 @@ interface ReportBadgeProps {
   style: CSSProperties;
 }
 
-export const ReportBadge = ({ children, style }: ReportBadgeProps) => (
-  <span
-    style={style}
-    className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold uppercase whitespace-nowrap transition-transform duration-200"
-  >
-    {children}
-  </span>
-);
+export const ReportBadge = ({ children, style }: ReportBadgeProps) => {
+  const label =
+    typeof children === "string" ? children.replace(/_/g, " ") : children;
+
+  return (
+    <span
+      style={style}
+      className="inline-flex max-w-full items-center rounded-md px-2.5 py-1 text-center text-xs font-bold uppercase leading-tight break-words whitespace-normal transition-transform duration-200"
+    >
+      {label}
+    </span>
+  );
+};
 
 type ActionVariant = "warn" | "remove" | "danger" | "neutral";
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, WandSparkles } from "lucide-react";
+import { Check, ShieldX, WandSparkles } from "lucide-react";
 import {
   fadeUpStyle,
   MotionPanel,
@@ -10,6 +10,11 @@ import ContentModerationActionModal from "./ContentModerationActionModal";
 import PostCard, { type ModerationAction, type Post } from "./PostCards";
 import { type PostType } from "./PostsNavbar";
 import Pagination from "../Pagination";
+import {
+  AUTO_APPROVE_CLEAN_POSTS_KEY,
+  AUTO_REJECT_VIOLATION_POSTS_KEY,
+  readModerationAutomationSetting,
+} from "../ContentModerationComp/moderationAutomationSettings";
 
 interface PostModerationListProps {
   activeType: PostType;
@@ -98,7 +103,14 @@ export default function PostModerationList({
   const [actionError, setActionError] = useState("");
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
   const [isAutoApproving, setIsAutoApproving] = useState(false);
+  const [isAutoRejecting, setIsAutoRejecting] = useState(false);
   const [autoApproveMessage, setAutoApproveMessage] = useState("");
+  const [automationEnabled, setAutomationEnabled] = useState({
+    autoApproveClean: readModerationAutomationSetting(AUTO_APPROVE_CLEAN_POSTS_KEY),
+    autoRejectViolations: readModerationAutomationSetting(
+      AUTO_REJECT_VIOLATION_POSTS_KEY,
+    ),
+  });
   const [actionModal, setActionModal] = useState<{
     isOpen: boolean;
     action: ModerationAction;
@@ -162,8 +174,35 @@ export default function PostModerationList({
     [activeType, token],
   );
 
+  useEffect(() => {
+    const refreshAutomationSettings = () => {
+      setAutomationEnabled({
+        autoApproveClean: readModerationAutomationSetting(
+          AUTO_APPROVE_CLEAN_POSTS_KEY,
+        ),
+        autoRejectViolations: readModerationAutomationSetting(
+          AUTO_REJECT_VIOLATION_POSTS_KEY,
+        ),
+      });
+    };
+
+    window.addEventListener(
+      "hain-moderation-automation-settings-change",
+      refreshAutomationSettings,
+    );
+    window.addEventListener("storage", refreshAutomationSettings);
+
+    return () => {
+      window.removeEventListener(
+        "hain-moderation-automation-settings-change",
+        refreshAutomationSettings,
+      );
+      window.removeEventListener("storage", refreshAutomationSettings);
+    };
+  }, []);
+
   const fetchPosts = useCallback(
-    async (options: { silent?: boolean; autoApprove?: boolean } = {}) => {
+    async (options: { silent?: boolean } = {}) => {
       if (!token) return;
 
       try {
@@ -171,10 +210,6 @@ export default function PostModerationList({
           setLoading(true);
         }
         setError("");
-
-        if (options.autoApprove !== false) {
-          await runAutoApprove();
-        }
 
         const params = new URLSearchParams({
           type: activeType,
@@ -209,7 +244,7 @@ export default function PostModerationList({
         }
       }
     },
-    [activeType, search, token, onCountsChange, runAutoApprove],
+    [activeType, search, token, onCountsChange],
   );
 
   useEffect(() => {
@@ -350,14 +385,48 @@ export default function PostModerationList({
   };
 
   const handleAutoApprove = async () => {
-    if (!token || isAutoApproving) return;
+    if (!token || isAutoApproving || !automationEnabled.autoApproveClean) return;
 
     try {
       await runAutoApprove({ showStatus: true });
-      await fetchPosts({ silent: true, autoApprove: false });
+      await fetchPosts({ silent: true });
     } catch (err) {
       console.error("Auto-approve failed:", err);
       setAutoApproveMessage("Auto-approve failed. Please review manually.");
+    }
+  };
+
+  const handleAutoReject = async () => {
+    if (!token || isAutoRejecting || !automationEnabled.autoRejectViolations) return;
+
+    try {
+      setIsAutoRejecting(true);
+      setAutoApproveMessage("");
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/posts/pending/auto-reject`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ type: activeType }),
+        },
+      );
+
+      if (!response.ok) throw new Error("Failed to auto-reject posts");
+
+      const result: { rejected?: number; skipped?: { clean?: number } } =
+        await response.json();
+      setAutoApproveMessage(
+        `Auto-rejected ${result.rejected ?? 0}; skipped ${result.skipped?.clean ?? 0} clean.`,
+      );
+      await fetchPosts({ silent: true });
+    } catch (err) {
+      console.error("Auto-reject failed:", err);
+      setAutoApproveMessage("Auto-reject failed. Please review manually.");
+    } finally {
+      setIsAutoRejecting(false);
     }
   };
 
@@ -432,14 +501,28 @@ export default function PostModerationList({
           ) : null
         }
         actions={
-          <button
-            onClick={handleAutoApprove}
-            disabled={isAutoApproving || filtered.length === 0}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <WandSparkles size={16} />
-            {isAutoApproving ? "Checking..." : "Auto-approve clean"}
-          </button>
+          <div className="flex items-center gap-2">
+            {automationEnabled.autoRejectViolations && (
+              <button
+                onClick={handleAutoReject}
+                disabled={isAutoRejecting || filtered.length === 0}
+                className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <ShieldX size={16} />
+                {isAutoRejecting ? "Checking..." : "Auto-reject violations"}
+              </button>
+            )}
+            {automationEnabled.autoApproveClean && (
+              <button
+                onClick={handleAutoApprove}
+                disabled={isAutoApproving || filtered.length === 0}
+                className="inline-flex h-9 items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <WandSparkles size={16} />
+                {isAutoApproving ? "Checking..." : "Auto-approve clean"}
+              </button>
+            )}
+          </div>
         }
       />
 
