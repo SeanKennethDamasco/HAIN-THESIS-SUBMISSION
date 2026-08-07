@@ -11,6 +11,8 @@ export default function UserManagement() {
   const [filters, setFilters] = useState({
     search: "",
     status: "",
+    tier: "",
+    tierSort: "",
     dateFrom: "",
     dateTo: "",
   });
@@ -19,6 +21,8 @@ export default function UserManagement() {
     (newFilters: {
       search: string;
       status: string;
+      tier: string;
+      tierSort: string;
       dateFrom: string;
       dateTo: string;
     }) => {

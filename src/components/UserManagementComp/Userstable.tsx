@@ -32,6 +32,8 @@ interface UsersTableProps {
   filters: {
     search: string;
     status: string;
+    tier: string;
+    tierSort: string;
     dateFrom: string;
     dateTo: string;
   };
@@ -61,15 +63,15 @@ function tierBadgeClass(tier: string) {
   const normalizedTier = tier?.toLowerCase();
 
   if (normalizedTier === "premium") {
-    return "border-[#16A34A] bg-[#F0FDF4] text-[#15803D]";
+    return "border-orange-300 bg-orange-50 text-orange-700";
   }
 
   if (normalizedTier === "basic") {
-    return "border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]";
+    return "border-green-300 bg-green-50 text-green-700";
   }
 
   if (normalizedTier === "free") {
-    return "border-[#94A3B8] bg-white text-[#475569]";
+    return "border-slate-300 bg-slate-50 text-slate-600";
   }
 
   return "border-slate-300 bg-white text-slate-500";
@@ -198,11 +200,11 @@ export default function UsersTable({
     }
   };
 
-  const { search, status, dateFrom, dateTo } = filters;
+  const { search, status, tier, tierSort, dateFrom, dateTo } = filters;
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, status, dateFrom, dateTo]);
+  }, [search, status, tier, tierSort, dateFrom, dateTo]);
 
   useEffect(() => {
     const fetchUsers = async () => {
@@ -213,6 +215,8 @@ export default function UsersTable({
           limit: limit.toString(),
           ...(search && { search }),
           ...(status && { status }),
+          ...(tier && { tier }),
+          ...(tierSort && { tierSort }),
           ...(dateFrom && { dateFrom }),
           ...(dateTo && { dateTo }),
         });
@@ -226,7 +230,9 @@ export default function UsersTable({
           : [];
         const fetchedTotal = Number(res.data.total);
         const unfilteredTotal = Number(res.data.counts?.total);
-        const hasActiveFilters = Boolean(search || status || dateFrom || dateTo);
+        const hasActiveFilters = Boolean(
+          search || status || tier || tierSort || dateFrom || dateTo,
+        );
         const resolvedTotal =
           Number.isFinite(fetchedTotal) && fetchedTotal >= 0
             ? fetchedTotal
@@ -247,7 +253,7 @@ export default function UsersTable({
       }
     };
     if (token) fetchUsers();
-  }, [token, search, status, dateFrom, dateTo, currentPage]);
+  }, [token, search, status, tier, tierSort, dateFrom, dateTo, currentPage]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const skeletonRows = Array.from({ length: 8 }, (_, index) => index);

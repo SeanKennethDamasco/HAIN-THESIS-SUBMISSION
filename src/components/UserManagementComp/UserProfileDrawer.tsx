@@ -49,15 +49,15 @@ function tierBadgeClass(tier: string) {
   const normalizedTier = tier?.toLowerCase();
 
   if (normalizedTier === "premium") {
-    return "border-[#16A34A] bg-[#F0FDF4] text-[#15803D]";
+    return "border-orange-300 bg-orange-50 text-orange-700";
   }
 
   if (normalizedTier === "basic") {
-    return "border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]";
+    return "border-green-300 bg-green-50 text-green-700";
   }
 
   if (normalizedTier === "free") {
-    return "border-[#94A3B8] bg-white text-[#475569]";
+    return "border-slate-300 bg-slate-50 text-slate-600";
   }
 
   return "border-slate-300 bg-white text-slate-500";
