@@ -24,6 +24,12 @@ import {
   MotionPanel,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
+import {
+  AUTO_APPROVE_CLEAN_POSTS_KEY,
+  AUTO_REJECT_VIOLATION_POSTS_KEY,
+  readModerationAutomationSetting,
+  writeModerationAutomationSetting,
+} from "../components/ContentModerationComp/moderationAutomationSettings";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -257,6 +263,80 @@ const WebsiteSettingsSuggestions = () => (
     ))}
   </div>
 );
+
+const ModerationAutomationSettings = () => {
+  const [autoApproveClean, setAutoApproveClean] = useState(() =>
+    readModerationAutomationSetting(AUTO_APPROVE_CLEAN_POSTS_KEY),
+  );
+  const [autoRejectViolations, setAutoRejectViolations] = useState(() =>
+    readModerationAutomationSetting(AUTO_REJECT_VIOLATION_POSTS_KEY),
+  );
+
+  const updateAutoApproveClean = (enabled: boolean) => {
+    setAutoApproveClean(enabled);
+    writeModerationAutomationSetting(AUTO_APPROVE_CLEAN_POSTS_KEY, enabled);
+  };
+
+  const updateAutoRejectViolations = (enabled: boolean) => {
+    setAutoRejectViolations(enabled);
+    writeModerationAutomationSetting(AUTO_REJECT_VIOLATION_POSTS_KEY, enabled);
+  };
+
+  const ToggleRow = ({
+    title,
+    description,
+    checked,
+    onChange,
+  }: {
+    title: string;
+    description: string;
+    checked: boolean;
+    onChange: (enabled: boolean) => void;
+  }) => (
+    <label className="flex items-start justify-between gap-4 rounded-lg border border-slate-200 bg-white p-4">
+      <span>
+        <span className="block text-sm font-bold text-slate-800">{title}</span>
+        <span className="mt-1 block text-sm leading-6 text-slate-500">
+          {description}
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-1 h-5 w-5 accent-primary"
+      />
+    </label>
+  );
+
+  return (
+    <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+      <div className="mb-4">
+        <h2 className="text-base font-bold text-slate-800">
+          Moderation Automation
+        </h2>
+        <p className="mt-1 text-sm leading-6 text-slate-500">
+          Controls whether bulk automation buttons are available in Content
+          Moderation. These actions still require an admin click.
+        </p>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <ToggleRow
+          title="Allow auto-approve clean posts"
+          description="Shows a manual button that approves pending posts only when banned-word and minimum-content checks pass."
+          checked={autoApproveClean}
+          onChange={updateAutoApproveClean}
+        />
+        <ToggleRow
+          title="Allow auto-reject violations"
+          description="Shows a manual button that rejects pending posts when configured banned words are detected."
+          checked={autoRejectViolations}
+          onChange={updateAutoRejectViolations}
+        />
+      </div>
+    </div>
+  );
+};
 
 const fileToDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -517,10 +597,13 @@ const AccountSettingsCard = () => {
 
 const STATUS_META: Record<
   DiagnosticStatus,
-  { badgeStyle: React.CSSProperties; icon: React.ReactNode }
+  {
+    badgeClassName: string;
+    icon: React.ReactNode;
+  }
 > = {
   CRITICAL: {
-    badgeStyle: { color: "#EF4444", fontWeight: 700, fontSize: "12px" },
+    badgeClassName: "border-red-200 bg-red-50 text-red-700",
     icon: (
       <span
         style={{
@@ -542,7 +625,7 @@ const STATUS_META: Record<
     ),
   },
   WARNING: {
-    badgeStyle: { color: "#F59E0B", fontWeight: 700, fontSize: "12px" },
+    badgeClassName: "border-amber-200 bg-amber-50 text-amber-700",
     icon: (
       <svg
         width="20"
@@ -562,7 +645,7 @@ const STATUS_META: Record<
     ),
   },
   INFO: {
-    badgeStyle: { color: "#3B82F6", fontWeight: 700, fontSize: "12px" },
+    badgeClassName: "border-blue-200 bg-blue-50 text-blue-700",
     icon: (
       <span
         style={{
@@ -1189,7 +1272,7 @@ const DiagnosticsTable = ({
                 return (
                   <tr key={row.diagnostic_id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-3">
                         {meta.icon}
                         <span className="text-gray-800 font-medium">{row.error_message}</span>
                       </div>
@@ -1198,7 +1281,11 @@ const DiagnosticsTable = ({
                       {row.diagnostics}
                     </td>
                     <td className="px-6 py-4">
-                      <span style={meta.badgeStyle}>{normalizedStatus}</span>
+                      <span
+                        className={`inline-flex min-w-[5.75rem] justify-center rounded-full border px-2.5 py-1 text-xs font-black uppercase tracking-wide ${meta.badgeClassName}`}
+                      >
+                        {normalizedStatus}
+                      </span>
                     </td>
                     <td className="px-6 py-4 text-gray-500 whitespace-nowrap">
                       {formatDateTime(row.logged_at)}
@@ -1338,6 +1425,7 @@ const Settings = () => {
                 onBack={() => setActiveModule("hub")}
               />
               <MotionPanel delayMs={70}>
+                <ModerationAutomationSettings />
                 <WebsiteSettingsSuggestions />
               </MotionPanel>
             </>
