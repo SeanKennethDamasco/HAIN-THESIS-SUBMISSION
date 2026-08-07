@@ -63,7 +63,7 @@ const buildEntry = (
   const reporter = (report.reporter as Record<string, string> | null) ?? {};
   const reporterName =
     reporter.display_name || reporter.email || "A user";
-  const target = (report.target as Record<string, string> | null) ?? {};
+  const target = (report.target as Record<string, string | null> | null) ?? {};
   const reason = formatReason((report.reason_category as string) ?? "");
 
   const titles: Record<NotifCategory, string> = {

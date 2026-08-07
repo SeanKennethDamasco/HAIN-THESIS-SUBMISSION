@@ -27,16 +27,22 @@ const Reports = ({
   navigationKey = 0,
 }: ReportsProps) => {
   const [activeView, setActiveView] = useState<ReportView>(initialView);
+  const [allowInitialOpen, setAllowInitialOpen] = useState(Boolean(initialReportId));
 
   useEffect(() => {
     setActiveView(initialView);
+    setAllowInitialOpen(Boolean(initialReportId));
     onSubViewChange?.(initialView);
-  }, [initialView, onSubViewChange]);
+  }, [initialView, initialReportId, navigationKey, onSubViewChange]);
 
   const handleViewChange = (view: ReportView) => {
+    setAllowInitialOpen(false);
     setActiveView(view);
     onSubViewChange?.(view);
   }
+
+  const activeInitialReportId =
+    allowInitialOpen && activeView === initialView ? initialReportId : undefined;
 
   return (
     <section
@@ -74,25 +80,25 @@ const Reports = ({
           <MotionPanel key={activeView} delayMs={110}>
             {activeView === "posts" && (
               <PostReports
-                initialReportId={initialReportId}
+                initialReportId={activeInitialReportId}
                 navigationKey={navigationKey}
               />
             )}
             {activeView === "recipes" && (
               <RecipeReports
-                initialReportId={initialReportId}
+                initialReportId={activeInitialReportId}
                 navigationKey={navigationKey}
               />
             )}
             {activeView === "comments" && (
               <CommentReports
-                initialReportId={initialReportId}
+                initialReportId={activeInitialReportId}
                 navigationKey={navigationKey}
               />
             )}
             {activeView === "users" && (
               <UserReports
-                initialReportId={initialReportId}
+                initialReportId={activeInitialReportId}
                 navigationKey={navigationKey}
               />
             )}
