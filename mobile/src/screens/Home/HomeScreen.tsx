@@ -1,11 +1,10 @@
 import React, { useEffect } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
-  RefreshControl,
-} from "react-native";
+  RefreshControl } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";

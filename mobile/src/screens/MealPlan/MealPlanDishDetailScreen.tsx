@@ -3,11 +3,10 @@ import {
   Alert,
   ActivityIndicator,
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
-  Image,
-} from "react-native";
+  Image } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import groceryApi from "../../api/groceryApi";

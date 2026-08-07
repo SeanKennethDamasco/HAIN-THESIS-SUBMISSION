@@ -1,23 +1,31 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Switch,
-  Alert,
-} from "react-native";
+  Alert } from "react-native";
+import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useAuthStore } from "../../store/authStore";
+import { useUIStore } from "../../store/uiStore";
 
 const SettingsScreen = () => {
   const navigation = useNavigation();
   const { logout } = useAuthStore();
+  const { isDarkMode, toggleDarkMode } = useUIStore();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-  const [darkModeEnabled, setDarkModeEnabled] = useState(false);
   const [emailNotifications, setEmailNotifications] = useState(true);
+
+  // Dark mode theme colors
+  const bg        = isDarkMode ? "#0f0f0f" : "#f9fafb";
+  const cardBg    = isDarkMode ? "#1c1c1e" : "#ffffff";
+  const labelColor = isDarkMode ? "#8e8e93" : "#6b7280";
+  const textColor = isDarkMode ? "#f2f2f7" : "#1f2937";
+  const borderColor = isDarkMode ? "#2c2c2e" : "#f3f4f6";
+  const iconColor = isDarkMode ? "#8e8e93" : "#6b7280";
 
   const handleLogout = () => {
     Alert.alert("Logout", "Are you sure you want to logout?", [
@@ -47,8 +55,8 @@ const SettingsScreen = () => {
           icon: "moon-outline" as const,
           title: "Dark Mode",
           type: "switch" as const,
-          value: darkModeEnabled,
-          onToggle: setDarkModeEnabled,
+          value: isDarkMode,
+          onToggle: toggleDarkMode,
         },
         {
           icon: "mail-outline" as const,
@@ -102,25 +110,31 @@ const SettingsScreen = () => {
   ];
 
   return (
-    <ScrollView className="flex-1 bg-gray-50">
+    <ScrollView style={{ flex: 1, backgroundColor: bg }}>
       {settingsSections.map((section, sectionIndex) => (
-        <View key={sectionIndex} className="mt-6 px-4">
-          <Text className="text-sm font-semibold text-gray-500 uppercase mb-3">
+        <View key={sectionIndex} style={{ marginTop: 24, paddingHorizontal: 16 }}>
+          <Text style={{
+            fontSize: 12, fontWeight: "600", color: labelColor,
+            textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 10,
+          }}>
             {section.title}
           </Text>
-          <View className="bg-white rounded-xl overflow-hidden">
+          <View style={{ backgroundColor: cardBg, borderRadius: 12, overflow: "hidden" }}>
             {section.items.map((item, itemIndex) => (
               <View
                 key={itemIndex}
-                className={`flex-row items-center justify-between p-4 ${
-                  itemIndex < section.items.length - 1
-                    ? "border-b border-gray-100"
-                    : ""
-                }`}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: 16,
+                  borderBottomWidth: itemIndex < section.items.length - 1 ? 1 : 0,
+                  borderBottomColor: borderColor,
+                }}
               >
-                <View className="flex-row items-center flex-1">
-                  <Ionicons name={item.icon} size={24} color="#6b7280" />
-                  <Text className="text-base text-gray-800 ml-4">
+                <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+                  <Ionicons name={item.icon} size={22} color={iconColor} />
+                  <Text style={{ fontSize: 16, color: textColor, marginLeft: 14 }}>
                     {item.title}
                   </Text>
                 </View>
@@ -128,17 +142,13 @@ const SettingsScreen = () => {
                   <Switch
                     value={item.value}
                     onValueChange={item.onToggle}
-                    trackColor={{ false: "#d1d5db", true: "#4d856d" }}
-                    thumbColor={item.value ? "#194132" : "#f3f4f6"}
+                    trackColor={{ false: isDarkMode ? "#3a3a3c" : "#d1d5db", true: "#4d856d" }}
+                    thumbColor={item.value ? "#194132" : isDarkMode ? "#636366" : "#f3f4f6"}
                   />
                 )}
                 {item.type === "navigation" && (
                   <TouchableOpacity onPress={item.onPress}>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={24}
-                      color="#d1d5db"
-                    />
+                    <Ionicons name="chevron-forward" size={20} color={isDarkMode ? "#48484a" : "#d1d5db"} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -147,13 +157,23 @@ const SettingsScreen = () => {
         </View>
       ))}
 
-      <View className="mt-6 px-4 mb-8">
+      <View style={{ marginTop: 24, paddingHorizontal: 16, marginBottom: 48 }}>
         <TouchableOpacity
-          className="flex-row items-center justify-center mb-36 bg-white rounded-xl p-4 border border-red-100"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            marginBottom: 144,
+            backgroundColor: cardBg,
+            borderRadius: 12,
+            padding: 16,
+            borderWidth: 1,
+            borderColor: isDarkMode ? "#3a1a1a" : "#fecaca",
+          }}
           onPress={handleLogout}
         >
-          <Ionicons name="log-out-outline" size={24} color="#ef4444" />
-          <Text className="text-base font-semibold text-red-500 ml-3">
+          <Ionicons name="log-out-outline" size={22} color="#ef4444" />
+          <Text style={{ fontSize: 16, fontWeight: "600", color: "#ef4444", marginLeft: 10 }}>
             Logout
           </Text>
         </TouchableOpacity>

@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   ScrollView,
   Alert,
   Modal,
-  Platform,
-} from "react-native";
+  Platform } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import {

@@ -1,7 +1,6 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useCallback } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -13,12 +12,16 @@ import {
   LayoutAnimation,
   UIManager,
   Platform,
-  Keyboard,
-} from "react-native";
+  Image,
+  Keyboard } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useFocusEffect, useNavigation, NavigationProp } from "@react-navigation/native";
+import { RootStackParamList } from "../../navigation/types";
 import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
+import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
 
 if (
   Platform.OS === "android" &&
@@ -26,18 +29,6 @@ if (
 ) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
-
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
-
-type GroceryFolder = {
-  id: string;
-  name: string;
-  itemCount: number;
-  category: string;
-  icon: string;
-};
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -51,7 +42,8 @@ const SwipeableFolderCard: React.FC<{
   item: GroceryFolder;
   onPress: () => void;
   onDelete: () => void;
-}> = ({ item, onPress, onDelete }) => {
+  onEdit: () => void;
+}> = ({ item, onPress, onDelete, onEdit }) => {
   const translateX = useRef(new Animated.Value(0)).current;
   const cardWidth = useRef(0);
 
@@ -96,18 +88,28 @@ const SwipeableFolderCard: React.FC<{
           cardWidth.current = e.nativeEvent.layout.width;
         }}
       >
-        {/* Red delete zone */}
+        {/* Action zone (edit + delete) */}
         <View
           style={{
             ...StyleSheet.absoluteFillObject,
-            backgroundColor: "#ef4444",
             borderRadius: 16,
-            alignItems: "flex-end",
-            justifyContent: "center",
-            paddingRight: 24,
+            flexDirection: "row",
+            alignItems: "stretch",
+            justifyContent: "flex-end",
           }}
         >
-          <Ionicons name="trash-outline" size={26} color="#ffffff" />
+          <TouchableOpacity
+            onPress={onEdit}
+            style={{ backgroundColor: "#194132", width: 72, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="pencil-outline" size={22} color="#ffffff" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onDelete}
+            style={{ backgroundColor: "#ef4444", width: 72, alignItems: "center", justifyContent: "center", borderTopRightRadius: 16, borderBottomRightRadius: 16 }}
+          >
+            <Ionicons name="trash-outline" size={22} color="#ffffff" />
+          </TouchableOpacity>
         </View>
 
         {/* Swipeable white card */}
@@ -138,13 +140,22 @@ const SwipeableFolderCard: React.FC<{
                   width: 56,
                   height: 56,
                   borderRadius: 28,
-                  backgroundColor: FOLDER_ICON_BG,
+                  backgroundColor: item.imageUrl ? "transparent" : FOLDER_ICON_BG,
                   alignItems: "center",
                   justifyContent: "center",
                   marginRight: 14,
+                  overflow: "hidden",
                 }}
               >
-                <CategoryIcon label={item.category} size={30} color={FOLDER_ICON_COLOR} />
+                {item.imageUrl ? (
+                  <Image
+                    source={{ uri: item.imageUrl }}
+                    style={{ width: 56, height: 56 }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <CategoryIcon label={item.category} size={30} color={FOLDER_ICON_COLOR} />
+                )}
               </View>
 
               <View style={{ flex: 1 }}>
@@ -170,15 +181,24 @@ const SwipeableFolderCard: React.FC<{
 // ─── Main Screen ─────────────────────────────────────────────────────────────
 
 export default function GroceryListScreen() {
-  const [groceryFolders, setGroceryFolders] = useState<GroceryFolder[]>([]);
+  const { folders: groceryFolders, loadFolders, createFolder, deleteFolder, renameFolder } = useGroceryStore();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [folderNameError, setFolderNameError] = useState("");
+  const [renameFolderId, setRenameFolderId] = useState<string | null>(null);
+  const [renameFolderName, setRenameFolderName] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<GroceryCategoryDef>(
     GROCERY_CATEGORIES[0],
   );
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadFolders();
+    }, [])
+  );
 
   const filteredFolders = searchQuery.trim()
     ? groceryFolders.filter((f) =>
@@ -187,7 +207,20 @@ export default function GroceryListScreen() {
     : groceryFolders;
 
   const handleDeleteFolder = (id: string) => {
-    setGroceryFolders((prev) => prev.filter((f) => f.id !== id));
+    deleteFolder(id);
+  };
+
+  const handleEditFolder = (id: string, currentName: string) => {
+    setRenameFolderId(id);
+    setRenameFolderName(currentName);
+  };
+
+  const handleConfirmRename = async () => {
+    const trimmed = renameFolderName.trim();
+    if (!trimmed || !renameFolderId) return;
+    await renameFolder(renameFolderId, trimmed);
+    setRenameFolderId(null);
+    setRenameFolderName("");
   };
 
   const handleCloseCreateFolder = () => {
@@ -205,14 +238,12 @@ export default function GroceryListScreen() {
       setFolderNameError("Please enter a folder name");
       return;
     }
-    const newFolder: GroceryFolder = {
+    createFolder({
       id: Date.now().toString(),
       name: trimmed,
-      itemCount: 0,
       category: selectedCategory.label,
       icon: selectedCategory.label,
-    };
-    setGroceryFolders((prev) => [...prev, newFolder]);
+    });
     handleCloseCreateFolder();
   };
 
@@ -232,16 +263,24 @@ export default function GroceryListScreen() {
           borderBottomColor: "#f3f4f6",
         }}
       >
-        <Text
-          style={{
-            fontSize: 22,
-            fontWeight: "800",
-            color: "#1f2937",
-            marginBottom: 12,
-          }}
-        >
-          Grocery List
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={{ marginRight: 10, padding: 4 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="arrow-back" size={24} color="#1f2937" />
+          </TouchableOpacity>
+          <Text
+            style={{
+              fontSize: 20,
+              fontWeight: "800",
+              color: "#1f2937",
+            }}
+          >
+            Manage Your Grocery Lists
+          </Text>
+        </View>
 
         <View
           style={{
@@ -296,8 +335,9 @@ export default function GroceryListScreen() {
             <SwipeableFolderCard
               key={item.id}
               item={item}
-              onPress={() => console.log("open folder:", item.id)}
+              onPress={() => navigation.navigate("GroceryItem", { folderId: item.id, folderName: item.name, folderCategory: item.category })}
               onDelete={() => handleDeleteFolder(item.id)}
+              onEdit={() => handleEditFolder(item.id, item.name)}
             />
           ))
         )}
@@ -552,6 +592,49 @@ export default function GroceryListScreen() {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ─── Rename Folder Modal ─── */}
+      <Modal
+        visible={renameFolderId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameFolderId(null)}
+        statusBarTranslucent
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }}
+          activeOpacity={1}
+          onPress={() => setRenameFolderId(null)}
+        >
+          <TouchableOpacity activeOpacity={1} style={{ backgroundColor: "#ffffff", borderRadius: 20, padding: 24, width: "85%", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 10 }}>
+            <Text style={{ fontSize: 18, fontWeight: "800", color: "#1f2937", marginBottom: 16 }}>
+              Rename Folder
+            </Text>
+            <TextInput
+              style={{ backgroundColor: "#f3f4f6", borderRadius: 12, paddingHorizontal: 16, height: 48, fontSize: 14, color: "#111827" }}
+              value={renameFolderName}
+              onChangeText={setRenameFolderName}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleConfirmRename}
+            />
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 20 }}>
+              <TouchableOpacity
+                onPress={() => setRenameFolderId(null)}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: "#f3f4f6", alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "600", color: "#6b7280" }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmRename}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: "#194132", alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "700", color: "#ffffff" }}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );

@@ -36,6 +36,28 @@ router.get("/", async (req, res) => {
   }
 });
 
+// Maps frontend category labels → DB-allowed category values
+const CATEGORY_MAP = {
+  vegetables: "vegetable",
+  fruits: "fruit",
+  seafoods: "seafood",
+  poultry: "meat",
+  pasta: "grain",
+  "bread & grains": "grain",
+  "condiments and sauces": "condiments",
+};
+const VALID_CATEGORIES = new Set([
+  "meat","vegetable","fruit","grain","dairy","condiments",
+  "spices","herbs","seafood","legumes","nuts","baking",
+  "oils","sweeteners","beverages","other",
+]);
+function normalizeCategory(raw) {
+  const lower = (raw || "").toLowerCase().trim();
+  if (CATEGORY_MAP[lower]) return CATEGORY_MAP[lower];
+  if (VALID_CATEGORIES.has(lower)) return lower;
+  return "other";
+}
+
 // POST /pantry — add or update a pantry item
 router.post("/", async (req, res) => {
   try {
@@ -79,7 +101,7 @@ router.post("/", async (req, res) => {
         `INSERT INTO ingredients (ingredient_id, name_en, category)
          VALUES (gen_random_uuid(), $1, $2)
          RETURNING ingredient_id`,
-        [name.trim(), category || "other"]
+        [name.trim(), normalizeCategory(category)]
       );
       ingredientId = insertIngredient.rows[0].ingredient_id;
     } else {

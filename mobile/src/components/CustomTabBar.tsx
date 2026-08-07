@@ -1,14 +1,13 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   Dimensions,
   Platform,
   Image,
   Modal,
-  Pressable,
-} from "react-native";
+  Pressable } from "react-native";
+import Text from "./Text";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
@@ -205,25 +204,24 @@ const CustomTabBar = ({
               alignItems: "center",
             }}
           >
-            <View style={{ flexDirection: "row", alignItems: "flex-end", marginLeft: -12 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
               <ActionButton
                 icon="edit"
-                label="CREATE POST"
-                backgroundColor="#fff"
-                iconColor="#194132"
-                labelColor="#111827"
+                label="Create Post"
+                backgroundColor="#194132"
+                iconColor="#ffffff"
+                labelColor="#ffffff"
                 onPress={() => {
                   setIsFabMenuOpen(false);
                   (navigation as any).navigate("FeedTab", { screen: "CreatePost" });
                 }}
               />
-              <View style={{ width: 44 }} />
               <ActionButton
                 icon="auto-awesome"
-                label="AI CHEF"
-                backgroundColor="#fff"
-                iconColor="#194132"
-                labelColor="#111827"
+                label="AI Chef"
+                backgroundColor="#E8763A"
+                iconColor="#ffffff"
+                labelColor="#ffffff"
                 onPress={() => {
                   setIsFabMenuOpen(false);
                   rootNavigationRef.current?.navigate("InoAssistant" as never);
@@ -322,42 +320,31 @@ const ActionButton = ({
   disabled?: boolean;
 }) => {
   return (
-    <View style={{ alignItems: "center" }}>
-      <TouchableOpacity
-        activeOpacity={0.85}
-        disabled={disabled}
-        onPress={onPress}
-        style={{
-          width: ACTION_SIZE,
-          height: ACTION_SIZE,
-          borderRadius: ACTION_SIZE / 2,
-          backgroundColor,
-          justifyContent: "center",
-          alignItems: "center",
-          shadowColor: "#000",
-          shadowOffset: { width: 0, height: 3 },
-          shadowOpacity: 0.22,
-          shadowRadius: 5,
-          elevation: 6,
-          opacity: disabled ? 0.72 : 1,
-        }}
-      >
-        <MaterialIcons name={icon} size={28} color={iconColor} />
-      </TouchableOpacity>
-      <View
-        style={{
-          marginTop: 8,
-          paddingHorizontal: 12,
-          paddingVertical: 5,
-          borderRadius: 999,
-          backgroundColor: "rgba(255,255,255,0.9)",
-        }}
-      >
-        <Text style={{ fontSize: 10, fontWeight: "700", color: labelColor, letterSpacing: 0 }}>
-          {label}
-        </Text>
-      </View>
-    </View>
+    <TouchableOpacity
+      activeOpacity={0.85}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 18,
+        paddingVertical: 13,
+        borderRadius: 16,
+        backgroundColor,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.18,
+        shadowRadius: 8,
+        elevation: 6,
+        opacity: disabled ? 0.72 : 1,
+        gap: 10,
+      }}
+    >
+      <MaterialIcons name={icon} size={20} color={iconColor} />
+      <Text style={{ fontSize: 13, fontWeight: "700", color: labelColor, letterSpacing: 0.2 }}>
+        {label}
+      </Text>
+    </TouchableOpacity>
   );
 };
 

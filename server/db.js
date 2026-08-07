@@ -7,35 +7,56 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 
 // Force TIMESTAMP WITHOUT TIME ZONE (OID 1114) to be parsed as UTC.
-// Without this, pg interprets bare timestamps as local server time,
-// causing an 8-hour offset when the server runs in Asia/Manila (UTC+8).
 pg.types.setTypeParser(1114, (str) => new Date(str + "Z"));
+
+// Auto-parse JSON (114) and JSONB (3802) columns as JavaScript objects.
+// Without this, pg returns them as raw strings.
+const parseJson = (val) => {
+  try {
+    return JSON.parse(val);
+  } catch {
+    return val;
+  }
+};
+pg.types.setTypeParser(114, parseJson);
+pg.types.setTypeParser(3802, parseJson);
 
 const { Pool } = pg;
 
 const pool = new Pool({
-  connectionString: (() => { try { const u = new URL(process.env.DATABASE_URL); u.searchParams.delete("sslmode"); return u.toString(); } catch { return process.env.DATABASE_URL; } })(),
+  connectionString: (() => {
+    try {
+      const u = new URL(process.env.DATABASE_URL);
+      u.searchParams.delete("sslmode");
+      return u.toString();
+    } catch {
+      return process.env.DATABASE_URL;
+    }
+  })(),
   // Connection pool optimization
-  max: 10,                    // Maximum connections in pool
-  idleTimeoutMillis: 30000,   // Close idle connections after 30s
+  max: 10, // Maximum connections in pool
+  idleTimeoutMillis: 30000, // Close idle connections after 30s
   connectionTimeoutMillis: 30000, // Timeout for new connections (Neon cold start can take ~10-20s)
   // SSL required for Neon
   ssl: { rejectUnauthorized: false },
 });
 
 // Handle pool errors to prevent crashes
-pool.on('error', (err) => {
-  console.error('Unexpected database pool error:', err.message);
+pool.on("error", (err) => {
+  console.error("Unexpected database pool error:", err.message);
   // Don't exit - the pool will attempt to reconnect
 });
 
 // Warm up connection pool on startup
-pool.connect().then(client => {
-  console.log('Database pool connected');
-  client.release();
-}).catch(err => {
-  console.error('Database connection error:', err.message);
-});
+pool
+  .connect()
+  .then((client) => {
+    console.log("Database pool connected");
+    client.release();
+  })
+  .catch((err) => {
+    console.error("Database connection error:", err.message);
+  });
 
 // Track daily active users — fire-and-forget, never throws
 export async function trackDailyActiveUser(userId) {
@@ -44,7 +65,7 @@ export async function trackDailyActiveUser(userId) {
       `INSERT INTO daily_active_users (user_id, activity_date)
        VALUES ($1, CURRENT_DATE)
        ON CONFLICT (user_id, activity_date) DO NOTHING`,
-      [userId]
+      [userId],
     );
   } catch (_) {
     // Non-fatal — DAU tracking should never break a request
@@ -134,10 +155,10 @@ export async function runMigrations() {
       END $$;
     `);
 
-    console.log('Database migrations completed.');
+    console.log("Database migrations completed.");
   } catch (err) {
     // Migrations failing must not crash the server — log and continue.
-    console.error('Migration error (non-fatal):', err.message);
+    console.error("Migration error (non-fatal):", err.message);
   }
 }
 
@@ -150,9 +171,14 @@ export async function query(text, params, retries = 2) {
     } catch (err) {
       if (attempt === retries) throw err;
       // Wait before retry on connection errors
-      if (err.code === 'ECONNRESET' || err.message.includes('Connection terminated')) {
-        console.log(`Database query failed, retrying (${attempt}/${retries})...`);
-        await new Promise(r => setTimeout(r, 500));
+      if (
+        err.code === "ECONNRESET" ||
+        err.message.includes("Connection terminated")
+      ) {
+        console.log(
+          `Database query failed, retrying (${attempt}/${retries})...`,
+        );
+        await new Promise((r) => setTimeout(r, 500));
       } else {
         throw err;
       }

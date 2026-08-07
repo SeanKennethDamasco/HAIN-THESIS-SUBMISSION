@@ -1,11 +1,10 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   ScrollView,
-  Image,
-} from "react-native";
+  Image } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -552,7 +551,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
             >
               <View className="flex-row items-center flex-1">
                 <View className="w-10 h-10 rounded-full bg-[#EAF4EF] items-center justify-center">
-                  <Ionicons name="ribbon-outline" size={22} color="#194132" />
+                  <Ionicons name="gift-outline" size={22} color="#194132" />
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">Free Plan</Text>
@@ -583,7 +582,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
             >
               <View className="flex-row items-center flex-1">
                 <View className="w-10 h-10 rounded-full bg-[#FFF4EE] items-center justify-center">
-                  <Ionicons name="trending-up-outline" size={22} color="#E8763A" />
+                  <Ionicons name="rocket-outline" size={22} color="#E8763A" />
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">Basic Plan</Text>
@@ -608,7 +607,7 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
             >
               <View className="flex-row items-center flex-1">
                 <View className="w-10 h-10 rounded-full bg-[#FFF4EE] items-center justify-center">
-                  <Ionicons name="star-outline" size={22} color="#E8763A" />
+                  <Ionicons name="diamond-outline" size={22} color="#E8763A" />
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">HAIN Pro</Text>

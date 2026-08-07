@@ -1,17 +1,14 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
-  Text,
   Image,
   TouchableOpacity,
   ActivityIndicator,
   StatusBar,
   ScrollView,
   Modal,
-  Animated,
-  PanResponder,
-  Dimensions,
-} from "react-native";
+  Animated } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,6 +17,7 @@ import { StyleSheet } from "react-native";
 import ApiClient from "../../api/client";
 import { Audio } from "expo-av";
 import * as Haptics from "expo-haptics";
+import { usePantryStore } from "../../store/pantryStore";
 
 const BRAND_GREEN = "#194132";
 const BRAND_BG = "#EEF8F5";
@@ -64,6 +62,10 @@ const CookingAssistantScreen = () => {
   const [tipsCache, setTipsCache] = useState<Record<number, string>>({});
   const [tipLoading, setTipLoading] = useState(false);
   const [showDoneModal, setShowDoneModal] = useState(false);
+  const [doneStep, setDoneStep] = useState<"complete" | "pantry">("complete");
+  const [selectedToRemove, setSelectedToRemove] = useState<Set<string>>(new Set());
+  const [removingFromPantry, setRemovingFromPantry] = useState(false);
+  const { items: pantryItems, removeItem: removePantryItem } = usePantryStore();
 
   // ── Timer state ──────────────────────────────────────────────────────────
   const [timerTotal, setTimerTotal] = useState<number | null>(null);
@@ -102,51 +104,6 @@ const CookingAssistantScreen = () => {
     };
   }, [timerDone]);
 
-  // ── Draggable Ino FAB ────────────────────────────────────────────────────
-  const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
-  const FAB_SIZE = 64;
-  const pan = useRef(new Animated.ValueXY({ x: SCREEN_W - FAB_SIZE - 20, y: SCREEN_H * 0.55 })).current;
-  const isDragging = useRef(false);
-  const currentStepRef = useRef(currentStep);
-  useEffect(() => { currentStepRef.current = currentStep; }, [currentStep]);
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
-        isDragging.current = false;
-        pan.setOffset({ x: (pan.x as any)._value, y: (pan.y as any)._value });
-        pan.setValue({ x: 0, y: 0 });
-      },
-      onPanResponderMove: (_, g) => {
-        if (Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6) isDragging.current = true;
-        Animated.event([null, { dx: pan.x, dy: pan.y }], { useNativeDriver: false })(_, g);
-      },
-      onPanResponderRelease: (_, g) => {
-        pan.flattenOffset();
-        if (!isDragging.current) {
-          // Tap — navigate to Ino
-          (navigation as any).navigate("InoAssistant", {
-            name,
-            food_image,
-            currentStep: currentStepRef.current,
-            instructions: instructions || [],
-            matched_ingredients: matched_ingredients || [],
-            missing_ingredients: missing_ingredients || [],
-            ingredients: ingredients || [],
-            servings: servings ?? 4,
-          });
-          return;
-        }
-        // Snap to nearest horizontal edge
-        const currentX = (pan.x as any)._value;
-        const snapX = currentX + FAB_SIZE / 2 > SCREEN_W / 2 ? SCREEN_W - FAB_SIZE - 16 : 16;
-        Animated.spring(pan, { toValue: { x: snapX, y: (pan.y as any)._value }, useNativeDriver: false, friction: 6 }).start();
-      },
-    })
-  ).current;
-  // ─────────────────────────────────────────────────────────────────────────
   // ─────────────────────────────────────────────────────────────────────────
 
   const steps      = (instructions || []).map(parseStep);
@@ -255,12 +212,41 @@ const CookingAssistantScreen = () => {
             <Ionicons name="chevron-back" size={20} color="#374151" />
           </TouchableOpacity>
 
-          <Text style={{ flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700", color: "#111827" }} numberOfLines={1}>
+          <Text style={{ flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700", color: "#111827", marginHorizontal: 8 }} numberOfLines={1}>
             {name}
           </Text>
 
-          {/* spacer to keep title centered */}
-          <View style={{ width: 36 }} />
+          <TouchableOpacity
+            onPress={() =>
+              (navigation as any).navigate("InoAssistant", {
+                name,
+                food_image,
+                currentStep,
+                instructions: instructions || [],
+                matched_ingredients: matched_ingredients || [],
+                missing_ingredients: missing_ingredients || [],
+                ingredients: ingredients || [],
+                servings: servings ?? 4,
+              })
+            }
+            activeOpacity={0.85}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              backgroundColor: "#194132",
+              borderRadius: 24,
+              paddingVertical: 9,
+              paddingHorizontal: 14,
+              gap: 7,
+            }}
+          >
+            <Image
+              source={require("../../../assets/images/ino.png")}
+              style={{ width: 30, height: 30 }}
+              resizeMode="contain"
+            />
+            <Text style={{ color: "#fff", fontSize: 14, fontWeight: "700" }}>Ask Ino</Text>
+          </TouchableOpacity>
         </View>
 
         <ScrollView
@@ -492,48 +478,20 @@ const CookingAssistantScreen = () => {
           </TouchableOpacity>
         </View>
 
-        {/* ── Draggable Ino FAB ── */}
-        <Animated.View
-          {...panResponder.panHandlers}
-          style={{
-            position: "absolute",
-            transform: pan.getTranslateTransform(),
-            zIndex: 50,
-            width: FAB_SIZE,
-            height: FAB_SIZE,
-            borderRadius: FAB_SIZE / 2,
-            backgroundColor: "white",
-            alignItems: "center",
-            justifyContent: "center",
-            shadowColor: "#000",
-            shadowOpacity: 0.18,
-            shadowRadius: 10,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 8,
-          }}
-        >
-          <Image
-            source={require("../../../assets/images/ino.png")}
-            style={{ width: 52, height: 52 }}
-            resizeMode="contain"
-          />
-        </Animated.View>
 
         {/* ── Done modal ── */}
         <Modal
           visible={showDoneModal}
           transparent
           animationType="slide"
-          onRequestClose={() => setShowDoneModal(false)}
+          onRequestClose={() => { setShowDoneModal(false); setDoneStep("complete"); }}
         >
-          {/* Backdrop */}
           <TouchableOpacity
             style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)" }}
             activeOpacity={1}
             onPress={() => setShowDoneModal(false)}
           />
 
-          {/* Sheet */}
           <View style={{
             position: "absolute",
             bottom: 0, left: 0, right: 0,
@@ -544,77 +502,179 @@ const CookingAssistantScreen = () => {
             paddingTop: 12,
             paddingBottom: 40,
           }}>
-            {/* Drag handle */}
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginBottom: 24 }} />
 
-            {/* Food image thumbnail + title */}
-            <View style={{ alignItems: "center", marginBottom: 24 }}>
-              {food_image ? (
-                <Image
-                  source={{ uri: food_image }}
-                  style={{ width: 80, height: 80, borderRadius: 20, marginBottom: 14 }}
-                  resizeMode="cover"
-                />
-              ) : (
-                <View style={{ width: 80, height: 80, borderRadius: 20, backgroundColor: "#EEF8F5", alignItems: "center", justifyContent: "center", marginBottom: 14 }}>
-                  <Ionicons name="restaurant-outline" size={36} color={BRAND_GREEN} />
+            {doneStep === "complete" ? (
+              <>
+                {/* Food image + title */}
+                <View style={{ alignItems: "center", marginBottom: 24 }}>
+                  {food_image ? (
+                    <Image source={{ uri: food_image }} style={{ width: 80, height: 80, borderRadius: 20, marginBottom: 14 }} resizeMode="cover" />
+                  ) : (
+                    <View style={{ width: 80, height: 80, borderRadius: 20, backgroundColor: "#EEF8F5", alignItems: "center", justifyContent: "center", marginBottom: 14 }}>
+                      <Ionicons name="restaurant-outline" size={36} color={BRAND_GREEN} />
+                    </View>
+                  )}
+                  <Text style={{ fontSize: 22, fontWeight: "800", color: "#111827", textAlign: "center" }}>
+                    You cooked {name}!
+                  </Text>
+                  <Text style={{ fontSize: 14, color: "#9ca3af", marginTop: 6, textAlign: "center" }}>
+                    What would you like to do with your cook?
+                  </Text>
                 </View>
-              )}
-              <Text style={{ fontSize: 22, fontWeight: "800", color: "#111827", textAlign: "center" }}>
-                You cooked {name}!
-              </Text>
-              <Text style={{ fontSize: 14, color: "#9ca3af", marginTop: 6, textAlign: "center" }}>
-                What would you like to do with your cook?
-              </Text>
-            </View>
 
-            {/* Post button */}
-            <TouchableOpacity
-              onPress={() => {
-                setShowDoneModal(false);
-                (navigation as any).navigate("Main", {
-                  screen: "FeedTab",
-                  params: { screen: "CreatePost" },
-                });
-              }}
-              style={{
-                backgroundColor: BRAND_GREEN,
-                borderRadius: 16,
-                paddingVertical: 16,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 10,
-                marginBottom: 12,
-              }}
-            >
-              <Ionicons name="share-social-outline" size={20} color="white" />
-              <Text style={{ color: "white", fontSize: 16, fontWeight: "700" }}>
-                Post to Community
-              </Text>
-            </TouchableOpacity>
+                {/* Update pantry button */}
+                <TouchableOpacity
+                  onPress={() => {
+                    const used = (matched_ingredients || []);
+                    const inPantry = pantryItems.filter((item) =>
+                      used.some((ing) =>
+                        item.ingredient_name.toLowerCase().includes(ing.toLowerCase()) ||
+                        ing.toLowerCase().includes(item.ingredient_name.toLowerCase())
+                      )
+                    );
+                    setSelectedToRemove(new Set(inPantry.map((i) => i.pantry_id)));
+                    setDoneStep("pantry");
+                  }}
+                  style={{
+                    backgroundColor: "#f3f4f6",
+                    borderRadius: 16,
+                    paddingVertical: 16,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Ionicons name="cube-outline" size={20} color="#374151" />
+                  <Text style={{ color: "#374151", fontSize: 16, fontWeight: "700" }}>
+                    Update Pantry
+                  </Text>
+                </TouchableOpacity>
 
-            {/* Save & Exit button */}
-            <TouchableOpacity
-              onPress={() => {
-                setShowDoneModal(false);
-                navigation.goBack();
-              }}
-              style={{
-                backgroundColor: "#EEF8F5",
-                borderRadius: 16,
-                paddingVertical: 16,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 10,
-              }}
-            >
-              <Ionicons name="bookmark-outline" size={20} color={BRAND_GREEN} />
-              <Text style={{ color: BRAND_GREEN, fontSize: 16, fontWeight: "700" }}>
-                Save & Exit
-              </Text>
-            </TouchableOpacity>
+                {/* Post button */}
+                <TouchableOpacity
+                  onPress={() => {
+                    setShowDoneModal(false);
+                    (navigation as any).navigate("Main", {
+                      screen: "FeedTab",
+                      params: { screen: "CreatePost" },
+                    });
+                  }}
+                  style={{
+                    backgroundColor: BRAND_GREEN,
+                    borderRadius: 16,
+                    paddingVertical: 16,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Ionicons name="share-social-outline" size={20} color="white" />
+                  <Text style={{ color: "white", fontSize: 16, fontWeight: "700" }}>Post to Community</Text>
+                </TouchableOpacity>
+
+                {/* Save & Exit */}
+                <TouchableOpacity
+                  onPress={() => { setShowDoneModal(false); navigation.goBack(); }}
+                  style={{ backgroundColor: "#EEF8F5", borderRadius: 16, paddingVertical: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 }}
+                >
+                  <Ionicons name="bookmark-outline" size={20} color={BRAND_GREEN} />
+                  <Text style={{ color: BRAND_GREEN, fontSize: 16, fontWeight: "700" }}>Save & Exit</Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                {/* Pantry update step */}
+                <Text style={{ fontSize: 18, fontWeight: "800", color: "#111827", marginBottom: 4 }}>
+                  Update Pantry
+                </Text>
+                <Text style={{ fontSize: 13, color: "#9ca3af", marginBottom: 16 }}>
+                  Select ingredients to remove from your pantry.
+                </Text>
+
+                <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
+                  {pantryItems
+                    .filter((item) =>
+                      (matched_ingredients || []).some((ing) =>
+                        item.ingredient_name.toLowerCase().includes(ing.toLowerCase()) ||
+                        ing.toLowerCase().includes(item.ingredient_name.toLowerCase())
+                      )
+                    )
+                    .map((item) => {
+                      const selected = selectedToRemove.has(item.pantry_id);
+                      return (
+                        <TouchableOpacity
+                          key={item.pantry_id}
+                          onPress={() =>
+                            setSelectedToRemove((prev) => {
+                              const next = new Set(prev);
+                              next.has(item.pantry_id) ? next.delete(item.pantry_id) : next.add(item.pantry_id);
+                              return next;
+                            })
+                          }
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            paddingVertical: 12,
+                            borderBottomWidth: 1,
+                            borderBottomColor: "#f3f4f6",
+                            gap: 12,
+                          }}
+                          activeOpacity={0.7}
+                        >
+                          <View style={{
+                            width: 22, height: 22, borderRadius: 6,
+                            borderWidth: 2,
+                            borderColor: selected ? "#194132" : "#d1d5db",
+                            backgroundColor: selected ? "#194132" : "white",
+                            alignItems: "center", justifyContent: "center",
+                          }}>
+                            {selected && <Ionicons name="checkmark" size={13} color="white" />}
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>{item.ingredient_name}</Text>
+                            {item.quantity ? (
+                              <Text style={{ fontSize: 12, color: "#9ca3af" }}>{item.quantity} {item.unit || ""}</Text>
+                            ) : null}
+                          </View>
+                          <View style={{ backgroundColor: "#fee2e2", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
+                            <Text style={{ fontSize: 11, color: "#dc2626", fontWeight: "600" }}>Remove</Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                </ScrollView>
+
+                <View style={{ flexDirection: "row", gap: 12, marginTop: 20 }}>
+                  <TouchableOpacity
+                    onPress={() => setDoneStep("complete")}
+                    style={{ flex: 1, backgroundColor: "#f3f4f6", borderRadius: 14, paddingVertical: 14, alignItems: "center" }}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#374151" }}>Back</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={removingFromPantry}
+                    onPress={async () => {
+                      setRemovingFromPantry(true);
+                      await Promise.allSettled([...selectedToRemove].map((id) => removePantryItem(id)));
+                      setRemovingFromPantry(false);
+                      setDoneStep("complete");
+                      setSelectedToRemove(new Set());
+                    }}
+                    style={{ flex: 2, backgroundColor: "#194132", borderRadius: 14, paddingVertical: 14, alignItems: "center", opacity: removingFromPantry ? 0.7 : 1 }}
+                  >
+                    {removingFromPantry
+                      ? <ActivityIndicator color="white" size="small" />
+                      : <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Remove Selected ({selectedToRemove.size})</Text>
+                    }
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
         </Modal>
 

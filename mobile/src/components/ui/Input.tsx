@@ -2,11 +2,10 @@ import React from 'react';
 import {
   View,
   TextInput,
-  Text,
   StyleSheet,
   TextInputProps,
-  ViewStyle,
-} from 'react-native';
+  ViewStyle } from 'react-native';
+import Text from "../Text";
 import { Ionicons } from '@expo/vector-icons';
 
 interface InputProps extends TextInputProps {

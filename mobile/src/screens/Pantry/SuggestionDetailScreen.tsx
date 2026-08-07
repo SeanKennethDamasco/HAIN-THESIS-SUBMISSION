@@ -1,17 +1,123 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { View, Text, Image, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Modal } from "react-native";
+import {
+  View,
+  Image,
+  ScrollView,
+  TouchableOpacity,
+  Alert,
+  ActivityIndicator,
+  Modal } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation, useRoute, RouteProp, NavigationProp } from "@react-navigation/native";
+import {
+  useNavigation,
+  useRoute,
+  RouteProp,
+  NavigationProp,
+} from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { usePantryStore } from "../../store/pantryStore";
+import { useGroceryStore } from "../../store/groceryStore";
+import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
 
+const SUBSTITUTIONS: Record<string, string[]> = {
+  // vinegars
+  "sukang tuba": ["white vinegar", "apple cider vinegar", "rice vinegar"],
+  "suka": ["white vinegar", "apple cider vinegar", "lemon juice"],
+  // soy sauce
+  "toyo": ["coconut aminos", "tamari", "worcestershire sauce"],
+  "soy sauce": ["coconut aminos", "tamari", "fish sauce"],
+  // bay leaf
+  "dahon ng laurel": ["dried thyme", "dried oregano", "Italian seasoning"],
+  "bay leaf": ["dried thyme", "dried oregano", "Italian seasoning"],
+  // black pepper
+  "paminta": ["white pepper", "cayenne (less)", "lemon pepper"],
+  "black pepper": ["white pepper", "cayenne (less)", "lemon pepper"],
+  // garlic
+  "bawang": ["garlic powder", "garlic paste", "shallots"],
+  "garlic": ["garlic powder", "garlic paste", "shallots"],
+  // onion
+  "sibuyas": ["shallots", "leeks", "onion powder"],
+  "onion": ["shallots", "leeks", "onion powder"],
+  // cooking oil
+  "mantika": ["vegetable oil", "coconut oil", "canola oil"],
+  "cooking oil": ["vegetable oil", "coconut oil", "canola oil"],
+  // water
+  "tubig": ["broth", "coconut water", "stock"],
+  "water": ["broth", "stock", "coconut water"],
+  // pork
+  "baboy": ["chicken", "beef", "tofu"],
+  "pork": ["chicken", "beef", "tofu"],
+  // chicken
+  "manok": ["pork", "tofu", "fish fillet"],
+  "chicken": ["pork", "tofu", "fish fillet"],
+  // fish sauce
+  "patis": ["soy sauce", "salt", "oyster sauce"],
+  "fish sauce": ["soy sauce", "salt", "oyster sauce"],
+  // coconut milk
+  "gata": ["evaporated milk", "heavy cream", "almond milk"],
+  "coconut milk": ["evaporated milk", "heavy cream", "almond milk"],
+  // shrimp paste
+  "bagoong": ["fish sauce + salt", "miso paste", "anchovy paste"],
+  // tamarind
+  "sampalok": ["lime juice", "lemon juice", "calamansi juice"],
+  "tamarind": ["lime juice", "lemon juice", "calamansi juice"],
+  // calamansi
+  "calamansi": ["lime juice", "lemon juice", "orange juice"],
+  // ginger
+  "luya": ["ginger powder", "galangal", "turmeric (milder)"],
+  "ginger": ["ginger powder", "galangal", "ground ginger"],
+  // lemongrass
+  "tanglad": ["lemon zest", "lemon verbena", "lemon juice"],
+  "lemongrass": ["lemon zest", "lemon verbena", "lime zest"],
+  // tomato
+  "kamatis": ["tomato paste + water", "canned tomatoes", "tomato sauce"],
+  "tomato": ["tomato paste + water", "canned tomatoes", "tomato sauce"],
+  // eggplant
+  "talong": ["zucchini", "mushrooms", "squash"],
+  "eggplant": ["zucchini", "mushrooms", "squash"],
+  // bitter melon
+  "ampalaya": ["zucchini", "cucumber", "green beans"],
+  "bitter melon": ["zucchini", "cucumber", "green beans"],
+  // green onion
+  "sibuyas dahon": ["chives", "leeks", "spring onion"],
+  "green onion": ["chives", "leeks", "spring onion"],
+  // annatto
+  "atsuete": ["paprika", "turmeric", "tomato paste (for color)"],
+  "annatto": ["paprika", "turmeric", "tomato paste (for color)"],
+};
+
+function getSubstitutions(ingName: string): string[] {
+  const lower = ingName.toLowerCase().trim();
+  for (const [key, subs] of Object.entries(SUBSTITUTIONS)) {
+    if (lower.includes(key) || key.includes(lower)) return subs;
+  }
+  return [];
+}
+
 const REPORT_REASONS = [
-  { key: "inaccurate_recipe", label: "Inaccurate Recipe", sublabel: "Wrong ingredients or steps" },
-  { key: "harmful_content", label: "Harmful Content", sublabel: "Could cause injury or illness" },
-  { key: "inappropriate_content", label: "Inappropriate Content", sublabel: "Offensive or unsuitable content" },
-  { key: "false_information", label: "False Information", sublabel: "Misleading or fake details" },
+  {
+    key: "inaccurate_recipe",
+    label: "Inaccurate Recipe",
+    sublabel: "Wrong ingredients or steps",
+  },
+  {
+    key: "harmful_content",
+    label: "Harmful Content",
+    sublabel: "Could cause injury or illness",
+  },
+  {
+    key: "inappropriate_content",
+    label: "Inappropriate Content",
+    sublabel: "Offensive or unsuitable content",
+  },
+  {
+    key: "false_information",
+    label: "False Information",
+    sublabel: "Misleading or fake details",
+  },
   { key: "other", label: "Others", sublabel: "" },
 ];
 
@@ -34,10 +140,18 @@ const SuggestionDetailScreen = () => {
   } = params;
 
   const [servings, setServings] = useState(defaultServings || 4);
-  const [addedIngredients, setAddedIngredients] = useState<Set<string>>(new Set());
-  const [loadingIngredients, setLoadingIngredients] = useState<Set<string>>(new Set());
-  const [resolvedIngredients, setResolvedIngredients] = useState(ingredients || []);
-  const [resolvedInstructions, setResolvedInstructions] = useState(instructions || []);
+  const [addedIngredients, setAddedIngredients] = useState<Set<string>>(
+    new Set(),
+  );
+  const [loadingIngredients, setLoadingIngredients] = useState<Set<string>>(
+    new Set(),
+  );
+  const [resolvedIngredients, setResolvedIngredients] = useState(
+    ingredients || [],
+  );
+  const [resolvedInstructions, setResolvedInstructions] = useState(
+    instructions || [],
+  );
   const [resolvedImage, setResolvedImage] = useState(food_image);
   const [resolvedRegion, setResolvedRegion] = useState(region);
   const [resolvedCookingTime, setResolvedCookingTime] = useState(cooking_time);
@@ -47,8 +161,11 @@ const SuggestionDetailScreen = () => {
   const [showReportModal, setShowReportModal] = useState(false);
   const [selectedReason, setSelectedReason] = useState("");
   const [isReporting, setIsReporting] = useState(false);
+  const [isAddingToGrocery, setIsAddingToGrocery] = useState(false);
+  const [expandedSubs, setExpandedSubs] = useState<Set<number>>(new Set());
 
   const { addItem } = usePantryStore();
+  const { createFolder } = useGroceryStore();
 
   const handleToggleBookmark = async () => {
     if (!recipeId || isBookmarking) return;
@@ -70,7 +187,10 @@ const SuggestionDetailScreen = () => {
 
   const handleReport = async () => {
     if (!selectedReason) {
-      Alert.alert("Select a reason", "Please select a reason before submitting.");
+      Alert.alert(
+        "Select a reason",
+        "Please select a reason before submitting.",
+      );
       return;
     }
     if (!recipeId) {
@@ -79,13 +199,24 @@ const SuggestionDetailScreen = () => {
     }
     setIsReporting(true);
     try {
-      await recipesApi.reportRecipe(recipeId, selectedReason, undefined, "suggested_meal");
+      await recipesApi.reportRecipe(
+        recipeId,
+        selectedReason,
+        undefined,
+        "suggested_meal",
+      );
       setShowReportModal(false);
       setSelectedReason("");
-      Alert.alert("Report Submitted", "Thank you. Our team will review this recipe.");
+      Alert.alert(
+        "Report Submitted",
+        "Thank you. Our team will review this recipe.",
+      );
     } catch (err: any) {
       if (err?.response?.status === 409) {
-        Alert.alert("Already Reported", "You have already reported this recipe.");
+        Alert.alert(
+          "Already Reported",
+          "You have already reported this recipe.",
+        );
       } else {
         Alert.alert("Error", "Could not submit report. Try again.");
       }
@@ -107,26 +238,117 @@ const SuggestionDetailScreen = () => {
   useEffect(() => {
     let isMounted = true;
 
-    const shouldFetchFullRecipe =
-      !!recipeId &&
-      ((!Array.isArray(ingredients) || ingredients.length === 0) ||
-        (!Array.isArray(instructions) || instructions.length === 0));
+    // Normalize whatever ingredient format we received so .name is always present
+    const normalizeIngs = (arr: any[]): typeof ingredients => {
+      if (!Array.isArray(arr)) return [];
+      return arr.map((i: any) => {
+        if (typeof i === "object" && i !== null) {
+          return {
+            name: i.name || String(i),
+            amount: i.quantity ?? i.amount ?? 1,
+            unit: i.unit || "pc",
+          };
+        }
+        return { name: String(i), amount: 1, unit: "pc" };
+      });
+    };
 
-    if (!shouldFetchFullRecipe) return;
+    const passedIngredients = normalizeIngs(ingredients || []);
+    const passedInstructions = Array.isArray(instructions) ? instructions : [];
+
+    console.log("[SuggestionDetail] recipeId:", recipeId, "name:", name);
+    console.log(
+      "[SuggestionDetail] passedIngredients.length:",
+      passedIngredients.length,
+    );
+    console.log(
+      "[SuggestionDetail] passedInstructions.length:",
+      passedInstructions.length,
+    );
+    console.log(
+      "[SuggestionDetail] raw ingredients param:",
+      JSON.stringify(ingredients?.slice(0, 3)),
+    );
+
+    // If we already have full data, use it directly — no fetch needed
+    if (passedIngredients.length > 0 && passedInstructions.length > 0) {
+      setResolvedIngredients(passedIngredients);
+      setResolvedInstructions(passedInstructions);
+      return;
+    }
 
     const loadFullRecipe = async () => {
       try {
         setIsLoadingRecipe(true);
-        const fullRecipe = await recipesApi.getRecipeById(recipeId);
-        if (!isMounted) return;
-        setResolvedIngredients(fullRecipe.ingredients || []);
+
+        // Step 1: try fetching by ID
+        let fullRecipe: any = null;
+        if (recipeId) {
+          try {
+            fullRecipe = await recipesApi.getRecipeById(recipeId);
+            console.log(
+              "[SuggestionDetail] getRecipeById result ingredients:",
+              fullRecipe?.ingredients?.length,
+              JSON.stringify(fullRecipe?.ingredients?.slice(0, 2)),
+            );
+          } catch (e) {
+            console.log("[SuggestionDetail] getRecipeById failed:", e);
+          }
+        }
+
+        // Step 2: if ID lookup returned no ingredients, try searching by name
+        if (
+          (!fullRecipe ||
+            !Array.isArray(fullRecipe.ingredients) ||
+            fullRecipe.ingredients.length === 0) &&
+          name
+        ) {
+          try {
+            console.log(
+              "[SuggestionDetail] falling back to name search:",
+              name,
+            );
+            const results = await recipesApi.getRecipes({
+              search: name,
+              limit: 5,
+            });
+            console.log(
+              "[SuggestionDetail] name search results:",
+              results.length,
+              results.map((r) => r.title),
+            );
+            const match = results.find(
+              (r) =>
+                r.title?.toLowerCase() === name.toLowerCase() ||
+                r.title?.toLowerCase().includes(name.toLowerCase()),
+            );
+            if (match) {
+              fullRecipe = match;
+              console.log(
+                "[SuggestionDetail] matched by name, ingredients:",
+                match.ingredients?.length,
+              );
+            }
+          } catch (e) {
+            console.log("[SuggestionDetail] name search failed:", e);
+          }
+        }
+
+        if (!isMounted || !fullRecipe) return;
+
+        const ings = normalizeIngs(fullRecipe.ingredients || []);
+        setResolvedIngredients(ings);
         setResolvedInstructions(fullRecipe.instructions || []);
-        setResolvedImage(fullRecipe.food_image || food_image);
+        setResolvedImage(
+          fullRecipe.food_image ?? fullRecipe.image ?? food_image,
+        );
         setResolvedRegion(fullRecipe.region || region);
         setResolvedCookingTime(
           String(
             fullRecipe.cooking_time ??
-              ((fullRecipe.prepTime || 0) + (fullRecipe.cookTime || 0) || cooking_time),
+              fullRecipe.cookingTime ??
+              ((fullRecipe.prepTime || 0) + (fullRecipe.cookTime || 0) ||
+                cooking_time),
           ),
         );
       } finally {
@@ -141,7 +363,8 @@ const SuggestionDetailScreen = () => {
     };
   }, [recipeId, ingredients, instructions, food_image, region, cooking_time]);
 
-  const isMissing = (ingName: string) => {
+  const isMissing = (ingName: string | undefined) => {
+    if (!ingName) return false;
     const lower = ingName.toLowerCase();
     return missing_ingredients.some(
       (m) => m.toLowerCase().includes(lower) || lower.includes(m.toLowerCase()),
@@ -149,7 +372,8 @@ const SuggestionDetailScreen = () => {
   };
 
   const handleAddIngredient = async (ingName: string) => {
-    if (addedIngredients.has(ingName) || loadingIngredients.has(ingName)) return;
+    if (addedIngredients.has(ingName) || loadingIngredients.has(ingName))
+      return;
     setLoadingIngredients((prev) => new Set(prev).add(ingName));
     try {
       await addItem({ name: ingName });
@@ -157,13 +381,68 @@ const SuggestionDetailScreen = () => {
     } catch {
       Alert.alert("Error", `Could not add ${ingName} to your pantry.`);
     } finally {
-      setLoadingIngredients((prev) => { const next = new Set(prev); next.delete(ingName); return next; });
+      setLoadingIngredients((prev) => {
+        const next = new Set(prev);
+        next.delete(ingName);
+        return next;
+      });
+    }
+  };
+
+  const handleAddAllToGrocery = async () => {
+    if (isAddingToGrocery || displayedIngredients.length === 0) return;
+    setIsAddingToGrocery(true);
+    try {
+      const folderId = Date.now().toString();
+      const folderName = `${name} Ingredient List`;
+      await createFolder({
+        id: folderId,
+        name: folderName,
+        category: "Meals & Recipe",
+        icon: "Meals & Recipe",
+        imageUrl: resolvedImage ?? undefined,
+        recipeId: recipeId ?? undefined,
+      });
+      const results = await Promise.allSettled(
+        displayedIngredients
+          .filter((ing) => !!(ing as any).name?.trim())
+          .map((ing) =>
+            groceryApi.addGroceryItem({
+              name: (ing as any).name.trim(),
+              quantity:
+                (ing as any).amount != null && !isNaN((ing as any).amount)
+                  ? String((ing as any).amount)
+                  : undefined,
+              unit: (ing as any).unit ?? undefined,
+              notes: JSON.stringify({ folderId, category: "Meals & Recipe" }),
+            }),
+          ),
+      );
+      const added = results.filter((r) => r.status === "fulfilled").length;
+      const failed = results.filter((r) => r.status === "rejected").length;
+      if (failed > 0) {
+        console.warn(
+          "Some grocery items failed to add:",
+          results.filter((r) => r.status === "rejected"),
+        );
+      }
+      Alert.alert(
+        "Added to Grocery List",
+        `"${folderName}" created with ${added} ingredient${added !== 1 ? "s" : ""}${failed > 0 ? ` (${failed} failed)` : ""}.`,
+      );
+    } catch (err) {
+      console.error("handleAddAllToGrocery error:", err);
+      Alert.alert("Error", "Could not create grocery folder. Try again.");
+    } finally {
+      setIsAddingToGrocery(false);
     }
   };
 
   const formatAmount = (amount: number | string) => {
     if (typeof amount === "string") return amount;
+    if (isNaN(Number(amount))) return "—";
     const scaled = amount * scale;
+    if (isNaN(scaled)) return "—";
     if (scaled % 1 === 0) return String(scaled);
     return scaled.toFixed(1).replace(/\.0$/, "");
   };
@@ -201,17 +480,21 @@ const SuggestionDetailScreen = () => {
           <TouchableOpacity
             onPress={handleToggleBookmark}
             disabled={isBookmarking}
-            className="w-9 h-9 rounded-full bg-white items-center justify-center shadow"
+            className="w-9 h-9 rounded-full  items-center justify-center shadow"
           >
             {isBookmarking ? (
               <ActivityIndicator size="small" color="#374151" />
             ) : (
-              <Ionicons name={isBookmarked ? "bookmark" : "bookmark-outline"} size={20} color={isBookmarked ? "#E8763A" : "#374151"} />
+              <Ionicons
+                name={isBookmarked ? "bookmark" : "bookmark-outline"}
+                size={20}
+                color={isBookmarked ? "#E8763A" : "#374151"}
+              />
             )}
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => setShowReportModal(true)}
-            className="w-9 h-9 rounded-full bg-white items-center justify-center shadow"
+            className="w-9 h-9 rounded-full items-center justify-center shadow"
           >
             <Ionicons name="flag-outline" size={20} color="#374151" />
           </TouchableOpacity>
@@ -220,14 +503,16 @@ const SuggestionDetailScreen = () => {
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: 160 }}
         showsVerticalScrollIndicator={false}
       >
         <View className="px-5 pt-4">
           {/* Title */}
           <Text className="text-2xl font-bold text-gray-900">{name}</Text>
           <Text className="text-sm text-gray-400 mt-1">
-            {resolvedRegion ? `${resolvedRegion} Filipino Recipe` : "Classic Filipino Recipe"}
+            {resolvedRegion
+              ? `${resolvedRegion} Filipino Recipe`
+              : "Classic Filipino Recipe"}
           </Text>
 
           {/* Time + Ingredient count */}
@@ -235,7 +520,7 @@ const SuggestionDetailScreen = () => {
             <View className="flex-row items-center gap-2">
               <Ionicons name="time-outline" size={18} color="#E8763A" />
               <Text className="text-sm text-[#E8763A] font-medium">
-                {resolvedCookingTime}
+                Est. {resolvedCookingTime}
               </Text>
             </View>
             <View className="w-px h-5 bg-gray-200" />
@@ -279,65 +564,121 @@ const SuggestionDetailScreen = () => {
               </Text>
             </View>
           ) : displayedIngredients.length > 0 ? (
-            displayedIngredients.map((ing, index) => {
-              const missing = isMissing(ing.name);
-              return (
-                <View
-                  key={index}
-                  className="flex-row items-center py-3 border-b border-gray-100"
-                >
-                  {/* Icon */}
-                  <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3">
-                    <Ionicons name="leaf-outline" size={18} color="#6b7280" />
-                  </View>
+            displayedIngredients
+              .filter((ing) => ing.name)
+              .map((ing, index) => {
+                const missing = isMissing(ing.name);
+                const subs = missing && !addedIngredients.has(ing.name)
+                  ? getSubstitutions(ing.name)
+                  : [];
+                const isSubExpanded = expandedSubs.has(index);
+                return (
+                  <View key={index} className="border-b border-gray-100">
+                    <View className="flex-row items-center py-3">
+                      {/* Icon */}
+                      <View className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3">
+                        <Ionicons name="leaf-outline" size={18} color="#6b7280" />
+                      </View>
 
-                  {/* Name + missing label */}
-                  <View className="flex-1">
-                    <Text className="text-sm font-medium text-gray-800">
-                      {ing.name}
-                    </Text>
-                    {missing && !addedIngredients.has(ing.name) && (
-                      <Text className="text-xs text-[#E8763A] mt-0.5">
-                        Missing ingredient
+                      {/* Name + missing label + substitution toggle */}
+                      <View className="flex-1">
+                        <Text className="text-sm font-medium text-gray-800">
+                          {ing.name}
+                        </Text>
+                        {missing && !addedIngredients.has(ing.name) && (
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
+                            <Text className="text-xs text-[#E8763A]">
+                              Missing ingredient
+                            </Text>
+                            {subs.length > 0 && (
+                              <TouchableOpacity
+                                onPress={() =>
+                                  setExpandedSubs((prev) => {
+                                    const next = new Set(prev);
+                                    next.has(index) ? next.delete(index) : next.add(index);
+                                    return next;
+                                  })
+                                }
+                                style={{ flexDirection: "row", alignItems: "center" }}
+                                activeOpacity={0.7}
+                              >
+                                <Text style={{ fontSize: 10, color: "#194132", fontWeight: "600" }}>
+                                  {isSubExpanded ? "hide subs" : "substitutes?"}
+                                </Text>
+                                <Ionicons
+                                  name={isSubExpanded ? "chevron-up" : "chevron-down"}
+                                  size={10}
+                                  color="#194132"
+                                />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Amount */}
+                      <Text className="text-sm text-gray-600 mr-3">
+                        {formatAmount(ing.amount)}
+                        {ing.unit && ing.unit !== "pc" ? ` ${ing.unit}` : ""}
                       </Text>
+
+                      {/* Status button */}
+                      <TouchableOpacity
+                        onPress={() => missing && handleAddIngredient(ing.name)}
+                        activeOpacity={
+                          missing &&
+                          !addedIngredients.has(ing.name) &&
+                          !loadingIngredients.has(ing.name)
+                            ? 0.7
+                            : 1
+                        }
+                        className="w-8 h-8 rounded-full items-center justify-center bg-[#E8763A]"
+                      >
+                        {loadingIngredients.has(ing.name) ? (
+                          <ActivityIndicator size="small" color="white" />
+                        ) : (
+                          <Ionicons
+                            name={
+                              !missing || addedIngredients.has(ing.name)
+                                ? "checkmark"
+                                : "add"
+                            }
+                            size={16}
+                            color="white"
+                          />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Substitutions panel */}
+                    {isSubExpanded && subs.length > 0 && (
+                      <View style={{ backgroundColor: "#f3f4f6", borderRadius: 10, marginHorizontal: 2, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#6b7280", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
+                          Possible substitutes
+                        </Text>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                          {subs.map((sub, i) => (
+                            <View key={i} style={{ backgroundColor: "#ffffff", borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: "#e5e7eb" }}>
+                              <Text style={{ fontSize: 12, color: "#111827", fontWeight: "500" }}>{sub}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      </View>
                     )}
                   </View>
-
-                  {/* Amount */}
-                  <Text className="text-sm text-gray-600 mr-3">
-                    {formatAmount(ing.amount)}
-                    {ing.unit && ing.unit !== "pc" ? ` ${ing.unit}` : ""}
-                  </Text>
-
-                  {/* Status button */}
-                  <TouchableOpacity
-                    onPress={() => missing && handleAddIngredient(ing.name)}
-                    activeOpacity={missing && !addedIngredients.has(ing.name) && !loadingIngredients.has(ing.name) ? 0.7 : 1}
-                    className="w-8 h-8 rounded-full items-center justify-center bg-[#E8763A]"
-                  >
-                    {loadingIngredients.has(ing.name) ? (
-                      <ActivityIndicator size="small" color="white" />
-                    ) : (
-                      <Ionicons
-                        name={!missing || addedIngredients.has(ing.name) ? "checkmark" : "add"}
-                        size={16}
-                        color="white"
-                      />
-                    )}
-                  </TouchableOpacity>
-                </View>
-              );
-            })
+                );
+              })
           ) : (
             /* Fallback: show matched/missing as simple lists */
             <>
-              {matched_ingredients.length === 0 && missing_ingredients.length === 0 && (
-                <View className="py-6 items-center">
-                  <Text className="text-sm font-medium text-gray-500 text-center">
-                    No ingredients found from database.
-                  </Text>
-                </View>
-              )}
+              {matched_ingredients.length === 0 &&
+                missing_ingredients.length === 0 && (
+                  <View className="py-6 items-center">
+                    <Text className="text-sm font-medium text-gray-500 text-center">
+                      No ingredients found from database.
+                    </Text>
+                  </View>
+                )}
               {matched_ingredients.length > 0 && (
                 <View className="mb-3">
                   <Text className="text-sm font-semibold text-gray-700 mb-2">
@@ -379,7 +720,11 @@ const SuggestionDetailScreen = () => {
                   </View>
                   <TouchableOpacity
                     onPress={() => handleAddIngredient(ing)}
-                    activeOpacity={!addedIngredients.has(ing) && !loadingIngredients.has(ing) ? 0.7 : 1}
+                    activeOpacity={
+                      !addedIngredients.has(ing) && !loadingIngredients.has(ing)
+                        ? 0.7
+                        : 1
+                    }
                     className="w-8 h-8 rounded-full bg-[#E8763A] items-center justify-center"
                   >
                     {loadingIngredients.has(ing) ? (
@@ -402,20 +747,32 @@ const SuggestionDetailScreen = () => {
       {/* Cook Button */}
       <View className="absolute bottom-0 left-0 right-0 px-5 pb-8 pt-4 bg-white border-t border-gray-100">
         <TouchableOpacity
+          onPress={handleAddAllToGrocery}
+          disabled={isAddingToGrocery}
+          className="border border-[#100804] rounded-full py-3 items-center mb-3 flex-row justify-center"
+        >
+          {isAddingToGrocery ? (
+            <ActivityIndicator size="small" color="#E8763A" />
+          ) : (
+            <>
+              <Text className="text-[#100804] text-base font-bold">
+                Add to Grocery List
+              </Text>
+            </>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
           className="bg-[#194132] rounded-full py-4 items-center"
           onPress={() =>
-            navigation.navigate(
-              "CookingAssistant",
-              {
-                name,
-                instructions: displayedInstructions,
-                food_image: resolvedImage,
-                matched_ingredients,
-                missing_ingredients,
-                ingredients: displayedIngredients,
-                servings,
-              },
-            )
+            navigation.navigate("CookingAssistant", {
+              name,
+              instructions: displayedInstructions,
+              food_image: resolvedImage,
+              matched_ingredients,
+              missing_ingredients,
+              ingredients: displayedIngredients,
+              servings,
+            })
           }
         >
           <Text className="text-white text-base font-bold">Cook</Text>
@@ -423,36 +780,105 @@ const SuggestionDetailScreen = () => {
       </View>
 
       {/* Report Modal */}
-      <Modal visible={showReportModal} transparent animationType="slide" onRequestClose={() => setShowReportModal(false)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" }}>
-          <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <Text style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}>Report Recipe</Text>
-              <TouchableOpacity onPress={() => { setShowReportModal(false); setSelectedReason(""); }}>
+      <Modal
+        visible={showReportModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowReportModal(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            justifyContent: "flex-end",
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: "white",
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              padding: 20,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 16,
+              }}
+            >
+              <Text
+                style={{ fontSize: 17, fontWeight: "700", color: "#111827" }}
+              >
+                Report Recipe
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowReportModal(false);
+                  setSelectedReason("");
+                }}
+              >
                 <Ionicons name="close" size={22} color="#6b7280" />
               </TouchableOpacity>
             </View>
-            <Text style={{ fontSize: 13, color: "#6b7280", marginBottom: 14 }}>Why are you reporting this recipe?</Text>
+            <Text style={{ fontSize: 13, color: "#6b7280", marginBottom: 14 }}>
+              Why are you reporting this recipe?
+            </Text>
             {REPORT_REASONS.map((r) => (
               <TouchableOpacity
                 key={r.key}
                 onPress={() => setSelectedReason(r.key)}
                 style={{
-                  flexDirection: "row", alignItems: "center", paddingVertical: 12,
-                  borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingVertical: 12,
+                  borderBottomWidth: 1,
+                  borderBottomColor: "#f3f4f6",
                 }}
               >
-                <View style={{
-                  width: 20, height: 20, borderRadius: 10, borderWidth: 2,
-                  borderColor: selectedReason === r.key ? "#E8763A" : "#d1d5db",
-                  backgroundColor: selectedReason === r.key ? "#E8763A" : "white",
-                  marginRight: 12, alignItems: "center", justifyContent: "center",
-                }}>
-                  {selectedReason === r.key && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "white" }} />}
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 10,
+                    borderWidth: 2,
+                    borderColor:
+                      selectedReason === r.key ? "#E8763A" : "#d1d5db",
+                    backgroundColor:
+                      selectedReason === r.key ? "#E8763A" : "white",
+                    marginRight: 12,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {selectedReason === r.key && (
+                    <View
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 4,
+                        backgroundColor: "white",
+                      }}
+                    />
+                  )}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>{r.label}</Text>
-                  {!!r.sublabel && <Text style={{ fontSize: 12, color: "#6b7280" }}>{r.sublabel}</Text>}
+                  <Text
+                    style={{
+                      fontSize: 14,
+                      fontWeight: "600",
+                      color: "#111827",
+                    }}
+                  >
+                    {r.label}
+                  </Text>
+                  {!!r.sublabel && (
+                    <Text style={{ fontSize: 12, color: "#6b7280" }}>
+                      {r.sublabel}
+                    </Text>
+                  )}
                 </View>
               </TouchableOpacity>
             ))}
@@ -460,14 +886,27 @@ const SuggestionDetailScreen = () => {
               onPress={handleReport}
               disabled={!selectedReason || isReporting}
               style={{
-                marginTop: 16, backgroundColor: selectedReason && !isReporting ? "#194132" : "#e5e7eb",
-                borderRadius: 12, paddingVertical: 14, alignItems: "center",
+                marginTop: 16,
+                backgroundColor:
+                  selectedReason && !isReporting ? "#194132" : "#e5e7eb",
+                borderRadius: 12,
+                paddingVertical: 14,
+                alignItems: "center",
               }}
             >
-              {isReporting
-                ? <ActivityIndicator color="white" />
-                : <Text style={{ color: selectedReason ? "white" : "#9ca3af", fontWeight: "700", fontSize: 15 }}>Submit Report</Text>
-              }
+              {isReporting ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text
+                  style={{
+                    color: selectedReason ? "white" : "#9ca3af",
+                    fontWeight: "700",
+                    fontSize: 15,
+                  }}
+                >
+                  Submit Report
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>

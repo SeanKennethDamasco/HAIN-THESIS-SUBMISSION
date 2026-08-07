@@ -1,15 +1,14 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   Alert,
   ScrollView,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { RouteProp, useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { AuthStackParamList } from "../../navigation/types";

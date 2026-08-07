@@ -1,13 +1,12 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   TextInput,
   Platform,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { addDays, format } from "date-fns";

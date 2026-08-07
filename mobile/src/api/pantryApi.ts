@@ -64,7 +64,7 @@ export const pantryApi = {
     const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
       {},
-      { timeout: 30000 },
+      { timeout: 45000 },
     );
     return response.data.suggestions;
   },

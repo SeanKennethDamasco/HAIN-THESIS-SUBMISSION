@@ -245,12 +245,15 @@ async function generateMealPlanDraft({
     : [];
 
   const userProfileResult = await query(
-    `SELECT COALESCE(allergens, ARRAY[]::TEXT[]) AS allergens,
-            COALESCE(dietary_restrictions, ARRAY[]::TEXT[]) AS dietary_restrictions
-     FROM users WHERE user_id = $1`,
+    `SELECT allergen_profile, dietary_restrictions FROM users WHERE user_id = $1`,
     [userId],
   );
-  const userAllergens = userProfileResult.rows[0]?.allergens ?? [];
+  const userAllergens = (() => {
+    const raw = userProfileResult.rows[0]?.allergen_profile;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    try { const p = typeof raw === "string" ? JSON.parse(raw) : raw; return Array.isArray(p) ? p : []; } catch { return []; }
+  })();
 
   const allRecipes = recipesResult.rows;
   const recipes = userAllergens.length > 0
@@ -337,7 +340,7 @@ function buildMealPlanResponse(group, items) {
           servings: item.servings,
           cuisine: item.cuisine || null,
           region: item.region || null,
-          ingredients: item.ingredients || [],
+          ingredients: [],
           instructions: item.instructions || [],
         }
       : null;
@@ -486,9 +489,24 @@ export async function updateMealPlan(planId, userId, payload) {
   }
 }
 
-// POST /meal-plan/generate — build an editable draft from DB recipes
+// POST /meal-plan/generate — build an editable draft from DB recipes (AI-assisted smart selection)
 router.post("/generate", async (req, res) => {
   try {
+    const userId = req.user.user_id;
+
+    // Enforce monthly AI meal plan limit
+    const tier = await getUserTier(userId);
+    const monthlyCheck = await checkMonthlyLimit(userId, tier, "ai_meal_plan", "ai_meal_plans_per_month");
+    if (!monthlyCheck.allowed) {
+      return res.status(403).json({
+        error: `Monthly AI meal plan limit reached (${monthlyCheck.cap}/month). Upgrade for unlimited.`,
+        limit_reached: true,
+        limit: monthlyCheck.cap,
+        used: monthlyCheck.used,
+        feature: "ai_meal_plans_per_month",
+      });
+    }
+
     const { title, startDate, endDate, mealTypes, usePantry = false } = req.body;
 
     if (!title?.trim()) {
@@ -506,12 +524,14 @@ router.post("/generate", async (req, res) => {
     }
 
     const generated = await generateMealPlanDraft({
-      userId: req.user.user_id,
+      userId,
       startDate,
       endDate,
       mealTypes: mealTypes.map((type) => String(type).trim()).filter(Boolean),
       usePantry: Boolean(usePantry),
     });
+
+    trackUsage(userId, "ai_meal_plan").catch(() => {});
 
     return res.json(generated);
   } catch (err) {
@@ -538,7 +558,7 @@ router.get("/", async (req, res) => {
 
     const itemsResult = await query(
       `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
-              r.cuisine, r.region, r.ingredients, r.instructions
+              r.cuisine, r.region, r.instructions
        FROM meal_plan_items mpi
        LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
        WHERE mpi.group_id = ANY($1::uuid[])
@@ -580,7 +600,7 @@ router.get("/:id", async (req, res) => {
 
     const itemsResult = await query(
       `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
-              r.cuisine, r.region, r.ingredients, r.instructions
+              r.cuisine, r.region, r.instructions
        FROM meal_plan_items mpi
        LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
        WHERE mpi.group_id = $1
@@ -622,7 +642,7 @@ router.post("/:id/reuse", async (req, res) => {
 
     const itemsResult = await query(
       `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
-              r.cuisine, r.region, r.ingredients, r.instructions
+              r.cuisine, r.region, r.instructions
        FROM meal_plan_items mpi
        LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
        WHERE mpi.group_id = $1
@@ -692,7 +712,7 @@ router.put("/:id", async (req, res) => {
 
     const itemsResult = await query(
       `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
-              r.cuisine, r.region, r.ingredients, r.instructions
+              r.cuisine, r.region, r.instructions
        FROM meal_plan_items mpi
        LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
        WHERE mpi.group_id = $1
@@ -726,41 +746,5 @@ router.delete("/:id", async (req, res) => {
   }
 });
 
-/**
- * POST /meal-plan/generate
- * AI-based meal plan generation — enforces 3/month limit for free tier.
- * The actual AI generation logic can be added here when the feature is built.
- */
-router.post("/generate", async (req, res) => {
-  try {
-    // ── Subscription limit: AI meal plans per month ────────────────────────
-    const tier = await getUserTier(req.user.user_id);
-    const monthlyCheck = await checkMonthlyLimit(
-      req.user.user_id,
-      tier,
-      "ai_meal_plan",
-      "ai_meal_plans_per_month",
-    );
-    if (!monthlyCheck.allowed) {
-      return res.status(403).json({
-        error: `Monthly AI meal plan limit reached (${monthlyCheck.cap}/month). Upgrade for unlimited.`,
-        limit_reached: true,
-        limit: monthlyCheck.cap,
-        used: monthlyCheck.used,
-        feature: "ai_meal_plans_per_month",
-      });
-    }
-    // ──────────────────────────────────────────────────────────────────────
-
-    // TODO: implement AI meal plan generation logic here
-    // For now, track the usage and return a placeholder
-    trackUsage(req.user.user_id, "ai_meal_plan").catch(() => {});
-
-    return res.status(501).json({ error: "AI meal plan generation coming soon." });
-  } catch (err) {
-    console.error("POST /meal-plan/generate error:", err);
-    return res.status(500).json({ error: "Failed to generate meal plan." });
-  }
-});
 
 export default router;

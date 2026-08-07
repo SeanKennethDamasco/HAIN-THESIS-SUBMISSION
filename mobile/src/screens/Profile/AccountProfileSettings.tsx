@@ -1,21 +1,26 @@
 import React, { useLayoutEffect } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   Image,
-} from "react-native";
+  Switch } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
+import { useUIStore } from "../../store/uiStore";
+import { useTheme } from "../../hooks/useTheme";
 import FryingPan from "../../../assets/images/frying_pan.png";
 
 
 const AccountProfileSettings = () => {
   const navigation = useNavigation();
   const { user, logout } = useAuthStore();
+  const { isDarkMode, toggleDarkMode } = useUIStore();
+  const theme = useTheme();
+
   useLayoutEffect(() => {
     navigation.setOptions({ headerShown: false });
   }, [navigation]);
@@ -27,7 +32,7 @@ const AccountProfileSettings = () => {
       onPress: () => navigation.navigate("Update" as never),
     },
     {
-      icon: "star-outline" as const,
+      icon: "diamond-outline" as const,
       title: "Subscriptions",
       onPress: () => navigation.navigate("Subscriptions" as never),
     },
@@ -45,17 +50,17 @@ const AccountProfileSettings = () => {
 
   const preferences = [
     {
-      icon: "sparkles-outline" as const,
+      icon: "heart-outline" as const,
       title: "Interests",
       onPress: () => navigation.navigate("Interests" as never),
     },
     {
-      icon: "nutrition-outline" as const,
+      icon: "warning-outline" as const,
       title: "Food Restrictions",
       onPress: () => navigation.navigate("FoodRestrictions" as never),
     },
     {
-      icon: "leaf-outline" as const,
+      icon: "restaurant-outline" as const,
       title: "Dietary Choices",
       onPress: () => navigation.navigate("DietaryChoices" as never),
     },
@@ -73,7 +78,7 @@ const AccountProfileSettings = () => {
       onPress: () => navigation.navigate("TermsAndPrivacy" as never),
     },
     {
-      icon: "trash-outline" as const,
+      icon: "trash-bin-outline" as const,
       title: "Delete Account",
       onPress: () => navigation.navigate("DeleteAccount" as never),
     },
@@ -90,96 +95,116 @@ const AccountProfileSettings = () => {
   ) => (
     <TouchableOpacity
       key={index}
-      className={`flex-row items-center justify-between py-4 ${
-        !isLast ? "border-b border-gray-100" : ""
-      }`}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingVertical: 16,
+        borderBottomWidth: isLast ? 0 : 1,
+        borderBottomColor: theme.borderSubtle,
+      }}
       onPress={item.onPress}
     >
-      <View className="flex-row items-center">
-        <View className="w-10 h-10 rounded-full bg-gray-100 justify-center items-center mr-3">
-          <Ionicons name={item.icon} size={20} color="#6b7280" />
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <View style={{
+          width: 40, height: 40, borderRadius: 20,
+          backgroundColor: theme.bgSubtle,
+          justifyContent: "center", alignItems: "center", marginRight: 12,
+        }}>
+          <Ionicons name={item.icon} size={20} color={theme.textMuted} />
         </View>
-        <Text className="text-base text-gray-800">{item.title}</Text>
+        <Text style={{ fontSize: 16, color: theme.text }}>{item.title}</Text>
       </View>
-      <Ionicons name="chevron-forward" size={20} color="#d1d5db" />
+      <Ionicons name="chevron-forward" size={20} color={theme.textFaint} />
     </TouchableOpacity>
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50" edges={["top", "bottom"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bgSurface }} edges={["top", "bottom"]}>
       {/* Header */}
       <View
-        className="flex-row items-center px-4 bg-gray-50"
         style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingHorizontal: 16,
           paddingVertical: 14,
+          backgroundColor: theme.bgSurface,
           borderBottomWidth: 1,
-          borderBottomColor: "#e5e7eb",
+          borderBottomColor: theme.border,
         }}
       >
-        <TouchableOpacity onPress={() => navigation.goBack()} className="mr-3">
-          <Ionicons name="arrow-back" size={26} color="#111827" />
+        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 12 }}>
+          <Ionicons name="arrow-back" size={26} color={theme.text} />
         </TouchableOpacity>
-        <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+        <Text style={{ fontSize: 20, fontWeight: "700", color: theme.text }}>
           Account
         </Text>
       </View>
 
       <ScrollView
-        className="flex-1"
+        style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 100 }}
       >
         {/* Profile */}
-        <View className="items-center pt-10 pb-6">
-          <View className="w-24 h-24 rounded-full bg-primary-500 justify-center items-center mb-4 shadow-lg">
+        <View style={{ alignItems: "center", paddingTop: 40, paddingBottom: 24 }}>
+          <View style={{
+            width: 96, height: 96, borderRadius: 48,
+            backgroundColor: "#194132",
+            justifyContent: "center", alignItems: "center",
+            marginBottom: 16,
+            shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.2, shadowRadius: 8, elevation: 6,
+          }}>
             {user?.profile_image_url ? (
               <Image
                 source={{ uri: user.profile_image_url }}
-                className="w-full h-full rounded-full"
+                style={{ width: "100%", height: "100%", borderRadius: 48 }}
               />
             ) : (
-              <Text className="text-4xl font-bold text-white">
+              <Text style={{ fontSize: 36, fontWeight: "700", color: "#fff" }}>
                 {user?.display_name?.charAt(0).toUpperCase() || "U"}
               </Text>
             )}
           </View>
-          <Text className="text-xl font-bold text-gray-800">
+          <Text style={{ fontSize: 20, fontWeight: "700", color: theme.text }}>
             {user?.display_name || "User Name"}
           </Text>
         </View>
 
         {/* Pro Card */}
-        <View className="mx-4 mb-6">
-          <View className="bg-white rounded-2xl p-4 shadow-sm flex-row items-center justify-between">
-            <View className="flex-1">
-              <Text className="text-lg font-bold text-gray-800 mb-1">
+        <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
+          <View style={{
+            backgroundColor: theme.bgCard, borderRadius: 16, padding: 16,
+            flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+            shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: 0.08, shadowRadius: 4, elevation: 2,
+          }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 4 }}>
                 Try HAIN Pro
               </Text>
-              <Text className="text-base text-gray-500 mb-3">
+              <Text style={{ fontSize: 14, color: theme.textMuted, marginBottom: 12 }}>
                 No ads, unlimited posting,{"\n"}and meal suggestion
               </Text>
               <TouchableOpacity
                 onPress={() => navigation.navigate("HainPlan" as never)}
-                className="bg-secondary-500 rounded-lg py-2 px-4 self-start"
+                style={{ backgroundColor: "#CD6C37", borderRadius: 8, paddingVertical: 8, paddingHorizontal: 16, alignSelf: "flex-start" }}
               >
-                <Text className="text-white font-semibold">Try Pro</Text>
+                <Text style={{ color: "#fff", fontWeight: "600" }}>Try Pro</Text>
               </TouchableOpacity>
             </View>
-            <View className="w-20 h-20">
-              <Image
-                source={FryingPan}
-                className="w-full h-full"
-                resizeMode="contain"
-              />
+            <View style={{ width: 80, height: 80 }}>
+              <Image source={FryingPan} style={{ width: "100%", height: "100%" }} resizeMode="contain" />
             </View>
           </View>
         </View>
 
         {/* Account Settings */}
-        <View className="mx-4 mb-6">
-          <Text className="text-lg font-bold text-gray-800 mb-3">
+        <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 12 }}>
             Account Settings
           </Text>
-          <View className="bg-white rounded-2xl px-4">
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
             {accountSettings.map((item, index) =>
               renderMenuItem(item, index, index === accountSettings.length - 1),
             )}
@@ -187,23 +212,45 @@ const AccountProfileSettings = () => {
         </View>
 
         {/* Preferences */}
-        <View className="mx-4 mb-6">
-          <Text className="text-lg font-bold text-gray-800 mb-3">
+        <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 12 }}>
             Preferences
           </Text>
-          <View className="bg-white rounded-2xl px-4">
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
             {preferences.map((item, index) =>
-              renderMenuItem(item, index, index === preferences.length - 1),
+              renderMenuItem(item, index, false),
             )}
+            {/* Dark Mode Toggle */}
+            <View style={{
+              flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+              paddingVertical: 16,
+            }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <View style={{
+                  width: 40, height: 40, borderRadius: 20,
+                  backgroundColor: theme.bgSubtle,
+                  justifyContent: "center", alignItems: "center", marginRight: 12,
+                }}>
+                  <Ionicons name="moon-outline" size={20} color={theme.textMuted} />
+                </View>
+                <Text style={{ fontSize: 16, color: theme.text }}>Dark Mode</Text>
+              </View>
+              <Switch
+                value={isDarkMode}
+                onValueChange={toggleDarkMode}
+                trackColor={{ false: "#d1d5db", true: "#4d856d" }}
+                thumbColor={isDarkMode ? "#194132" : "#f3f4f6"}
+              />
+            </View>
           </View>
         </View>
 
         {/* Help & Support */}
-        <View className="mx-4 mb-6">
-          <Text className="text-lg font-bold text-gray-800 mb-3">
+        <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 12 }}>
             Help & Support
           </Text>
-          <View className="bg-white rounded-2xl px-4">
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
             {helpSupport.map((item, index) =>
               renderMenuItem(item, index, index === helpSupport.length - 1),
             )}
@@ -211,19 +258,22 @@ const AccountProfileSettings = () => {
         </View>
 
         {/* Logout Button */}
-        <View className="mx-4 mb-8">
+        <View style={{ marginHorizontal: 16, marginBottom: 32 }}>
           <TouchableOpacity
-            className="bg-white rounded-2xl p-4 flex-row items-center justify-center"
+            style={{
+              backgroundColor: theme.bgCard, borderRadius: 16, padding: 16,
+              flexDirection: "row", alignItems: "center", justifyContent: "center",
+              borderWidth: 1, borderColor: isDarkMode ? "#3a1a1a" : "#fecaca",
+            }}
             onPress={logout}
           >
             <Ionicons name="log-out-outline" size={24} color="#ef4444" />
-            <Text className="text-base font-semibold text-red-500 ml-2">
+            <Text style={{ fontSize: 16, fontWeight: "600", color: "#ef4444", marginLeft: 8 }}>
               Logout
             </Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
-
     </SafeAreaView>
   );
 };

@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -10,8 +9,8 @@ import {
   Alert,
   Image,
   Modal,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -29,7 +28,7 @@ import {
   sanitizeProfileBioInput,
 } from "../../utils/validation";
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 const INTERESTS = [
   "International Dishes",
@@ -51,11 +50,23 @@ const PREFERENCES = [
   "Gluten-free",
 ];
 
+const Allergens = [
+  "Milk",
+  "Egg",
+  "Fish",
+  "Shellfish",
+  "Tree Nuts",
+  "Peanuts",
+  "Wheat",
+  "Soybean",
+];
+
 const STEP_TITLES = [
   "",
   "Tell us about yourself",
   "Your Interests",
-  "Food Preferences",
+  "Dietary Restriction",
+  "Allergens",
   "Complete your profile",
 ];
 const ACTIONABLE_STEPS = TOTAL_STEPS - 1;
@@ -74,6 +85,9 @@ const AccountSetupScreen = () => {
 
   // Step 4 - Food Preferences
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
+
+  // Step 5 - Allergens
+  const [selectedAllergens, setSelectedAllergens] = useState<string[]>([]);
 
   // Step 4 - Profile
   const [displayName, setDisplayName] = useState("");
@@ -121,7 +135,10 @@ const AccountSetupScreen = () => {
       const uploaded = await uploadApi.uploadProfileImage(uri);
       setUploadedImageUrl(uploaded.url);
     } catch {
-      Alert.alert("Upload failed", "Could not upload profile image. Please try again.");
+      Alert.alert(
+        "Upload failed",
+        "Could not upload profile image. Please try again.",
+      );
       setProfileImageUri(null);
     } finally {
       setIsUploadingImage(false);
@@ -139,6 +156,8 @@ const AccountSetupScreen = () => {
       case 3:
         return selectedPrefs.length > 0;
       case 4:
+        return true; // allergens are optional
+      case 5:
         return !isUploadingImage;
       default:
         return false;
@@ -169,14 +188,19 @@ const AccountSetupScreen = () => {
       // Final step - submit
       const sanitizedDisplayName = sanitizeDisplayNameInput(displayName);
       const sanitizedBio = sanitizeProfileBioInput(bio);
-      const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
+      const displayNameError =
+        getDisplayNameValidationError(sanitizedDisplayName);
 
       if (displayNameError) {
         Alert.alert("Error", displayNameError);
         return;
       }
 
-      profileStore.setProfile({ displayName: sanitizedDisplayName, bio: sanitizedBio, profileImageUrl: "" });
+      profileStore.setProfile({
+        displayName: sanitizedDisplayName,
+        bio: sanitizedBio,
+        profileImageUrl: "",
+      });
       try {
         await completeProfile({
           preferredLanguage: undefined,
@@ -184,6 +208,7 @@ const AccountSetupScreen = () => {
           gender: gender || undefined,
           interests: selectedInterests,
           foodPreferences: selectedPrefs,
+          allergens: selectedAllergens,
           displayName: sanitizedDisplayName || undefined,
           bio: sanitizedBio || undefined,
           profileImageUrl: uploadedImageUrl ?? undefined,
@@ -192,7 +217,9 @@ const AccountSetupScreen = () => {
       } catch (error: any) {
         Alert.alert(
           "Error",
-          error.response?.data?.error || error.message || "Failed to complete profile. Please try again.",
+          error.response?.data?.error ||
+            error.message ||
+            "Failed to complete profile. Please try again.",
         );
       }
     }
@@ -207,14 +234,14 @@ const AccountSetupScreen = () => {
   const renderWelcome = () => (
     <View className="flex-1 justify-center items-center px-6">
       <Image
-        source={require("../../../assets/images/accountcreatelogo.png")}
-        className="mb-4"
+        source={require("../../../assets/images/inoRobot.png")}
+        className="mb-4 w-full h-80"
         resizeMode="contain"
       />
-      <Text className="text-5xl font-bold text-gray-800 text-center mb-4">
+      <Text className="text-5xl font-montserrat-bold-italic text-gray-800 text-center mb-4">
         Welcome to Hain!
       </Text>
-      <Text className="text-base text-gray-500 text-center mb-2">
+      <Text className="text-base font-montserrat text-gray-500 text-center mb-2">
         Let&apos;s create your profile to help you find meaningful recipe that
         matches to your taste.
       </Text>
@@ -223,13 +250,14 @@ const AccountSetupScreen = () => {
 
   const renderAboutYou = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
         This helps us personalize your experience.
       </Text>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
-          What do you want us to call you? <Text className="text-red-500">*</Text>
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
+          What do you want us to call you?{" "}
+          <Text className="text-red-500">*</Text>
         </Text>
         <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
           <Ionicons
@@ -239,11 +267,13 @@ const AccountSetupScreen = () => {
             style={{ marginRight: 12 }}
           />
           <TextInput
-            className="flex-1 h-14 text-base text-gray-800"
+            className="flex-1 h-14 text-base font-montserrat text-gray-800"
             placeholder="Enter a display name"
             placeholderTextColor="#9ca3af"
             value={displayName}
-            onChangeText={(value) => setDisplayName(sanitizeDisplayNameInput(value))}
+            onChangeText={(value) =>
+              setDisplayName(sanitizeDisplayNameInput(value))
+            }
             editable={!isLoading}
             maxLength={50}
           />
@@ -251,7 +281,7 @@ const AccountSetupScreen = () => {
       </View>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
           Birthdate <Text className="text-red-500">*</Text>
         </Text>
         <TouchableOpacity
@@ -266,7 +296,7 @@ const AccountSetupScreen = () => {
             style={{ marginRight: 12 }}
           />
           <Text
-            className={`flex-1 text-base ${
+            className={`flex-1 font-montserrat text-base ${
               birthdate ? "text-gray-800" : "text-gray-400"
             }`}
           >
@@ -342,14 +372,15 @@ const AccountSetupScreen = () => {
       </View>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
           Gender <Text className="text-red-500">*</Text>
         </Text>
         <View className="flex-row flex-wrap gap-3">
           {GENDER_OPTIONS.map((g, index) => {
             const isSelected = gender === g;
             const isLastOddItem =
-              GENDER_OPTIONS.length % 2 === 1 && index === GENDER_OPTIONS.length - 1;
+              GENDER_OPTIONS.length % 2 === 1 &&
+              index === GENDER_OPTIONS.length - 1;
             return (
               <TouchableOpacity
                 key={g}
@@ -362,7 +393,7 @@ const AccountSetupScreen = () => {
                 onPress={() => setGender(g)}
               >
                 <Text
-                  className={`text-base font-medium ${
+                  className={`text-base font-montserrat-medium ${
                     isSelected ? "text-primary-700" : "text-gray-600"
                   }`}
                 >
@@ -378,8 +409,8 @@ const AccountSetupScreen = () => {
 
   const renderInterests = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
-        Select topics you&apos;re interested in <Text className="text-red-500">*</Text> so we can recommend great
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
+        Select topics you&apos;re interested in so we can recommend great
         recipes.
       </Text>
       {INTERESTS.map((item) => {
@@ -405,7 +436,9 @@ const AccountSetupScreen = () => {
                 <Ionicons name="checkmark" size={16} color="#fff" />
               )}
             </View>
-            <Text className="text-base text-gray-800">{item}</Text>
+            <Text className="text-base font-montserrat-medium text-gray-800">
+              {item}
+            </Text>
           </TouchableOpacity>
         );
       })}
@@ -414,8 +447,9 @@ const AccountSetupScreen = () => {
 
   const renderFoodPrefs = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
-        Do you have any dietary preferences or restrictions? <Text className="text-red-500">*</Text>
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
+        Do you have any dietary preferences or restrictions?{" "}
+        <Text className="text-red-500">*</Text>
       </Text>
       {PREFERENCES.map((item) => {
         const isSelected = selectedPrefs.includes(item);
@@ -440,7 +474,46 @@ const AccountSetupScreen = () => {
                 <Ionicons name="checkmark" size={16} color="#fff" />
               )}
             </View>
-            <Text className="text-base text-gray-800">{item}</Text>
+            <Text className="text-base font-montserrat-medium text-gray-800">
+              {item}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderFoodAllergens = () => (
+    <View className="flex-1 px-5">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
+        Do you have any food allergens? Select all that apply.
+      </Text>
+      {Allergens.map((item) => {
+        const isSelected = selectedAllergens.includes(item);
+        return (
+          <TouchableOpacity
+            key={item}
+            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
+              isSelected
+                ? "border-primary-500 bg-primary-50"
+                : "border-gray-200 bg-gray-50"
+            }`}
+            onPress={() => toggleItem(setSelectedAllergens, item)}
+          >
+            <View
+              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+                isSelected
+                  ? "bg-primary-500 border-primary-500"
+                  : "border-gray-300"
+              }`}
+            >
+              {isSelected && (
+                <Ionicons name="checkmark" size={16} color="#fff" />
+              )}
+            </View>
+            <Text className="text-base font-montserrat-medium text-gray-800">
+              {item}
+            </Text>
           </TouchableOpacity>
         );
       })}
@@ -449,7 +522,7 @@ const AccountSetupScreen = () => {
 
   const renderCompleteProfile = () => (
     <View className="flex-1 px-5">
-      <Text className="text-sm text-gray-500 mb-6">
+      <Text className="text-sm font-montserrat text-gray-500 mb-6">
         Add a display name and bio so others can get to know you.
       </Text>
 
@@ -473,16 +546,18 @@ const AccountSetupScreen = () => {
             </View>
           )}
         </View>
-        <Text className="text-sm text-gray-500 mt-2">
+        <Text className="text-sm font-montserrat text-gray-500 mt-2">
           {profileImageUri ? "Change Photo" : "Add Photo"}
         </Text>
       </TouchableOpacity>
 
       <View className="mb-5">
-        <Text className="text-sm font-semibold text-gray-800 mb-2">Bio</Text>
+        <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
+          Bio
+        </Text>
         <View className="bg-gray-50 rounded-xl border border-gray-200 px-4 pt-3">
           <TextInput
-            className="text-base text-gray-800"
+            className="text-base font-montserrat-medium text-gray-800"
             placeholder="Tell us about yourself..."
             placeholderTextColor="#9ca3af"
             value={bio}
@@ -509,6 +584,8 @@ const AccountSetupScreen = () => {
       case 3:
         return renderFoodPrefs();
       case 4:
+        return renderFoodAllergens();
+      case 5:
         return renderCompleteProfile();
       default:
         return null;
@@ -537,7 +614,7 @@ const AccountSetupScreen = () => {
                 onPress={handlePrevious}
               >
                 <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-                <Text className="text-base font-medium text-amber-500">
+                <Text className="text-base font-montserrat-medium text-amber-500">
                   Previous
                 </Text>
               </TouchableOpacity>
@@ -545,13 +622,13 @@ const AccountSetupScreen = () => {
 
             {/* Title */}
             <View className="mb-3 mt-2 px-5">
-              <Text className="mb-2 text-xs font-semibold uppercase tracking-[2px] text-primary-700">
+              <Text className="mb-2 text-xs font-montserrat-semiboldsemibold uppercase tracking-[2px] text-primary-700">
                 Profile Setup
               </Text>
-              <Text className="text-2xl font-bold text-gray-800">
+              <Text className="text-2xl font-montserrat-bold text-gray-800">
                 {STEP_TITLES[step]}
               </Text>
-              <Text className="mt-2 text-sm text-gray-500">
+              <Text className="mt-2 text-sm font-montserrat text-gray-500">
                 Step {step} of {ACTIONABLE_STEPS}
               </Text>
             </View>
@@ -561,7 +638,9 @@ const AccountSetupScreen = () => {
               <View className="mb-2 h-2 overflow-hidden rounded-full bg-gray-200">
                 <View
                   className="h-full rounded-full bg-amber-500"
-                  style={{ width: `${(currentProgressStep / ACTIONABLE_STEPS) * 100}%` }}
+                  style={{
+                    width: `${(currentProgressStep / ACTIONABLE_STEPS) * 100}%`,
+                  }}
                 />
               </View>
             </View>
@@ -590,13 +669,13 @@ const AccountSetupScreen = () => {
             onPress={handleNext}
             disabled={!canProceed() || isLoading}
           >
-            <Text className="text-white text-xl font-semibold">
+            <Text className="text-white font-montserrat-bold text-xl font-semibold">
               {getButtonLabel()}
             </Text>
           </TouchableOpacity>
 
           {step === 0 && (
-            <Text className="mt-10 text-center text-gray-500">
+            <Text className="mt-10 font-montserrat-medium text-center text-gray-400">
               Your information is secure with us and will only be used to help
               you find best matches
             </Text>

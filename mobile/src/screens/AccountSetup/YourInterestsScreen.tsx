@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, Image } from "react-native";
+import { View, TouchableOpacity, ScrollView, Image } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,6 +19,7 @@ const INTERESTS = [
   "International Dishes",
   "Filipino Cuisine",
   "Healthy Eating",
+  "tantadooo",
   "Baking & Desserts",
   "Quick & Easy Meals",
   "Advanced Cooking",

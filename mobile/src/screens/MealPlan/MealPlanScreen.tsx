@@ -7,7 +7,6 @@ import React, {
 } from "react";
 import {
   View,
-  Text,
   ScrollView,
   TouchableOpacity,
   RefreshControl,
@@ -23,8 +22,8 @@ import {
   LayoutAnimation,
   Animated,
   Dimensions,
-  InteractionManager,
-} from "react-native";
+  InteractionManager } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import ReAnimated, {
@@ -51,6 +50,7 @@ import { useFabStore } from "../../store/fabStore";
 import { Recipe } from "../../api/recipesApi";
 import ApiClient from "../../api/client";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useTheme } from "../../hooks/useTheme";
 import WeekCalendar from "@/components/WeekCalendar";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import MealPlanDishDetailScreen from "./MealPlanDishDetailScreen";
@@ -144,6 +144,7 @@ const MealPlanScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("today");
   const navigation = useNavigation<any>();
+  const theme = useTheme();
   const {
     currentMealPlan,
     fetchCurrentMealPlan,
@@ -387,11 +388,16 @@ const MealPlanScreen = () => {
       region: recipe.region ?? "",
       matched_ingredients: [],
       missing_ingredients: [],
-      ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i) => ({
-        name: i.name,
-        amount: i.amount,
-        unit: i.unit,
-      })),
+      ingredients: (Array.isArray(recipe.ingredients) ? recipe.ingredients : []).map((i: any) => {
+        if (typeof i === "object" && i !== null) {
+          return {
+            name: i.name || String(i),
+            amount: i.quantity ?? i.amount ?? 1,
+            unit: i.unit || "pc",
+          };
+        }
+        return { name: String(i), amount: 1, unit: "pc" };
+      }),
       instructions: recipe.instructions ?? [],
     });
   };
@@ -1332,7 +1338,7 @@ const MealPlanScreen = () => {
 
     return (
       <View
-        className="bg-white rounded-2xl mb-3 overflow-hidden border border-gray-100"
+        className="bg-white dark:bg-[#1c1c1e] rounded-2xl mb-3 overflow-hidden border border-gray-100 dark:border-[#2c2c2e]"
         style={{
           shadowColor: "#000",
           shadowOffset: { width: 0, height: 1 },
@@ -1346,7 +1352,7 @@ const MealPlanScreen = () => {
           activeOpacity={0.9}
           onPress={() => openRecipeDetail(recipe)}
         >
-          <View className="relative bg-gray-100" style={{ height: 188 }}>
+          <View className="relative bg-gray-100 dark:bg-[#2c2c2e]" style={{ height: 188 }}>
             {recipe.food_image ? (
               <Image
                 source={{ uri: recipe.food_image }}
@@ -1386,7 +1392,7 @@ const MealPlanScreen = () => {
           <View className="px-4 pt-4 pb-3">
             <View className="flex-row items-start justify-between">
               <Text
-                className={`flex-1 pr-3 text-base font-bold ${isCooked ? "line-through text-gray-400" : "text-gray-800"}`}
+                className={`flex-1 pr-3 text-base font-bold ${isCooked ? "line-through text-gray-400 dark:text-[#8e8e93]" : "text-gray-800 dark:text-[#f2f2f7]"}`}
                 numberOfLines={2}
                 style={{ lineHeight: 22 }}
               >
@@ -1398,10 +1404,10 @@ const MealPlanScreen = () => {
               {metadata.map((item) => (
                 <View
                   key={`${recipe.id}-${item.label}`}
-                  className="flex-row items-center rounded-full bg-gray-100 px-2.5 py-1"
+                  className="flex-row items-center rounded-full bg-gray-100 dark:bg-[#2c2c2e] px-2.5 py-1"
                 >
-                  <Ionicons name={item.icon} size={12} color="#6b7280" />
-                  <Text className="ml-1 text-[11px] font-medium text-gray-500">
+                  <Ionicons name={item.icon} size={12} color={theme.textMuted} />
+                  <Text className="ml-1 text-[11px] font-medium text-gray-500 dark:text-[#8e8e93]">
                     {item.label}
                   </Text>
                 </View>
@@ -1409,7 +1415,7 @@ const MealPlanScreen = () => {
             </View>
 
             {!!recipe.description?.trim() && (
-              <Text className="mt-2 text-sm leading-5 text-gray-500" numberOfLines={2}>
+              <Text className="mt-2 text-sm leading-5 text-gray-500 dark:text-[#8e8e93]" numberOfLines={2}>
                 {recipe.description.trim()}
               </Text>
             )}
@@ -1434,18 +1440,18 @@ const MealPlanScreen = () => {
           </View>
         </TouchableOpacity>
 
-        <View className="flex-row border-t border-gray-100">
+        <View className="flex-row border-t border-gray-100 dark:border-[#2c2c2e]">
           <TouchableOpacity
             onPress={() => openCookNow(recipe)}
             className="flex-1 items-center justify-center px-3 py-3"
-            style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
+            style={{ borderRightWidth: 1, borderRightColor: theme.borderSubtle }}
           >
             <Text className="text-sm font-semibold text-[#194132]">Cook</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => openRecipeDetail(recipe)}
             className="flex-1 items-center justify-center px-3 py-3"
-            style={{ borderRightWidth: 1, borderRightColor: "#f3f4f6" }}
+            style={{ borderRightWidth: 1, borderRightColor: theme.borderSubtle }}
           >
             <Text className="text-sm font-semibold text-[#194132]">Ingredients</Text>
           </TouchableOpacity>
@@ -1454,7 +1460,7 @@ const MealPlanScreen = () => {
             className="flex-1 items-center justify-center px-3 py-3"
             hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
           >
-            <Text className={`text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500"}`}>
+            <Text className={`text-sm font-semibold ${isCooked ? "text-[#0F6E56]" : "text-gray-500 dark:text-[#8e8e93]"}`}>
               {isCooked ? "Done" : "Mark done"}
             </Text>
           </TouchableOpacity>
@@ -1532,7 +1538,7 @@ const MealPlanScreen = () => {
     return (
       <View
         key={index}
-        className="mb-5 rounded-2xl overflow-hidden bg-gray-50"
+        className="mb-5 rounded-2xl overflow-hidden bg-gray-50 dark:bg-[#1c1c1e]"
         style={{
           shadowColor: isToday ? "#194132" : "#000",
           shadowOffset: { width: 0, height: isToday ? 3 : 1 },
@@ -1546,7 +1552,7 @@ const MealPlanScreen = () => {
         {/* Day header */}
         <TouchableOpacity
           className={`flex-row items-center px-4 py-3 ${
-            isToday ? "bg-[#194132]" : "bg-white"
+            isToday ? "bg-[#194132]" : "bg-white dark:bg-[#1c1c1e]"
           }`}
           style={{
             borderBottomWidth: 1,
@@ -1558,20 +1564,20 @@ const MealPlanScreen = () => {
           {/* Date badge */}
           <View
             className={`items-center justify-center rounded-xl mr-3 ${
-              isToday ? "bg-white/20" : "bg-gray-100"
+              isToday ? "bg-white/20" : "bg-gray-100 dark:bg-[#2c2c2e]"
             }`}
             style={{ width: 44, height: 44 }}
           >
             <Text
               className={`text-base font-bold leading-tight ${
-                isToday ? "text-white" : "text-[#194132]"
+                isToday ? "text-white" : "text-[#194132] dark:text-[#f2f2f7]"
               }`}
             >
               {dateNum}
             </Text>
             <Text
               className={`text-[9px] font-semibold uppercase ${
-                isToday ? "text-green-200" : "text-gray-400"
+                isToday ? "text-green-200" : "text-gray-400 dark:text-[#8e8e93]"
               }`}
             >
               {monthAbbr}
@@ -1582,7 +1588,7 @@ const MealPlanScreen = () => {
           <View className="flex-1">
             <View className="flex-row items-center gap-2">
               <Text
-                className={`text-base font-bold ${isToday ? "text-white" : "text-[#194132]"}`}
+                className={`text-base font-bold ${isToday ? "text-white" : "text-[#194132] dark:text-[#f2f2f7]"}`}
               >
                 {dayName}
               </Text>
@@ -1595,7 +1601,7 @@ const MealPlanScreen = () => {
               )}
             </View>
             <Text
-              className={`text-xs mt-0.5 ${isToday ? "text-green-200" : "text-gray-400"}`}
+              className={`text-xs mt-0.5 ${isToday ? "text-green-200" : "text-gray-400 dark:text-[#8e8e93]"}`}
             >
               {groups.length} meal type{groups.length !== 1 ? "s" : ""}
             </Text>
@@ -1648,13 +1654,13 @@ const MealPlanScreen = () => {
 
   const renderEmptyState = () => (
     <View className="items-center justify-center flex-1 py-20">
-      <View className="w-20 h-20 rounded-full bg-gray-100 items-center justify-center mb-5">
-        <Ionicons name="calendar-outline" size={40} color="#9ca3af" />
+      <View className="w-20 h-20 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center mb-5">
+        <Ionicons name="calendar-outline" size={40} color={theme.textFaint} />
       </View>
-      <Text className="text-xl font-bold text-primary-800 mb-2">
+      <Text className="text-xl font-bold text-primary-800 dark:text-[#f2f2f7] mb-2">
         No Meals Planned
       </Text>
-      <Text className="text-sm text-gray-400 text-center px-10">
+      <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center px-10">
         Click the + button to add meals
       </Text>
     </View>
@@ -2173,7 +2179,7 @@ const MealPlanScreen = () => {
       return (
         <View
           key={recipe.id}
-          className="mx-4 mb-4 overflow-hidden rounded-3xl border bg-white"
+          className="mx-4 mb-4 overflow-hidden rounded-3xl border bg-white dark:bg-[#1c1c1e]"
           style={{
             borderColor: "#dfe6e3",
             shadowColor: "#000",
@@ -2234,14 +2240,14 @@ const MealPlanScreen = () => {
           <View className="px-4 pt-4">
             <View className="flex-row items-start justify-between mb-2">
               <Text
-                className="flex-1 text-[17px] font-semibold text-[#1f2937] pr-3"
+                className="flex-1 text-[17px] font-semibold text-[#1f2937] dark:text-[#f2f2f7] pr-3"
                 numberOfLines={2}
               >
                 {recipe.title}
               </Text>
               <View className="flex-row items-center pt-0.5">
-                <Ionicons name="time-outline" size={13} color="#6b7280" />
-                <Text className="ml-1 text-xs text-gray-500">{totalTime} mins</Text>
+                <Ionicons name="time-outline" size={13} color={theme.textMuted} />
+                <Text className="ml-1 text-xs text-gray-500 dark:text-[#8e8e93]">{totalTime} mins</Text>
               </View>
             </View>
 
@@ -2268,15 +2274,15 @@ const MealPlanScreen = () => {
               })}
             </View>
 
-            <Text className="text-sm leading-6 text-gray-500 mb-3">
+            <Text className="text-sm leading-6 text-gray-500 dark:text-[#8e8e93] mb-3">
               {getRecipePreview(recipe)}
             </Text>
           </View>
 
-          <View className="flex-row border-t" style={{ borderTopColor: "#e5e7eb" }}>
+          <View className="flex-row border-t" style={{ borderTopColor: theme.border }}>
             <TouchableOpacity
               className="flex-1 flex-row items-center justify-center py-3.5"
-              style={{ borderRightWidth: 1, borderRightColor: "#e5e7eb" }}
+              style={{ borderRightWidth: 1, borderRightColor: theme.border }}
               onPress={() => setDetailRecipe(recipe)}
               activeOpacity={0.85}
             >
@@ -2288,7 +2294,7 @@ const MealPlanScreen = () => {
 
             <TouchableOpacity
               className={`flex-1 flex-row items-center justify-center py-3.5 ${
-                isSelected ? "bg-[#F0FAF5]" : "bg-white"
+                isSelected ? "bg-[#F0FAF5] dark:bg-[#0d2b20]" : "bg-white dark:bg-[#1c1c1e]"
               }`}
               onPress={() => toggleRecipeSelection(recipe.id)}
               activeOpacity={0.85}
@@ -2348,14 +2354,14 @@ const MealPlanScreen = () => {
 
           <View className="px-3 pt-2.5 pb-2">
             <Text
-              className="text-sm font-semibold text-gray-800"
+              className="text-sm font-semibold text-gray-800 dark:text-[#f2f2f7]"
               numberOfLines={1}
             >
               {recipe.title}
             </Text>
             <View className="flex-row items-center mt-1 mb-1.5">
               <Ionicons name="time-outline" size={13} color="#f59e0b" />
-              <Text className="text-xs text-gray-400 ml-1">
+              <Text className="text-xs text-gray-400 dark:text-[#8e8e93] ml-1">
                 {totalTime} mins
               </Text>
             </View>
@@ -2582,7 +2588,7 @@ const MealPlanScreen = () => {
                 </View>
 
                 {/* Meal type groups */}
-                <View className="bg-white rounded-b-2xl border border-gray-100 overflow-hidden">
+                <View className="rounded-b-2xl border border-gray-100 overflow-hidden" style={{ backgroundColor: "#f7fbf9" }}>
                   {groups.map((group, gIdx) => {
                     const icon = getMealIcon(group.label);
                     return (
@@ -2590,14 +2596,14 @@ const MealPlanScreen = () => {
                         key={group.label}
                         className={
                           gIdx < groups.length - 1
-                            ? "border-b border-gray-100"
+                            ? "border-b border-[#d4ece5]"
                             : ""
                         }
                       >
                         {/* Meal type label row */}
                         <View className="flex-row items-center px-4 pt-3 pb-1">
-                          <View className="w-6 h-6 rounded-full bg-amber-100 items-center justify-center mr-2">
-                            <Ionicons name={icon} size={13} color="#d97706" />
+                          <View className="w-6 h-6 rounded-full items-center justify-center mr-2" style={{ backgroundColor: "#d4ece5" }}>
+                            <Ionicons name={icon} size={13} color="#194132" />
                           </View>
                           <Text className="text-sm font-bold text-gray-700 flex-1">
                             {group.label}
@@ -2862,7 +2868,7 @@ const MealPlanScreen = () => {
       }}
     >
       <View
-        className="flex-1 bg-white"
+        className="flex-1 bg-white dark:bg-[#0f0f0f]"
         style={{ paddingTop: Platform.OS === "ios" ? 34 : 10 }}
       >
         {detailRecipe ? (
@@ -2913,7 +2919,7 @@ const MealPlanScreen = () => {
     </Modal>
   );
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+    <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
       {/* Header */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
         <Text className="text-3xl font-bold text-[#194132]">Meal Plan</Text>
@@ -2935,7 +2941,7 @@ const MealPlanScreen = () => {
           onPress={() => setMenuVisible(false)}
         >
           <View
-            className="absolute right-4 top-16 bg-white rounded-2xl overflow-hidden"
+            className="absolute right-4 top-16 bg-white dark:bg-[#1c1c1e] rounded-2xl overflow-hidden"
             style={{
               shadowColor: "#000",
               shadowOffset: { width: 0, height: 4 },
@@ -2947,50 +2953,50 @@ const MealPlanScreen = () => {
           >
             {/* Calendar */}
             <TouchableOpacity
-              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100 dark:border-[#2c2c2e]"
               onPress={() => {
                 setMenuVisible(false);
                 navigation.navigate("MealPlanCalendar");
               }}
             >
               <MaterialIcons name="calendar-month" size={20} color="#194132" />
-              <Text className="text-base text-gray-800 font-medium">Calendar</Text>
+              <Text className="text-base text-gray-800 dark:text-[#f2f2f7] font-medium">Calendar</Text>
             </TouchableOpacity>
 
             {/* Meal Plan (Plans List) */}
             <TouchableOpacity
-              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100 dark:border-[#2c2c2e]"
               onPress={() => {
                 setMenuVisible(false);
                 navigation.navigate("MealPlanPlans");
               }}
             >
               <MaterialIcons name="restaurant-menu" size={20} color="#194132" />
-              <Text className="text-base text-gray-800 font-medium">Meal Plan</Text>
+              <Text className="text-base text-gray-800 dark:text-[#f2f2f7] font-medium">Meal Plan</Text>
             </TouchableOpacity>
 
             {/* Grocery List */}
             <TouchableOpacity
-              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100 dark:border-[#2c2c2e]"
               onPress={() => {
                 setMenuVisible(false);
                 navigation.getParent()?.navigate("GroceryList" as never);
               }}
             >
               <MaterialIcons name="shopping-cart" size={20} color="#194132" />
-              <Text className="text-base text-gray-800 font-medium">Grocery List</Text>
+              <Text className="text-base text-gray-800 dark:text-[#f2f2f7] font-medium">Grocery List</Text>
             </TouchableOpacity>
 
             {/* Food Log */}
             <TouchableOpacity
-              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+              className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100 dark:border-[#2c2c2e]"
               onPress={() => {
                 setMenuVisible(false);
                 navigation.navigate("FoodLog");
               }}
             >
               <MaterialIcons name="receipt-long" size={20} color="#194132" />
-              <Text className="text-base text-gray-800 font-medium">Food Log</Text>
+              <Text className="text-base text-gray-800 dark:text-[#f2f2f7] font-medium">Food Log</Text>
             </TouchableOpacity>
 
             {/* Browse Recipe */}
@@ -3002,7 +3008,7 @@ const MealPlanScreen = () => {
               }}
             >
               <MaterialIcons name="search" size={20} color="#194132" />
-              <Text className="text-base text-gray-800 font-medium">Browse Recipe</Text>
+              <Text className="text-base text-gray-800 dark:text-[#f2f2f7] font-medium">Browse Recipe</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -3018,6 +3024,15 @@ const MealPlanScreen = () => {
           </Text>
         </View>
       ) : null}
+
+      {/* Week Calendar */}
+      <View className="px-4 pt-2 pb-3 border-b border-gray-100 dark:border-[#2c2c2e]">
+        <WeekCalendar
+          selectedDate={selectedDate}
+          onSelectDate={setSelectedDate}
+          markedDates={markedDates}
+        />
+      </View>
 
       {/* Content */}
       <ScrollView
@@ -3084,13 +3099,13 @@ const MealPlanScreen = () => {
         >
           <TouchableOpacity
             activeOpacity={1}
-            className="w-full bg-white rounded-3xl p-6"
+            className="w-full bg-white dark:bg-[#1c1c1e] rounded-3xl p-6"
             style={{ maxWidth: 380 }}
           >
-            <Text className="text-lg font-extrabold text-gray-900 mb-1">
+            <Text className="text-lg font-extrabold text-gray-900 dark:text-[#f2f2f7] mb-1">
               Finish day
             </Text>
-            <Text className="text-sm text-gray-500 mb-5">
+            <Text className="text-sm text-gray-500 dark:text-[#8e8e93] mb-5">
               {(() => {
                 const groups = todayMeals ? buildMealGroups(todayMeals) : [];
                 const total = groups.reduce((sum, group) => sum + group.recipes.length, 0);
@@ -3116,10 +3131,10 @@ const MealPlanScreen = () => {
             </Text>
             <View className="flex-row" style={{ gap: 10 }}>
               <TouchableOpacity
-                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                className="flex-1 bg-gray-100 dark:bg-[#2c2c2e] rounded-2xl py-3 items-center"
                 onPress={() => setShowFinishDayModal(false)}
               >
-                <Text className="text-sm font-semibold text-gray-600">Cancel</Text>
+                <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 bg-[#194132] rounded-2xl py-3 items-center"
@@ -3146,15 +3161,15 @@ const MealPlanScreen = () => {
         >
           <TouchableOpacity
             activeOpacity={1}
-            className="bg-white rounded-3xl p-6 w-full"
+            className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-6 w-full"
             style={{ maxWidth: 380 }}
           >
-            <Text className="text-lg font-extrabold text-gray-900 mb-1">
+            <Text className="text-lg font-extrabold text-gray-900 dark:text-[#f2f2f7] mb-1">
               Copy Day
             </Text>
-            <Text className="text-sm text-gray-400 mb-4">
+            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mb-4">
               Copy all meals from{" "}
-              <Text className="font-semibold text-gray-700">
+              <Text className="font-semibold text-gray-700 dark:text-[#ebebf5]">
                 {copySourceDate
                   ? format(
                       new Date(copySourceDate + "T00:00:00"),
@@ -3178,9 +3193,10 @@ const MealPlanScreen = () => {
                       key={d}
                       className={`flex-row items-center p-3 rounded-2xl mb-2 border ${
                         checked
-                          ? "bg-amber-50 border-amber-300"
-                          : "bg-gray-50 border-gray-100"
+                          ? "border-[#194132]"
+                          : "bg-gray-50 dark:bg-[#2c2c2e] border-gray-100 dark:border-[#3a3a3c]"
                       }`}
+                      style={checked ? { backgroundColor: "#EEF8F5" } : undefined}
                       onPress={() => {
                         setCopyTargetDates((prev) => {
                           const next = new Set(prev);
@@ -3192,9 +3208,10 @@ const MealPlanScreen = () => {
                       <View
                         className={`w-5 h-5 rounded-full border-2 mr-3 items-center justify-center ${
                           checked
-                            ? "bg-amber-500 border-amber-500"
+                            ? "border-[#194132]"
                             : "border-gray-300"
                         }`}
+                        style={checked ? { backgroundColor: "#194132" } : undefined}
                       >
                         {checked && (
                           <Ionicons name="checkmark" size={11} color="#fff" />
@@ -3202,7 +3219,7 @@ const MealPlanScreen = () => {
                       </View>
                       <Text
                         className={`text-sm font-semibold ${
-                          checked ? "text-gray-800" : "text-gray-500"
+                          checked ? "text-gray-800 dark:text-[#f2f2f7]" : "text-gray-500 dark:text-[#8e8e93]"
                         }`}
                       >
                         {format(new Date(d + "T00:00:00"), "EEEE, MMM d")}
@@ -3213,16 +3230,16 @@ const MealPlanScreen = () => {
             </ScrollView>
             <View className="flex-row mt-4" style={{ gap: 10 }}>
               <TouchableOpacity
-                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                className="flex-1 bg-gray-100 dark:bg-[#2c2c2e] rounded-2xl py-3 items-center"
                 onPress={() => setShowCopyModal(false)}
               >
-                <Text className="text-sm font-semibold text-gray-600">
+                <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">
                   Cancel
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className={`flex-1 rounded-2xl py-3 items-center ${
-                  copyTargetDates.size === 0 ? "bg-amber-200" : "bg-amber-500"
+                  copyTargetDates.size === 0 ? "bg-[#5f9080]" : "bg-[#194132]"
                 }`}
                 onPress={() =>
                   copySourceDate &&
@@ -3259,19 +3276,19 @@ const MealPlanScreen = () => {
         >
           <TouchableOpacity
             activeOpacity={1}
-            className="bg-white rounded-2xl p-6 mx-6 w-full"
+            className="bg-white dark:bg-[#1c1c1e] rounded-2xl p-6 mx-6 w-full"
             style={{ maxWidth: 360 }}
           >
-            <Text className="text-lg font-bold text-gray-800 mb-1">
+            <Text className="text-lg font-bold text-gray-800 dark:text-[#f2f2f7] mb-1">
               Add Extra Meal
             </Text>
-            <Text className="text-sm text-gray-500 mb-4">
+            <Text className="text-sm text-gray-500 dark:text-[#8e8e93] mb-4">
               Name this meal slot (e.g. Midnight Snack, Pre-workout)
             </Text>
             <TextInput
-              className="border border-gray-200 rounded-xl px-4 py-3 text-base text-gray-800 bg-gray-50"
+              className="border border-gray-200 dark:border-[#2c2c2e] rounded-xl px-4 py-3 text-base text-gray-800 dark:text-[#f2f2f7] bg-gray-50 dark:bg-[#2c2c2e]"
               placeholder="Meal name"
-              placeholderTextColor="#9ca3af"
+              placeholderTextColor={theme.textFaint}
               value={addMealInput}
               onChangeText={setAddMealInput}
               autoFocus
@@ -3280,10 +3297,10 @@ const MealPlanScreen = () => {
             />
             <View className="flex-row gap-3 mt-4">
               <TouchableOpacity
-                className="flex-1 py-3 rounded-xl border border-gray-200 items-center"
+                className="flex-1 py-3 rounded-xl border border-gray-200 dark:border-[#2c2c2e] items-center"
                 onPress={() => setShowAddMealModal(false)}
               >
-                <Text className="text-sm font-medium text-gray-600">
+                <Text className="text-sm font-medium text-gray-600 dark:text-[#ebebf5]">
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -3334,25 +3351,25 @@ const MealPlanScreen = () => {
         >
           <TouchableOpacity
             activeOpacity={1}
-            className="bg-white rounded-3xl p-5 w-full"
+            className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-5 w-full"
             style={{ maxWidth: 380 }}
           >
-            <Text className="text-lg font-extrabold text-gray-900">
+            <Text className="text-lg font-extrabold text-gray-900 dark:text-[#f2f2f7]">
               Reuse Meal Plan
             </Text>
-            <Text className="text-sm text-gray-400 mt-1 mb-4">
+            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1 mb-4">
               Use {format(reuseStartDate, "MMMM d, yyyy")} as the new start date?
             </Text>
             <View className="flex-row" style={{ gap: 10 }}>
               <TouchableOpacity
-                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                className="flex-1 bg-gray-100 dark:bg-[#2c2c2e] rounded-2xl py-3 items-center"
                 onPress={() => {
                   setShowAndroidReuseConfirm(false);
                   setReusePlanId(null);
                 }}
                 disabled={isReusing}
               >
-                <Text className="text-sm font-semibold text-gray-600">
+                <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -3389,13 +3406,13 @@ const MealPlanScreen = () => {
         >
           <TouchableOpacity
             activeOpacity={1}
-            className="bg-white rounded-3xl p-5 w-full"
+            className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-5 w-full"
             style={{ maxWidth: 380 }}
           >
-            <Text className="text-lg font-extrabold text-gray-900">
+            <Text className="text-lg font-extrabold text-gray-900 dark:text-[#f2f2f7]">
               Reuse Meal Plan
             </Text>
-            <Text className="text-sm text-gray-400 mt-1 mb-3">
+            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1 mb-3">
               Choose the new start date.
             </Text>
             <DateTimePicker
@@ -3409,11 +3426,11 @@ const MealPlanScreen = () => {
             />
             <View className="flex-row mt-3" style={{ gap: 10 }}>
               <TouchableOpacity
-                className="flex-1 bg-gray-100 rounded-2xl py-3 items-center"
+                className="flex-1 bg-gray-100 dark:bg-[#2c2c2e] rounded-2xl py-3 items-center"
                 onPress={closeReusePicker}
                 disabled={isReusing}
               >
-                <Text className="text-sm font-semibold text-gray-600">
+                <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">
                   Cancel
                 </Text>
               </TouchableOpacity>

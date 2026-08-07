@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -13,8 +12,8 @@ import {
   UIManager,
   ActivityIndicator,
   Animated,
-  PanResponder,
-} from "react-native";
+  PanResponder } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -26,7 +25,8 @@ import {
 } from "@react-navigation/native";
 import { RootStackParamList } from "../../navigation/types";
 import { usePantryStore } from "../../store/pantryStore";
-import { parseGroceryMeta } from "../../store/groceryStore";
+import { parseGroceryMeta, useGroceryStore } from "../../store/groceryStore";
+import { useModalStore } from "../../store/modalStore";
 import {
   PANTRY_CATEGORIES,
   CategoryIcon,
@@ -37,6 +37,7 @@ import {
   groceryApi,
   GroceryItem as APIGroceryItem,
 } from "../../api/groceryApi";
+import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 if (
@@ -116,6 +117,22 @@ const isFoodItem = (name: string): boolean => {
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Strip parenthetical qualifiers and normalize for comparison.
+ *  "chicken breast (boneless)" → "chicken breast"
+ *  "siling haba (long green pepper)" → "siling haba"
+ */
+const normalizeName = (name: string): string =>
+  name.toLowerCase().replace(/\s*\(.*?\)/g, "").trim();
+
+/** Returns true if grocery item name fuzzy-matches a pantry item name. */
+const isInPantry = (groceryName: string, pantryNames: string[]): boolean => {
+  const g = normalizeName(groceryName);
+  return pantryNames.some((p) => {
+    const pn = normalizeName(p);
+    return pn === g || pn.includes(g) || g.includes(pn);
+  });
+};
 
 /** Format quantity string: "355.000" → "355", "2.500" → "2.5", "2.75" → "2.75" */
 const formatQty = (q: string): string => {
@@ -306,7 +323,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
 
             {/* Right: count stepper or Added ✓ */}
             {isAdded ? (
-              <Text style={{ fontSize: 12, color: "#16a34a" }}>Added ✓</Text>
+              <Text style={{ fontSize: 12, color: "#194132" }}>Added ✓</Text>
             ) : (
               <View
                 style={{
@@ -359,6 +376,10 @@ export default function EditGroceryItemScreen() {
   const route      = useRoute<RouteProp<RootStackParamList, "GroceryItem">>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { folderId, folderName, folderCategory } = route.params;
+  const { showModal } = useModalStore();
+  const { folders } = useGroceryStore();
+  const folder = folders.find((f) => f.id === folderId);
+  const isMealFolder = folderCategory === "Meals & Recipe";
   const { addItemsBatch, isLoading: isPantryLoading } = usePantryStore();
 
   const [items, setItems]               = useState<GroceryItem[]>([]);
@@ -391,15 +412,28 @@ export default function EditGroceryItemScreen() {
   const loadGroceryItems = useCallback(async () => {
     setIsLoading(true);
     try {
-      const apiItems = await groceryApi.getGroceryItems();
+      const [apiItems, currentPantry] = await Promise.all([
+        groceryApi.getGroceryItems(),
+        import("../../api/pantryApi").then((m) => m.pantryApi.getPantryItems()),
+      ]);
       // Filter by folderId stored in notes JSON — this is the authoritative link.
       const filtered = apiItems.filter(
         (item) => parseGroceryMeta(item.notes).folderId === folderId,
       );
+      const pantryNames = currentPantry.map((p: any) => p.ingredient_name as string);
       LayoutAnimation.configureNext(
         LayoutAnimation.create(250, "easeInEaseOut", "opacity"),
       );
-      setItems(filtered.map((a) => mapApiItem(a, folderCategory)));
+      setItems(
+        filtered.map((a) => {
+          const mapped = mapApiItem(a, folderCategory);
+          const inPantry = isInPantry(mapped.name, pantryNames);
+          // Pantry is the source of truth:
+          // - in pantry → "added" regardless of DB flag
+          // - NOT in pantry → "unchecked" (even if DB says is_purchased)
+          return { ...mapped, state: inPantry ? "added" as const : "unchecked" as const };
+        }),
+      );
     } catch {
       Alert.alert("Error", "Failed to load grocery items.");
     } finally {
@@ -522,9 +556,72 @@ export default function EditGroceryItemScreen() {
         ),
       );
       setShowAddToPantryModal(false);
-      Alert.alert("Success", "Items added to pantry!");
+
+      // Check if ALL items are now added (none left unchecked)
+      const allDone = uncheckedItems.length === 0;
+
+      if (isMealFolder && allDone) {
+        showModal({
+          title: "Ready to Cook! 🍳",
+          message: `All ingredients for "${folderName}" are in your pantry. Want to cook this meal now?`,
+          imageUrl: folder?.imageUrl,
+          buttons: [
+            {
+              label: "Later",
+              style: "secondary",
+              onPress: () => {},
+            },
+            {
+              label: "Cook Now!",
+              style: "primary",
+              onPress: async () => {
+                const mealName = folderName.replace(/ Ingredient List$/i, "").trim();
+                let resolvedRecipeId = folder?.recipeId;
+                // If recipeId not stored in folder, search by meal name via /meals/browse
+                if (!resolvedRecipeId) {
+                  try {
+                    const results = await recipesApi.getRecipes({ search: mealName, limit: 1 });
+                    resolvedRecipeId = results[0]?.id;
+                  } catch {
+                    // proceed without recipeId — screen will show fallback
+                  }
+                }
+                navigation.navigate("SuggestionDetail", {
+                  recipeId: resolvedRecipeId,
+                  name: mealName,
+                  description: "",
+                  food_image: folder?.imageUrl,
+                  cooking_time: "",
+                  servings: 4,
+                  region: "",
+                  matched_ingredients: [],
+                  missing_ingredients: [],
+                  ingredients: [],
+                  instructions: [],
+                });
+              },
+            },
+          ],
+        });
+      } else {
+        showModal({
+          title: "Items Added!",
+          message: "Your selected ingredients have been added to your pantry.",
+          buttons: [
+            {
+              label: "Great!",
+              style: "primary",
+              onPress: () => {},
+            },
+          ],
+        });
+      }
     } catch {
-      Alert.alert("Error", "Failed to add some items. Please try again.");
+      showModal({
+        title: "Something went wrong",
+        message: "Failed to add some items. Please try again.",
+        buttons: [{ label: "OK", style: "secondary", onPress: () => {} }],
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -957,7 +1054,7 @@ export default function EditGroceryItemScreen() {
                             <Text
                               style={{
                                 fontSize: 14,
-                                color: isSelected ? "#16a34a" : "#374151",
+                                color: isSelected ? "#194132" : "#374151",
                                 fontWeight: isSelected ? "600" : "400",
                               }}
                             >

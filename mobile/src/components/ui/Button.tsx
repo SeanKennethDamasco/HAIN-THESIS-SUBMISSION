@@ -1,12 +1,11 @@
 import React from 'react';
 import {
   TouchableOpacity,
-  Text,
   StyleSheet,
   ActivityIndicator,
   ViewStyle,
-  TextStyle,
-} from 'react-native';
+  TextStyle } from 'react-native';
+import Text from "../Text";
 import { Ionicons } from '@expo/vector-icons';
 
 interface ButtonProps {

@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
@@ -9,7 +8,9 @@ import {
   Alert,
   ScrollView,
   ActivityIndicator,
-} from "react-native";
+  Image,
+  ImageBackground } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,6 +38,8 @@ function formatCountdown(targetIso: string | null) {
 }
 
 export default function VerifyEmailScreen() {
+  const inputRef = useRef<TextInput>(null);
+
   const navigation = useNavigation();
   const {
     user,
@@ -64,7 +67,10 @@ export default function VerifyEmailScreen() {
 
   const handleVerify = async () => {
     if (!/^\d{6}$/.test(code.trim())) {
-      Alert.alert("Invalid Code", "Enter the 6-digit verification code sent to your email.");
+      Alert.alert(
+        "Invalid Code",
+        "Enter the 6-digit verification code sent to your email.",
+      );
       return;
     }
 
@@ -72,7 +78,10 @@ export default function VerifyEmailScreen() {
       const message = await verifyEmail(code.trim());
       Alert.alert("Success", message);
     } catch (error: any) {
-      Alert.alert("Verification Failed", getApiErrorMessage(error, "Failed to verify email."));
+      Alert.alert(
+        "Verification Failed",
+        getApiErrorMessage(error, "Failed to verify email."),
+      );
     }
   };
 
@@ -83,7 +92,10 @@ export default function VerifyEmailScreen() {
       setCode("");
       Alert.alert("Verification Sent", message);
     } catch (error: any) {
-      Alert.alert("Error", getApiErrorMessage(error, "Failed to resend verification code."));
+      Alert.alert(
+        "Error",
+        getApiErrorMessage(error, "Failed to resend verification code."),
+      );
     } finally {
       setIsResending(false);
     }
@@ -98,36 +110,43 @@ export default function VerifyEmailScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-primary-800">
+    <SafeAreaView className="flex-1 bg-[#474646]">
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         className="flex-1"
       >
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
-          <View className="pt-16 pb-8 px-6 items-center">
-            <Text className="text-5xl font-bold text-white tracking-widest mb-2">HAIN</Text>
-            <Text className="text-sm text-primary-100 italic">
-              Verify your email to continue
-            </Text>
-          </View>
-
-          <View className="flex-1 bg-white rounded-t-[32px] pt-8 px-6">
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <View className="flex-1 bg-white rounded-b-[40px]">
             <View className="items-center mb-8">
-              <View className="w-16 h-16 rounded-full bg-amber-100 items-center justify-center mb-4">
-                <Ionicons name="mail-open-outline" size={30} color="#d97706" />
-              </View>
-              <Text className="text-3xl font-bold text-gray-800 mb-2">Check Your Email</Text>
-              <Text className="text-sm text-gray-500 text-center leading-6">
-                We sent a 6-digit verification code to{" "}
-                <Text className="font-semibold text-gray-700">{pendingVerificationEmail || user?.email}</Text>.
+              <ImageBackground
+                source={require("../../../assets/images/detailes.png")}
+                resizeMode="cover"
+                className="w-full h-96 items-center justify-center"
+              >
+                <Image
+                  source={require("../../../assets/images/otprobbot.png")}
+                  className="w-80 h-96 mt-36"
+                  resizeMode="contain"
+                />
+              </ImageBackground>
+
+              <Text className="text-3xl font-bold mt-5 text-gray-800 mb-2">
+                OTP Verification
               </Text>
-              <View className="mt-4 w-full rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
-                <Text className="text-center text-sm font-semibold text-amber-800">
-                  This code expires in 15 minutes.
+              <Text className="text-sm text-gray-500 text-center leading-6">
+                We've sent a 6-digit verification code to{" "}
+                <Text className="font-semibold text-gray-700">
+                  {pendingVerificationEmail || user?.email}
                 </Text>
-                <Text className="mt-1 text-center text-xs text-amber-700">
+                .
+              </Text>
+              <View className="mt-4 w-full rounded-2xl  px-4 py-3">
+                <Text className="mt-1 text-center text-xs text-black-700">
                   {countdown && countdown !== "Expired"
-                    ? `Time remaining: ${countdown}`
+                    ? `Expires in: ${countdown}`
                     : countdown === "Expired"
                       ? "This code has expired. Request a new one below."
                       : "Use the latest code only. Older codes stop working after resend."}
@@ -135,30 +154,52 @@ export default function VerifyEmailScreen() {
               </View>
             </View>
 
-            <View className="mb-5">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">Verification Code</Text>
-              <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
-                <Ionicons
-                  name="key-outline"
-                  size={20}
-                  color="#9ca3af"
-                  style={{ marginRight: 12 }}
-                />
+            <View className="mb-5 px-6">
+              <Text className="text-sm font-semibold text-gray-800 mb-4">
+                Verification Code
+              </Text>
+
+              <TouchableOpacity
+                activeOpacity={1}
+                onPress={() => inputRef.current?.focus()}
+              >
+                <View className="flex-row justify-between">
+                  {[0, 1, 2, 3, 4, 5].map((index) => (
+                    <View
+                      key={index}
+                      className={`w-14 h-14 rounded-xl border-2 items-center justify-center
+            ${code.length === index ? "border-amber-500" : "border-gray-300"}`}
+                    >
+                      <Text className="text-2xl font-bold text-gray-800">
+                        {code[index] || ""}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Hidden Input */}
                 <TextInput
-                  className="flex-1 h-14 text-base text-gray-800 tracking-[6px]"
-                  placeholder="000000"
-                  placeholderTextColor="#9ca3af"
+                  ref={inputRef}
                   value={code}
-                  onChangeText={(text) => setCode(text.replace(/[^\d]/g, "").slice(0, 6))}
+                  onChangeText={(text) =>
+                    setCode(text.replace(/[^\d]/g, "").slice(0, 6))
+                  }
                   keyboardType="number-pad"
-                  editable={!isLoading}
                   maxLength={6}
+                  caretHidden
+                  autoFocus
+                  style={{
+                    position: "absolute",
+                    opacity: 0,
+                    width: 1,
+                    height: 1,
+                  }}
                 />
-              </View>
+              </TouchableOpacity>
             </View>
 
             <TouchableOpacity
-              className={`bg-amber-500 rounded-xl py-4 items-center mb-4 ${
+              className={`bg-amber-500 rounded-xl py-4 mx-10 items-center mb-4 ${
                 isLoading ? "opacity-60" : ""
               }`}
               onPress={handleVerify}
@@ -167,12 +208,14 @@ export default function VerifyEmailScreen() {
               {isLoading ? (
                 <ActivityIndicator color="white" />
               ) : (
-                <Text className="text-white text-base font-semibold">Verify Email</Text>
+                <Text className="text-white text-base font-semibold">
+                  Verify Email
+                </Text>
               )}
             </TouchableOpacity>
 
             <TouchableOpacity
-              className={`bg-gray-100 rounded-xl py-4 items-center mb-4 ${
+              className={`bg-gray-100 rounded-xl py-4 mx-10 items-center mb-4 ${
                 isResending ? "opacity-60" : ""
               }`}
               onPress={handleResend}
@@ -181,21 +224,22 @@ export default function VerifyEmailScreen() {
               {isResending ? (
                 <ActivityIndicator color="#194132" />
               ) : (
-                <Text className="text-[#194132] text-base font-semibold">Resend Code</Text>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity className="items-center pb-10" onPress={handleExit}>
-              <Text className="text-sm text-gray-500">
-                Use a different email?{" "}
-                <Text className="font-semibold text-secondary-500">
-                  {pendingSignupToken ? "Back to sign up" : "Log out"}
+                <Text className="text-[#194132] text-base font-semibold">
+                  Resend Code
                 </Text>
-              </Text>
+              )}
             </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <TouchableOpacity className="items-center py-10" onPress={handleExit}>
+        <Text className="text-md text-white">
+          Use a different email?{" "}
+          <Text className="font-semibold text-secondary-500">
+            {pendingSignupToken ? "Back to sign up" : "Log out"}
+          </Text>
+        </Text>
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }

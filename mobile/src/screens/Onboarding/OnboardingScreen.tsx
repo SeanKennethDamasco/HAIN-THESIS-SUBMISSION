@@ -1,14 +1,13 @@
 import React, { useRef, useState } from "react";
 import {
   View,
-  Text,
   Image,
   Dimensions,
   FlatList,
   TouchableOpacity,
   NativeSyntheticEvent,
-  NativeScrollEvent,
-} from "react-native";
+  NativeScrollEvent } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 

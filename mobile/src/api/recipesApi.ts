@@ -67,7 +67,7 @@ export const recipesApi = {
    * Get all recipes with optional filters
    */
   getRecipes: async (filters?: RecipeFilters): Promise<Recipe[]> => {
-    const response = await ApiClient.get<Recipe[]>("/recipes", {
+    const response = await ApiClient.get<Recipe[]>("/meals/browse", {
       params: filters,
     });
     return response.data;
@@ -77,8 +77,15 @@ export const recipesApi = {
    * Get a single recipe by ID
    */
   getRecipeById: async (id: string): Promise<Recipe> => {
-    const response = await ApiClient.get<Recipe>(`/recipes/${id}`);
-    return response.data;
+    const response = await ApiClient.get<any>(`/meals/${id}`);
+    const d = response.data;
+    // Server now returns ingredients from recipe_ingredients table with {name, amount, unit, preparation}
+    return {
+      ...d,
+      food_image: d.food_image ?? d.image,
+      cooking_time: d.cooking_time ?? d.cookingTime,
+      ingredients: Array.isArray(d.ingredients) ? d.ingredients : [],
+    } as Recipe;
   },
 
   /**

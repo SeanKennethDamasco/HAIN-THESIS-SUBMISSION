@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
-  Text,
   Image,
   TouchableOpacity,
   TextInput,
@@ -11,8 +10,8 @@ import {
   StatusBar,
   ScrollView,
   Animated,
-  Alert,
-} from "react-native";
+  Alert } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -393,14 +392,12 @@ const InoAssistantScreen = () => {
             onPress={() => { stopTts(); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setVoiceOpen(true); }}
             style={{
               width: 40, height: 40, borderRadius: 20,
-              backgroundColor: "rgba(0,180,255,0.18)",
+              backgroundColor: "rgba(255,255,255,0.15)",
               alignItems: "center", justifyContent: "center",
-              borderWidth: 1.5,
-              borderColor: "rgba(0,180,255,0.45)",
               marginRight: 6,
             }}
           >
-            <Ionicons name="mic" size={20} color="#38bdf8" />
+            <Ionicons name="mic-outline" size={20} color="#fff" />
           </TouchableOpacity>
 
           {/* TTS Toggle */}
@@ -410,14 +407,12 @@ const InoAssistantScreen = () => {
               width: 40, height: 40, borderRadius: 20,
               backgroundColor: ttsEnabled ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.1)",
               alignItems: "center", justifyContent: "center",
-              borderWidth: ttsEnabled ? 1.5 : 0,
-              borderColor: "rgba(255,255,255,0.45)",
             }}
           >
             <Ionicons
-              name={ttsEnabled ? "volume-high" : "volume-mute-outline"}
+              name={ttsEnabled ? "volume-high-outline" : "volume-mute-outline"}
               size={20}
-              color="#fff"
+              color={ttsEnabled ? "#fff" : "rgba(255,255,255,0.45)"}
             />
           </TouchableOpacity>
         </View>
@@ -427,32 +422,26 @@ const InoAssistantScreen = () => {
       {(food_image || name) && (
         <View
           style={{
-            marginHorizontal: 16, marginTop: 14,
-            backgroundColor: "#fff", borderRadius: 18, overflow: "hidden",
-            shadowColor: "#000", shadowOpacity: 0.08,
-            shadowOffset: { width: 0, height: 3 }, shadowRadius: 10, elevation: 4,
+            marginHorizontal: 16, marginTop: 12,
+            backgroundColor: "#fff", borderRadius: 16, overflow: "hidden",
+            shadowColor: "#000", shadowOpacity: 0.06,
+            shadowOffset: { width: 0, height: 2 }, shadowRadius: 8, elevation: 3,
+            flexDirection: "row",
           }}
         >
           {food_image && (
-            <Image source={{ uri: food_image }} style={{ width: "100%", height: 130 }} resizeMode="cover" />
+            <Image source={{ uri: food_image }} style={{ width: 80, height: 80 }} resizeMode="cover" />
           )}
-          <View style={{ padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 5 }}>
-              <View
-                style={{
-                  backgroundColor: "#e8f5ee", borderRadius: 6,
-                  paddingHorizontal: 8, paddingVertical: 2,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: "700", color: BRAND_GREEN }}>
-                  {stepLabel}
-                </Text>
+          <View style={{ flex: 1, padding: 12, justifyContent: "center" }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
+              <View style={{ backgroundColor: "#EEF8F5", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 }}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: BRAND_GREEN }}>{stepLabel}</Text>
               </View>
             </View>
-            <Text style={{ fontSize: 17, fontWeight: "800", color: BRAND_GREEN, marginBottom: 4 }}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827", marginBottom: 3 }} numberOfLines={1}>
               {name}
             </Text>
-            <Text style={{ fontSize: 14, color: "#6b7280", lineHeight: 20 }} numberOfLines={3}>
+            <Text style={{ fontSize: 12, color: "#6b7280", lineHeight: 18 }} numberOfLines={2}>
               {instructions[currentStep] ?? ""}
             </Text>
           </View>
@@ -510,26 +499,15 @@ const InoAssistantScreen = () => {
               onPress={() => handleChip(chip.label)}
               disabled={isLoading}
               style={{
-                backgroundColor: "#fff",
+                backgroundColor: isLoading ? "#f3f4f6" : "#EEF8F5",
                 borderRadius: 20,
                 paddingHorizontal: 14,
-                paddingVertical: 9,
-                borderWidth: 1.5,
-                borderColor: isLoading ? "#e5e7eb" : "#b7ddc9",
-                shadowColor: "#000",
-                shadowOpacity: 0.05,
-                shadowOffset: { width: 0, height: 1 },
-                shadowRadius: 3,
-                elevation: 1,
+                paddingVertical: 8,
+                borderWidth: 1,
+                borderColor: isLoading ? "#e5e7eb" : "#c6e0d4",
               }}
             >
-              <Text
-                style={{
-                  fontSize: 14,
-                  fontWeight: "600",
-                  color: isLoading ? "#9ca3af" : BRAND_GREEN,
-                }}
-              >
+              <Text style={{ fontSize: 13, fontWeight: "600", color: isLoading ? "#9ca3af" : BRAND_GREEN }}>
                 {chip.label}
               </Text>
             </TouchableOpacity>

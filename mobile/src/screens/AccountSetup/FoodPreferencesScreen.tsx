@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, Image } from "react-native";
+import { View, TouchableOpacity, ScrollView, Image } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -63,9 +64,7 @@ const FoodPreferencesScreen = () => {
             onPress={() => navigation.goBack()}
           >
             <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-            <Text className="text-amber-500 text-sm font-medium">
-              Previous
-            </Text>
+            <Text className="text-amber-500 text-sm font-medium">Previous</Text>
           </TouchableOpacity>
         </View>
 

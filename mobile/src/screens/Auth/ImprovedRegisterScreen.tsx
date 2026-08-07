@@ -1,14 +1,14 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   Alert,
   ScrollView,
-} from "react-native";
+  Image } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
@@ -30,7 +30,9 @@ interface PasswordRule {
 const PASSWORD_RULES: PasswordRule[] = [
   {
     label: `${PASSWORD_POLICY.minLength}-${PASSWORD_POLICY.maxLength} characters`,
-    test: (pw) => pw.length >= PASSWORD_POLICY.minLength && pw.length <= PASSWORD_POLICY.maxLength,
+    test: (pw) =>
+      pw.length >= PASSWORD_POLICY.minLength &&
+      pw.length <= PASSWORD_POLICY.maxLength,
     hint: (pw) => pw.length > 0,
   },
   {
@@ -40,8 +42,10 @@ const PASSWORD_RULES: PasswordRule[] = [
   },
   {
     label: "1 special character, no spaces",
-    test: (pw) => /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) && !/\s/.test(pw),
-    hint: (pw) => /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) || /\s/.test(pw),
+    test: (pw) =>
+      /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) && !/\s/.test(pw),
+    hint: (pw) =>
+      /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) || /\s/.test(pw),
   },
 ];
 
@@ -58,7 +62,9 @@ const ImprovedRegisterScreen = () => {
   const passwordTouched = password.length > 0;
   const confirmTouched = confirmPassword.length > 0;
   const passwordsMatch = password === confirmPassword && confirmTouched;
-  const passwordRulesPassed = PASSWORD_RULES.every((rule) => rule.test(password));
+  const passwordRulesPassed = PASSWORD_RULES.every((rule) =>
+    rule.test(password),
+  );
   const passwordStrengthColor = !passwordTouched
     ? "border-gray-200"
     : isValidPassword(password)
@@ -84,7 +90,9 @@ const ImprovedRegisterScreen = () => {
   const getRuleState = (rule: PasswordRule) => {
     if (!passwordTouched) {
       return {
-        icon: <View className="w-[18px] h-[18px] rounded-full border-2 border-gray-300" />,
+        icon: (
+          <View className="w-[18px] h-[18px] rounded-full border-2 border-gray-300" />
+        ),
         textClassName: "text-gray-400",
         bgClassName: "bg-gray-50 border-gray-200",
       };
@@ -122,7 +130,10 @@ const ImprovedRegisterScreen = () => {
     }
 
     if (!agreedToTerms) {
-      Alert.alert("Error", "Please agree to the Terms & Conditions and Privacy Policy");
+      Alert.alert(
+        "Error",
+        "Please agree to the Terms & Conditions and Privacy Policy",
+      );
       return;
     }
 
@@ -137,7 +148,11 @@ const ImprovedRegisterScreen = () => {
     }
 
     if (!isValidPassword(password)) {
-      Alert.alert("Error", getPasswordValidationErrors(password)[0] || "Password does not meet the required rules");
+      Alert.alert(
+        "Error",
+        getPasswordValidationErrors(password)[0] ||
+          "Password does not meet the required rules",
+      );
       return;
     }
 
@@ -172,33 +187,41 @@ const ImprovedRegisterScreen = () => {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-primary-800"
     >
+      {/* Green Header */}
+      <View className=" pt-16 pb-5 items-center">
+        <Image
+          source={require("../../../assets/images/hainBanner5.png")}
+          className=" w-56 h-32"
+          resizeMode="contain"
+        />
+        <Text className=" text-white font-montserrat-bold-italic">
+          Time to create something{" "}
+          <Text className="  text-[#CB6A36]">delicious</Text>!
+        </Text>
+        <Image
+          source={require("../../../assets/images/hainBanner6.png")}
+          className=" w-56"
+          resizeMode="contain"
+        />
+      </View>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1 }}
         showsVerticalScrollIndicator={false}
+        className="rounded-t-[32px]"
       >
-        {/* Green Header */}
-        <View className="pt-16 pb-8 px-6 items-center">
-          <Text className="text-5xl font-bold text-white tracking-widest mb-2">
-            HAIN
-          </Text>
-          <Text className="text-sm text-primary-100 italic">
-            &quot;Time to create something delicious&quot;
-          </Text>
-        </View>
-
         {/* White Card Container */}
         <View className="flex-1 bg-white rounded-t-[32px] pt-8 px-6">
           <View className="flex-1">
-            <Text className="text-3xl font-bold text-gray-800 mb-2">
+            <Text className="text-3xl font-montserrat-bold text-gray-800 mb-2">
               Create Account
             </Text>
-            <Text className="text-sm text-gray-500 mb-6">
-              Fill your information on register{"\n"}with your social account
+            <Text className="text-sm font-montserrat-medium text-gray-500 mb-6">
+              Fill your information or register with your social account
             </Text>
 
             {/* Email Input */}
             <View className="mb-4">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">
+              <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
                 Email
               </Text>
               <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
@@ -209,7 +232,7 @@ const ImprovedRegisterScreen = () => {
                   style={{ marginRight: 12 }}
                 />
                 <TextInput
-                  className="flex-1 h-14 text-base text-gray-800"
+                  className="flex-1 h-14 font-montserrat-medium text-base text-gray-800"
                   placeholder="Enter your email"
                   placeholderTextColor="#9ca3af"
                   value={email}
@@ -223,10 +246,12 @@ const ImprovedRegisterScreen = () => {
 
             {/* Password Input */}
             <View className="mb-4">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">
+              <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
                 Password
               </Text>
-              <View className={`flex-row items-center bg-gray-50 rounded-xl border px-4 ${passwordStrengthColor}`}>
+              <View
+                className={`flex-row items-center bg-gray-50 rounded-xl border px-4 ${passwordStrengthColor}`}
+              >
                 <Ionicons
                   name="lock-closed-outline"
                   size={20}
@@ -234,7 +259,7 @@ const ImprovedRegisterScreen = () => {
                   style={{ marginRight: 12 }}
                 />
                 <TextInput
-                  className="flex-1 h-14 text-base text-gray-800"
+                  className="flex-1 h-14 font-montserrat-medium text-base text-gray-800"
                   placeholder="Enter your password"
                   placeholderTextColor="#9ca3af"
                   value={password}
@@ -254,7 +279,7 @@ const ImprovedRegisterScreen = () => {
                 </TouchableOpacity>
               </View>
               <View className="mt-3 rounded-2xl border border-gray-200 bg-gray-50 px-3 py-3">
-                <Text className="text-xs font-semibold text-gray-500 mb-2">
+                <Text className="text-xs font-montserrat-semibold text-gray-500 mb-2">
                   Password Requirements
                 </Text>
                 <View className="gap-2">
@@ -267,7 +292,7 @@ const ImprovedRegisterScreen = () => {
                       >
                         {state.icon}
                         <Text
-                          className={`text-xs flex-1 ${state.textClassName}`}
+                          className={`text-xs font-montserrat-medium flex-1 ${state.textClassName}`}
                         >
                           {rule.label}
                         </Text>
@@ -280,7 +305,7 @@ const ImprovedRegisterScreen = () => {
 
             {/* Confirm Password Input */}
             <View className="mb-4">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">
+              <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
                 Confirm Password
               </Text>
               <View
@@ -293,7 +318,7 @@ const ImprovedRegisterScreen = () => {
                   style={{ marginRight: 12 }}
                 />
                 <TextInput
-                  className="flex-1 h-14 text-base text-gray-800"
+                  className="flex-1 h-14 text-base font-montserrat-medium text-gray-800"
                   placeholder="Confirm your password"
                   placeholderTextColor="#9ca3af"
                   value={confirmPassword}
@@ -335,7 +360,7 @@ const ImprovedRegisterScreen = () => {
               <View
                 className={`w-6 h-6 rounded-md border-2 mr-3 items-center justify-center ${
                   agreedToTerms
-                    ? "bg-green-500 border-green-500"
+                    ? "bg-[#04331d] border-#04331d]"
                     : "border-gray-300 bg-white"
                 }`}
               >
@@ -343,13 +368,13 @@ const ImprovedRegisterScreen = () => {
                   <Ionicons name="checkmark" size={16} color="#fff" />
                 )}
               </View>
-              <Text className="text-sm text-gray-600 flex-1 flex-wrap">
+              <Text className="text-sm font-montserrat text-gray-600 flex-1 flex-wrap">
                 I agree with{" "}
-                <Text className="text-secondary-500 font-semibold">
+                <Text className="text-secondary-500 font-montserrat-semibold">
                   Terms & Conditions
                 </Text>{" "}
                 and{" "}
-                <Text className="text-secondary-500 font-semibold">
+                <Text className="text-secondary-500 font-montserrat-semibold">
                   Privacy Policy
                 </Text>
                 .
@@ -364,7 +389,7 @@ const ImprovedRegisterScreen = () => {
               onPress={handleRegister}
               disabled={!canSubmit}
             >
-              <Text className="text-white text-base font-semibold">
+              <Text className="text-white text-base font-montserrat-semibold">
                 {isLoading ? "Creating account..." : "Sign Up"}
               </Text>
             </TouchableOpacity>
@@ -372,7 +397,7 @@ const ImprovedRegisterScreen = () => {
             {/* Divider */}
             <View className="flex-row items-center mb-6">
               <View className="flex-1 h-px bg-gray-200" />
-              <Text className="px-4 text-sm text-gray-400">
+              <Text className="px-4 text-sm font-montserrat text-gray-400">
                 Or sign in with
               </Text>
               <View className="flex-1 h-px bg-gray-200" />
@@ -397,14 +422,22 @@ const ImprovedRegisterScreen = () => {
 
             {/* Sign In Link */}
             <View className="flex-row justify-center pb-8">
-              <Text className="text-sm text-gray-800">
+              <Text className="text-sm font-montserrat text-gray-800">
                 Already have an account?{" "}
               </Text>
               <TouchableOpacity
                 onPress={() => navigation.navigate("Login" as never)}
               >
-                <Text className="text-sm text-secondary-500 font-semibold">
+                <Text className="text-sm text-secondary-500 font-montserrat-semibold">
                   Sign in
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => navigation.navigate("OnBoarding" as never)}
+              >
+                <Text className="text-sm ms-2 text-secondary-500 font-semibold">
+                  TEST
                 </Text>
               </TouchableOpacity>
             </View>

@@ -1,15 +1,14 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TouchableOpacity,
   ScrollView,
   Alert,
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-} from "react-native";
+  ActivityIndicator } from "react-native";
+import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -215,10 +214,10 @@ export default function DeleteAccountScreen() {
             {/* Warning Card */}
             <View className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
               <View className="flex-row items-center gap-3 mb-3">
-                <View className="w-10 h-10 rounded-full bg-red-100 items-center justify-center">
-                  <Ionicons name="trash-outline" size={20} color="#ef4444" />
+                <View className="w-10 h-10 rounded-full bg-orange-100 items-center justify-center">
+                  <Ionicons name="trash-outline" size={20} color="#E8763A" />
                 </View>
-                <Text className="text-base font-bold text-red-500 flex-1">
+                <Text className="text-base font-bold text-[#E8763A] flex-1">
                   We&apos;re sorry to see you go
                 </Text>
               </View>
@@ -305,7 +304,7 @@ export default function DeleteAccountScreen() {
           onPress={handleDeleteRequest}
           disabled={isLoading}
           className={`rounded-2xl py-4 items-center justify-center mb-3 ${
-            isLoading ? "bg-red-300" : "bg-red-500"
+            isLoading ? "bg-[#E8763A] opacity-40" : "bg-[#E8763A]"
           }`}
           activeOpacity={0.85}
         >

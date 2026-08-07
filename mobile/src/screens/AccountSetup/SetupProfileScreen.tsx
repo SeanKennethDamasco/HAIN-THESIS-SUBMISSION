@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, TouchableOpacity, Image } from "react-native";
+import { View, TouchableOpacity, Image } from "react-native";
+import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AccountSetupStackParamList } from "../../navigation/types";
@@ -29,13 +30,13 @@ const SetupProfileScreen = () => {
 
       {/* Content */}
       <View className="flex-1 px-6 justify-center items-center">
-        <Image
+        {/* <Image
           source={require("../../../assets/images/accountcreatelogo.png")} // or your image path
           className=" mb-4"
           resizeMode="contain"
-        />
+        /> */}
         <Text className="text-5xl font-bold text-gray-800 text-center mb-4">
-          Welcome to Hain!
+          Welcome to Hainnnnnnn!
         </Text>
         <Text className="text-base text-gray-500 text-center mb-2">
           Let’s create your profile to help you find meaningful recipe that

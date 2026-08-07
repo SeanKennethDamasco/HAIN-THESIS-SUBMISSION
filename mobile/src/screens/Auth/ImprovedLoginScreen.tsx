@@ -1,21 +1,26 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   Alert,
   ScrollView,
-} from "react-native";
+  Image } from "react-native";
+import Text from "../../components/Text";
+import {
+  useFonts,
+  Montserrat_400Regular,
+  Montserrat_600SemiBold,
+  Montserrat_700Bold,
+  Montserrat_400Regular_Italic,
+  Montserrat_700Bold_Italic,
+} from "@expo-google-fonts/montserrat";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
-import {
-  isValidEmail,
-  normalizeEmail,
-} from "../../utils/validation";
+import { isValidEmail, normalizeEmail } from "../../utils/validation";
 import { getApiErrorMessage } from "../../api/errorMessage";
 
 const ImprovedLoginScreen = () => {
@@ -26,6 +31,15 @@ const ImprovedLoginScreen = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [fontsLoaded] = useFonts({
+    Montserrat_400Regular,
+    Montserrat_600SemiBold,
+    Montserrat_700Bold,
+    Montserrat_700Bold_Italic,
+    Montserrat_400Regular_Italic,
+  });
+
+  if (!fontsLoaded) return null;
 
   const handleLogin = async () => {
     const normalizedEmail = normalizeEmail(email);
@@ -72,29 +86,36 @@ const ImprovedLoginScreen = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Green Header */}
-        <View className="pt-20 pb-10 px-6 items-center">
-          <Text className="text-5xl font-bold text-white tracking-widest mb-2">
-            HAIN
+        <View className=" pt-16 pb-5 items-center">
+          <Image
+            source={require("../../../assets/images/hainBanner5.png")}
+            className=" w-56 h-32"
+            resizeMode="contain"
+          />
+          <Text className=" text-white font-montserrat-bold-italic">
+            Time to create something{" "}
+            <Text className="  text-[#CB6A36]">delicious</Text>!
           </Text>
-          <Text className="text-sm text-primary-100 italic">
-            &ldquo;Time to create something delicious&quot; &ldquo;Oras na para
-            gumawa ng ulam!&quot;
-          </Text>
+          <Image
+            source={require("../../../assets/images/hainBanner6.png")}
+            className=" w-56"
+            resizeMode="contain"
+          />
         </View>
 
         {/* White Card Container */}
-        <View className="flex-1 bg-white rounded-t-[32px] pt-10 px-6">
+        <View className="flex-1 bg-white rounded-t-[32px] pt-7 px-6">
           <View className="flex-1">
-            <Text className="text-4xl font-bold text-gray-800 mb-2">
+            <Text className="text-3xl font-montserrat-bold  text-gray-800 mb-2">
               Sign In
             </Text>
-            <Text className="text-xl text-gray-500 mb-8">
+            <Text className="text-lg font-montserrat text-gray-500 mb-8">
               Hi welcome back you&apos;ve been missed!
             </Text>
 
             {/* Email Input */}
             <View className="mb-5">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">
+              <Text className="text-lg font-montserrat-semibold text-gray-800 mb-2">
                 Email
               </Text>
               <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
@@ -105,7 +126,7 @@ const ImprovedLoginScreen = () => {
                   style={{ marginRight: 12 }}
                 />
                 <TextInput
-                  className="flex-1 h-14 text-base text-gray-800"
+                  className="flex-1 font-montserrat h-14 text-base text-gray-800"
                   placeholder="Enter your email"
                   placeholderTextColor="#9ca3af"
                   value={email}
@@ -119,7 +140,7 @@ const ImprovedLoginScreen = () => {
 
             {/* Password Input */}
             <View className="mb-5">
-              <Text className="text-sm font-semibold text-gray-800 mb-2">
+              <Text className="text-lg font-montserrat-semibold text-gray-800 mb-2">
                 Password
               </Text>
               <View className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4">
@@ -130,7 +151,7 @@ const ImprovedLoginScreen = () => {
                   style={{ marginRight: 12 }}
                 />
                 <TextInput
-                  className="flex-1 h-14 text-base text-gray-800"
+                  className="flex-1 font-montserrat h-14 text-base text-gray-800"
                   placeholder="Enter your password"
                   placeholderTextColor="#9ca3af"
                   value={password}
@@ -168,11 +189,15 @@ const ImprovedLoginScreen = () => {
                     <Ionicons name="checkmark" size={14} color="#fff" />
                   )}
                 </View>
-                <Text className="text-sm text-gray-500">Remember me?</Text>
+                <Text className="text-sm font-montserrat text-gray-500">
+                  Remember me?
+                </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity onPress={() => navigation.navigate("ForgotPassword" as never)}>
-                <Text className="text-sm text-secondary-500 font-medium">
+              <TouchableOpacity
+                onPress={() => navigation.navigate("ForgotPassword" as never)}
+              >
+                <Text className="text-sm font-montserrat-medium text-secondary-500 font-medium">
                   Forgot password?
                 </Text>
               </TouchableOpacity>
@@ -186,7 +211,7 @@ const ImprovedLoginScreen = () => {
               onPress={handleLogin}
               disabled={isLoading}
             >
-              <Text className="text-white text-base font-semibold">
+              <Text className="text-white font-montserrat-medium text-base font-semibold">
                 {isLoading ? "Signing in..." : "Sign in"}
               </Text>
             </TouchableOpacity>
@@ -194,7 +219,7 @@ const ImprovedLoginScreen = () => {
             {/* Divider */}
             <View className="flex-row items-center mb-6">
               <View className="flex-1 h-px bg-gray-200" />
-              <Text className="px-4 text-sm text-gray-400">
+              <Text className="px-4 font-montserrat-medium text-sm text-gray-400">
                 Or sign in with
               </Text>
               <View className="flex-1 h-px bg-gray-200" />
@@ -219,13 +244,13 @@ const ImprovedLoginScreen = () => {
 
             {/* Sign Up Link */}
             <View className="flex-row justify-center pb-8">
-              <Text className="text-sm text-gray-800">
+              <Text className="text-sm text-gray-800 font-montserrat-medium">
                 Don&apos;t have an account?{" "}
               </Text>
               <TouchableOpacity
                 onPress={() => navigation.navigate("Register" as never)}
               >
-                <Text className="text-sm text-secondary-500 font-semibold">
+                <Text className="text-sm font-montserrat-medium text-secondary-500 font-semibold">
                   Sign up
                 </Text>
               </TouchableOpacity>
