@@ -150,6 +150,14 @@ const containsBannedWord = (
   return bannedWords.some((item) => lower.includes(item.word.toLowerCase()));
 };
 
+const findBannedWord = (
+  text: string,
+  bannedWords: { word: string }[],
+) => {
+  const lower = text.toLowerCase();
+  return bannedWords.find((item) => lower.includes(item.word.toLowerCase()));
+};
+
 const hasMinimumAutoApprovalContent = (post: Record<string, any>) => {
   const title = toNullableString(post.title);
   const description = toNullableString(post.description);
@@ -549,6 +557,130 @@ router.post("/pending/auto-approve", verifyToken, async (req: Request, res: Resp
     await client.query("ROLLBACK");
     console.error("[ERROR]: Auto-approve failed:", error);
     res.status(500).json({ message: error.message || "Auto-approve failed" });
+  } finally {
+    client.release();
+  }
+});
+
+router.post("/pending/auto-reject", verifyToken, async (req: Request, res: Response) => {
+  const adminId = (req as any).user?.id ?? null;
+  const requestedType = typeof req.body?.type === "string" ? req.body.type : "";
+
+  if (requestedType && !["recipe", "standard"].includes(requestedType)) {
+    return res.status(400).json({ message: "Invalid post type" });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const params: any[] = [];
+    const typeFilter = requestedType
+      ? (params.push(requestedType), `AND post_type = $${params.length}`)
+      : "";
+
+    const pendingResult = await client.query(
+      `SELECT *
+       FROM posts
+       WHERE UPPER(status::text) = 'PENDING'
+       ${typeFilter}
+       ORDER BY created_at ASC
+       FOR UPDATE SKIP LOCKED`,
+      params,
+    );
+
+    const bannedWordsResult = await client.query(
+      `SELECT word FROM banned_words ORDER BY LENGTH(word) DESC`,
+    );
+    const bannedWords: { word: string }[] = bannedWordsResult.rows;
+    const rejected: {
+      id: string;
+      type: string;
+      title: string | null;
+      matchedWord: string;
+    }[] = [];
+    const skipped = { clean: 0 };
+
+    for (const post of pendingResult.rows) {
+      const matchedWord = findBannedWord(getPostReviewText(post), bannedWords);
+
+      if (!matchedWord) {
+        skipped.clean += 1;
+        continue;
+      }
+
+      const rejectionReason = `Auto-rejected because the content matched a configured banned word: ${matchedWord.word}`;
+      await client.query(
+        `UPDATE posts SET status = 'REJECTED', rejection_reason = $2, reviewed_at = NOW() WHERE id = $1`,
+        [post.id, rejectionReason],
+      );
+
+      const postAuditLabel = getPostAuditLabel({
+        title: typeof post.title === "string" ? post.title : null,
+        id: post.id,
+      });
+      const isRecipe = post.post_type === "recipe";
+
+      await logAdminAction(
+        {
+          adminId,
+          module: isRecipe ? "recipes" : "moderation",
+          action: isRecipe ? "auto_reject_recipe" : "auto_reject_post",
+          entityType: isRecipe ? "recipe_submission" : "post",
+          entityId: post.id,
+          description: `${isRecipe ? "Recipe" : "Standard post"} ${postAuditLabel} auto-rejected after banned-word detection.`,
+          metadata: {
+            postId: String(post.id),
+            postType: post.post_type,
+            title: post.title ?? null,
+            previousStatus: post.status,
+            nextStatus: "REJECTED",
+            matchedWord: matchedWord.word,
+            rejectionReason,
+          },
+          ...getAuditRequestDetails(req),
+        },
+        client,
+      );
+
+      rejected.push({
+        id: String(post.id),
+        type: post.post_type,
+        title: typeof post.title === "string" ? post.title : null,
+        matchedWord: matchedWord.word,
+      });
+    }
+
+    if (rejected.length > 0) {
+      await logAdminAction(
+        {
+          adminId,
+          module: "moderation",
+          action: "auto_reject_posts",
+          entityType: "post",
+          entityId: null,
+          description: `Auto-rejected ${rejected.length} pending post${rejected.length === 1 ? "" : "s"} after banned-word detection.`,
+          metadata: {
+            requestedType: requestedType || "all",
+            rejected,
+            skipped,
+          },
+          ...getAuditRequestDetails(req),
+        },
+        client,
+      );
+    }
+
+    await client.query("COMMIT");
+    res.status(200).json({
+      rejected: rejected.length,
+      skipped,
+    });
+  } catch (error: any) {
+    await client.query("ROLLBACK");
+    console.error("[ERROR]: Auto-reject failed:", error);
+    res.status(500).json({ message: error.message || "Auto-reject failed" });
   } finally {
     client.release();
   }
