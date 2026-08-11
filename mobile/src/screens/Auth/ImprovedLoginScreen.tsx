@@ -7,7 +7,8 @@ import {
   Platform,
   Alert,
   ScrollView,
-  Image } from "react-native";
+  Image,
+} from "react-native";
 import Text from "../../components/Text";
 import {
   useFonts,
@@ -86,10 +87,10 @@ const ImprovedLoginScreen = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Green Header */}
-        <View className=" pt-16 pb-5 items-center">
+        <View className=" pt-20 pb-5 items-center">
           <Image
             source={require("../../../assets/images/hainBanner5.png")}
-            className=" w-56 h-32"
+            className=" w-56 h-16"
             resizeMode="contain"
           />
           <Text className=" text-white font-montserrat-bold-italic">

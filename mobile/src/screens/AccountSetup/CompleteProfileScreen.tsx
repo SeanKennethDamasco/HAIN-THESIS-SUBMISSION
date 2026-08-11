@@ -7,7 +7,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
-  Image } from "react-native";
+  Image,
+} from "react-native";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -44,14 +45,19 @@ const CompleteProfileScreen = () => {
   const handleFinish = async () => {
     const sanitizedDisplayName = sanitizeDisplayNameInput(displayName);
     const sanitizedBio = sanitizeProfileBioInput(bio);
-    const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
+    const displayNameError =
+      getDisplayNameValidationError(sanitizedDisplayName);
 
     if (displayNameError) {
       Alert.alert("Error", displayNameError);
       return;
     }
 
-    profileStore.setProfile({ displayName: sanitizedDisplayName, bio: sanitizedBio, profileImageUrl: "" });
+    profileStore.setProfile({
+      displayName: sanitizedDisplayName,
+      bio: sanitizedBio,
+      profileImageUrl: "",
+    });
 
     try {
       await completeProfile({
@@ -99,9 +105,7 @@ const CompleteProfileScreen = () => {
             onPress={() => navigation.goBack()}
           >
             <Ionicons name="chevron-back" size={18} color="#f59e0b" />
-            <Text className="text-amber-500 text-sm font-medium">
-              Previous
-            </Text>
+            <Text className="text-amber-500 text-sm font-medium">Previous</Text>
           </TouchableOpacity>
         </View>
 
@@ -155,7 +159,9 @@ const CompleteProfileScreen = () => {
                 placeholder="Enter a display name"
                 placeholderTextColor="#9ca3af"
                 value={displayName}
-                onChangeText={(value) => setDisplayName(sanitizeDisplayNameInput(value))}
+                onChangeText={(value) =>
+                  setDisplayName(sanitizeDisplayNameInput(value))
+                }
                 editable={!isLoading}
                 maxLength={50}
               />

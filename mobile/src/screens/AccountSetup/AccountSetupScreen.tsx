@@ -9,7 +9,8 @@ import {
   Alert,
   Image,
   Modal,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -59,6 +60,7 @@ const Allergens = [
   "Peanuts",
   "Wheat",
   "Soybean",
+  "None",
 ];
 
 const STEP_TITLES = [
@@ -88,6 +90,19 @@ const AccountSetupScreen = () => {
 
   // Step 5 - Allergens
   const [selectedAllergens, setSelectedAllergens] = useState<string[]>([]);
+
+  const handleAllergenPress = (item: string) => {
+    if (item === "None") {
+      setSelectedAllergens(["None"]);
+    } else {
+      setSelectedAllergens((prev) => {
+        const withoutNone = prev.filter((i) => i !== "None");
+        return withoutNone.includes(item)
+          ? withoutNone.filter((i) => i !== item)
+          : [...withoutNone, item];
+      });
+    }
+  };
 
   // Step 4 - Profile
   const [displayName, setDisplayName] = useState("");
@@ -134,7 +149,8 @@ const AccountSetupScreen = () => {
     try {
       const uploaded = await uploadApi.uploadProfileImage(uri);
       setUploadedImageUrl(uploaded.url);
-    } catch {
+    } catch (err) {
+      console.error("[ProfileUpload] failed:", err);
       Alert.alert(
         "Upload failed",
         "Could not upload profile image. Please try again.",
@@ -208,7 +224,7 @@ const AccountSetupScreen = () => {
           gender: gender || undefined,
           interests: selectedInterests,
           foodPreferences: selectedPrefs,
-          allergens: selectedAllergens,
+          allergens: selectedAllergens.filter((a) => a !== "None"),
           displayName: sanitizedDisplayName || undefined,
           bio: sanitizedBio || undefined,
           profileImageUrl: uploadedImageUrl ?? undefined,
@@ -498,7 +514,7 @@ const AccountSetupScreen = () => {
                 ? "border-primary-500 bg-primary-50"
                 : "border-gray-200 bg-gray-50"
             }`}
-            onPress={() => toggleItem(setSelectedAllergens, item)}
+            onPress={() => handleAllergenPress(item)}
           >
             <View
               className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
