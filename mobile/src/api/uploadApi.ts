@@ -59,7 +59,26 @@ export const uploadApi = {
   },
 
   uploadProfileImage: async (imageUri: string): Promise<UploadResponse> => {
-    return uploadFile("/upload/profile", imageUri, "image");
+    const token = await getAccessToken();
+    const filename = imageUri.split("/").pop() || "profile.jpg";
+    const ext = filename.includes(".") ? filename.split(".").pop()?.toLowerCase() ?? "" : "";
+    const mimeType = ext === "png" ? "image/png" : "image/jpeg";
+
+    const formData = new FormData();
+    formData.append("file", { uri: imageUri, name: filename, type: mimeType } as any);
+
+    const response = await fetch(`${API_BASE_URL}/upload/profile`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      throw new Error(`Upload failed (${response.status}): ${text}`);
+    }
+
+    return response.json();
   },
 
   deleteUpload: async (publicId: string, resourceType: "image" | "video" = "image"): Promise<void> => {
