@@ -513,24 +513,94 @@ router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
+router.get("/export-months", verifyToken, async (_req: Request, res: Response) => {
+  try {
+    const liveDiagnostics = await runLiveDiagnostics();
+    const result = await pool.query(
+      `SELECT
+         TO_CHAR(DATE_TRUNC('month', logged_at), 'YYYY-MM') AS value,
+         TO_CHAR(DATE_TRUNC('month', logged_at), 'FMMonth, YYYY') AS label,
+         COUNT(*)::int AS count
+       FROM system_diagnostics
+       GROUP BY DATE_TRUNC('month', logged_at)
+       ORDER BY DATE_TRUNC('month', logged_at) DESC`,
+    );
+
+    const monthMap = new Map<string, { value: string; label: string; count: number }>();
+
+    result.rows.forEach((row) => {
+      monthMap.set(String(row.value), {
+        value: String(row.value),
+        label: String(row.label),
+        count: Number(row.count) || 0,
+      });
+    });
+
+    liveDiagnostics.forEach((item) => {
+      const date = new Date(item.logged_at);
+      if (Number.isNaN(date.getTime())) return;
+      const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      const month = date.toLocaleString("en-PH", { month: "long" });
+      const existing = monthMap.get(value);
+      monthMap.set(value, {
+        value,
+        label: `${month}, ${date.getFullYear()}`,
+        count: (existing?.count ?? 0) + 1,
+      });
+    });
+
+    const months = Array.from(monthMap.values()).sort((a, b) =>
+      b.value.localeCompare(a.value),
+    );
+
+    res.json({ months });
+  } catch (err) {
+    console.error("Error fetching settings export months:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 router.get("/export", verifyToken, async (req: Request, res: Response) => {
   try {
     const { startDate, endDate, reportType } = req.query;
+    const liveDiagnostics = await runLiveDiagnostics();
+    const rangeStart = startDate ? `${startDate}T00:00:00.000Z` : "1970-01-01T00:00:00.000Z";
+    const rangeEnd = endDate ? `${endDate}T23:59:59.999Z` : new Date().toISOString();
 
     const result = await pool.query(
       `SELECT diagnostic_id, error_message, diagnostics, status, source_module, logged_at, created_at
        FROM system_diagnostics
-       WHERE logged_at BETWEEN $1 AND $2
+       WHERE logged_at BETWEEN $1::timestamptz AND $2::timestamptz
        ORDER BY logged_at DESC`,
-      [startDate, endDate],
+      [rangeStart, rangeEnd],
     );
+
+    const startTime = new Date(rangeStart).getTime();
+    const endTime = new Date(rangeEnd).getTime();
+    const liveRowsInRange = liveDiagnostics.filter((item) => {
+      const loggedAt = new Date(item.logged_at).getTime();
+      return loggedAt >= startTime && loggedAt <= endTime;
+    });
+    const liveKeys = new Set(
+      liveRowsInRange.map(
+        (item) => `${item.source_module}:${item.status}:${item.error_message}`,
+      ),
+    );
+    const historicalRows = result.rows.filter(
+      (item) =>
+        !liveKeys.has(
+          `${item.source_module}:${String(item.status).toUpperCase()}:${item.error_message}`,
+        ),
+    );
+
+    await saveIssueDiagnostics(liveDiagnostics);
 
     res.json({
       reportType: reportType || null,
       startDate: startDate || null,
       endDate: endDate || null,
       exportedAt: new Date().toISOString(),
-      data: result.rows,
+      data: [...liveRowsInRange, ...historicalRows],
     });
   } catch (err) {
     console.error("Error exporting diagnostics:", err);
