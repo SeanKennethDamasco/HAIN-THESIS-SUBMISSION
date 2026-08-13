@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import hainLogo from "../assets/hain_logo.png";
 import Footer from "../components/Footer";
 import Pagination from "../components/Pagination";
+import ReportExportMonthModal from "../components/ReportExportMonthModal";
 import {
   DashboardMotionStyles,
   fadeUpStyle,
@@ -50,6 +52,12 @@ interface AuditLogsResponse {
   };
 }
 
+interface ReportMonthOption {
+  value: string;
+  label: string;
+  count?: number;
+}
+
 const moduleOptions: Array<{ value: string; label: string }> = [
   { value: "", label: "All modules" },
   { value: "auth", label: "Auth" },
@@ -93,6 +101,90 @@ const formatDateTime = (value: string) => {
   });
 };
 
+const formatReportDate = (value?: string | number | Date | null) =>
+  new Date(value ?? Date.now()).toLocaleString("en-PH", {
+    year: "numeric",
+    month: "long",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const formatReportMonth = (value: string): string => {
+  if (value.includes("..")) {
+    const [startMonth, endMonth] = value.split("..");
+    return `${formatReportMonth(startMonth)} to ${formatReportMonth(endMonth)}`;
+  }
+
+  const date = new Date(`${value}-01T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  const month = date.toLocaleString("en-PH", { month: "long" });
+  return `${month}, ${date.getFullYear()}`;
+};
+
+const getReportPeriodDateRange = (value: string) => {
+  const [startValue, endValue = startValue] = value.split("..");
+  const [startYear, startMonth] = startValue.split("-").map(Number);
+  const [endYear, endMonth] = endValue.split("-").map(Number);
+  const start = new Date(startYear, startMonth - 1, 1);
+  const end = new Date(endYear, endMonth, 0);
+
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+};
+
+const loadImageDataUrl = async (url: string) => {
+  const response = await fetch(url);
+  const blob = await response.blob();
+
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+};
+
+const drawFooter = (doc: jsPDF, exportedAt: string) => {
+  const pageCount = doc.getNumberOfPages();
+
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(229, 231, 235);
+    doc.line(14, 197, 283, 197);
+    doc.setFontSize(7);
+    doc.setTextColor(107, 114, 128);
+    doc.text("HAIN Admin Dashboard", 14, 203);
+    doc.text(`Generated ${formatReportDate(exportedAt)}`, 124, 203);
+    doc.text(`Page ${page} of ${pageCount}`, 260, 203);
+  }
+};
+
+const drawReportHeader = (doc: jsPDF, logoDataUrl: string | null) => {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const headerY = 9;
+  const logoSize = 10;
+  const gap = logoDataUrl ? 4 : 0;
+
+  doc.setFontSize(11);
+  doc.setTextColor(18, 48, 38);
+  const title = "HAIN Admin Dashboard";
+  const titleWidth = doc.getTextWidth(title);
+  const groupWidth = (logoDataUrl ? logoSize + gap : 0) + titleWidth;
+  const startX = (pageWidth - groupWidth) / 2;
+
+  if (logoDataUrl) {
+    doc.addImage(logoDataUrl, "PNG", startX, headerY, logoSize, logoSize);
+  }
+
+  doc.text(title, startX + (logoDataUrl ? logoSize + gap : 0), headerY + 7.5);
+  doc.setDrawColor(18, 48, 38);
+  doc.setLineWidth(0.8);
+  doc.line(14, 27, pageWidth - 14, 27);
+};
+
 const getAdminLabel = (admin: AuditAdmin | null) => {
   if (!admin) return "Unknown admin";
 
@@ -106,10 +198,13 @@ const prettifyAction = (action: string) =>
     .replace(/\b\w/g, (char) => char.toUpperCase());
 
 const AuditLogs = () => {
-  const { token } = useAuth();
+  const { token, admin } = useAuth();
   const [logs, setLogs] = useState<AuditLogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [showExportMonthModal, setShowExportMonthModal] = useState(false);
+  const [loadingExportMonths, setLoadingExportMonths] = useState(false);
+  const [availableExportMonths, setAvailableExportMonths] = useState<ReportMonthOption[]>([]);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [moduleFilter, setModuleFilter] = useState("");
@@ -179,10 +274,11 @@ const AuditLogs = () => {
     fetchLogs();
   }, [token, page, limit, search, moduleFilter, actionFilter, startDate, endDate]);
 
-  const handleExport = async () => {
-    if (!token) return;
+  const openAuditExportModal = async () => {
+    if (!token || exporting) return;
 
-    setExporting(true);
+    setShowExportMonthModal(true);
+    setLoadingExportMonths(true);
     try {
       const params = new URLSearchParams({
         ...(search.trim() && { search: search.trim() }),
@@ -190,6 +286,33 @@ const AuditLogs = () => {
         ...(actionFilter.trim() && { action: actionFilter.trim() }),
         ...(startDate && { startDate }),
         ...(endDate && { endDate }),
+      });
+
+      const response = await fetch(`${API_URL}/api/audit-logs/export-months?${params}`, {
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+      setAvailableExportMonths(Array.isArray(data?.months) ? data.months : []);
+    } catch (error) {
+      console.error(error);
+      setAvailableExportMonths([]);
+    } finally {
+      setLoadingExportMonths(false);
+    }
+  };
+
+  const exportAuditLogs = async (reportMonth: string) => {
+    if (!token) return;
+
+    setExporting(true);
+    try {
+      const periodRange = getReportPeriodDateRange(reportMonth);
+      const params = new URLSearchParams({
+        ...(search.trim() && { search: search.trim() }),
+        ...(moduleFilter && { module: moduleFilter }),
+        ...(actionFilter.trim() && { action: actionFilter.trim() }),
+        startDate: periodRange.startDate,
+        endDate: periodRange.endDate,
       });
 
       const response = await fetch(`${API_URL}/api/audit-logs/export?${params}`, {
@@ -200,34 +323,65 @@ const AuditLogs = () => {
 
       const data = await response.json();
       const rows = Array.isArray(data.rows) ? (data.rows as AuditLogRow[]) : [];
+      const exportedAt = data.exportedAt ?? new Date().toISOString();
+      const exportedBy =
+        [admin?.first_name, admin?.last_name].filter(Boolean).join(" ") ||
+        admin?.email ||
+        "Current Admin";
+      const logoDataUrl = await loadImageDataUrl(hainLogo).catch(() => null);
 
       const doc = new jsPDF({ orientation: "landscape" });
+      drawReportHeader(doc, logoDataUrl);
 
-      doc.setFontSize(16);
-      doc.setTextColor(29, 60, 47);
-      doc.text("HAIN Admin - Audit Logs Report", 14, 20);
+      doc.setFontSize(18);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Audit Logs Report", 14, 31);
 
       doc.setFontSize(9);
       doc.setTextColor(107, 114, 128);
-      doc.text(`Exported: ${new Date().toLocaleString()}`, 14, 28);
+      doc.text("Administrative activity trail for authentication, moderation, reports, recipes, and backups.", 14, 38);
 
       autoTable(doc, {
-        startY: 35,
+        startY: 44,
+        theme: "plain",
+        styles: { fontSize: 8, cellPadding: 1.5, textColor: [55, 65, 81] },
+        body: [
+          ["Date Generated", formatReportDate(exportedAt), "Module", "Audit Logs"],
+          ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
+          ["Exported By", exportedBy, "Role", admin?.role ?? "Admin"],
+          ["Date Range", `${periodRange.startDate} to ${periodRange.endDate}`, "Records", String(rows.length)],
+          ["Filters", `Module: ${moduleFilter || "All"} | Action: ${actionFilter || "All"} | Search: ${search || "None"}`, "Format", "PDF"],
+        ],
+        columnStyles: {
+          0: { fontStyle: "bold", textColor: [17, 24, 39], cellWidth: 28 },
+          1: { cellWidth: 105 },
+          2: { fontStyle: "bold", textColor: [17, 24, 39], cellWidth: 24 },
+          3: { cellWidth: 85 },
+        },
+      });
+
+      autoTable(doc, {
+        startY: 70,
         head: [["Timestamp", "Admin", "Email", "Module", "Action", "Target", "Description"]],
-        body: rows.map((row) => [
-          formatDateTime(row.created_at),
-          getAdminLabel(row.admin),
-          row.admin?.email || "",
-          row.module,
-          prettifyAction(row.action),
-          row.entity_type || "-",
-          row.description,
-        ]),
-        headStyles: { fillColor: [29, 60, 47], textColor: 255, fontSize: 8 },
-        bodyStyles: { fontSize: 8 },
-        alternateRowStyles: { fillColor: [249, 250, 251] },
+        body: rows.length
+          ? rows.map((row) => [
+              formatDateTime(row.created_at),
+              getAdminLabel(row.admin),
+              row.admin?.email || "",
+              row.module,
+              prettifyAction(row.action),
+              row.entity_type || "-",
+              row.description,
+            ])
+          : [["No matching audit logs", "-", "-", "-", "-", "-", "No records were found for the selected filters or date range."]],
+        margin: { left: 14, right: 14, bottom: 18 },
+        headStyles: { fillColor: [18, 48, 38], textColor: 255, fontSize: 8 },
+        bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: { 6: { cellWidth: 70 } },
       });
+
+      drawFooter(doc, exportedAt);
 
       doc.save(`audit_logs_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (exportError) {
@@ -235,6 +389,7 @@ const AuditLogs = () => {
       setError("Unable to export audit logs.");
     } finally {
       setExporting(false);
+      setShowExportMonthModal(false);
     }
   };
 
@@ -262,7 +417,7 @@ const AuditLogs = () => {
             </div>
 
             <button
-              onClick={handleExport}
+              onClick={openAuditExportModal}
               disabled={exporting}
               className="inline-flex items-center justify-center rounded-lg bg-[#E07B2A] px-4 py-2 text-sm font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -467,6 +622,15 @@ const AuditLogs = () => {
         </div>
       </main>
 
+      <ReportExportMonthModal
+        open={showExportMonthModal}
+        title="Export Audit Logs"
+        loading={exporting}
+        loadingMonths={loadingExportMonths}
+        availableMonths={availableExportMonths}
+        onClose={() => setShowExportMonthModal(false)}
+        onConfirm={exportAuditLogs}
+      />
       <Footer />
     </section>
   );

@@ -16,8 +16,10 @@ import {
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import hainLogo from "../assets/hain_logo.png";
 import Footer from "../components/Footer";
 import Pagination from "../components/Pagination";
+import ReportExportMonthModal from "../components/ReportExportMonthModal";
 import {
   DashboardMotionStyles,
   fadeUpStyle,
@@ -51,6 +53,90 @@ function formatDateTime(raw: string): string {
     hour12: true,
   });
 }
+
+const formatReportDate = (value?: string | number | Date | null) =>
+  new Date(value ?? Date.now()).toLocaleString("en-PH", {
+    year: "numeric",
+    month: "long",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const formatReportMonth = (value: string): string => {
+  if (value.includes("..")) {
+    const [startMonth, endMonth] = value.split("..");
+    return `${formatReportMonth(startMonth)} to ${formatReportMonth(endMonth)}`;
+  }
+
+  const date = new Date(`${value}-01T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  const month = date.toLocaleString("en-PH", { month: "long" });
+  return `${month}, ${date.getFullYear()}`;
+};
+
+const getReportPeriodDateRange = (value: string) => {
+  const [startValue, endValue = startValue] = value.split("..");
+  const [startYear, startMonth] = startValue.split("-").map(Number);
+  const [endYear, endMonth] = endValue.split("-").map(Number);
+  const start = new Date(startYear, startMonth - 1, 1);
+  const end = new Date(endYear, endMonth, 0);
+
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+};
+
+const loadImageDataUrl = async (url: string) => {
+  const response = await fetch(url);
+  const blob = await response.blob();
+
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+};
+
+const drawReportFooter = (doc: jsPDF, exportedAt: string) => {
+  const pageCount = doc.getNumberOfPages();
+
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(229, 231, 235);
+    doc.line(14, 285, 196, 285);
+    doc.setFontSize(7);
+    doc.setTextColor(107, 114, 128);
+    doc.text("HAIN Admin Dashboard", 14, 291);
+    doc.text(`Generated ${formatReportDate(exportedAt)}`, 78, 291);
+    doc.text(`Page ${page} of ${pageCount}`, 178, 291);
+  }
+};
+
+const drawReportHeader = (doc: jsPDF, logoDataUrl: string | null) => {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const headerY = 9;
+  const logoSize = 10;
+  const gap = logoDataUrl ? 4 : 0;
+
+  doc.setFontSize(11);
+  doc.setTextColor(18, 48, 38);
+  const title = "HAIN Admin Dashboard";
+  const titleWidth = doc.getTextWidth(title);
+  const groupWidth = (logoDataUrl ? logoSize + gap : 0) + titleWidth;
+  const startX = (pageWidth - groupWidth) / 2;
+
+  if (logoDataUrl) {
+    doc.addImage(logoDataUrl, "PNG", startX, headerY, logoSize, logoSize);
+  }
+
+  doc.text(title, startX + (logoDataUrl ? logoSize + gap : 0), headerY + 7.5);
+  doc.setDrawColor(18, 48, 38);
+  doc.setLineWidth(0.8);
+  doc.line(14, 27, pageWidth - 14, 27);
+};
 
 function toFirstOfMonth(): string {
   const now = new Date();
@@ -114,6 +200,12 @@ interface DiagnosticRow {
   diagnostics: string;
   status: DiagnosticStatus;
   logged_at: string;
+}
+
+interface ReportMonthOption {
+  value: string;
+  label: string;
+  count?: number;
 }
 
 const settingsModules: Array<{
@@ -896,10 +988,14 @@ const ExportCard = ({
   defaultStartDate: string;
   defaultEndDate: string;
 }) => {
+  const { admin } = useAuth();
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [endDate, setEndDate] = useState(defaultEndDate);
   const [reportType, setReportType] = useState(reportTypes[0]?.label ?? "");
   const [exporting, setExporting] = useState<"pdf" | "csv" | null>(null);
+  const [pendingExportType, setPendingExportType] = useState<"pdf" | "csv" | null>(null);
+  const [loadingExportMonths, setLoadingExportMonths] = useState(false);
+  const [availableExportMonths, setAvailableExportMonths] = useState<ReportMonthOption[]>([]);
 
   useEffect(() => {
     setStartDate(defaultStartDate);
@@ -916,8 +1012,28 @@ const ExportCard = ({
     });
   }, [reportTypes]);
 
-  const buildUrl = () =>
-    `${API_URL}/api/settings/export?startDate=${startDate}&endDate=${endDate}&reportType=${encodeURIComponent(reportType)}`;
+  const buildUrl = (periodRange?: { startDate: string; endDate: string }) =>
+    `${API_URL}/api/settings/export?startDate=${periodRange?.startDate ?? startDate}&endDate=${periodRange?.endDate ?? endDate}&reportType=${encodeURIComponent(reportType)}`;
+
+  const openExportMonthModal = async (exportType: "pdf" | "csv") => {
+    if (!reportType || exporting !== null) return;
+
+    setPendingExportType(exportType);
+    setLoadingExportMonths(true);
+    try {
+      const res = await fetch(
+        `${API_URL}/api/settings/export-months?reportType=${encodeURIComponent(reportType)}`,
+        { headers: authHeaders() },
+      );
+      const data = await res.json().catch(() => null);
+      setAvailableExportMonths(Array.isArray(data?.months) ? data.months : []);
+    } catch (error) {
+      console.error(error);
+      setAvailableExportMonths([]);
+    } finally {
+      setLoadingExportMonths(false);
+    }
+  };
 
   const extractHeaders = (rows: Record<string, unknown>[]) => {
     const configuredHeaders =
@@ -943,67 +1059,109 @@ const ExportCard = ({
     return String(value ?? "");
   };
 
-  const fetchExportRows = async () => {
-    const res = await fetch(buildUrl(), { headers: authHeaders() });
-    if (!res.ok) return [];
+  const fetchExportRows = async (periodRange?: { startDate: string; endDate: string }) => {
+    const res = await fetch(buildUrl(periodRange), { headers: authHeaders() });
+    if (!res.ok) return { rows: [], exportedAt: new Date().toISOString() };
     const data = await res.json();
     const rows = Array.isArray(data) ? data : data.data ?? [];
-    return rows as Record<string, unknown>[];
+    return {
+      rows: rows as Record<string, unknown>[],
+      exportedAt: data.exportedAt ?? new Date().toISOString(),
+    };
   };
 
-  const handleExportPDF = async () => {
+  const handleExportPDF = async (reportMonth: string) => {
     setExporting("pdf");
     try {
-      const rows = await fetchExportRows();
+      const periodRange = getReportPeriodDateRange(reportMonth);
+      const { rows, exportedAt } = await fetchExportRows(periodRange);
       const headers = extractHeaders(rows);
+      const exportedBy =
+        [admin?.first_name, admin?.last_name].filter(Boolean).join(" ") ||
+        admin?.email ||
+        "Current Admin";
+      const logoDataUrl = await loadImageDataUrl(hainLogo).catch(() => null);
       const doc = new jsPDF();
 
-      doc.setFontSize(16);
-      doc.setTextColor(29, 60, 47);
-      doc.text(`HAIN Admin - ${reportType}`, 14, 20);
+      drawReportHeader(doc, logoDataUrl);
+
+      doc.setFontSize(19);
+      doc.setTextColor(17, 24, 39);
+      doc.text(reportType || "System Report", 14, 35);
 
       doc.setFontSize(9);
       doc.setTextColor(107, 114, 128);
-      doc.text(
-        `Period: ${startDate} to ${endDate}   |   Exported: ${new Date().toLocaleString()}`,
-        14,
-        28,
-      );
+      doc.text("System status export for diagnostics, alerts, source modules, and timestamps.", 14, 42);
 
       autoTable(doc, {
-        startY: 35,
-        head: [headers],
-        body: rows.map((row) => headers.map((header) => extractCellValue(row, header))),
-        headStyles: { fillColor: [29, 60, 47], textColor: 255, fontSize: 9 },
-        bodyStyles: { fontSize: 9 },
-        alternateRowStyles: { fillColor: [249, 250, 251] },
+        startY: 49,
+        theme: "plain",
+        styles: { fontSize: 8, cellPadding: 1.6, textColor: [55, 65, 81] },
+        body: [
+          ["Date Generated", formatReportDate(exportedAt), "Module", "Settings / System Status"],
+          ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
+          ["Exported By", exportedBy, "Role", admin?.role ?? "Admin"],
+          ["Date Range", `${periodRange.startDate} to ${periodRange.endDate}`, "Records", String(rows.length)],
+          ["Report Format", "PDF", "Application", "HAIN"],
+        ],
+        columnStyles: {
+          0: { fontStyle: "bold", textColor: [17, 24, 39], cellWidth: 30 },
+          1: { cellWidth: 66 },
+          2: { fontStyle: "bold", textColor: [17, 24, 39], cellWidth: 29 },
+          3: { cellWidth: 55 },
+        },
       });
 
+      doc.setFontSize(11);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Report Details", 14, 80);
+
+      autoTable(doc, {
+        startY: 86,
+        head: [headers],
+        body: rows.length
+          ? rows.map((row) => headers.map((header) => extractCellValue(row, header)))
+          : [headers.map((_, index) => index === 0 ? "No system diagnostics found" : "-")],
+        margin: { left: 14, right: 14, bottom: 17 },
+        headStyles: { fillColor: [18, 48, 38], textColor: 255, fontSize: 8 },
+        bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+      });
+
+      drawReportFooter(doc, exportedAt);
       doc.save(`${reportType.replace(/\s+/g, "_")}_${startDate}_${endDate}.pdf`);
     } finally {
       setExporting(null);
     }
   };
 
-  const handleExportCSV = async () => {
+  const handleExportCSV = async (reportMonth: string) => {
     setExporting("csv");
     try {
-      const rows = await fetchExportRows();
-      if (rows.length === 0) return;
+      const periodRange = getReportPeriodDateRange(reportMonth);
+      const { rows, exportedAt } = await fetchExportRows(periodRange);
 
       const headers = extractHeaders(rows);
       const csv = [
+        `HAIN Admin Dashboard - ${reportType}`,
+        `Date Generated,${formatReportDate(exportedAt)}`,
+        `Report Period,${formatReportMonth(reportMonth)}`,
+        `Date Range,${periodRange.startDate} to ${periodRange.endDate}`,
+        `Exported By,${[admin?.first_name, admin?.last_name].filter(Boolean).join(" ") || admin?.email || "Current Admin"}`,
+        "",
         headers.join(","),
-        ...rows.map((row) =>
-          headers
-            .map((header) => {
-              const val = extractCellValue(row, header);
-              return val.includes(",") || val.includes('"')
-                ? `"${val.replace(/"/g, '""')}"`
-                : val;
-            })
-            .join(","),
-        ),
+        ...(rows.length
+          ? rows.map((row) =>
+              headers
+                .map((header) => {
+                  const val = extractCellValue(row, header);
+                  return val.includes(",") || val.includes('"')
+                    ? `"${val.replace(/"/g, '""')}"`
+                    : val;
+                })
+                .join(","),
+            )
+          : [headers.map((_, index) => index === 0 ? "No system diagnostics found" : "-").join(",")]),
       ].join("\n");
 
       const blob = new Blob([csv], { type: "text/csv" });
@@ -1015,6 +1173,21 @@ const ExportCard = ({
       URL.revokeObjectURL(url);
     } finally {
       setExporting(null);
+    }
+  };
+
+  const confirmExport = async (reportMonth: string) => {
+    try {
+      if (pendingExportType === "pdf") {
+        await handleExportPDF(reportMonth);
+        return;
+      }
+
+      if (pendingExportType === "csv") {
+        await handleExportCSV(reportMonth);
+      }
+    } finally {
+      setPendingExportType(null);
     }
   };
 
@@ -1135,7 +1308,7 @@ const ExportCard = ({
 
       <div style={{ display: "flex", gap: "12px", marginTop: "auto" }}>
         <button
-          onClick={handleExportPDF}
+          onClick={() => openExportMonthModal("pdf")}
           disabled={exporting !== null || !reportType}
           style={{
             flex: 1,
@@ -1153,7 +1326,7 @@ const ExportCard = ({
           {exporting === "pdf" ? "Exporting..." : "Export PDF"}
         </button>
         <button
-          onClick={handleExportCSV}
+          onClick={() => openExportMonthModal("csv")}
           disabled={exporting !== null || !reportType}
           style={{
             flex: 1,
@@ -1171,6 +1344,16 @@ const ExportCard = ({
           {exporting === "csv" ? "Exporting..." : "Export CSV"}
         </button>
       </div>
+      <ReportExportMonthModal
+        open={pendingExportType !== null}
+        title={`Export ${reportType || "System Report"}`}
+        confirmLabel={pendingExportType === "csv" ? "Export CSV" : "Export PDF"}
+        loading={exporting !== null}
+        loadingMonths={loadingExportMonths}
+        availableMonths={availableExportMonths}
+        onClose={() => setPendingExportType(null)}
+        onConfirm={confirmExport}
+      />
     </div>
   );
 };
