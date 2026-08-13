@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import hainLogo from "../assets/hain_logo.png";
 import StatsCards, {
   type DashboardNavigationTarget,
 } from "../components/DashboardOverview/StatsCard";
@@ -8,6 +9,7 @@ import UserTierChart from "../components/DashboardOverview/UserTierChart";
 import SystemStatus from "../components/DashboardOverview/SystemStatus";
 import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
+import ReportExportMonthModal from "../components/ReportExportMonthModal";
 import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
 
@@ -17,19 +19,230 @@ interface DashboardExportRow {
   value: string;
 }
 
+interface ReportMonthOption {
+  value: string;
+  label: string;
+  count?: number;
+}
+
+const formatReportDate = (value?: string | number | Date | null) =>
+  new Date(value ?? Date.now()).toLocaleString("en-PH", {
+    year: "numeric",
+    month: "long",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const formatReportMonth = (value: string): string => {
+  if (value.includes("..")) {
+    const [startMonth, endMonth] = value.split("..");
+    return `${formatReportMonth(startMonth)} to ${formatReportMonth(endMonth)}`;
+  }
+
+  const date = new Date(`${value}-01T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  const month = date.toLocaleString("en-PH", { month: "long" });
+  return `${month}, ${date.getFullYear()}`;
+};
+
+const getReportPeriodDateRange = (value: string) => {
+  const [startValue, endValue = startValue] = value.split("..");
+  const [startYear, startMonth] = startValue.split("-").map(Number);
+  const [endYear, endMonth] = endValue.split("-").map(Number);
+  const startDate = new Date(startYear, startMonth - 1, 1);
+  const endDate = new Date(endYear, endMonth, 0);
+
+  return {
+    startDate: startDate.toISOString().slice(0, 10),
+    endDate: endDate.toISOString().slice(0, 10),
+  };
+};
+
+const getRowValue = (rows: DashboardExportRow[], metric: string) =>
+  rows.find((row) => row.metric === metric)?.value ?? "0";
+
+const getNumericRowValue = (rows: DashboardExportRow[], metric: string) => {
+  const value = getRowValue(rows, metric);
+  const numericValue = Number(String(value).replace(/[^\d.-]/g, ""));
+  return Number.isFinite(numericValue) ? numericValue : 0;
+};
+
+const getCategoryRows = (rows: DashboardExportRow[], category: string) =>
+  rows.filter((row) => row.category === category);
+
+const loadImageDataUrl = async (url: string) => {
+  const response = await fetch(url);
+  const blob = await response.blob();
+
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+};
+
+const drawFooter = (doc: jsPDF, exportedAt: string) => {
+  const pageCount = doc.getNumberOfPages();
+
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(229, 231, 235);
+    doc.line(14, 285, 196, 285);
+    doc.setFontSize(7);
+    doc.setTextColor(107, 114, 128);
+    doc.text("HAIN Admin Dashboard", 14, 291);
+    doc.text(`Generated ${formatReportDate(exportedAt)}`, 78, 291);
+    doc.text(`Page ${page} of ${pageCount}`, 178, 291);
+  }
+};
+
+const drawReportHeader = (doc: jsPDF, logoDataUrl: string | null) => {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const headerY = 9;
+  const logoSize = 10;
+  const gap = logoDataUrl ? 4 : 0;
+
+  doc.setFontSize(11);
+  doc.setTextColor(18, 48, 38);
+  const title = "HAIN Admin Dashboard";
+  const titleWidth = doc.getTextWidth(title);
+  const groupWidth = (logoDataUrl ? logoSize + gap : 0) + titleWidth;
+  const startX = (pageWidth - groupWidth) / 2;
+
+  if (logoDataUrl) {
+    doc.addImage(logoDataUrl, "PNG", startX, headerY, logoSize, logoSize);
+  }
+
+  doc.text(title, startX + (logoDataUrl ? logoSize + gap : 0), headerY + 7.5);
+  doc.setDrawColor(18, 48, 38);
+  doc.setLineWidth(0.8);
+  doc.line(14, 27, pageWidth - 14, 27);
+};
+
+const drawMetricCard = (
+  doc: jsPDF,
+  x: number,
+  y: number,
+  width: number,
+  label: string,
+  value: string,
+  accent: [number, number, number],
+) => {
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(x, y, width, 22, 2, 2, "F");
+  doc.setFillColor(...accent);
+  doc.rect(x, y, 2.5, 22, "F");
+  doc.setFontSize(7);
+  doc.setTextColor(107, 114, 128);
+  doc.text(label.toUpperCase(), x + 6, y + 8);
+  doc.setFontSize(14);
+  doc.setTextColor(17, 24, 39);
+  doc.text(String(value), x + 6, y + 17);
+};
+
+const drawPieChart = (
+  doc: jsPDF,
+  title: string,
+  segments: Array<{
+    label: string;
+    value: number;
+    color: [number, number, number];
+  }>,
+  x: number,
+  y: number,
+) => {
+  const filteredSegments = segments.filter((segment) => segment.value > 0);
+  const total = filteredSegments.reduce((sum, segment) => sum + segment.value, 0);
+  const centerX = x + 26;
+  const centerY = y + 32;
+  const radius = 15;
+
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(x, y, 88, 58, 2, 2, "F");
+  doc.setFontSize(9);
+  doc.setTextColor(17, 24, 39);
+  doc.text(title, x + 6, y + 10);
+
+  if (total <= 0) {
+    doc.setFillColor(229, 231, 235);
+    doc.circle(centerX, centerY, radius, "F");
+  } else {
+    let currentAngle = -90;
+    filteredSegments.forEach((segment) => {
+      const sweep = (segment.value / total) * 360;
+      const steps = Math.max(2, Math.ceil(sweep / 8));
+
+      doc.setFillColor(...segment.color);
+      for (let step = 0; step < steps; step += 1) {
+        const angle1 = currentAngle + (sweep * step) / steps;
+        const angle2 = currentAngle + (sweep * (step + 1)) / steps;
+        const x1 = centerX + radius * Math.cos((Math.PI / 180) * angle1);
+        const y1 = centerY + radius * Math.sin((Math.PI / 180) * angle1);
+        const x2 = centerX + radius * Math.cos((Math.PI / 180) * angle2);
+        const y2 = centerY + radius * Math.sin((Math.PI / 180) * angle2);
+        doc.triangle(centerX, centerY, x1, y1, x2, y2, "F");
+      }
+
+      currentAngle += sweep;
+    });
+  }
+
+  doc.setDrawColor(255, 255, 255);
+  doc.setLineWidth(0.7);
+  doc.circle(centerX, centerY, radius, "S");
+
+  const legendRows = total > 0 ? filteredSegments : segments;
+  legendRows.forEach((segment, index) => {
+    const legendY = y + 21 + index * 9;
+    const percentage = total > 0 ? Math.round((segment.value / total) * 100) : 0;
+
+    doc.setFillColor(...segment.color);
+    doc.rect(x + 51, legendY - 3, 3.5, 3.5, "F");
+    doc.setFontSize(7);
+    doc.setTextColor(55, 65, 81);
+    doc.text(`${segment.label}: ${segment.value} (${percentage}%)`, x + 57, legendY);
+  });
+};
+
 const DashboardOverview: React.FC<{
   onNavigate?: (target: DashboardNavigationTarget) => void;
 }> = ({ onNavigate }) => {
-  const { token } = useAuth();
+  const { token, admin } = useAuth();
   const [exporting, setExporting] = useState(false);
+  const [showExportMonthModal, setShowExportMonthModal] = useState(false);
+  const [loadingExportMonths, setLoadingExportMonths] = useState(false);
+  const [availableExportMonths, setAvailableExportMonths] = useState<ReportMonthOption[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const handleExportReport = async () => {
+  const openDashboardExportModal = async () => {
+    if (!token || exporting) return;
+
+    setShowExportMonthModal(true);
+    setLoadingExportMonths(true);
+    try {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/stats/dashboard-export-months`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => null);
+      setAvailableExportMonths(Array.isArray(data?.months) ? data.months : []);
+    } catch (error) {
+      console.error(error);
+      setAvailableExportMonths([]);
+    } finally {
+      setLoadingExportMonths(false);
+    }
+  };
+
+  const exportDashboardReport = async (reportMonth: string) => {
     if (!token || exporting) return;
 
     setExporting(true);
     try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/stats/dashboard-export`, {
+      const periodRange = getReportPeriodDateRange(reportMonth);
+      const params = new URLSearchParams(periodRange);
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/stats/dashboard-export?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -39,34 +252,196 @@ const DashboardOverview: React.FC<{
 
       const data = await res.json();
       const rows: DashboardExportRow[] = Array.isArray(data.rows) ? data.rows : [];
+      const exportedAt = data.exportedAt ?? new Date().toISOString();
+      const exportedBy =
+        [admin?.first_name, admin?.last_name].filter(Boolean).join(" ") ||
+        admin?.email ||
+        "Current Admin";
 
       const doc = new jsPDF();
-      doc.setFontSize(16);
-      doc.setTextColor(29, 60, 47);
-      doc.text("HAIN Admin - Dashboard Overview Report", 14, 20);
+      const logoDataUrl = await loadImageDataUrl(hainLogo).catch(() => null);
+      const reportDate = formatReportDate(exportedAt);
 
+      drawReportHeader(doc, logoDataUrl);
+
+      doc.setFontSize(21);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Dashboard Overview Report", 14, 35);
       doc.setFontSize(9);
       doc.setTextColor(107, 114, 128);
-      doc.text(
-        `Exported: ${new Date(data.exportedAt ?? Date.now()).toLocaleString()}`,
-        14,
-        28,
-      );
+      doc.text("Administrative analytics summary for users, recipes, reports, and system health.", 14, 42);
 
       autoTable(doc, {
-        startY: 35,
+        startY: 49,
+        theme: "plain",
+        styles: { fontSize: 8, cellPadding: 1.6, textColor: [55, 65, 81] },
+        body: [
+          ["Date Generated", reportDate, "Module", "Dashboard Overview"],
+          ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
+          ["Exported By", exportedBy, "Role", admin?.role ?? "Admin"],
+          ["Report Format", "PDF", "Application", "HAIN"],
+        ],
+        columnStyles: {
+          0: { fontStyle: "bold", textColor: [17, 24, 39], cellWidth: 30 },
+          1: { cellWidth: 66 },
+          2: { fontStyle: "bold", textColor: [17, 24, 39], cellWidth: 24 },
+          3: { cellWidth: 50 },
+        },
+      });
+
+      const totalUsers = getRowValue(rows, "Total Registered Users");
+      const activeUsers = getRowValue(rows, "Active Users (Last 28 Days)");
+      const openReports = getRowValue(rows, "Open Reports");
+      const health = getRowValue(rows, "System Health");
+      const pendingRecipes = getNumericRowValue(rows, "Pending Recipe Posts");
+      const rejectedRecipes = getNumericRowValue(rows, "Rejected Recipe Posts");
+      const revisionRecipes = getNumericRowValue(rows, "Revision Requested Recipes");
+      const pendingReports = getNumericRowValue(rows, "Pending Reports");
+      const underReviewReports = getNumericRowValue(rows, "Reports Under Review");
+      const resolvedReports = getNumericRowValue(rows, "Resolved Reports");
+      const highPriorityReports = getNumericRowValue(rows, "High Priority Reports");
+      const freeUsers = getNumericRowValue(rows, "Free Tier Users");
+      const premiumUsers = getNumericRowValue(rows, "Premium Tier Users");
+
+      const summaryY = 76;
+      doc.setFontSize(11);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Executive Summary", 14, summaryY);
+      doc.setFontSize(8);
+      doc.setTextColor(75, 85, 99);
+      doc.text(
+        [
+          `The dashboard currently records ${totalUsers} registered users, ${activeUsers} user activity entries in the last 28 days, and ${openReports} open reports.`,
+          `System health is marked as ${health}. Recipe moderation has ${pendingRecipes} pending, ${rejectedRecipes} rejected, and ${revisionRecipes} revision-requested items.`,
+        ],
+        14,
+        summaryY + 7,
+        { maxWidth: 182, lineHeightFactor: 1.4 },
+      );
+
+      drawMetricCard(doc, 14, 98, 42, "Total Users", totalUsers, [20, 83, 45]);
+      drawMetricCard(doc, 61, 98, 42, "Active Users", activeUsers, [14, 116, 144]);
+      drawMetricCard(doc, 108, 98, 42, "Open Reports", openReports, [180, 83, 9]);
+      drawMetricCard(doc, 155, 98, 42, "System Health", health, [29, 78, 216]);
+
+      doc.setFontSize(11);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Visual Analytics", 14, 136);
+
+      drawPieChart(
+        doc,
+        "Reports Status",
+        [
+          { label: "Pending", value: pendingReports, color: [180, 83, 9] },
+          { label: "Under Review", value: underReviewReports, color: [14, 116, 144] },
+          { label: "Resolved", value: resolvedReports, color: [20, 83, 45] },
+        ],
+        14,
+        143,
+      );
+
+      drawPieChart(
+        doc,
+        "User Tier Distribution",
+        [
+          { label: "Free", value: freeUsers, color: [20, 83, 45] },
+          { label: "Premium", value: premiumUsers, color: [29, 78, 216] },
+        ],
+        109,
+        143,
+      );
+
+      doc.setFontSize(11);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Operational Details", 14, 213);
+
+      autoTable(doc, {
+        startY: 219,
         head: [["Category", "Metric", "Value"]],
         body: rows.map((row) => [row.category, row.metric, row.value]),
-        headStyles: { fillColor: [29, 60, 47], textColor: 255, fontSize: 9 },
-        bodyStyles: { fontSize: 9 },
-        alternateRowStyles: { fillColor: [249, 250, 251] },
+        margin: { left: 14, right: 14, bottom: 17 },
+        headStyles: { fillColor: [18, 48, 38], textColor: 255, fontSize: 8 },
+        bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        columnStyles: {
+          0: { cellWidth: 34, fontStyle: "bold" },
+          1: { cellWidth: 100 },
+          2: { cellWidth: 48 },
+        },
       });
+
+      doc.addPage();
+      drawReportHeader(doc, logoDataUrl);
+
+      doc.setFontSize(17);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Report Sections", 14, 30);
+      doc.setFontSize(8);
+      doc.setTextColor(75, 85, 99);
+      doc.text(
+        "Grouped details below make the export easier to review by department or module.",
+        14,
+        37,
+      );
+
+      const groupedTables = [
+        { title: "Users and Engagement", rows: [...getCategoryRows(rows, "Users"), ...getCategoryRows(rows, "Engagement")] },
+        { title: "Recipes and Content", rows: getCategoryRows(rows, "Recipes") },
+        { title: "Reports and Moderation", rows: getCategoryRows(rows, "Reports") },
+        { title: "System Diagnostics", rows: getCategoryRows(rows, "System") },
+      ].filter((section) => section.rows.length > 0);
+
+      let sectionY = 48;
+      groupedTables.forEach((section) => {
+        if (sectionY > 235) {
+          doc.addPage();
+          sectionY = 24;
+        }
+
+        doc.setFontSize(10);
+        doc.setTextColor(17, 24, 39);
+        doc.text(section.title, 14, sectionY);
+        autoTable(doc, {
+          startY: sectionY + 4,
+          theme: "grid",
+          head: [["Metric", "Value"]],
+          body: section.rows.map((row) => [row.metric, row.value]),
+          margin: { left: 14, right: 14, bottom: 17 },
+          headStyles: { fillColor: [229, 231, 235], textColor: [17, 24, 39], fontSize: 8 },
+          bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+          columnStyles: {
+            0: { cellWidth: 120 },
+            1: { cellWidth: 62 },
+          },
+        });
+
+        sectionY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY
+          ? (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12
+          : sectionY + 36;
+      });
+
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(14, Math.min(sectionY, 244), 182, 25, 2, 2, "F");
+      doc.setFontSize(9);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Notes", 20, Math.min(sectionY + 9, 253));
+      doc.setFontSize(8);
+      doc.setTextColor(75, 85, 99);
+      doc.text(
+        `High priority reports: ${highPriorityReports}. Review open reports and system warnings before archiving this export.`,
+        20,
+        Math.min(sectionY + 17, 261),
+        { maxWidth: 168 },
+      );
+
+      drawFooter(doc, exportedAt);
 
       doc.save(`dashboard_overview_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (error) {
       console.error(error);
     } finally {
       setExporting(false);
+      setShowExportMonthModal(false);
     }
   };
 
@@ -96,7 +471,7 @@ const DashboardOverview: React.FC<{
                 Refresh
               </button>
               <button
-                onClick={handleExportReport}
+                onClick={openDashboardExportModal}
                 disabled={exporting}
                 className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-900 transition-colors shadow-lg shadow-green-900/20 disabled:opacity-60 disabled:cursor-not-allowed"
               >
@@ -115,6 +490,15 @@ const DashboardOverview: React.FC<{
           <ActiveUserTrend refreshKey={refreshKey} />
         </div>
       </main>
+      <ReportExportMonthModal
+        open={showExportMonthModal}
+        title="Export Dashboard Report"
+        loading={exporting}
+        loadingMonths={loadingExportMonths}
+        availableMonths={availableExportMonths}
+        onClose={() => setShowExportMonthModal(false)}
+        onConfirm={exportDashboardReport}
+      />
       <Footer />
     </section>
   );
