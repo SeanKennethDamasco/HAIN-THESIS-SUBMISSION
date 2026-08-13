@@ -44,6 +44,15 @@ function matchBannedWords(
   return bannedWords.filter((bw) => lower.includes(bw.word.toLowerCase()));
 }
 
+const stripCommentTablePrefix = (contentId: string) =>
+  contentId.replace(/^(post_comments|comments):/, "");
+
+const getCommentTableHint = (contentId: string) => {
+  if (contentId.startsWith("post_comments:")) return "post_comments";
+  if (contentId.startsWith("comments:")) return "comments";
+  return null;
+};
+
 // ── Banned Words ──────────────────────────────────────────────────────────────
 
 router.get("/banned-words", verifyToken, async (_req: Request, res: Response) => {
@@ -157,10 +166,10 @@ router.post("/scan/posts", verifyToken, async (req: Request, res: Response) => {
        WHERE table_schema = 'public'
        AND table_name IN ('post_comments', 'comments')`,
     );
-    const commentTable = tableCheck.rows[0]?.table_name ?? null;
 
     let commentsRows: { id: string; text: string }[] = [];
-    if (commentTable) {
+    for (const tableRow of tableCheck.rows) {
+      const commentTable = tableRow.table_name as "post_comments" | "comments";
       const commentColsResult = await pool.query(
         `SELECT column_name FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = $1`,
@@ -173,10 +182,11 @@ router.post("/scan/posts", verifyToken, async (req: Request, res: Response) => {
 
       if (textCol) {
         const cr = await pool.query(
-          `SELECT ${idCol}::text AS id, COALESCE(${textCol}, '') AS text
+          `SELECT ($1 || ':' || ${idCol}::text) AS id, COALESCE(${textCol}, '') AS text
            FROM ${commentTable}`,
+          [commentTable],
         );
-        commentsRows = cr.rows;
+        commentsRows = [...commentsRows, ...cr.rows];
       }
     }
 
@@ -321,19 +331,38 @@ router.get("/queue", verifyToken, async (req: Request, res: Response) => {
            f.id, f.content_type, f.content_id, f.content_text,
            f.matched_words, f.severity, f.created_at,
            CASE WHEN f.content_type = 'post' THEN p.image_url ELSE NULL END AS image_url,
-           CASE WHEN f.content_type = 'post' THEN p.title     ELSE NULL END AS post_title,
-           CASE WHEN f.content_type = 'post' THEN p.post_type ELSE NULL END AS post_type,
-           CASE WHEN f.content_type IN ('post','comment') THEN
+           CASE
+             WHEN f.content_type = 'post' THEN p.title
+             WHEN pc.id IS NOT NULL THEN pc_post.title
+             WHEN rc.comment_id IS NOT NULL THEN recipe.title
+             ELSE NULL
+           END AS post_title,
+           CASE
+             WHEN f.content_type = 'post' THEN p.post_type
+             WHEN pc.id IS NOT NULL THEN 'comment'
+             WHEN rc.comment_id IS NOT NULL THEN 'recipe_comment'
+             ELSE NULL
+           END AS post_type,
+           CASE WHEN f.content_type IN ('post','comment','username') THEN
              json_build_object(
-               'displayName',     COALESCE(u.display_name, u.username, u.email),
-               'email',           u.email,
-               'profileImageUrl', u.profile_image_url
+               'displayName',     COALESCE(author.display_name, author.username, author.email),
+               'email',           author.email,
+               'profileImageUrl', author.profile_image_url
              )
            ELSE NULL END AS author
          FROM flagged_content f
          LEFT JOIN posts p
-           ON f.content_type IN ('post','comment') AND p.id::text = f.content_id
-         LEFT JOIN users u ON u.user_id = p.user_id
+           ON f.content_type = 'post' AND p.id::text = f.content_id
+         LEFT JOIN post_comments pc
+           ON f.content_type = 'comment'
+          AND pc.id::text = regexp_replace(f.content_id, '^(post_comments|comments):', '')
+         LEFT JOIN comments rc
+           ON f.content_type = 'comment'
+          AND rc.comment_id::text = regexp_replace(f.content_id, '^(post_comments|comments):', '')
+         LEFT JOIN posts pc_post ON pc_post.id = pc.post_id
+         LEFT JOIN recipes recipe ON recipe.recipe_id = rc.recipe_id
+         LEFT JOIN users author
+           ON author.user_id = COALESCE(p.user_id, pc.user_id, rc.user_id, CASE WHEN f.content_type = 'username' THEN f.content_id::uuid ELSE NULL END)
          WHERE ${where}
          ORDER BY
            CASE f.severity WHEN 'severe' THEN 1 WHEN 'moderate' THEN 2 ELSE 3 END,
@@ -381,6 +410,96 @@ router.post("/queue/:id/resolve", verifyToken, async (req: Request, res: Respons
     }
 
     const flag = flagResult.rows[0];
+    let enforcementAction: string | null = null;
+
+    if (resolution === "action_taken" && flag.content_type === "post") {
+      enforcementAction = "reject_post";
+    }
+
+    if (resolution === "action_taken" && flag.content_type === "comment") {
+      const commentId = stripCommentTablePrefix(String(flag.content_id));
+      const tableHint = getCommentTableHint(String(flag.content_id));
+      let affectedRows = 0;
+
+      if (!tableHint || tableHint === "post_comments") {
+        const postCommentUpdate = await client.query(
+          `UPDATE post_comments
+           SET is_active = FALSE,
+               updated_at = NOW()
+           WHERE id::text = $1`,
+          [commentId],
+        );
+        affectedRows += postCommentUpdate.rowCount ?? 0;
+      }
+
+      if ((!tableHint || tableHint === "comments") && affectedRows === 0) {
+        const recipeCommentUpdate = await client.query(
+          `UPDATE comments
+           SET is_hidden = TRUE,
+               is_flagged = TRUE,
+               deleted_at = COALESCE(deleted_at, NOW()),
+               updated_at = NOW()
+           WHERE comment_id::text = $1`,
+          [commentId],
+        );
+        affectedRows += recipeCommentUpdate.rowCount ?? 0;
+      }
+
+      if (affectedRows === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ message: "Flagged comment target not found" });
+      }
+
+      enforcementAction = "remove_comment";
+    }
+
+    if (resolution === "action_taken" && flag.content_type === "username") {
+      const reason = `Suspended after scanner flag. Matched words: ${(flag.matched_words || []).join(", ")}.`;
+      const userUpdate = await client.query(
+        `UPDATE users
+         SET status = 'suspended',
+             is_active = FALSE,
+             updated_at = NOW()
+         WHERE user_id::text = $1
+         AND deleted_at IS NULL
+         RETURNING user_id`,
+        [flag.content_id],
+      );
+
+      if (userUpdate.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ message: "Flagged user target not found" });
+      }
+
+      const existingModeration = await client.query(
+        "SELECT id FROM user_moderation WHERE user_id::text = $1 LIMIT 1",
+        [flag.content_id],
+      );
+
+      if ((existingModeration.rowCount ?? 0) > 0) {
+        await client.query(
+          `UPDATE user_moderation
+           SET status = 'suspend',
+               reason = $2,
+               suspended_until = NOW() + INTERVAL '7 days',
+               ban_type = 'temporary',
+               actioned_by = $3,
+               updated_at = NOW()
+           WHERE user_id::text = $1`,
+          [flag.content_id, reason, adminId],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO user_moderation (
+             user_id, status, reason, suspended_until, ban_type, actioned_by, updated_at
+           )
+           VALUES ($1, 'suspend', $2, NOW() + INTERVAL '7 days', 'temporary', $3, NOW())`,
+          [flag.content_id, reason, adminId],
+        );
+      }
+
+      enforcementAction = "suspend_user";
+    }
 
     // If action was taken on a post → reject it
     if (resolution === "action_taken" && flag.content_type === "post") {
@@ -417,7 +536,12 @@ router.post("/queue/:id/resolve", verifyToken, async (req: Request, res: Respons
         adminId, module: "moderation", action: `flag_${resolution}`,
         entityType: flag.content_type, entityId: flag.content_id,
         description: `Flagged ${flag.content_type} ${resolution === "cleared" ? "cleared (false positive)" : "actioned"}.`,
-        metadata: { flagId: id, resolution, contentType: flag.content_type },
+        metadata: {
+          flagId: id,
+          resolution,
+          contentType: flag.content_type,
+          enforcementAction,
+        },
         ...getAuditRequestDetails(req),
       },
       client,
