@@ -92,6 +92,31 @@ const baseSelect = `
   LEFT JOIN admins a ON a.id = l.admin_id
 `;
 
+router.get("/export-months", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const filters = buildAuditFilters(req);
+    const result = await pool.query(
+      `
+        SELECT
+          TO_CHAR(DATE_TRUNC('month', l.created_at), 'YYYY-MM') AS value,
+          TO_CHAR(DATE_TRUNC('month', l.created_at), 'FMMonth, YYYY') AS label,
+          COUNT(*)::int AS count
+        FROM audit_logs l
+        LEFT JOIN admins a ON a.id = l.admin_id
+        ${filters.whereClause}
+        GROUP BY DATE_TRUNC('month', l.created_at)
+        ORDER BY DATE_TRUNC('month', l.created_at) DESC
+      `,
+      filters.params,
+    );
+
+    res.json({ months: result.rows });
+  } catch (err) {
+    console.error("Error fetching audit export months:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 router.get("/", verifyToken, async (req: Request, res: Response) => {
   try {
     const page = Math.max(parseInt((req.query.page as string) || "1", 10), 1);

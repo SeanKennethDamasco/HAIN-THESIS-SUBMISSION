@@ -25,6 +25,14 @@ const getLatestBackupOrNull = async () => {
   return result.rows[0] ?? null;
 };
 
+const tableExists = async (tableName: string) => {
+  const result = await pool.query(
+    "SELECT to_regclass($1) IS NOT NULL AS exists",
+    [`public.${tableName}`],
+  );
+  return Boolean(result.rows[0]?.exists);
+};
+
 router.get("/users", verifyToken, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(
@@ -112,8 +120,65 @@ router.get("/user-tiers", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response) => {
+router.get("/dashboard-export-months", verifyToken, async (_req: Request, res: Response) => {
   try {
+    const sources: string[] = [];
+
+    if (await tableExists("users")) {
+      sources.push("SELECT created_at::timestamptz AS occurred_at FROM users WHERE created_at IS NOT NULL");
+    }
+    if (await tableExists("posts")) {
+      sources.push("SELECT created_at::timestamptz AS occurred_at FROM posts WHERE created_at IS NOT NULL");
+    }
+    if (await tableExists("recipes")) {
+      sources.push("SELECT created_at::timestamptz AS occurred_at FROM recipes WHERE created_at IS NOT NULL");
+    }
+    if (await tableExists("reports")) {
+      sources.push("SELECT created_at::timestamptz AS occurred_at FROM reports WHERE created_at IS NOT NULL");
+    }
+    if (await tableExists("daily_active_users")) {
+      sources.push("SELECT activity_date::timestamptz AS occurred_at FROM daily_active_users WHERE activity_date IS NOT NULL");
+    }
+    if (await tableExists("system_diagnostics")) {
+      sources.push("SELECT logged_at::timestamptz AS occurred_at FROM system_diagnostics WHERE logged_at IS NOT NULL");
+    }
+
+    if (sources.length === 0) {
+      return res.json({ months: [] });
+    }
+
+    const result = await pool.query(
+      `
+        SELECT
+          TO_CHAR(DATE_TRUNC('month', occurred_at), 'YYYY-MM') AS value,
+          TO_CHAR(DATE_TRUNC('month', occurred_at), 'FMMonth, YYYY') AS label,
+          COUNT(*)::int AS count
+        FROM (${sources.join(" UNION ALL ")}) dashboard_events
+        GROUP BY DATE_TRUNC('month', occurred_at)
+        ORDER BY DATE_TRUNC('month', occurred_at) DESC
+      `,
+    );
+
+    res.json({ months: result.rows });
+  } catch (err) {
+    console.error("Error fetching dashboard export months:", err);
+    res.status(500).json({ message: "Failed to fetch dashboard export months" });
+  }
+});
+
+router.get("/dashboard-export", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const startDate = typeof req.query.startDate === "string" ? req.query.startDate : "";
+    const endDate = typeof req.query.endDate === "string" ? req.query.endDate : "";
+    const hasDateRange = Boolean(startDate && endDate);
+    const dateParams = hasDateRange
+      ? [`${startDate}T00:00:00.000Z`, `${endDate}T23:59:59.999Z`]
+      : [];
+    const dateFilter = (column: string) =>
+      hasDateRange ? `AND ${column} >= $1::timestamptz AND ${column} <= $2::timestamptz` : "";
+    const dateWhere = (column: string, baseCondition = "TRUE") =>
+      `WHERE ${baseCondition} ${dateFilter(column)}`;
+
     const [
       usersResult,
       recipesResult,
@@ -121,14 +186,19 @@ router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response
       tiersResult,
       latestBackup,
     ] = await Promise.all([
-      pool.query("SELECT COUNT(*)::int AS total FROM users WHERE deleted_at IS NULL"),
+      pool.query(
+        `SELECT COUNT(*)::int AS total
+         FROM users
+         ${dateWhere("created_at", "deleted_at IS NULL")}`,
+        dateParams,
+      ),
       pool.query(`
         SELECT
-          (SELECT COUNT(*)::int FROM recipes) AS total,
-          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'recipe') AS pending,
-          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'REJECTED' AND post_type = 'recipe') AS rejected,
-          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'REVISION' AND post_type = 'recipe') AS revision
-      `),
+          (SELECT COUNT(*)::int FROM recipes ${dateWhere("created_at")}) AS total,
+          (SELECT COUNT(*)::int FROM posts ${dateWhere("created_at", "UPPER(status::text) = 'PENDING' AND post_type = 'recipe'")}) AS pending,
+          (SELECT COUNT(*)::int FROM posts ${dateWhere("created_at", "UPPER(status::text) = 'REJECTED' AND post_type = 'recipe'")}) AS rejected,
+          (SELECT COUNT(*)::int FROM posts ${dateWhere("created_at", "UPPER(status::text) = 'REVISION' AND post_type = 'recipe'")}) AS revision
+      `, dateParams),
       pool.query(`
         SELECT 
           COUNT(*)::int as total,
@@ -140,13 +210,14 @@ router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response
             AND priority = 'high'
           )::int AS high_priority
         FROM reports
-      `),
+        ${hasDateRange ? "WHERE created_at >= $1::timestamptz AND created_at <= $2::timestamptz" : ""}
+      `, dateParams),
       pool.query(`
         SELECT subscription_tier, COUNT(*)::int AS count
         FROM users
-        WHERE deleted_at IS NULL
+        ${dateWhere("created_at", "deleted_at IS NULL")}
         GROUP BY subscription_tier
-      `),
+      `, dateParams),
       getLatestBackupOrNull(),
     ]);
 
@@ -185,12 +256,25 @@ router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response
       {},
     );
 
-    const activeUsersDays = 28;
-    const activeUsersResult = await pool.query(
-      `
+    const activeUsersResult = hasDateRange
+      ? await pool.query(
+        `
+          SELECT COUNT(DISTINCT user_id)::int AS unique_users,
+                 COUNT(*)::int AS activity_count,
+                 COALESCE(MAX(daily_count), 0)::int AS peak_daily
+          FROM (
+            SELECT activity_date, user_id, COUNT(*) OVER (PARTITION BY activity_date)::int AS daily_count
+            FROM daily_active_users
+            WHERE activity_date >= $1::date AND activity_date <= $2::date
+          ) activity
+        `,
+        [startDate, endDate],
+      )
+      : await pool.query(
+        `
         WITH date_series AS (
           SELECT generate_series(
-            (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1),
+            (NOW() AT TIME ZONE 'Asia/Manila')::date - (28 - 1),
             (NOW() AT TIME ZONE 'Asia/Manila')::date,
             INTERVAL '1 day'
           )::date AS activity_date
@@ -200,7 +284,7 @@ router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response
             activity_date,
             COUNT(DISTINCT user_id)::int AS active_users
           FROM daily_active_users
-          WHERE activity_date >= (NOW() AT TIME ZONE 'Asia/Manila')::date - ($1::int - 1)
+          WHERE activity_date >= (NOW() AT TIME ZONE 'Asia/Manila')::date - (28 - 1)
           GROUP BY activity_date
         )
         SELECT COALESCE(dc.active_users, 0)::int AS active_users
@@ -208,17 +292,34 @@ router.get("/dashboard-export", verifyToken, async (_req: Request, res: Response
         LEFT JOIN daily_counts dc ON dc.activity_date = ds.activity_date
         ORDER BY ds.activity_date ASC
       `,
-      [activeUsersDays],
-    );
+      );
 
-    const activeUserValues = activeUsersResult.rows.map((row) => Number(row.active_users) || 0);
-    const activeUsersTotal = activeUserValues.reduce((sum, value) => sum + value, 0);
+    const activeUserValues = hasDateRange
+      ? [Number(activeUsersResult.rows[0]?.unique_users ?? 0)]
+      : activeUsersResult.rows.map((row) => Number(row.active_users) || 0);
+    const activeUsersTotal = hasDateRange
+      ? Number(activeUsersResult.rows[0]?.unique_users ?? 0)
+      : activeUserValues.reduce((sum, value) => sum + value, 0);
+    const rangeDayCount = hasDateRange
+      ? Math.max(
+        1,
+        Math.round(
+          (new Date(`${endDate}T00:00:00.000Z`).getTime() -
+            new Date(`${startDate}T00:00:00.000Z`).getTime()) /
+            (1000 * 60 * 60 * 24),
+        ) + 1,
+      )
+      : activeUserValues.length;
     const activeUsersAvgDaily =
-      activeUserValues.length > 0
-        ? Math.round(activeUsersTotal / activeUserValues.length)
-        : 0;
+      hasDateRange
+        ? Math.round(Number(activeUsersResult.rows[0]?.activity_count ?? 0) / rangeDayCount)
+        : activeUserValues.length > 0
+          ? Math.round(activeUsersTotal / activeUserValues.length)
+          : 0;
     const activeUsersPeakDaily =
-      activeUserValues.length > 0 ? Math.max(...activeUserValues) : 0;
+      hasDateRange
+        ? Number(activeUsersResult.rows[0]?.peak_daily ?? 0)
+        : activeUserValues.length > 0 ? Math.max(...activeUserValues) : 0;
 
     const rows = [
       { category: "Users", metric: "Total Registered Users", value: String(Number(usersResult.rows[0]?.total ?? 0)) },
