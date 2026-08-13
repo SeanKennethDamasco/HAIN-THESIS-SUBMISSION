@@ -9,15 +9,13 @@ import PostSearchBar from "../components/PostsComponents/PostSearchBard";
 import PostModerationList from "../components/PostsComponents/PostModerationList";
 import { type PostType } from "../components/PostsComponents/PostsNavbar";
 import ScannerPanel from "../components/ContentModerationComp/ScannerPanel";
-import FlaggedQueuePanel from "../components/ContentModerationComp/FlaggedQueuePanel";
 import SuggestionsPanel from "../components/ContentModerationComp/SuggestionsPanel";
 
-type MainTab = "review" | "scanner" | "queue" | "suggestions";
+type MainTab = "review" | "scanner" | "suggestions";
 
 const MAIN_TABS: { id: MainTab; label: string; icon: string }[] = [
   { id: "review",      label: "Post Review",     icon: "rate_review" },
-  { id: "scanner",     label: "Auto Scanner",     icon: "manage_search" },
-  { id: "queue",       label: "Flagged Queue",    icon: "flag" },
+  { id: "scanner",     label: "Scanner",          icon: "manage_search" },
   { id: "suggestions", label: "Word Suggestions", icon: "auto_awesome" },
 ];
 
@@ -35,7 +33,6 @@ const ContentModeration = ({
   const [activeType, setActiveType] = useState<PostType>(initialType);
   const [search, setSearch]       = useState("");
   const [counts, setCounts]       = useState<Record<PostType, number>>({ standard: 0, recipe: 0 });
-  const [queueRefreshKey, setQueueRefreshKey] = useState(0);
 
   React.useEffect(() => { setActiveType(initialType); }, [initialType]);
 
@@ -125,13 +122,7 @@ const ContentModeration = ({
         )}
 
         {mainTab === "scanner" && (
-          <ScannerPanel
-            onScanComplete={() => setQueueRefreshKey((k) => k + 1)}
-          />
-        )}
-
-        {mainTab === "queue" && (
-          <FlaggedQueuePanel refreshKey={queueRefreshKey} />
+          <ScannerPanel />
         )}
 
         {mainTab === "suggestions" && <SuggestionsPanel />}

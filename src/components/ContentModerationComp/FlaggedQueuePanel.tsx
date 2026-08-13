@@ -26,113 +26,182 @@ interface FlaggedItem {
 }
 
 const SEVERITY_STYLES = {
-  severe:   "bg-red-50 text-red-700 border-red-200",
+  severe: "bg-red-50 text-red-700 border-red-200",
   moderate: "bg-amber-50 text-amber-700 border-amber-200",
-  mild:     "bg-slate-50 text-slate-600 border-slate-200",
+  mild: "bg-slate-50 text-slate-600 border-slate-200",
 };
 
-const TYPE_ICON: Record<string, string> = {
-  post:     "article",
-  comment:  "chat_bubble",
+const TYPE_ICON: Record<FlaggedItem["content_type"], string> = {
+  post: "article",
+  comment: "chat_bubble",
   username: "person",
 };
 
+const TYPE_LABEL: Record<FlaggedItem["content_type"], string> = {
+  post: "Post",
+  comment: "Comment",
+  username: "Username",
+};
+
 const TYPE_FILTERS = [
-  { label: "All",       value: "" },
-  { label: "Posts",     value: "post" },
-  { label: "Comments",  value: "comment" },
+  { label: "All", value: "" },
+  { label: "Posts", value: "post" },
+  { label: "Comments", value: "comment" },
   { label: "Usernames", value: "username" },
 ];
 
-// ── Post Detail Modal ─────────────────────────────────────────────────────────
+const formatDate = (value: string) =>
+  new Date(value).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
-function PostDetailModal({
+const getActionLabel = (type: FlaggedItem["content_type"]) => {
+  if (type === "post") return "Reject Post";
+  if (type === "comment") return "Remove Comment";
+  return "Suspend User";
+};
+
+function DetailModal({
   item,
+  resolving,
   onClose,
+  onResolve,
 }: {
   item: FlaggedItem;
+  resolving: boolean;
   onClose: () => void;
+  onResolve: (resolution: "cleared" | "action_taken") => void;
 }) {
+  const title =
+    item.content_type === "username"
+      ? "Flagged Username"
+      : item.post_title || `Flagged ${TYPE_LABEL[item.content_type]}`;
+
   return ReactDOM.createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
       <style>{`
         @keyframes flagModalIn {
           from { opacity: 0; transform: translateY(12px) scale(0.97); }
-          to   { opacity: 1; transform: translateY(0) scale(1); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
         }
       `}</style>
+      <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <div
-        className="relative z-10 w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden"
-        style={{ animation: "flagModalIn 260ms cubic-bezier(0.16,1,0.3,1) both" }}
+        className="relative z-10 flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl"
+        style={{ animation: "flagModalIn 240ms cubic-bezier(0.16,1,0.3,1) both" }}
       >
-        {/* Post image */}
-        {item.image_url ? (
-          <img
-            src={item.image_url}
-            alt=""
-            className="w-full h-52 object-cover"
-          />
-        ) : (
-          <div className="w-full h-32 bg-slate-100 flex items-center justify-center">
-            <span className="material-icons text-4xl text-slate-300">image</span>
-          </div>
-        )}
-
-        <div className="p-6 space-y-4">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-base font-bold text-slate-900">
-                {item.post_title || "Untitled Post"}
-              </p>
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="material-icons text-base text-slate-400">
+                {TYPE_ICON[item.content_type]}
+              </span>
+              <span className="text-xs font-black uppercase tracking-wide text-slate-400">
+                {TYPE_LABEL[item.content_type]}
+              </span>
               {item.post_type && (
-                <span className="text-xs text-slate-400 capitalize">{item.post_type} post</span>
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase text-slate-500">
+                  {item.post_type}
+                </span>
               )}
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${SEVERITY_STYLES[item.severity]}`}>
+                {item.severity}
+              </span>
             </div>
-            <button
-              onClick={onClose}
-              className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
-            >
-              <span className="material-icons text-xl">close</span>
-            </button>
+            <h3 className="mt-2 truncate text-lg font-bold text-slate-900">
+              {title}
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Flagged on {formatDate(item.created_at)}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded-md px-3 py-1.5 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="overflow-y-auto px-5 py-4">
+          {item.image_url && (
+            <img
+              src={item.image_url}
+              alt=""
+              className="mb-4 h-56 w-full rounded-lg object-cover"
+            />
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-[11px] font-black uppercase text-slate-400">
+                Flagged Item ID
+              </p>
+              <p className="mt-1 break-all text-sm font-semibold text-slate-700">
+                {item.content_id}
+              </p>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-[11px] font-black uppercase text-slate-400">
+                Item Type
+              </p>
+              <p className="mt-1 text-sm font-semibold text-slate-700">
+                {TYPE_LABEL[item.content_type]}
+              </p>
+            </div>
           </div>
 
-          {/* Author */}
           {item.author && (
-            <div className="flex items-center gap-2">
-              {item.author.profileImageUrl ? (
-                <img src={item.author.profileImageUrl} alt="" className="w-7 h-7 rounded-full object-cover" />
-              ) : (
-                <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary">
-                  {item.author.displayName?.[0]?.toUpperCase()}
+            <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+              <p className="mb-3 text-xs font-black uppercase tracking-wide text-slate-400">
+                Author
+              </p>
+              <div className="flex items-center gap-3">
+                {item.author.profileImageUrl ? (
+                  <img
+                    src={item.author.profileImageUrl}
+                    alt=""
+                    className="h-9 w-9 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
+                    {item.author.displayName?.[0]?.toUpperCase() || "A"}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-800">
+                    {item.author.displayName}
+                  </p>
+                  <p className="truncate text-xs text-slate-400">
+                    {item.author.email}
+                  </p>
                 </div>
-              )}
-              <div>
-                <p className="text-xs font-semibold text-slate-700">@{item.author.displayName}</p>
-                <p className="text-[11px] text-slate-400">{item.author.email}</p>
               </div>
             </div>
           )}
 
-          {/* Content preview */}
-          <div className="rounded-xl bg-slate-50 px-4 py-3">
-            <p className="text-sm text-slate-700 leading-relaxed">
-              {item.content_text || <span className="italic text-slate-400">No content</span>}
+          <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
+            <p className="mb-2 text-xs font-black uppercase tracking-wide text-slate-400">
+              {item.content_type === "username" ? "Flagged Name" : "Flagged Content"}
+            </p>
+            <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">
+              {item.content_text || "No content text available."}
             </p>
           </div>
 
-          {/* Matched words */}
-          <div>
-            <p className="text-xs font-semibold text-slate-500 mb-2">Flagged words</p>
+          <div className="mt-4">
+            <p className="mb-2 text-xs font-black uppercase tracking-wide text-slate-400">
+              Matched Words
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {item.matched_words.map((word) => (
                 <span
                   key={word}
-                  className="rounded-md bg-red-50 border border-red-100 px-2 py-0.5 text-[11px] font-bold text-red-600"
+                  className="rounded-md border border-red-100 bg-red-50 px-2 py-1 text-xs font-bold text-red-600"
                 >
                   {word}
                 </span>
@@ -140,13 +209,28 @@ function PostDetailModal({
             </div>
           </div>
         </div>
+
+        <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
+          <button
+            onClick={() => onResolve("cleared")}
+            disabled={resolving}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Clear
+          </button>
+          <button
+            onClick={() => onResolve("action_taken")}
+            disabled={resolving}
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {getActionLabel(item.content_type)}
+          </button>
+        </div>
       </div>
     </div>,
     document.body,
   );
 }
-
-// ── Main Panel ────────────────────────────────────────────────────────────────
 
 export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number }) {
   const { token } = useAuth();
@@ -172,6 +256,7 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
       setTotal(res.data.total);
     } catch {
       setItems([]);
+      setTotal(0);
     } finally {
       setLoading(false);
     }
@@ -188,11 +273,9 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
         { resolution },
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      setItems((prev) => prev.filter((i) => i.id !== id));
-      setTotal((t) => t - 1);
+      setItems((prev) => prev.filter((item) => item.id !== id));
+      setTotal((value) => Math.max(0, value - 1));
       if (viewItem?.id === id) setViewItem(null);
-    } catch {
-      // keep item on failure
     } finally {
       setResolving(null);
     }
@@ -201,168 +284,187 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return (
-    <>
-      <div className="space-y-4">
-        {/* Filter tabs */}
-        <div className="flex items-center gap-2">
-          {TYPE_FILTERS.map((f) => (
-            <button
-              key={f.value}
-              onClick={() => setTypeFilter(f.value)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                typeFilter === f.value
-                  ? "bg-primary text-white"
-                  : "bg-white border border-slate-200 text-slate-600 hover:border-primary hover:text-primary"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-          <span className="ml-auto text-xs text-slate-400">{total} pending</span>
+    <div className="space-y-4">
+      <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-800">Flagged Items</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Review all pending flagged posts, comments, and usernames in one table.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {TYPE_FILTERS.map((filter) => (
+              <button
+                key={filter.value}
+                onClick={() => setTypeFilter(filter.value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  typeFilter === filter.value
+                    ? "bg-primary text-white"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-primary hover:text-primary"
+                }`}
+              >
+                {filter.label}
+              </button>
+            ))}
+            <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-500">
+              {total} pending
+            </span>
+          </div>
         </div>
 
-        {loading ? (
-          <div className="space-y-3">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="rounded-xl border border-slate-100 p-4 space-y-2">
-                <SkeletonBlock className="h-4 w-32" />
-                <SkeletonBlock className="h-3 w-full" />
-                <SkeletonBlock className="h-3 w-2/3" />
-              </div>
-            ))}
-          </div>
-        ) : items.length === 0 ? (
-          <div className="flex flex-col items-center py-16 text-center">
-            <span className="material-icons text-4xl text-slate-200">check_circle</span>
-            <p className="mt-3 text-sm font-medium text-slate-500">Queue is clear</p>
-            <p className="mt-1 text-xs text-slate-400">No flagged content pending review.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {items.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-200 bg-white overflow-hidden"
-              >
-                {/* Post image banner */}
-                {item.image_url && (
-                  <img
-                    src={item.image_url}
-                    alt=""
-                    className="w-full h-32 object-cover"
-                  />
-                )}
-
-                <div className="p-4 space-y-3">
-                  {/* Header row */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="material-icons text-slate-400 text-base">
-                        {TYPE_ICON[item.content_type]}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-                        {item.content_type}
-                      </span>
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${SEVERITY_STYLES[item.severity]}`}>
+        <div className="overflow-x-auto">
+          <table className="min-w-full table-fixed divide-y divide-slate-200">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="w-[140px] px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Type
+                </th>
+                <th className="w-[110px] px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Severity
+                </th>
+                <th className="min-w-[280px] px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Flagged Content
+                </th>
+                <th className="w-[210px] px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Matched Words
+                </th>
+                <th className="w-[150px] px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Date
+                </th>
+                <th className="w-[310px] px-4 py-3 text-right text-xs font-bold uppercase tracking-wide text-slate-400">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {loading ? (
+                [0, 1, 2, 3].map((row) => (
+                  <tr key={row}>
+                    <td className="px-4 py-4"><SkeletonBlock className="h-4 w-20" /></td>
+                    <td className="px-4 py-4"><SkeletonBlock className="h-5 w-16" /></td>
+                    <td className="px-4 py-4"><SkeletonBlock className="h-4 w-full" /></td>
+                    <td className="px-4 py-4"><SkeletonBlock className="h-4 w-28" /></td>
+                    <td className="px-4 py-4"><SkeletonBlock className="h-4 w-24" /></td>
+                    <td className="px-4 py-4"><SkeletonBlock className="ml-auto h-8 w-32" /></td>
+                  </tr>
+                ))
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-14 text-center">
+                    <span className="material-icons text-4xl text-slate-200">check_circle</span>
+                    <p className="mt-3 text-sm font-semibold text-slate-500">
+                      No flagged items pending review.
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                items.map((item) => (
+                  <tr key={item.id} className="align-top hover:bg-slate-50/60">
+                    <td className="px-4 py-4">
+                      <div className="flex items-center gap-2">
+                        <span className="material-icons text-base text-slate-400">
+                          {TYPE_ICON[item.content_type]}
+                        </span>
+                        <div>
+                          <p className="text-sm font-bold text-slate-700">
+                            {TYPE_LABEL[item.content_type]}
+                          </p>
+                          {item.post_type && (
+                            <p className="text-xs capitalize text-slate-400">
+                              {item.post_type}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-4">
+                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${SEVERITY_STYLES[item.severity]}`}>
                         {item.severity}
                       </span>
-                    </div>
-                    <span className="text-xs text-slate-400 shrink-0">
-                      {new Date(item.created_at).toLocaleDateString("en-US", {
-                        month: "short", day: "numeric", year: "numeric",
-                      })}
-                    </span>
-                  </div>
-
-                  {/* Post title */}
-                  {item.post_title && (
-                    <p className="text-sm font-bold text-slate-800">{item.post_title}</p>
-                  )}
-
-                  {/* Author */}
-                  {item.author && (
-                    <div className="flex items-center gap-2">
-                      {item.author.profileImageUrl ? (
-                        <img src={item.author.profileImageUrl} alt="" className="w-6 h-6 rounded-full object-cover" />
-                      ) : (
-                        <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">
-                          {item.author.displayName?.[0]?.toUpperCase()}
-                        </div>
+                    </td>
+                    <td className="px-4 py-4">
+                      <p className="line-clamp-1 text-sm font-bold text-slate-800">
+                        {item.content_type === "username"
+                          ? "Flagged username"
+                          : item.post_title || `Flagged ${TYPE_LABEL[item.content_type]}`}
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm leading-5 text-slate-500">
+                        {item.content_text || "No text content available."}
+                      </p>
+                      {item.author && (
+                        <p className="mt-1 truncate text-xs text-slate-400">
+                          By {item.author.displayName} | {item.author.email}
+                        </p>
                       )}
-                      <span className="text-xs text-slate-500">@{item.author.displayName}</span>
-                    </div>
-                  )}
-
-                  {/* Content preview */}
-                  <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">
-                    {item.content_text}
-                  </p>
-
-                  {/* Matched words */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {item.matched_words.map((word) => (
-                      <span
-                        key={word}
-                        className="rounded-md bg-red-50 border border-red-100 px-2 py-0.5 text-[11px] font-bold text-red-600"
-                      >
-                        {word}
-                      </span>
-                    ))}
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    {(item.content_type === "post" || item.content_type === "comment") && (
-                      <button
-                        onClick={() => setViewItem(item)}
-                        className="flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
-                      >
-                        <span className="material-icons text-sm">open_in_new</span>
-                        View Post
-                      </button>
-                    )}
-                    <div className="flex items-center gap-2 ml-auto">
-                      <button
-                        onClick={() => resolve(item.id, "cleared")}
-                        disabled={resolving === item.id}
-                        className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50"
-                      >
-                        <span className="material-icons text-sm">check</span>
-                        Clear
-                      </button>
-                      <button
-                        onClick={() => resolve(item.id, "action_taken")}
-                        disabled={resolving === item.id}
-                        className="flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50"
-                      >
-                        <span className="material-icons text-sm">gavel</span>
-                        Take Action
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <Pagination
-            currentPage={page}
-            totalPages={totalPages}
-            totalItems={total}
-            pageSize={limit}
-            itemLabel="flagged items"
-            className="rounded-lg border border-slate-200"
-            onPageChange={setPage}
-          />
-        )}
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex max-h-16 flex-wrap gap-1 overflow-hidden">
+                        {item.matched_words.map((word) => (
+                          <span
+                            key={word}
+                            className="rounded-md border border-red-100 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-600"
+                          >
+                            {word}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="px-4 py-4 text-sm text-slate-500">
+                      {formatDate(item.created_at)}
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button
+                          onClick={() => setViewItem(item)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/20 px-3 text-xs font-bold text-primary hover:bg-primary/5"
+                        >
+                          Details
+                        </button>
+                        <button
+                          onClick={() => resolve(item.id, "cleared")}
+                          disabled={resolving === item.id}
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Clear
+                        </button>
+                        <button
+                          onClick={() => resolve(item.id, "action_taken")}
+                          disabled={resolving === item.id}
+                          className="inline-flex h-8 items-center gap-1 rounded-md bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {getActionLabel(item.content_type)}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {viewItem && (
-        <PostDetailModal item={viewItem} onClose={() => setViewItem(null)} />
+      {totalPages > 1 && (
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={total}
+          pageSize={limit}
+          itemLabel="flagged items"
+          className="rounded-lg border border-slate-200"
+          onPageChange={setPage}
+        />
       )}
-    </>
+
+      {viewItem && (
+        <DetailModal
+          item={viewItem}
+          resolving={resolving === viewItem.id}
+          onClose={() => setViewItem(null)}
+          onResolve={(resolution) => resolve(viewItem.id, resolution)}
+        />
+      )}
+    </div>
   );
 }
