@@ -73,7 +73,7 @@ export default function DeletionQueue() {
         },
       );
       fetchQueue();
-    } catch (err) {
+    } catch {
       alert("Failed to restore account.");
     }
   };

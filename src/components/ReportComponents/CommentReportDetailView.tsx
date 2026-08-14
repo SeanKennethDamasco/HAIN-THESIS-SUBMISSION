@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import {
   ActionHistory,
   type ReportAction,
-  ReportActionButton,
+  ReportActionsMenu,
   ReportBadge,
   ReportDetailSkeleton,
   ReportStatusBadge,
@@ -174,6 +174,7 @@ interface CommentReportDetailViewProps {
   actionError: string;
   onBack: () => void;
   onResolve: (resolution: CommentResolution) => void;
+  onUndoResolution: () => void;
   onStartReview?: () => void;
   isStartingReview?: boolean;
 }
@@ -186,6 +187,7 @@ const CommentReportDetailView = ({
   actionError,
   onBack,
   onResolve,
+  onUndoResolution,
   onStartReview,
   isStartingReview,
 }: CommentReportDetailViewProps) => {
@@ -362,14 +364,25 @@ const CommentReportDetailView = ({
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
         {report?.status === "resolved" ? (
-          <p className="text-sm text-slate-400 italic">This report has already been resolved.</p>
-        ) : (
           <>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("warning_issued")} variant="warn">Warn</ReportActionButton>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("remove_comment")} variant="remove">Remove Comment</ReportActionButton>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("ban_user_from_commenting")} variant="danger">Ban Commenting</ReportActionButton>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("dismissed")} variant="neutral">Dismiss</ReportActionButton>
+            <p className="mr-auto text-sm text-slate-400 italic">
+              This report has already been resolved.
+            </p>
+            <ReportActionsMenu
+              disabled={!detail || isSubmitting}
+              items={[{ label: "Undo Action", onClick: onUndoResolution, variant: "neutral" }]}
+            />
           </>
+        ) : (
+          <ReportActionsMenu
+            disabled={!detail || isSubmitting}
+            items={[
+              { label: "Warn", onClick: () => onResolve("warning_issued"), variant: "warn" },
+              { label: "Remove Comment", onClick: () => onResolve("remove_comment"), variant: "remove" },
+              { label: "Ban Commenting", onClick: () => onResolve("ban_user_from_commenting"), variant: "danger" },
+              { label: "Dismiss", onClick: () => onResolve("dismissed"), variant: "neutral" },
+            ]}
+          />
         )}
       </div>
     </section>

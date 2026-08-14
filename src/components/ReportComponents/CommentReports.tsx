@@ -14,12 +14,15 @@ import CommentReportDetailView, {
 import {
   ReportActionButton,
   ReportBadge,
+  ReportConfirmationModal,
   ReportPagination,
   ReportTableSkeleton,
   ReportTableShell,
+  ReportToast,
   reportCellClass,
   reportHeaderCellClass,
   reportRowClass,
+  type ActionVariant,
 } from "./ReportTableUI";
 import {
   ReportRefreshNotice,
@@ -27,6 +30,14 @@ import {
 } from "./ReportRefreshNotice";
 
 const ITEMS_PER_PAGE = 7;
+
+interface PendingConfirmation {
+  title: string;
+  message: string;
+  confirmText: string;
+  variant: ActionVariant;
+  onConfirm: () => void;
+}
 
 const CommentReports = ({
   initialReportId,
@@ -42,6 +53,9 @@ const CommentReports = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmation | null>(null);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<CommentReport | null>(null);
   const [detail, setDetail] = useState<CommentReportDetailResponse | null>(null);
@@ -126,6 +140,7 @@ const CommentReports = ({
     setDetail(null);
     setDetailError("");
     setActionError("");
+    setActionSuccess("");
     setDetailLoading(true);
 
     try {
@@ -178,9 +193,34 @@ const CommentReports = ({
   ) => {
     if (!token || submittingReportId) return;
 
+    const label = commentResolutionLabels[resolution];
+    setPendingConfirmation({
+      title: `${label} Report`,
+      message: `Apply "${label}" to this comment report? The affected user will receive a notification record.`,
+      confirmText: label,
+      variant:
+        resolution === "warning_issued"
+          ? "warn"
+          : resolution === "remove_comment"
+            ? "remove"
+            : resolution === "dismissed"
+              ? "neutral"
+              : "danger",
+      onConfirm: () => executeResolve(report, resolution, label),
+    });
+  };
+
+  const executeResolve = async (
+    report: CommentReport,
+    resolution: CommentResolution,
+    label: string,
+  ) => {
+    if (!token || submittingReportId) return;
+
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
+      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
         {
@@ -191,20 +231,71 @@ const CommentReports = ({
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${commentResolutionLabels[resolution]} from admin comment reports detail view.`,
+            resolution_notes: `${label} from admin comment reports detail view.`,
           }),
         },
       );
 
-      if (!response.ok) throw new Error("Failed to resolve comment report");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to resolve comment report");
+      }
 
-      setReports((prev) =>
-        prev.filter((item) => item.report_id !== report.report_id),
-      );
-      closeDetail();
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess(`${label} completed. The user notification was recorded.`);
     } catch (err) {
       console.error("Comment report action failed:", err);
-      setActionError("Unable to save this admin action. Please try again.");
+      setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  const handleUndoResolution = async (report: CommentReport) => {
+    if (!token || submittingReportId) return;
+
+    setPendingConfirmation({
+      title: "Undo Action",
+      message: "Undo the admin action for this comment report and return it for review?",
+      confirmText: "Undo Action",
+      variant: "neutral",
+      onConfirm: () => executeUndoResolution(report),
+    });
+  };
+
+  const executeUndoResolution = async (report: CommentReport) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      setPendingConfirmation(null);
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/undo-resolution`,
+        {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to undo comment report action");
+      }
+
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess("Admin action undone. The report was returned for review.");
+    } catch (err) {
+      console.error("Comment report undo failed:", err);
+      setActionError(err instanceof Error ? err.message : "Unable to undo this admin action. Please try again.");
     } finally {
       setSubmittingReportId(null);
     }
@@ -212,17 +303,30 @@ const CommentReports = ({
 
   if (selectedReport) {
     return (
-      <CommentReportDetailView
-        detail={detail}
-        error={detailError}
-        isLoading={detailLoading}
-        isSubmitting={Boolean(submittingReportId)}
-        actionError={actionError}
-        onBack={closeDetail}
-        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
-        onStartReview={handleStartReview}
-        isStartingReview={isStartingReview}
-      />
+      <>
+        <CommentReportDetailView
+          detail={detail}
+          error={detailError}
+          isLoading={detailLoading}
+          isSubmitting={Boolean(submittingReportId)}
+          actionError={actionError}
+          onBack={closeDetail}
+          onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+          onUndoResolution={() => handleUndoResolution(selectedReport)}
+          onStartReview={handleStartReview}
+          isStartingReview={isStartingReview}
+        />
+        <ReportConfirmationModal
+          isOpen={Boolean(pendingConfirmation)}
+          title={pendingConfirmation?.title ?? ""}
+          message={pendingConfirmation?.message ?? ""}
+          confirmText={pendingConfirmation?.confirmText ?? "Confirm"}
+          variant={pendingConfirmation?.variant}
+          isSubmitting={Boolean(submittingReportId)}
+          onCancel={() => setPendingConfirmation(null)}
+          onConfirm={() => pendingConfirmation?.onConfirm()}
+        />
+      </>
     );
   }
 
@@ -263,6 +367,8 @@ const CommentReports = ({
           {actionError}
         </div>
       )}
+
+      <ReportToast message={actionSuccess} onClose={() => setActionSuccess("")} />
 
       {reportRefresh.hasNewReports && (
         <ReportRefreshNotice

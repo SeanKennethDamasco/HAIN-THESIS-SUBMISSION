@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+import ReactDOM from "react-dom";
 import type { CSSProperties, ReactNode } from "react";
 import {
   fadeUpStyle,
@@ -37,6 +39,7 @@ export const ReportStatusBadge = ({ status }: { status?: string | null }) => {
 const ACTION_LABELS: Record<string, string> = {
   review_started: "Started Review",
   resolved:       "Resolved",
+  undo_resolution: "Undid Action",
 };
 
 export const ActionHistory = ({ actions }: { actions?: ReportAction[] }) => {
@@ -141,7 +144,7 @@ export const ReportBadge = ({ children, style }: ReportBadgeProps) => {
   );
 };
 
-type ActionVariant = "warn" | "remove" | "danger" | "neutral";
+export type ActionVariant = "warn" | "remove" | "danger" | "neutral";
 
 const actionVariantStyles: Record<ActionVariant, CSSProperties> = {
   warn: { backgroundColor: "#f59e0b" },
@@ -173,6 +176,183 @@ export const ReportActionButton = ({
     {children}
   </button>
 );
+
+interface ReportActionsMenuItem {
+  label: string;
+  onClick: () => void;
+  variant?: ActionVariant;
+}
+
+interface ReportActionsMenuProps {
+  disabled?: boolean;
+  items: ReportActionsMenuItem[];
+}
+
+const menuItemClasses: Record<ActionVariant, string> = {
+  warn: "text-amber-700 hover:bg-amber-50",
+  remove: "text-orange-700 hover:bg-orange-50",
+  danger: "text-red-700 hover:bg-red-50",
+  neutral: "text-slate-700 hover:bg-slate-50",
+};
+
+export const ReportActionsMenu = ({
+  disabled = false,
+  items,
+}: ReportActionsMenuProps) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+
+    window.addEventListener("mousedown", closeOnOutsideClick);
+    return () => window.removeEventListener("mousedown", closeOnOutsideClick);
+  }, [isOpen]);
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled || items.length === 0}
+        onClick={() => setIsOpen((current) => !current)}
+        className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#153729] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+      >
+        Actions
+        <span className="material-icons" style={{ fontSize: "16px" }}>
+          expand_more
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="absolute bottom-full right-0 z-30 mb-2 w-52 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl">
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                item.onClick();
+              }}
+              className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs font-semibold transition-colors ${menuItemClasses[item.variant ?? "neutral"]}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface ReportConfirmationModalProps {
+  isOpen: boolean;
+  title: string;
+  message: string;
+  confirmText: string;
+  isSubmitting?: boolean;
+  variant?: ActionVariant;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+const confirmationButtonClasses: Record<ActionVariant, string> = {
+  warn: "bg-amber-500 hover:bg-amber-600",
+  remove: "bg-orange-600 hover:bg-orange-700",
+  danger: "bg-red-600 hover:bg-red-700",
+  neutral: "bg-primary hover:bg-[#153729]",
+};
+
+export const ReportConfirmationModal = ({
+  isOpen,
+  title,
+  message,
+  confirmText,
+  isSubmitting = false,
+  variant = "neutral",
+  onCancel,
+  onConfirm,
+}: ReportConfirmationModalProps) => {
+  if (!isOpen) return null;
+
+  const portalRoot = document.getElementById("portal") ?? document.body;
+
+  return ReactDOM.createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Close confirmation"
+        className="absolute inset-0 bg-black/55 backdrop-blur-sm"
+        onClick={onCancel}
+        disabled={isSubmitting}
+      />
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+        <div className="border-b border-slate-100 px-6 py-5">
+          <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+          <p className="mt-2 text-sm leading-6 text-slate-500">{message}</p>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isSubmitting}
+            className="rounded-md border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={isSubmitting}
+            className={`rounded-md px-4 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${confirmationButtonClasses[variant]}`}
+          >
+            {isSubmitting ? "Processing..." : confirmText}
+          </button>
+        </div>
+      </div>
+    </div>,
+    portalRoot,
+  );
+};
+
+interface ReportToastProps {
+  message: string;
+  onClose: () => void;
+}
+
+export const ReportToast = ({ message, onClose }: ReportToastProps) => {
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(onClose, 3500);
+    return () => window.clearTimeout(timer);
+  }, [message, onClose]);
+
+  if (!message) return null;
+
+  return (
+    <div className="fixed right-4 top-4 z-[110] w-[min(360px,calc(100vw-32px))] rounded-lg border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-700 shadow-xl">
+      <div className="flex items-start gap-3">
+        <span className="material-icons mt-0.5 text-emerald-600" style={{ fontSize: "18px" }}>
+          check_circle
+        </span>
+        <p className="min-w-0 flex-1 leading-5">{message}</p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded text-slate-400 transition-colors hover:text-slate-600"
+          aria-label="Dismiss notification"
+        >
+          <span className="material-icons" style={{ fontSize: "16px" }}>close</span>
+        </button>
+      </div>
+    </div>
+  );
+};
 
 interface ReportPaginationProps {
   currentPage: number;

@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   ActionHistory,
   type ReportAction,
-  ReportActionButton,
+  ReportActionsMenu,
   ReportBadge,
   ReportDetailSkeleton,
   ReportStatusBadge,
@@ -479,6 +479,7 @@ interface RecipeReportDetailViewProps {
   actionError: string;
   onBack: () => void;
   onResolve: (resolution: RecipeResolution) => void;
+  onUndoResolution: () => void;
   onStartReview?: () => void;
   isStartingReview?: boolean;
 }
@@ -491,6 +492,7 @@ const RecipeReportDetailView = ({
   actionError,
   onBack,
   onResolve,
+  onUndoResolution,
   onStartReview,
   isStartingReview,
 }: RecipeReportDetailViewProps) => {
@@ -788,13 +790,24 @@ const RecipeReportDetailView = ({
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
         {report?.status === "resolved" ? (
-          <p className="text-sm text-slate-400 italic">This report has already been resolved.</p>
-        ) : (
           <>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("keep_recipe")} variant="neutral">Keep Recipe</ReportActionButton>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("remove_recipe")} variant="danger">Remove Recipe</ReportActionButton>
-            <ReportActionButton disabled={!detail || isSubmitting} onClick={() => onResolve("dismissed")} variant="neutral">Dismiss</ReportActionButton>
+            <p className="mr-auto text-sm text-slate-400 italic">
+              This report has already been resolved.
+            </p>
+            <ReportActionsMenu
+              disabled={!detail || isSubmitting}
+              items={[{ label: "Undo Action", onClick: onUndoResolution, variant: "neutral" }]}
+            />
           </>
+        ) : (
+          <ReportActionsMenu
+            disabled={!detail || isSubmitting}
+            items={[
+              { label: "Keep Recipe", onClick: () => onResolve("keep_recipe"), variant: "neutral" },
+              { label: "Remove Recipe", onClick: () => onResolve("remove_recipe"), variant: "danger" },
+              { label: "Dismiss", onClick: () => onResolve("dismissed"), variant: "neutral" },
+            ]}
+          />
         )}
       </div>
     </section>
