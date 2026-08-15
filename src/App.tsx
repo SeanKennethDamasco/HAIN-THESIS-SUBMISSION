@@ -2,7 +2,6 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import Login from "./pages/login";
 import Home from "./pages/home";
 import ProtectedRoute from "./context/ProtectedRoute";
-import "./input.css";
 
 function App() {
   return (

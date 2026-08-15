@@ -77,6 +77,15 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
     },
   ];
 
+  const getValueTextSizeClass = (value: number | null) => {
+    const length = value?.toLocaleString().length ?? 0;
+
+    if (length >= 13) return "text-xl sm:text-2xl lg:text-3xl";
+    if (length >= 10) return "text-2xl sm:text-3xl lg:text-4xl";
+    if (length >= 7) return "text-3xl sm:text-4xl lg:text-5xl";
+    return "text-4xl sm:text-5xl lg:text-6xl";
+  };
+
   return (
     <div
       className="mb-8 grid grid-cols-4 gap-2 sm:gap-4"
@@ -108,9 +117,10 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
           </div>
           <div className="mt-auto">
             <span
-              className={`text-2xl font-bold leading-none sm:text-4xl ${
+              className={`${getValueTextSizeClass(card.value)} block max-w-full whitespace-nowrap font-black leading-none ${
                 card.variant === "primary" ? "text-white" : "text-primary"
               }`}
+              title={card.value !== null ? card.value.toLocaleString() : undefined}
             >
               {card.value !== null ? (
                 <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
@@ -118,7 +128,7 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
                 </span>
               ) : (
                 <SkeletonBlock
-                  className={`h-9 w-24 ${
+                  className={`h-11 w-24 sm:h-14 lg:h-16 ${
                     card.variant === "primary" ? "bg-white/30" : ""
                   }`}
                 />
