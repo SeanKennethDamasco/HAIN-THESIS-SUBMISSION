@@ -311,28 +311,23 @@ const RecipeSummary = ({
   <div className="mt-4 flex flex-wrap gap-2 text-xs text-slate-600">
     {post.cuisine && (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
-        <span className="material-icons text-[13px] text-secondary">restaurant_menu</span>
         {post.cuisine}
       </span>
     )}
     {post.cooking_time && (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
-        <span className="material-icons text-[13px] text-secondary">schedule</span>
         {post.cooking_time} mins
       </span>
     )}
     {post.servings && (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
-        <span className="material-icons text-[13px] text-secondary">group</span>
         {post.servings} servings
       </span>
     )}
     <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
-      <span className="material-icons text-[13px] text-secondary">restaurant</span>
       {ingredientsCount} ingredients
     </span>
     <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F6F4] px-2.5 py-1 font-medium">
-      <span className="material-icons text-[13px] text-secondary">list_alt</span>
       {instructionsCount} steps
     </span>
   </div>
@@ -353,7 +348,6 @@ const RecipeDetails = ({
     <div className="grid h-auto gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <section>
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <span className="material-icons text-[15px] text-secondary">restaurant</span>
           Ingredients
         </h4>
         {ingredients.length > 0 ? (
@@ -371,7 +365,6 @@ const RecipeDetails = ({
 
         <div className="mt-5">
           <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <span className="material-icons text-[15px] text-secondary">swap_horiz</span>
             Substitutions
           </h4>
           {substitutions.length > 0 ? (
@@ -403,7 +396,6 @@ const RecipeDetails = ({
 
       <section>
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900">
-          <span className="material-icons text-[15px] text-secondary">list_alt</span>
           Instructions
         </h4>
         {instructions.length > 0 ? (
