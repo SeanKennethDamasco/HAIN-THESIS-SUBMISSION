@@ -355,6 +355,31 @@ const DetailField = ({ label, value }: { label: string; value: unknown }) => (
   </div>
 );
 
+const DetailTable = ({
+  rows,
+}: {
+  rows: Array<[string, unknown]>;
+}) => (
+  <div className="overflow-hidden rounded-lg border border-slate-200">
+    <table className="w-full text-left text-sm">
+      <tbody className="divide-y divide-slate-100">
+        {rows.map(([label, value]) => (
+          <tr key={label} className="align-top">
+            <th className="w-48 bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-500">
+              {label}
+            </th>
+            <td className="break-words px-4 py-3 font-semibold text-slate-700">
+              {value === null || value === undefined || value === ""
+                ? "N/A"
+                : formatScalar(value)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
 const ListSection = ({ title, items }: { title: string; items: string[] }) => (
   <section className="rounded-md border border-slate-200 bg-slate-50 p-4">
     <h4 className="text-sm font-extrabold text-primary">{title}</h4>
@@ -560,6 +585,242 @@ const DetailMedia = ({
   );
 };
 
+const UserAvatar = ({
+  user,
+  sizeClassName = "h-12 w-12",
+}: {
+  user: ReportUser | null | undefined;
+  sizeClassName?: string;
+}) => {
+  const name = getDisplayName(user);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (user?.profile_image_url && !imageFailed) {
+    return (
+      <img
+        src={user.profile_image_url}
+        alt={name}
+        onError={() => setImageFailed(true)}
+        className={`${sizeClassName} shrink-0 rounded-full object-cover`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClassName} flex shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500`}
+    >
+      {getInitials(name)}
+    </div>
+  );
+};
+
+const formatRelativeDate = (value?: string | null) => {
+  if (!value) return "N/A";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "N/A";
+
+  const diffMs = Date.now() - date.getTime();
+  const diffDays = Math.max(0, Math.floor(diffMs / 86_400_000));
+  if (diffDays <= 0) return "Today";
+  if (diffDays === 1) return "1d ago";
+  if (diffDays < 7) return `${diffDays}d ago`;
+  if (diffDays < 35) return `${Math.floor(diffDays / 7)}w ago`;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+};
+
+const formatCookingTime = (value: unknown) => {
+  const text = formatScalar(value).trim();
+  if (!text) return "";
+  return /^\d+$/.test(text) ? `${text} min` : text;
+};
+
+const formatServings = (value: unknown) => {
+  const text = formatScalar(value).trim();
+  if (!text) return "";
+  return /^\d+$/.test(text) ? `${text} pax` : text;
+};
+
+const getPreviewChips = ({
+  cuisine,
+  mealTypes,
+  courseTypes,
+  foodCategories,
+  tags,
+}: {
+  cuisine: unknown;
+  mealTypes: string[];
+  courseTypes: string[];
+  foodCategories: string[];
+  tags: string[];
+}) =>
+  [
+    formatScalar(cuisine),
+    ...mealTypes,
+    ...courseTypes,
+    ...foodCategories,
+    ...tags,
+  ]
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .filter((item, index, items) => items.indexOf(item) === index)
+    .slice(0, 8);
+
+const PostMobilePreview = ({
+  target,
+  author,
+  title,
+  isRecipe,
+  ingredients,
+  instructions,
+  chips,
+}: {
+  target: ReportTarget;
+  author: ReportUser | null | undefined;
+  title: string;
+  isRecipe: boolean;
+  ingredients: IngredientRow[];
+  instructions: string[];
+  chips: string[];
+}) => {
+  const cookingTime = formatCookingTime(getRecipeValue(target, "cooking_time"));
+  const servings = formatServings(getRecipeValue(target, "servings"));
+  const description = target.description?.trim();
+
+  return (
+    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="border-b border-slate-100 px-5 py-4">
+        <h4 className={reportDetailSectionTitleClass}>Reported Post</h4>
+        <p className="mt-1 text-sm text-slate-400">
+          Web preview based on the mobile post content.
+        </p>
+      </div>
+
+      <div className="grid gap-8 px-5 py-6 xl:grid-cols-[minmax(360px,0.95fr)_minmax(0,1.15fr)]">
+        <div className="min-w-0">
+          <DetailMedia imageUrl={target.image_url} videoUrl={target.video_url} alt={title} />
+        </div>
+
+        <div className="min-w-0">
+          <div className="mb-7 flex items-start justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-4">
+              <UserAvatar user={author} sizeClassName="h-12 w-12" />
+              <div className="min-w-0">
+                <p className="truncate text-base font-extrabold text-slate-900">
+                  {getDisplayName(author)}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-slate-400">
+                  {formatRelativeDate(target.created_at)}
+                  {target.visibility ? ` · ${target.visibility}` : ""}
+                </p>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-slate-400">more_horiz</span>
+          </div>
+
+          <h2 className="break-words text-3xl font-black leading-tight text-slate-950 md:text-4xl">
+            {target.title || title}
+          </h2>
+
+          {description && target.title && (
+            <p className="mt-4 break-words text-base leading-7 text-slate-600">
+              {description}
+            </p>
+          )}
+
+          {(cookingTime || servings) && (
+            <div className="mt-6 flex flex-wrap items-center gap-5 text-base font-semibold text-slate-500">
+              {cookingTime && (
+                <span className="inline-flex items-center gap-2">
+                  <span className="material-symbols-outlined text-xl">schedule</span>
+                  {cookingTime}
+                </span>
+              )}
+              {servings && (
+                <span className="inline-flex items-center gap-2">
+                  <span className="material-symbols-outlined text-xl">group</span>
+                  {servings}
+                </span>
+              )}
+            </div>
+          )}
+
+          {chips.length > 0 && (
+            <div className="mt-6 flex flex-wrap gap-3">
+              {chips.map((chip) => (
+                <span
+                  key={chip}
+                  className="rounded-2xl bg-emerald-50 px-4 py-2 text-sm font-semibold text-slate-700"
+                >
+                  {chip}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+        {isRecipe && (
+        <div className="grid gap-6 border-t border-slate-100 px-5 py-6 xl:grid-cols-2">
+            <section>
+              <div className="mb-5 flex items-baseline justify-between gap-4">
+                <div className="flex flex-wrap items-baseline gap-3">
+                <h3 className="text-2xl font-black text-slate-950">Ingredients</h3>
+                <span className="text-base font-semibold text-slate-300">
+                    {ingredients.length} {ingredients.length === 1 ? "ingredient" : "ingredients"}
+                  </span>
+                </div>
+                <span className="material-symbols-outlined text-slate-900">expand_less</span>
+              </div>
+              {ingredients.length > 0 ? (
+              <ul className="space-y-5">
+                  {ingredients.map((ingredient, index) => (
+                  <li key={`${ingredient.name}-${index}`} className="flex gap-4 text-base text-slate-700">
+                      <span className="mt-2 h-3.5 w-3.5 shrink-0 rounded-full bg-primary" />
+                      <span className="break-words">
+                        {[ingredient.quantity, ingredient.unit, ingredient.name, ingredient.preparation]
+                          .filter(Boolean)
+                          .join(" ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-400">No ingredients listed.</p>
+              )}
+            </section>
+
+            <section>
+              <div className="mb-6 flex items-baseline justify-between gap-4">
+                <div className="flex flex-wrap items-baseline gap-3">
+                <h3 className="text-2xl font-black text-slate-950">Steps</h3>
+                <span className="text-base font-semibold text-slate-300">
+                    {instructions.length} {instructions.length === 1 ? "step" : "steps"}
+                  </span>
+                </div>
+                <span className="material-symbols-outlined text-slate-900">expand_less</span>
+              </div>
+              {instructions.length > 0 ? (
+              <ol className="space-y-6">
+                  {instructions.map((instruction, index) => (
+                  <li key={`${instruction}-${index}`} className="flex gap-5 text-base text-slate-700">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-base font-black text-white">
+                        {index + 1}
+                      </span>
+                    <span className="break-words pt-2">{instruction}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm text-slate-400">No steps listed.</p>
+              )}
+            </section>
+          </div>
+        )}
+    </section>
+  );
+};
+
 const UserSummary = ({
   label,
   user,
@@ -568,7 +829,6 @@ const UserSummary = ({
   user: ReportUser | null | undefined;
 }) => {
   const name = getDisplayName(user);
-  const [imageFailed, setImageFailed] = useState(false);
 
   return (
     <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -576,18 +836,7 @@ const UserSummary = ({
         {label}
       </p>
       <div className="mt-3 flex items-center gap-3">
-        {user?.profile_image_url && !imageFailed ? (
-          <img
-            src={user.profile_image_url}
-            alt={name}
-            onError={() => setImageFailed(true)}
-            className="h-10 w-10 rounded-full object-cover"
-          />
-        ) : (
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500">
-            {getInitials(name)}
-          </div>
-        )}
+        <UserAvatar user={user} sizeClassName="h-10 w-10" />
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-slate-800">{name}</p>
           <p className="truncate text-xs text-slate-500">{user?.email}</p>
@@ -634,6 +883,15 @@ const PostReportDetailView = ({
   const foodCategories = target ? formatList(getRecipeValue(target, "food_category")) : [];
   const allergens = target ? formatList(getRecipeValue(target, "allergens")) : [];
   const dietaryTags = target ? formatList(getRecipeValue(target, "dietary_tags")) : [];
+  const previewChips = target
+    ? getPreviewChips({
+        cuisine: getRecipeValue(target, "cuisine"),
+        mealTypes,
+        courseTypes,
+        foodCategories,
+        tags,
+      })
+    : [];
   const substitutions = target
     ? formatSubstitutionRows(
         getRecipeValue(target, "substitutions") ?? getRecipeValue(target, "substitution"),
@@ -694,65 +952,40 @@ const PostReportDetailView = ({
               gap: "1.5rem",
             }}
           >
-            <div
-              className="w-full rounded-lg border border-slate-200 bg-white p-5"
-              style={{
-                alignItems: "flex-start",
-                display: "flex",
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: "2rem",
-              }}
-            >
+            <PostMobilePreview
+              target={target}
+              author={report.target_owner}
+              title={title}
+              isRecipe={isRecipe}
+              ingredients={ingredients}
+              instructions={instructions}
+              chips={previewChips}
+            />
+
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="mb-5 flex flex-wrap items-center gap-2">
+                <h4 className={reportDetailSectionTitleClass}>Post Metadata</h4>
+                <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-bold uppercase text-slate-600">
+                  {target.post_type || "post"}
+                </span>
+              </div>
               <div
-                className="w-full shrink-0"
+                className="grid"
                 style={{
-                  flex: "0 0 min(380px, 100%)",
-                  maxWidth: "380px",
+                  gap: "1rem",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
                 }}
               >
-                <DetailMedia
-                  imageUrl={target.image_url}
-                  videoUrl={target.video_url}
-                  alt={title}
-                />
+                <DetailField label="Title" value={target.title} />
+                <DetailField label="Description" value={target.description} />
+                <DetailField label="Tags" value={tags.length ? tags.join(", ") : null} />
+                <DetailField label="Likes" value={target.likes_count ?? 0} />
+                <DetailField label="Comments" value={target.comments_count ?? 0} />
+                <DetailField label="Visibility" value={target.visibility} />
+                <DetailField label="Edit Attempts" value={target.edit_attempts ?? 0} />
+                <DetailField label="Post Status" value={target.status} />
               </div>
-
-              <section className="min-w-0 flex-1">
-                <div className="mb-5 flex flex-wrap items-center gap-2">
-                  <span className="rounded-md bg-primary px-2.5 py-1 text-xs font-bold uppercase text-white">
-                    Post Details
-                  </span>
-                  <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-bold uppercase text-slate-600">
-                    {target.post_type || "post"}
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "1rem",
-                  }}
-                >
-                  <DetailField label="Title" value={target.title} />
-                  <DetailField label="Description" value={target.description} />
-                  <DetailField label="Tags" value={tags.length ? tags.join(", ") : null} />
-                  <div
-                    className="grid"
-                    style={{
-                      gap: "1rem",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-                    }}
-                  >
-                    <DetailField label="Likes" value={target.likes_count ?? 0} />
-                    <DetailField label="Comments" value={target.comments_count ?? 0} />
-                    <DetailField label="Visibility" value={target.visibility} />
-                    <DetailField label="Edit Attempts" value={target.edit_attempts ?? 0} />
-                  </div>
-                </div>
-              </section>
-            </div>
+            </section>
 
             {isRecipe && (
               <div className="rounded-lg border border-slate-200 bg-white p-5">
@@ -856,18 +1089,28 @@ const PostReportDetailView = ({
                   <UserSummary label="Reported By" user={report.reporter} />
                 </div>
 
-                <div
-                  className="grid"
-                  style={{
-                    gap: "1rem",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-                  }}
-                >
-                  <DetailField label="Report Date" value={formatDateTime(report.created_at)} />
-                  <DetailField label="Post Created" value={formatDateTime(target.created_at)} />
-                  <DetailField label="Last Updated" value={formatDateTime(target.updated_at)} />
-                  <DetailField label="Reviewed At" value={formatDateTime(target.reviewed_at)} />
-                </div>
+                <DetailTable
+                  rows={[
+                    ["Report ID", report.report_id],
+                    ["Status", report.status],
+                    ["Reason", report.reason_category],
+                    ["Reported At", formatDateTime(report.created_at)],
+                    ["Post ID", target.id],
+                    ["Post Type", target.post_type],
+                    ["Post Status", target.status],
+                    ["Visibility", target.visibility],
+                    ["Likes", target.likes_count ?? 0],
+                    ["Comments", target.comments_count ?? 0],
+                    ["Edit Attempts", target.edit_attempts ?? 0],
+                    ["Post Created", formatDateTime(target.created_at)],
+                    ["Last Updated", formatDateTime(target.updated_at)],
+                    ["Reviewed At", formatDateTime(target.reviewed_at)],
+                    ["Author", getDisplayName(report.target_owner)],
+                    ["Author Email", report.target_owner?.email],
+                    ["Reporter", getDisplayName(report.reporter)],
+                    ["Reporter Email", report.reporter?.email],
+                  ]}
+                />
               </div>
             </section>
           </div>
