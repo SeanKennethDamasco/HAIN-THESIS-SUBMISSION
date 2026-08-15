@@ -13,12 +13,15 @@ import UserReportDetailView, {
 import {
   ReportActionButton,
   ReportBadge,
+  ReportConfirmationModal,
   ReportPagination,
   ReportTableSkeleton,
   ReportTableShell,
+  ReportToast,
   reportCellClass,
   reportHeaderCellClass,
   reportRowClass,
+  type ActionVariant,
 } from "./ReportTableUI";
 import {
   ReportRefreshNotice,
@@ -26,6 +29,14 @@ import {
 } from "./ReportRefreshNotice";
 
 const ITEMS_PER_PAGE = 7;
+
+interface PendingConfirmation {
+  title: string;
+  message: string;
+  confirmText: string;
+  variant: ActionVariant;
+  onConfirm: () => void;
+}
 
 const UserReports = ({
   initialReportId,
@@ -41,6 +52,9 @@ const UserReports = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmation | null>(null);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<UserReport | null>(null);
   const [detail, setDetail] = useState<UserReportDetailResponse | null>(null);
@@ -125,6 +139,7 @@ const UserReports = ({
     setDetail(null);
     setDetailError("");
     setActionError("");
+    setActionSuccess("");
     setDetailLoading(true);
 
     try {
@@ -174,9 +189,34 @@ const UserReports = ({
   const handleResolve = async (report: UserReport, resolution: UserResolution) => {
     if (!token || submittingReportId) return;
 
+    const label = userResolutionLabels[resolution];
+    setPendingConfirmation({
+      title: `${label} Report`,
+      message: `Apply "${label}" to this user report? The affected user will receive a notification record.`,
+      confirmText: label,
+      variant:
+        resolution === "warning_issued"
+          ? "warn"
+          : resolution === "restrict_profile"
+            ? "remove"
+            : resolution === "dismissed"
+              ? "neutral"
+              : "danger",
+      onConfirm: () => executeResolve(report, resolution, label),
+    });
+  };
+
+  const executeResolve = async (
+    report: UserReport,
+    resolution: UserResolution,
+    label: string,
+  ) => {
+    if (!token || submittingReportId) return;
+
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
+      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
         {
@@ -187,20 +227,71 @@ const UserReports = ({
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${userResolutionLabels[resolution]} from admin user reports detail view.`,
+            resolution_notes: `${label} from admin user reports detail view.`,
           }),
         },
       );
 
-      if (!response.ok) throw new Error("Failed to resolve user report");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to resolve user report");
+      }
 
-      setReports((prev) =>
-        prev.filter((item) => item.report_id !== report.report_id),
-      );
-      closeDetail();
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess(`${label} completed. The user notification was recorded.`);
     } catch (err) {
       console.error("User report action failed:", err);
-      setActionError("Unable to save this admin action. Please try again.");
+      setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  const handleUndoResolution = async (report: UserReport) => {
+    if (!token || submittingReportId) return;
+
+    setPendingConfirmation({
+      title: "Undo Action",
+      message: "Undo the admin action for this user report and return it for review?",
+      confirmText: "Undo Action",
+      variant: "neutral",
+      onConfirm: () => executeUndoResolution(report),
+    });
+  };
+
+  const executeUndoResolution = async (report: UserReport) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      setPendingConfirmation(null);
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/undo-resolution`,
+        {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to undo user report action");
+      }
+
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess("Admin action undone. The report was returned for review.");
+    } catch (err) {
+      console.error("User report undo failed:", err);
+      setActionError(err instanceof Error ? err.message : "Unable to undo this admin action. Please try again.");
     } finally {
       setSubmittingReportId(null);
     }
@@ -208,17 +299,30 @@ const UserReports = ({
 
   if (selectedReport) {
     return (
-      <UserReportDetailView
-        detail={detail}
-        error={detailError}
-        isLoading={detailLoading}
-        isSubmitting={Boolean(submittingReportId)}
-        actionError={actionError}
-        onBack={closeDetail}
-        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
-        onStartReview={handleStartReview}
-        isStartingReview={isStartingReview}
-      />
+      <>
+        <UserReportDetailView
+          detail={detail}
+          error={detailError}
+          isLoading={detailLoading}
+          isSubmitting={Boolean(submittingReportId)}
+          actionError={actionError}
+          onBack={closeDetail}
+          onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+          onUndoResolution={() => handleUndoResolution(selectedReport)}
+          onStartReview={handleStartReview}
+          isStartingReview={isStartingReview}
+        />
+        <ReportConfirmationModal
+          isOpen={Boolean(pendingConfirmation)}
+          title={pendingConfirmation?.title ?? ""}
+          message={pendingConfirmation?.message ?? ""}
+          confirmText={pendingConfirmation?.confirmText ?? "Confirm"}
+          variant={pendingConfirmation?.variant}
+          isSubmitting={Boolean(submittingReportId)}
+          onCancel={() => setPendingConfirmation(null)}
+          onConfirm={() => pendingConfirmation?.onConfirm()}
+        />
+      </>
     );
   }
 
@@ -259,6 +363,8 @@ const UserReports = ({
           {actionError}
         </div>
       )}
+
+      <ReportToast message={actionSuccess} onClose={() => setActionSuccess("")} />
 
       {reportRefresh.hasNewReports && (
         <ReportRefreshNotice

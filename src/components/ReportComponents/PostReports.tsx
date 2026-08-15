@@ -5,7 +5,6 @@ import PostReportDetailView, {
   getDisplayName,
   getInitials,
   getReasonStyle,
-  getVideoSources,
   resolutionLabels,
   type PostReport,
   type PostReportDetailResponse,
@@ -14,12 +13,15 @@ import PostReportDetailView, {
 import {
   ReportActionButton,
   ReportBadge,
+  ReportConfirmationModal,
   ReportPagination,
   ReportTableSkeleton,
   ReportTableShell,
+  ReportToast,
   reportCellClass,
   reportHeaderCellClass,
   reportRowClass,
+  type ActionVariant,
 } from "./ReportTableUI";
 import {
   ReportRefreshNotice,
@@ -27,6 +29,14 @@ import {
 } from "./ReportRefreshNotice";
 
 const ITEMS_PER_PAGE = 7;
+
+interface PendingConfirmation {
+  title: string;
+  message: string;
+  confirmText: string;
+  variant: ActionVariant;
+  onConfirm: () => void;
+}
 
 const Thumbnail = ({
   src,
@@ -39,23 +49,26 @@ const Thumbnail = ({
 }) => {
   const [hasError, setHasError] = useState(false);
 
-  if (videoUrl && !hasError) {
+  if (videoUrl && src && !hasError) {
     return (
       <div className="relative h-full w-full bg-slate-950">
-        <video
-          muted
-          preload="metadata"
-          poster={src ?? undefined}
+        <img
+          src={src}
+          alt={alt}
           onError={() => setHasError(true)}
           className="h-full w-full object-cover"
-        >
-          {getVideoSources(videoUrl).map((source) => (
-            <source key={source.url} src={source.url} type={source.mimeType} />
-          ))}
-        </video>
+        />
         <span className="material-symbols-outlined absolute inset-0 m-auto flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-[18px] text-white">
           play_arrow
         </span>
+      </div>
+    );
+  }
+
+  if (videoUrl && !src) {
+    return (
+      <div className="relative flex h-full w-full items-center justify-center bg-slate-950 text-white">
+        <span className="material-symbols-outlined text-xl">play_arrow</span>
       </div>
     );
   }
@@ -92,6 +105,9 @@ const PostReports = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmation | null>(null);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<PostReport | null>(null);
   const [detail, setDetail] = useState<PostReportDetailResponse | null>(null);
@@ -178,6 +194,7 @@ const PostReports = ({
     setDetail(null);
     setDetailError("");
     setActionError("");
+    setActionSuccess("");
     setDetailLoading(true);
 
     try {
@@ -229,10 +246,35 @@ const PostReports = ({
     resolution: PostResolution,
   ) => {
     if (!token || submittingReportId) return;
+    const label = resolutionLabels[resolution];
+
+    setPendingConfirmation({
+      title: `${label} Report`,
+      message: `Apply "${label}" to this post report? The affected user will receive a notification record.`,
+      confirmText: label,
+      variant:
+        resolution === "warning_issued"
+          ? "warn"
+          : resolution === "content_removed"
+            ? "remove"
+            : resolution === "dismissed"
+              ? "neutral"
+              : "danger",
+      onConfirm: () => executeResolve(report, resolution, label),
+    });
+  };
+
+  const executeResolve = async (
+    report: PostReport,
+    resolution: PostResolution,
+    label: string,
+  ) => {
+    if (!token || submittingReportId) return;
 
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
+      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
         {
@@ -243,20 +285,71 @@ const PostReports = ({
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${resolutionLabels[resolution]} from admin post reports detail view.`,
+            resolution_notes: `${label} from admin post reports detail view.`,
           }),
         },
       );
 
-      if (!response.ok) throw new Error("Failed to resolve post report");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to resolve post report");
+      }
 
-      setReports((prev) =>
-        prev.filter((item) => item.report_id !== report.report_id),
-      );
-      closeDetail();
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess(`${label} completed. The user notification was recorded.`);
     } catch (err) {
       console.error("Post report action failed:", err);
-      setActionError("Unable to save this admin action. Please try again.");
+      setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  const handleUndoResolution = async (report: PostReport) => {
+    if (!token || submittingReportId) return;
+
+    setPendingConfirmation({
+      title: "Undo Action",
+      message: "Undo the admin action for this post report and return it for review?",
+      confirmText: "Undo Action",
+      variant: "neutral",
+      onConfirm: () => executeUndoResolution(report),
+    });
+  };
+
+  const executeUndoResolution = async (report: PostReport) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      setPendingConfirmation(null);
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/undo-resolution`,
+        {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to undo post report action");
+      }
+
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess("Admin action undone. The report was returned for review.");
+    } catch (err) {
+      console.error("Post report undo failed:", err);
+      setActionError(err instanceof Error ? err.message : "Unable to undo this admin action. Please try again.");
     } finally {
       setSubmittingReportId(null);
     }
@@ -264,17 +357,30 @@ const PostReports = ({
 
   if (selectedReport) {
     return (
-      <PostReportDetailView
-        detail={detail}
-        error={detailError}
-        isLoading={detailLoading}
-        isSubmitting={Boolean(submittingReportId)}
-        actionError={actionError}
-        onBack={closeDetail}
-        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
-        onStartReview={handleStartReview}
-        isStartingReview={isStartingReview}
-      />
+      <>
+        <PostReportDetailView
+          detail={detail}
+          error={detailError}
+          isLoading={detailLoading}
+          isSubmitting={Boolean(submittingReportId)}
+          actionError={actionError}
+          onBack={closeDetail}
+          onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+          onUndoResolution={() => handleUndoResolution(selectedReport)}
+          onStartReview={handleStartReview}
+          isStartingReview={isStartingReview}
+        />
+        <ReportConfirmationModal
+          isOpen={Boolean(pendingConfirmation)}
+          title={pendingConfirmation?.title ?? ""}
+          message={pendingConfirmation?.message ?? ""}
+          confirmText={pendingConfirmation?.confirmText ?? "Confirm"}
+          variant={pendingConfirmation?.variant}
+          isSubmitting={Boolean(submittingReportId)}
+          onCancel={() => setPendingConfirmation(null)}
+          onConfirm={() => pendingConfirmation?.onConfirm()}
+        />
+      </>
     );
   }
 
@@ -335,6 +441,8 @@ const PostReports = ({
           {actionError}
         </div>
       )}
+
+      <ReportToast message={actionSuccess} onClose={() => setActionSuccess("")} />
 
       {reportRefresh.hasNewReports && (
         <ReportRefreshNotice

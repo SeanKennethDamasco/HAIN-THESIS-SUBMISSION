@@ -341,7 +341,7 @@ export default function PostModerationList({
     if (!actionModal.post) return;
 
     const { action, post } = actionModal;
-    let body: Record<string, string> = { type: post.post_type };
+    const body: Record<string, string> = { type: post.post_type };
 
     if (action === "approve") {
       body.status = "APPROVED";

@@ -1,8 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ActionHistory,
   type ReportAction,
-  ReportActionButton,
+  ReportActionsMenu,
   ReportBadge,
   ReportDetailSkeleton,
   ReportStatusBadge,
@@ -120,29 +120,8 @@ export const formatDateTime = (value?: string | null) => {
 export const getReasonStyle = (reason: string) =>
   reasonStyles[reason.trim().toLowerCase()] || reasonStyles.default;
 
-export const getVideoSources = (url: string) => {
-  const sources: { url: string; mimeType?: string }[] = [];
-  const cloudinaryMp4 = url.replace(
-    /\/video\/upload\/(?:[^/]+\/)?v(\d+)\//,
-    "/video/upload/f_mp4,q_auto/v$1/",
-  );
-  const mp4Url = cloudinaryMp4.replace(/\.(mov|quicktime)(\?.*)?$/i, ".mp4$2");
-
-  if (mp4Url !== url) {
-    sources.push({ url: mp4Url, mimeType: "video/mp4" });
-  }
-
-  sources.push({
-    url,
-    mimeType: /\.mp4(\?.*)?$/i.test(url)
-      ? "video/mp4"
-      : /\.mov(\?.*)?$/i.test(url)
-        ? "video/quicktime"
-        : undefined,
-  });
-
-  return sources;
-};
+const getPlayableVideoUrl = (url: string) =>
+  url.replace(/\/video\/upload\/(?!v\d+\/)[^/]+\/v(\d+)\//, "/video/upload/v$1/");
 
 const parseData = (data: unknown): unknown => {
   if (!data) return null;
@@ -502,6 +481,25 @@ const DetailMedia = ({
   videoUrl?: string | null;
   alt: string;
 }) => {
+  const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const playableVideoUrl = videoUrl ? getPlayableVideoUrl(videoUrl) : "";
+
+  useEffect(() => {
+    setShouldLoadVideo(false);
+    setVideoFailed(false);
+  }, [playableVideoUrl]);
+
+  useEffect(() => {
+    if (!shouldLoadVideo || !videoRef.current) return;
+
+    videoRef.current.load();
+    videoRef.current.play().catch(() => {
+      // Keep native controls visible so the admin can press play manually.
+    });
+  }, [shouldLoadVideo, playableVideoUrl]);
+
   if (!videoUrl) {
     return <DetailImage src={imageUrl} alt={alt} />;
   }
@@ -511,17 +509,53 @@ const DetailMedia = ({
       className="w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-950 shadow-sm"
       style={{ aspectRatio: "1 / 1" }}
     >
-      <video
-        controls
-        preload="metadata"
-        poster={imageUrl ?? undefined}
-        className="h-full w-full bg-slate-950 object-contain"
-      >
-        {getVideoSources(videoUrl).map((source) => (
-          <source key={source.url} src={source.url} type={source.mimeType} />
-        ))}
-        Your browser does not support the video tag.
-      </video>
+      {!shouldLoadVideo && !videoFailed ? (
+        <button
+          type="button"
+          onClick={() => setShouldLoadVideo(true)}
+          className="relative flex h-full w-full items-center justify-center bg-slate-950 text-white"
+          aria-label="Play reported video"
+        >
+          {imageUrl && (
+            <img
+              src={imageUrl}
+              alt={alt}
+              className="absolute inset-0 h-full w-full object-contain opacity-80"
+            />
+          )}
+          <span className="material-symbols-outlined relative z-10 flex h-16 w-16 items-center justify-center rounded-full bg-black/65 text-4xl shadow-lg">
+            play_arrow
+          </span>
+        </button>
+      ) : !videoFailed ? (
+        <video
+          key={playableVideoUrl}
+          ref={videoRef}
+          src={playableVideoUrl}
+          controls
+          autoPlay
+          controlsList="nodownload"
+          disablePictureInPicture
+          playsInline
+          preload="none"
+          poster={imageUrl ?? undefined}
+          onError={() => setVideoFailed(true)}
+          className="h-full w-full bg-slate-950 object-contain"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-5 text-center text-white">
+          <span className="material-symbols-outlined text-4xl">videocam_off</span>
+          <p className="text-sm font-semibold">This video cannot play inline in this browser.</p>
+          <a
+            href={playableVideoUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-md bg-white px-4 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100"
+          >
+            Open Video
+          </a>
+        </div>
+      )}
     </div>
   );
 };
@@ -571,6 +605,7 @@ interface PostReportDetailViewProps {
   actionError: string;
   onBack: () => void;
   onResolve: (resolution: PostResolution) => void;
+  onUndoResolution: () => void;
   onStartReview?: () => void;
   isStartingReview?: boolean;
 }
@@ -583,6 +618,7 @@ const PostReportDetailView = ({
   actionError,
   onBack,
   onResolve,
+  onUndoResolution,
   onStartReview,
   isStartingReview,
 }: PostReportDetailViewProps) => {
@@ -850,45 +886,26 @@ const PostReportDetailView = ({
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
         {report?.status === "resolved" ? (
-          <p className="text-sm text-slate-400 italic">This report has already been resolved.</p>
-        ) : (
           <>
-            <ReportActionButton
+            <p className="mr-auto text-sm text-slate-400 italic">
+              This report has already been resolved.
+            </p>
+            <ReportActionsMenu
               disabled={!detail || isSubmitting}
-              onClick={() => onResolve("warning_issued")}
-              variant="warn"
-            >
-              Warn
-            </ReportActionButton>
-            <ReportActionButton
-              disabled={!detail || isSubmitting}
-              onClick={() => onResolve("content_removed")}
-              variant="remove"
-            >
-              Remove Content
-            </ReportActionButton>
-            <ReportActionButton
-              disabled={!detail || isSubmitting}
-              onClick={() => onResolve("temporary_suspend_posting")}
-              variant="danger"
-            >
-              Temp. Suspend
-            </ReportActionButton>
-            <ReportActionButton
-              disabled={!detail || isSubmitting}
-              onClick={() => onResolve("permanent_ban_posting")}
-              variant="danger"
-            >
-              Perm. Ban
-            </ReportActionButton>
-            <ReportActionButton
-              disabled={!detail || isSubmitting}
-              onClick={() => onResolve("dismissed")}
-              variant="neutral"
-            >
-              Dismiss
-            </ReportActionButton>
+              items={[{ label: "Undo Action", onClick: onUndoResolution, variant: "neutral" }]}
+            />
           </>
+        ) : (
+          <ReportActionsMenu
+            disabled={!detail || isSubmitting}
+            items={[
+              { label: "Warn", onClick: () => onResolve("warning_issued"), variant: "warn" },
+              { label: "Remove Content", onClick: () => onResolve("content_removed"), variant: "remove" },
+              { label: "Temp. Suspend", onClick: () => onResolve("temporary_suspend_posting"), variant: "danger" },
+              { label: "Perm. Ban", onClick: () => onResolve("permanent_ban_posting"), variant: "danger" },
+              { label: "Dismiss", onClick: () => onResolve("dismissed"), variant: "neutral" },
+            ]}
+          />
         )}
       </div>
     </section>

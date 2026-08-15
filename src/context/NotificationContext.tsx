@@ -111,7 +111,6 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
       const res = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports?${params}`,
         {
-          cache: "no-store",
           headers: { Authorization: `Bearer ${token}` },
         },
       );

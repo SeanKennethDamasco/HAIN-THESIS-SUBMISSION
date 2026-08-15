@@ -13,12 +13,15 @@ import RecipeReportDetailView, {
 import {
   ReportActionButton,
   ReportBadge,
+  ReportConfirmationModal,
   ReportPagination,
   ReportTableSkeleton,
   ReportTableShell,
+  ReportToast,
   reportCellClass,
   reportHeaderCellClass,
   reportRowClass,
+  type ActionVariant,
 } from "./ReportTableUI";
 import {
   ReportRefreshNotice,
@@ -26,6 +29,14 @@ import {
 } from "./ReportRefreshNotice";
 
 const ITEMS_PER_PAGE = 7;
+
+interface PendingConfirmation {
+  title: string;
+  message: string;
+  confirmText: string;
+  variant: ActionVariant;
+  onConfirm: () => void;
+}
 
 const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
   const [hasError, setHasError] = useState(false);
@@ -62,6 +73,9 @@ const RecipeReports = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmation | null>(null);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<RecipeReport | null>(null);
   const [detail, setDetail] = useState<RecipeReportDetailResponse | null>(null);
@@ -146,6 +160,7 @@ const RecipeReports = ({
     setDetail(null);
     setDetailError("");
     setActionError("");
+    setActionSuccess("");
     setDetailLoading(true);
 
     try {
@@ -198,9 +213,32 @@ const RecipeReports = ({
   ) => {
     if (!token || submittingReportId) return;
 
+    const label = recipeResolutionLabels[resolution];
+    setPendingConfirmation({
+      title: `${label} Report`,
+      message: `Apply "${label}" to this recipe report? The affected user will receive a notification record.`,
+      confirmText: label,
+      variant:
+        resolution === "remove_recipe"
+          ? "danger"
+          : resolution === "dismissed"
+            ? "neutral"
+            : "neutral",
+      onConfirm: () => executeResolve(report, resolution, label),
+    });
+  };
+
+  const executeResolve = async (
+    report: RecipeReport,
+    resolution: RecipeResolution,
+    label: string,
+  ) => {
+    if (!token || submittingReportId) return;
+
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
+      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
         {
@@ -211,20 +249,71 @@ const RecipeReports = ({
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${recipeResolutionLabels[resolution]} from admin recipe reports detail view.`,
+            resolution_notes: `${label} from admin recipe reports detail view.`,
           }),
         },
       );
 
-      if (!response.ok) throw new Error("Failed to resolve recipe report");
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to resolve recipe report");
+      }
 
-      setReports((prev) =>
-        prev.filter((item) => item.report_id !== report.report_id),
-      );
-      closeDetail();
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess(`${label} completed. The user notification was recorded.`);
     } catch (err) {
       console.error("Recipe report action failed:", err);
-      setActionError("Unable to save this admin action. Please try again.");
+      setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
+    } finally {
+      setSubmittingReportId(null);
+    }
+  };
+
+  const handleUndoResolution = async (report: RecipeReport) => {
+    if (!token || submittingReportId) return;
+
+    setPendingConfirmation({
+      title: "Undo Action",
+      message: "Undo the admin action for this recipe report and return it for review?",
+      confirmText: "Undo Action",
+      variant: "neutral",
+      onConfirm: () => executeUndoResolution(report),
+    });
+  };
+
+  const executeUndoResolution = async (report: RecipeReport) => {
+    if (!token || submittingReportId) return;
+
+    try {
+      setSubmittingReportId(report.report_id);
+      setActionError("");
+      setPendingConfirmation(null);
+      const response = await fetch(
+        `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/undo-resolution`,
+        {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.message || "Failed to undo recipe report action");
+      }
+
+      setSelectedReport(null);
+      setDetail(null);
+      setDetailError("");
+      setActionError("");
+      await fetchReports();
+      setActionSuccess("Admin action undone. The report was returned for review.");
+    } catch (err) {
+      console.error("Recipe report undo failed:", err);
+      setActionError(err instanceof Error ? err.message : "Unable to undo this admin action. Please try again.");
     } finally {
       setSubmittingReportId(null);
     }
@@ -232,17 +321,30 @@ const RecipeReports = ({
 
   if (selectedReport) {
     return (
-      <RecipeReportDetailView
-        detail={detail}
-        error={detailError}
-        isLoading={detailLoading}
-        isSubmitting={Boolean(submittingReportId)}
-        actionError={actionError}
-        onBack={closeDetail}
-        onResolve={(resolution) => handleResolve(selectedReport, resolution)}
-        onStartReview={handleStartReview}
-        isStartingReview={isStartingReview}
-      />
+      <>
+        <RecipeReportDetailView
+          detail={detail}
+          error={detailError}
+          isLoading={detailLoading}
+          isSubmitting={Boolean(submittingReportId)}
+          actionError={actionError}
+          onBack={closeDetail}
+          onResolve={(resolution) => handleResolve(selectedReport, resolution)}
+          onUndoResolution={() => handleUndoResolution(selectedReport)}
+          onStartReview={handleStartReview}
+          isStartingReview={isStartingReview}
+        />
+        <ReportConfirmationModal
+          isOpen={Boolean(pendingConfirmation)}
+          title={pendingConfirmation?.title ?? ""}
+          message={pendingConfirmation?.message ?? ""}
+          confirmText={pendingConfirmation?.confirmText ?? "Confirm"}
+          variant={pendingConfirmation?.variant}
+          isSubmitting={Boolean(submittingReportId)}
+          onCancel={() => setPendingConfirmation(null)}
+          onConfirm={() => pendingConfirmation?.onConfirm()}
+        />
+      </>
     );
   }
 
@@ -285,6 +387,8 @@ const RecipeReports = ({
           {actionError}
         </div>
       )}
+
+      <ReportToast message={actionSuccess} onClose={() => setActionSuccess("")} />
 
       {reportRefresh.hasNewReports && (
         <ReportRefreshNotice
