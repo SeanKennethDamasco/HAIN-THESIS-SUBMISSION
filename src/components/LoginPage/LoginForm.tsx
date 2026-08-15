@@ -5,6 +5,31 @@ import axios from "axios";
 import logo from "../../assets/hain_logo.png";
 
 const LOGOUT_REASON_KEY = "auth_logout_reason";
+const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
+
+const getLoginErrorMessage = (error: unknown) => {
+  if (error instanceof Error && error.message === "Missing VITE_API_URL") {
+    return "Missing deployed API URL. Please set VITE_API_URL in the frontend deployment.";
+  }
+
+  if (!axios.isAxiosError(error)) {
+    return "Unable to login. Please try again.";
+  }
+
+  if (error.response?.status === 401) {
+    return error.response.data?.message || "Invalid email or password.";
+  }
+
+  if (error.code === "ECONNABORTED") {
+    return "Login server timed out. Please try again.";
+  }
+
+  if (!error.response) {
+    return "Cannot reach the login server. Please check the deployed API URL or CORS settings.";
+  }
+
+  return error.response.data?.message || "Login server error. Please try again later.";
+};
 
 const LoginForm = () => {
   const [showPassword, setShowPassword] = useState(false);
@@ -40,8 +65,12 @@ const LoginForm = () => {
     setError("");
     setLoading(true);
     try {
+      if (!API_URL) {
+        throw new Error("Missing VITE_API_URL");
+      }
+
       const res = await axios.post(
-        `${import.meta.env.VITE_API_URL}/api/login`,
+        `${API_URL}/api/login`,
         {
           email: email.trim(),
           password,
@@ -51,9 +80,9 @@ const LoginForm = () => {
       if (loginRequestIdRef.current !== requestId) return;
       login(res.data.token, rememberMe);
       navigate("/");
-    } catch {
+    } catch (error) {
       if (loginRequestIdRef.current === requestId) {
-        setError("Invalid email or password.");
+        setError(getLoginErrorMessage(error));
       }
     } finally {
       if (loginRequestIdRef.current === requestId) {
