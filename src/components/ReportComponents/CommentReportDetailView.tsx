@@ -6,7 +6,6 @@ import {
   ReportBadge,
   ReportDetailSkeleton,
   ReportStatusBadge,
-  reportDetailLabelClass,
   reportDetailSectionTitleClass,
   reportDetailTitleClass,
   startReviewButtonClass,
@@ -24,7 +23,15 @@ export interface CommentTarget {
   id?: string;
   comment_id?: string;
   target_kind?: CommentTargetSubtype;
+  author?: ReportUser | null;
   comment_text?: string | null;
+  caption?: string | null;
+  image_url?: string | null;
+  imageUrl?: string | null;
+  media_url?: string | null;
+  mediaUrl?: string | null;
+  attachment_url?: string | null;
+  attachmentUrl?: string | null;
   content?: string | null;
   text?: string | null;
   body?: string | null;
@@ -34,6 +41,8 @@ export interface CommentTarget {
   user_id?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  replies?: CommentTarget[] | null;
+  thread?: CommentTarget[] | null;
   [key: string]: unknown;
 }
 
@@ -104,12 +113,113 @@ export const formatCommentDateTime = (value?: string | null) => {
   });
 };
 
+const getStringField = (source: unknown, keys: string[]) => {
+  if (!source || typeof source !== "object") return "";
+  const record = source as Record<string, unknown>;
+
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+
+  return "";
+};
+
+const getCommentTextValue = (target: CommentTarget | null | undefined) =>
+  getStringField(target, [
+    "comment_text",
+    "caption",
+    "image_caption",
+    "imageCaption",
+    "media_caption",
+    "mediaCaption",
+    "content",
+    "text",
+    "body",
+    "message",
+  ]);
+
 export const getCommentText = (target: CommentTarget | null | undefined) =>
-  target?.comment_text ||
-  target?.content ||
-  target?.text ||
-  target?.body ||
-  "No comment text available.";
+  getCommentTextValue(target) || "No comment text available.";
+
+const imageFieldKeys = [
+  "image_url",
+  "imageUrl",
+  "comment_image_url",
+  "commentImageUrl",
+  "photo_url",
+  "photoUrl",
+  "media_url",
+  "mediaUrl",
+  "attachment_url",
+  "attachmentUrl",
+  "file_url",
+  "fileUrl",
+  "url",
+  "src",
+];
+
+const imageContainerKeys = [
+  "image",
+  "images",
+  "image_urls",
+  "imageUrls",
+  "photo",
+  "photos",
+  "media",
+  "media_urls",
+  "mediaUrls",
+  "attachment",
+  "attachments",
+];
+
+const isImageLikeUrl = (value: string) =>
+  /^https?:\/\//i.test(value) ||
+  value.startsWith("data:image/") ||
+  /\.(avif|gif|jpe?g|png|webp)(\?|#|$)/i.test(value);
+
+const getImageUrlFromValue = (value: unknown, depth = 0): string => {
+  if (depth > 3 || value === null || value === undefined) return "";
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return isImageLikeUrl(trimmed) ? trimmed : "";
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const url = getImageUrlFromValue(item, depth + 1);
+      if (url) return url;
+    }
+    return "";
+  }
+
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const directUrl = getStringField(record, imageFieldKeys);
+    if (directUrl && isImageLikeUrl(directUrl)) return directUrl;
+
+    for (const key of imageContainerKeys) {
+      const url = getImageUrlFromValue(record[key], depth + 1);
+      if (url) return url;
+    }
+  }
+
+  return "";
+};
+
+const getCommentImageUrl = (comment: CommentTarget | null | undefined) => {
+  if (!comment) return "";
+  const directUrl = getStringField(comment, imageFieldKeys);
+  if (directUrl && isImageLikeUrl(directUrl)) return directUrl;
+
+  for (const key of imageContainerKeys) {
+    const url = getImageUrlFromValue(comment[key]);
+    if (url) return url;
+  }
+
+  return "";
+};
 
 const formatScalar = (value: unknown): string => {
   if (typeof value === "string") return value;
@@ -118,53 +228,138 @@ const formatScalar = (value: unknown): string => {
   return "";
 };
 
-const DetailField = ({ label, value }: { label: string; value: unknown }) => (
-  <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-    <p className={reportDetailLabelClass}>
-      {label}
-    </p>
-    <p className="mt-1 break-words text-sm font-semibold text-slate-700">
-      {value === null || value === undefined || value === "" ? "N/A" : formatScalar(value)}
-    </p>
-  </div>
-);
+const getCommentId = (comment: CommentTarget | null | undefined) =>
+  comment?.id || comment?.comment_id || "";
 
-const UserSummary = ({
-  label,
+const getCommentAuthor = (
+  comment: CommentTarget,
+  fallback: ReportUser | null | undefined,
+) => comment.author || fallback || null;
+
+const CommentAvatar = ({
   user,
+  sizeClassName = "h-12 w-12",
 }: {
-  label: string;
   user: ReportUser | null | undefined;
+  sizeClassName?: string;
 }) => {
   const name = getCommentDisplayName(user);
   const [imageFailed, setImageFailed] = useState(false);
 
+  if (user?.profile_image_url && !imageFailed) {
+    return (
+      <img
+        src={user.profile_image_url}
+        alt={name}
+        onError={() => setImageFailed(true)}
+        className={`${sizeClassName} shrink-0 rounded-full object-cover`}
+      />
+    );
+  }
+
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-      <p className={reportDetailLabelClass}>
-        {label}
-      </p>
-      <div className="mt-3 flex items-center gap-3">
-        {user?.profile_image_url && !imageFailed ? (
-          <img
-            src={user.profile_image_url}
-            alt={name}
-            onError={() => setImageFailed(true)}
-            className="h-10 w-10 rounded-full object-cover"
-          />
-        ) : (
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500">
-            {getCommentInitials(name)}
+    <div
+      className={`${sizeClassName} flex shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-500`}
+    >
+      {getCommentInitials(name)}
+    </div>
+  );
+};
+
+const CommentBubble = ({
+  comment,
+  fallbackAuthor,
+  highlighted = false,
+  nested = false,
+}: {
+  comment: CommentTarget;
+  fallbackAuthor: ReportUser | null | undefined;
+  highlighted?: boolean;
+  nested?: boolean;
+}) => {
+  const author = getCommentAuthor(comment, fallbackAuthor);
+  const name = getCommentDisplayName(author);
+  const commentText = getCommentTextValue(comment);
+  const imageUrl = getCommentImageUrl(comment);
+  const [attachmentFailed, setAttachmentFailed] = useState(false);
+
+  return (
+    <div
+      className={`flex gap-4 ${nested ? "ml-12 border-l border-slate-200 pl-6" : ""}`}
+    >
+      <CommentAvatar
+        user={author}
+        sizeClassName={nested ? "h-10 w-10" : "h-12 w-12"}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-4">
+          <p className="truncate text-base font-bold text-slate-900">{name}</p>
+          {highlighted && (
+            <span className="shrink-0 rounded-full bg-red-100 px-2.5 py-1 text-[11px] font-black uppercase text-red-700">
+              Reported
+            </span>
+          )}
+        </div>
+        {imageUrl && !attachmentFailed && (
+          <div
+            className={`mt-2 w-fit max-w-full overflow-hidden rounded-2xl border ${
+              highlighted
+                ? "border-red-200 bg-red-50 shadow-sm"
+                : "border-slate-200 bg-slate-50"
+            }`}
+          >
+            <img
+              src={imageUrl}
+              alt={highlighted ? "Reported comment attachment" : "Comment attachment"}
+              onError={() => setAttachmentFailed(true)}
+              className="max-h-80 w-full max-w-md object-cover"
+            />
           </div>
         )}
-        <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-slate-800">{name}</p>
-          <p className="truncate text-xs text-slate-500">{user?.email}</p>
+        {(commentText || !imageUrl || attachmentFailed) && (
+          <div
+            className={`mt-2 inline-block max-w-full rounded-2xl px-4 py-3 text-sm leading-6 ${
+              highlighted
+                ? "border border-red-200 bg-red-50 text-red-900 shadow-sm"
+                : "bg-slate-100 text-slate-700"
+            }`}
+          >
+            {commentText || "No comment text available."}
+          </div>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-400">
+          <span>{formatCommentDateTime(comment.created_at)}</span>
+          <span>Reply</span>
         </div>
       </div>
     </div>
   );
 };
+
+const DetailTable = ({
+  rows,
+}: {
+  rows: Array<[string, unknown]>;
+}) => (
+  <div className="overflow-hidden rounded-lg border border-slate-200">
+    <table className="w-full text-left text-sm">
+      <tbody className="divide-y divide-slate-100">
+        {rows.map(([label, value]) => (
+          <tr key={label} className="align-top">
+            <th className="w-48 bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-500">
+              {label}
+            </th>
+            <td className="break-words px-4 py-3 font-semibold text-slate-700">
+              {value === null || value === undefined || value === ""
+                ? "N/A"
+                : formatScalar(value)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
 
 interface CommentReportDetailViewProps {
   detail: CommentReportDetailResponse | null;
@@ -195,6 +390,19 @@ const CommentReportDetailView = ({
   const target = detail?.target;
   const commentText = getCommentText(target);
   const targetType = report?.target_subtype || target?.target_kind || "comment";
+  const targetId = getCommentId(target);
+  const rawThread = target
+    ? [
+        ...(Array.isArray(target.thread) ? target.thread : []),
+        ...(Array.isArray(target.replies) ? target.replies : []),
+      ]
+    : [];
+  const threadComments = target
+    ? [
+        target,
+        ...rawThread.filter((comment) => getCommentId(comment) !== targetId),
+      ]
+    : [];
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -243,110 +451,91 @@ const CommentReportDetailView = ({
             {error}
           </div>
         ) : report && target ? (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "1.5rem",
-            }}
-          >
-            <section className="rounded-lg border border-slate-200 bg-white p-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md bg-primary px-2.5 py-1 text-xs font-bold uppercase text-white">
-                  Comment Details
-                </span>
-                <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-bold uppercase text-slate-600">
-                  {String(targetType).replace("_", " ")}
-                </span>
+          <div className="flex flex-col gap-6">
+            <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+              <div className="border-b border-slate-100 px-5 py-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h4 className={reportDetailSectionTitleClass}>
+                      Comment Section
+                    </h4>
+                    <p className="mt-1 text-sm text-slate-400">
+                      {String(targetType).replace("_", " ")}
+                    </p>
+                  </div>
+                  <span className="text-sm font-bold text-slate-400">
+                    {Math.max(threadComments.length, 1)}
+                  </span>
+                </div>
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "1rem",
-                  marginTop: "1rem",
-                }}
-              >
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-5">
-                  <p className={reportDetailLabelClass}>
-                    Comment Content
-                  </p>
-                  <p className="mt-3 break-words text-base font-semibold leading-7 text-slate-800">
-                    {commentText}
-                  </p>
-                </div>
+              <div className="flex flex-col gap-8 px-5 py-6">
+                {threadComments.length > 0 ? (
+                  threadComments.map((comment, index) => (
+                    <CommentBubble
+                      key={getCommentId(comment) || `${report.report_id}-${index}`}
+                      comment={comment}
+                      fallbackAuthor={report.target_owner}
+                      highlighted={
+                        getCommentId(comment) === targetId ||
+                        getCommentText(comment) === commentText
+                      }
+                      nested={index > 0}
+                    />
+                  ))
+                ) : (
+                  <CommentBubble
+                    comment={target}
+                    fallbackAuthor={report.target_owner}
+                    highlighted
+                  />
+                )}
 
-                <div
-                  className="grid"
-                  style={{
-                    gap: "1rem",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-                  }}
-                >
-                  <DetailField label="Status" value={target.status} />
-                  <DetailField label="Post ID" value={target.post_id} />
-                  <DetailField label="Recipe ID" value={target.recipe_id} />
-                  <DetailField label="Commented At" value={formatCommentDateTime(target.created_at)} />
-                  <DetailField label="Updated At" value={formatCommentDateTime(target.updated_at)} />
-                </div>
+                {threadComments.length <= 1 && (
+                  <p className="ml-16 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-400">
+                    No replies were returned for this report yet.
+                  </p>
+                )}
               </div>
             </section>
 
-            <section className="rounded-lg border border-slate-200 bg-white p-5">
-              <div>
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <h4 className={reportDetailSectionTitleClass}>Report Details</h4>
-                  <ReportBadge style={getCommentReasonStyle(report.reason_category)}>
-                    {report.reason_category}
-                  </ReportBadge>
-                </div>
-                <p className="text-sm text-slate-500">
-                  Reporter, comment author, and timeline for this reported comment.
+            {report.reason_text && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <p className="text-xs font-bold uppercase text-amber-700">
+                  Report Note
+                </p>
+                <p className="mt-1 break-words text-sm text-amber-800">
+                  {report.reason_text}
                 </p>
               </div>
+            )}
 
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "1rem",
-                  marginTop: "1rem",
-                }}
-              >
-                {report.reason_text && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                    <p className="text-xs font-bold uppercase text-amber-700">
-                      Report Note
-                    </p>
-                    <p className="mt-1 break-words text-sm text-amber-800">
-                      {report.reason_text}
-                    </p>
-                  </div>
-                )}
-
-                <div
-                  className="grid"
-                  style={{
-                    gap: "1rem",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-                  }}
-                >
-                  <UserSummary label="Comment Author" user={report.target_owner} />
-                  <UserSummary label="Reported By" user={report.reporter} />
-                </div>
-
-                <div
-                  className="grid"
-                  style={{
-                    gap: "1rem",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-                  }}
-                >
-                  <DetailField label="Report Date" value={formatCommentDateTime(report.created_at)} />
-                  <DetailField label="Target Type" value={report.target_subtype} />
-                </div>
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                <h4 className={reportDetailSectionTitleClass}>Report Details</h4>
+                <ReportBadge style={getCommentReasonStyle(report.reason_category)}>
+                  {report.reason_category}
+                </ReportBadge>
               </div>
+
+              <DetailTable
+                rows={[
+                  ["Report ID", report.report_id],
+                  ["Status", report.status],
+                  ["Reason", report.reason_category],
+                  ["Reported At", formatCommentDateTime(report.created_at)],
+                  ["Target Type", report.target_subtype],
+                  ["Comment Status", target.status],
+                  ["Post ID", target.post_id],
+                  ["Recipe ID", target.recipe_id],
+                  ["Commented At", formatCommentDateTime(target.created_at)],
+                  ["Updated At", formatCommentDateTime(target.updated_at)],
+                  ["Comment Author", getCommentDisplayName(report.target_owner)],
+                  ["Author Email", report.target_owner?.email],
+                  ["Reporter", getCommentDisplayName(report.reporter)],
+                  ["Reporter Email", report.reporter?.email],
+                ]}
+              />
             </section>
           </div>
         ) : (

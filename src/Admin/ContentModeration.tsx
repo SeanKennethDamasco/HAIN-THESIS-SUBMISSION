@@ -19,9 +19,9 @@ const MAIN_TABS: { id: MainTab; label: string; icon: string }[] = [
   { id: "suggestions", label: "Word Suggestions", icon: "auto_awesome" },
 ];
 
-const TYPE_TABS: { type: PostType; label: string; icon: string }[] = [
-  { type: "standard", label: "Standard Posts", icon: "photo_library" },
-  { type: "recipe",   label: "Recipe Posts",   icon: "menu_book" },
+const TYPE_TABS: { type: PostType; label: string }[] = [
+  { type: "standard", label: "Standard Posts" },
+  { type: "recipe",   label: "Recipe Posts" },
 ];
 
 const ContentModeration = ({
@@ -55,7 +55,7 @@ const ContentModeration = ({
         {/* Post type toggle — only visible on review tab */}
         {mainTab === "review" && (
           <div className="flex items-center gap-2 flex-shrink-0 mt-1">
-            {TYPE_TABS.map(({ type, label, icon }) => {
+            {TYPE_TABS.map(({ type, label }) => {
               const active = activeType === type;
               return (
                 <button
@@ -67,7 +67,6 @@ const ContentModeration = ({
                       : "bg-white text-slate-500 border border-slate-200 hover:border-primary/40 hover:bg-[#F6FAF8] hover:text-primary hover:shadow-sm"
                   }`}
                 >
-                  <span className="material-icons text-[15px]">{icon}</span>
                   {label}
                   <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
                     active ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"
