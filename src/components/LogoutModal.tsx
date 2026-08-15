@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import { useAuth } from "../context/AuthContext";
+import primaryLogo from "../assets/PrimaryLogoHain.png";
 
 interface LogoutModalProps {
   isOpen: boolean;
@@ -148,19 +149,18 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
             </button>
 
             <div
-              className="relative w-24 h-24 mx-auto mb-5"
+              className="relative mx-auto mb-5 h-24 w-56"
               style={{
                 animation: isLoggingOut
                   ? "logoutAvatarPulse 900ms ease-in-out infinite"
                   : undefined,
               }}
             >
-              <div className="w-full h-full rounded-full bg-primary/10 flex items-center justify-center border-4 border-primary/10 shadow-lg">
-                <span className="material-icons text-primary text-4xl">
-                  person
-                </span>
-              </div>
-              <div className="absolute bottom-1 right-1 bg-green-500 w-5 h-5 rounded-full border-4 border-white"></div>
+              <img
+                src={primaryLogo}
+                alt="HAIN Logo"
+                className="h-full w-full object-contain"
+              />
             </div>
 
             <h2 className="text-xl font-bold text-primary mb-1">{fullName}</h2>
