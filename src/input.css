@@ -12,7 +12,15 @@
   --color-red-muted: #e57373;
   --color-red-solid: #e14b38;
 
-  --font-family-display: "Inter", sans-serif;
+  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-family-display: "Montserrat", sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+  }
 }
 
 @utility hide-scrollbar {
