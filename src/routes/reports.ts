@@ -3,6 +3,7 @@ import { PoolClient } from "pg";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import { isUuid, normalizeString, quoteIdentifier } from "../security";
 
 const router = Router();
 
@@ -12,6 +13,8 @@ type TargetSubtype = "post_comment" | "recipe_comment" | "recipe_master" | "ai_s
 const reportTypes = new Set<ReportType>(["post", "comment", "recipe", "user"]);
 const commentSubtypes = new Set<TargetSubtype>(["post_comment", "recipe_comment"]);
 const recipeSubtypes = new Set<TargetSubtype>(["recipe_master", "ai_suggestion"]);
+const reportStatuses = new Set(["pending", "under_review", "resolved", "dismissed"]);
+const reportPriorities = new Set(["low", "normal", "high", "urgent"]);
 
 const allowedResolutions: Record<ReportType, Set<string>> = {
   post: new Set([
@@ -46,16 +49,10 @@ const resolutionDisplayLabels: Record<string, string> = {
   undo_resolution: "report action undo",
 };
 
-const uuidRegex =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 const getAuthUserId = (req: Request) => {
   const authUser = (req as any).user || {};
   return authUser.user_id || authUser.userId || authUser.sub || authUser.id || null;
 };
-
-const normalizeString = (value: unknown) =>
-  typeof value === "string" ? value.trim() : "";
 
 const createReportUserNotification = async (
   client: PoolClient,
@@ -117,12 +114,22 @@ const getTableColumns = async (tableName: string, client?: PoolClient) => {
 const hasColumn = (columns: Set<string>, column: string) => columns.has(column);
 
 interface EnforcementEffect {
-  table: string;
-  idColumn: string;
   id: string;
   previous: Record<string, unknown> | null;
   action: string;
 }
+
+const restorableEffects: Record<string, { table: string; idColumn: string }> = {
+  remove_post_content: { table: "posts", idColumn: "id" },
+  remove_post_comment: { table: "post_comments", idColumn: "id" },
+  remove_recipe_comment: { table: "comments", idColumn: "comment_id" },
+  remove_recipe: { table: "recipes", idColumn: "recipe_id" },
+  remove_ai_suggestion: { table: "ai_suggestions", idColumn: "suggestion_id" },
+  suspend_user: { table: "users", idColumn: "user_id" },
+  ban_user: { table: "users", idColumn: "user_id" },
+  upsert_user_suspension: { table: "user_moderation", idColumn: "user_id" },
+  upsert_user_ban: { table: "user_moderation", idColumn: "user_id" },
+};
 
 const selectForRestore = async (
   client: PoolClient,
@@ -132,11 +139,11 @@ const selectForRestore = async (
   columns: Set<string>,
 ) => {
   const selectColumns = [idColumn, ...[...columns].filter((column) => column !== idColumn)]
-    .map((column) => `"${column}"`)
+    .map((column) => quoteIdentifier(column))
     .join(", ");
 
   const result = await client.query(
-    `SELECT ${selectColumns} FROM ${table} WHERE ${idColumn}::text = $1 FOR UPDATE`,
+    `SELECT ${selectColumns} FROM ${quoteIdentifier(table)} WHERE ${quoteIdentifier(idColumn)}::text = $1 FOR UPDATE`,
     [id],
   );
 
@@ -147,28 +154,37 @@ const updateFromSnapshot = async (
   client: PoolClient,
   effect: EnforcementEffect,
 ) => {
+  const restorable = restorableEffects[effect.action];
+  if (!restorable) return;
+
   if (!effect.previous) {
     await client.query(
-      `DELETE FROM ${effect.table} WHERE ${effect.idColumn}::text = $1`,
+      `DELETE FROM ${quoteIdentifier(restorable.table)} WHERE ${quoteIdentifier(restorable.idColumn)}::text = $1`,
       [effect.id],
     );
     return;
   }
 
   const columns = Object.keys(effect.previous).filter(
-    (column) => column !== effect.idColumn,
+    (column) => column !== restorable.idColumn,
   );
   if (columns.length === 0) return;
 
   const values = columns.map((column) => effect.previous?.[column] ?? null);
-  const setClauses = columns.map((column, index) => `"${column}" = $${index + 1}`);
+  const setClauses = columns.map((column, index) => `${quoteIdentifier(column)} = $${index + 1}`);
   values.push(effect.id);
 
   await client.query(
-    `UPDATE ${effect.table} SET ${setClauses.join(", ")} WHERE ${effect.idColumn}::text = $${values.length}`,
+    `UPDATE ${quoteIdentifier(restorable.table)} SET ${setClauses.join(", ")} WHERE ${quoteIdentifier(restorable.idColumn)}::text = $${values.length}`,
     values,
   );
 };
+
+const toAuditEffect = (effect: EnforcementEffect) => ({
+  action: effect.action,
+  id: effect.id,
+  previous: effect.previous,
+});
 
 const upsertUserModeration = async (
   client: PoolClient,
@@ -254,8 +270,6 @@ const applyUserEnforcement = async (
   );
 
   effects.push({
-    table: "users",
-    idColumn: "user_id",
     id: userId,
     previous: previousUser,
     action: mode === "suspend" ? "suspend_user" : "ban_user",
@@ -271,8 +285,6 @@ const applyUserEnforcement = async (
   );
 
   effects.push({
-    table: "user_moderation",
-    idColumn: "user_id",
     id: userId,
     previous: previousModeration,
     action: mode === "suspend" ? "upsert_user_suspension" : "upsert_user_ban",
@@ -319,8 +331,6 @@ const applyPostRemoval = async (
   }
 
   return [{
-    table: "posts",
-    idColumn: "id",
     id: String(report.target_id),
     previous,
     action: "remove_post_content",
@@ -348,8 +358,6 @@ const applyPostCommentRemoval = async (
   }
 
   return [{
-    table: "post_comments",
-    idColumn: "id",
     id: commentId,
     previous,
     action: "remove_post_comment",
@@ -379,8 +387,6 @@ const applyRecipeCommentRemoval = async (
   }
 
   return [{
-    table: "comments",
-    idColumn: "comment_id",
     id: commentId,
     previous,
     action: "remove_recipe_comment",
@@ -436,17 +442,15 @@ const applyRecipeRemoval = async (
 
   if (setClauses.length > 0) {
     await client.query(
-      `UPDATE ${table} SET ${setClauses.join(", ")} WHERE ${idColumn}::text = $1`,
+      `UPDATE ${quoteIdentifier(table)} SET ${setClauses.join(", ")} WHERE ${quoteIdentifier(idColumn)}::text = $1`,
       values,
     );
   }
 
   return [{
-    table,
-    idColumn,
     id: String(report.target_id),
     previous,
-    action: "remove_recipe",
+    action: report.target_subtype === "ai_suggestion" ? "remove_ai_suggestion" : "remove_recipe",
   }];
 };
 
@@ -656,7 +660,7 @@ const validateCreateReportBody = (body: any) => {
     return { error: "Invalid report_type" };
   }
 
-  if (!uuidRegex.test(targetId)) {
+  if (!isUuid(targetId)) {
     return { error: "Invalid target_id" };
   }
 
@@ -806,6 +810,10 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
     const searchTerm = normalizeString(search);
 
     if (statusFilter) {
+      if (!reportStatuses.has(statusFilter)) {
+        return res.status(400).json({ message: "Invalid status filter" });
+      }
+
       params.push(statusFilter);
       conditions.push(`r.status = $${params.length}`);
     }
@@ -820,6 +828,10 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
     }
 
     if (priorityFilter) {
+      if (!reportPriorities.has(priorityFilter)) {
+        return res.status(400).json({ message: "Invalid priority filter" });
+      }
+
       params.push(priorityFilter);
       conditions.push(`r.priority = $${params.length}`);
     }
@@ -1171,7 +1183,7 @@ const getTargetSummary = async (report: any) => {
 router.get("/:reportId", verifyToken, async (req: Request, res: Response) => {
   const reportId = normalizeString(req.params.reportId);
 
-  if (!uuidRegex.test(reportId)) {
+  if (!isUuid(reportId)) {
     return res.status(400).json({ message: "Invalid reportId" });
   }
 
@@ -1234,7 +1246,7 @@ router.patch("/:reportId/review", verifyToken, async (req: Request, res: Respons
   const reportId = normalizeString(req.params.reportId);
   const adminId = getAuthUserId(req);
 
-  if (!uuidRegex.test(reportId)) {
+  if (!isUuid(reportId)) {
     return res.status(400).json({ message: "Invalid reportId" });
   }
 
@@ -1321,7 +1333,7 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
   const resolution = normalizeString(req.body.resolution);
   const resolutionNotes = normalizeString(req.body.resolution_notes) || null;
 
-  if (!uuidRegex.test(reportId)) {
+  if (!isUuid(reportId)) {
     return res.status(400).json({ message: "Invalid reportId" });
   }
 
@@ -1382,7 +1394,7 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
           resolution,
           previous_status: report.status,
           report_type: reportType,
-          enforcement_effects: enforcementEffects,
+          enforcement_effects: enforcementEffects.map(toAuditEffect),
         }),
       ],
     );
@@ -1445,7 +1457,7 @@ router.patch("/:reportId/undo-resolution", verifyToken, async (req: Request, res
   const reportId = normalizeString(req.params.reportId);
   const adminId = getAuthUserId(req);
 
-  if (!uuidRegex.test(reportId)) {
+  if (!isUuid(reportId)) {
     return res.status(400).json({ message: "Invalid reportId" });
   }
 
@@ -1515,7 +1527,7 @@ router.patch("/:reportId/undo-resolution", verifyToken, async (req: Request, res
           restored_status: previousStatus,
           previous_resolution: report.resolution,
           report_type: report.report_type,
-          restored_enforcement_effects: enforcementEffects,
+          restored_enforcement_effects: enforcementEffects.map(toAuditEffect),
         }),
       ],
     );

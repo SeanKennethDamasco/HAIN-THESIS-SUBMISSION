@@ -1,12 +1,10 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { normalizeString, parseBoundedInt, parseDateOnly } from "../security";
 
 const router = Router();
 const EXPORT_LIMIT = 5000;
-
-const normalizeString = (value: unknown) =>
-  typeof value === "string" ? value.trim() : "";
 
 const buildAuditFilters = (req: Request) => {
   const params: any[] = [];
@@ -16,8 +14,12 @@ const buildAuditFilters = (req: Request) => {
   const actionFilter = normalizeString(req.query.action);
   const searchFilter = normalizeString(req.query.search);
   const adminIdFilter = normalizeString(req.query.adminId);
-  const startDateFilter = normalizeString(req.query.startDate);
-  const endDateFilter = normalizeString(req.query.endDate);
+  const startDateFilter = parseDateOnly(req.query.startDate);
+  const endDateFilter = parseDateOnly(req.query.endDate);
+
+  if (startDateFilter === null || endDateFilter === null) {
+    return { error: "Invalid audit date filter" };
+  }
 
   if (moduleFilter) {
     params.push(moduleFilter);
@@ -95,6 +97,10 @@ const baseSelect = `
 router.get("/export-months", verifyToken, async (req: Request, res: Response) => {
   try {
     const filters = buildAuditFilters(req);
+    if ("error" in filters) {
+      return res.status(400).json({ message: filters.error });
+    }
+
     const result = await pool.query(
       `
         SELECT
@@ -119,13 +125,13 @@ router.get("/export-months", verifyToken, async (req: Request, res: Response) =>
 
 router.get("/", verifyToken, async (req: Request, res: Response) => {
   try {
-    const page = Math.max(parseInt((req.query.page as string) || "1", 10), 1);
-    const limit = Math.min(
-      Math.max(parseInt((req.query.limit as string) || "10", 10), 1),
-      100,
-    );
+    const page = parseBoundedInt(req.query.page, 1, 1, 10_000);
+    const limit = parseBoundedInt(req.query.limit, 10, 1, 100);
     const offset = (page - 1) * limit;
     const filters = buildAuditFilters(req);
+    if ("error" in filters) {
+      return res.status(400).json({ message: filters.error });
+    }
 
     const logsQuery = `
       ${baseSelect}
@@ -167,6 +173,10 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
 router.get("/export", verifyToken, async (req: Request, res: Response) => {
   try {
     const filters = buildAuditFilters(req);
+    if ("error" in filters) {
+      return res.status(400).json({ message: filters.error });
+    }
+
     const result = await pool.query(
       `
         ${baseSelect}
