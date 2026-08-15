@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import hainLogo from "../assets/hain_logo.png";
+import hainLogo from "../assets/AppIcon.png";
 import StatsCards, {
   type DashboardNavigationTarget,
 } from "../components/DashboardOverview/StatsCard";
@@ -88,13 +88,18 @@ const drawFooter = (doc: jsPDF, exportedAt: string) => {
 
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
+    const pageWidth = doc.internal.pageSize.getWidth();
     doc.setDrawColor(229, 231, 235);
-    doc.line(14, 285, 196, 285);
+    doc.line(14, 285, pageWidth - 14, 285);
     doc.setFontSize(7);
     doc.setTextColor(107, 114, 128);
     doc.text("HAIN Admin Dashboard", 14, 291);
-    doc.text(`Generated ${formatReportDate(exportedAt)}`, 78, 291);
-    doc.text(`Page ${page} of ${pageCount}`, 178, 291);
+    doc.text(`Generated ${formatReportDate(exportedAt)}`, pageWidth / 2, 291, {
+      align: "center",
+    });
+    doc.text(`Page ${page} of ${pageCount}`, pageWidth - 14, 291, {
+      align: "right",
+    });
   }
 };
 
@@ -120,6 +125,10 @@ const drawReportHeader = (doc: jsPDF, logoDataUrl: string | null) => {
   doc.setLineWidth(0.8);
   doc.line(14, 27, pageWidth - 14, 27);
 };
+
+const getLastAutoTableFinalY = (doc: jsPDF, fallback: number) =>
+  (doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable
+    ?.finalY ?? fallback;
 
 const drawMetricCard = (
   doc: jsPDF,
@@ -274,7 +283,12 @@ const DashboardOverview: React.FC<{
       autoTable(doc, {
         startY: 49,
         theme: "plain",
-        styles: { fontSize: 8, cellPadding: 1.6, textColor: [55, 65, 81] },
+        styles: {
+          cellPadding: 1.6,
+          fontSize: 8,
+          overflow: "linebreak",
+          textColor: [55, 65, 81],
+        },
         body: [
           ["Date Generated", reportDate, "Module", "Dashboard Overview"],
           ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
@@ -288,6 +302,7 @@ const DashboardOverview: React.FC<{
           3: { cellWidth: 50 },
         },
       });
+      const summaryY = getLastAutoTableFinalY(doc, 69) + 12;
 
       const totalUsers = getRowValue(rows, "Total Registered Users");
       const activeUsers = getRowValue(rows, "Active Users (Last 28 Days)");
@@ -303,30 +318,28 @@ const DashboardOverview: React.FC<{
       const freeUsers = getNumericRowValue(rows, "Free Tier Users");
       const premiumUsers = getNumericRowValue(rows, "Premium Tier Users");
 
-      const summaryY = 76;
       doc.setFontSize(11);
       doc.setTextColor(17, 24, 39);
       doc.text("Executive Summary", 14, summaryY);
       doc.setFontSize(8);
       doc.setTextColor(75, 85, 99);
-      doc.text(
-        [
-          `The dashboard currently records ${totalUsers} registered users, ${activeUsers} user activity entries in the last 28 days, and ${openReports} open reports.`,
-          `System health is marked as ${health}. Recipe moderation has ${pendingRecipes} pending, ${rejectedRecipes} rejected, and ${revisionRecipes} revision-requested items.`,
-        ],
-        14,
-        summaryY + 7,
-        { maxWidth: 182, lineHeightFactor: 1.4 },
+      const summaryLines = doc.splitTextToSize(
+        `The dashboard currently records ${totalUsers} registered users, ${activeUsers} user activity entries in the last 28 days, and ${openReports} open reports. System health is marked as ${health}. Recipe moderation has ${pendingRecipes} pending, ${rejectedRecipes} rejected, and ${revisionRecipes} revision-requested items.`,
+        182,
       );
+      doc.text(summaryLines, 14, summaryY + 7, { lineHeightFactor: 1.4 });
 
-      drawMetricCard(doc, 14, 98, 42, "Total Users", totalUsers, [20, 83, 45]);
-      drawMetricCard(doc, 61, 98, 42, "Active Users", activeUsers, [14, 116, 144]);
-      drawMetricCard(doc, 108, 98, 42, "Open Reports", openReports, [180, 83, 9]);
-      drawMetricCard(doc, 155, 98, 42, "System Health", health, [29, 78, 216]);
+      const metricY = summaryY + 15 + summaryLines.length * 4;
+      const visualTitleY = metricY + 38;
+
+      drawMetricCard(doc, 14, metricY, 42, "Total Users", totalUsers, [20, 83, 45]);
+      drawMetricCard(doc, 61, metricY, 42, "Active Users", activeUsers, [14, 116, 144]);
+      drawMetricCard(doc, 108, metricY, 42, "Open Reports", openReports, [180, 83, 9]);
+      drawMetricCard(doc, 155, metricY, 42, "System Health", health, [29, 78, 216]);
 
       doc.setFontSize(11);
       doc.setTextColor(17, 24, 39);
-      doc.text("Visual Analytics", 14, 136);
+      doc.text("Visual Analytics", 14, visualTitleY);
 
       drawPieChart(
         doc,
@@ -337,7 +350,7 @@ const DashboardOverview: React.FC<{
           { label: "Resolved", value: resolvedReports, color: [20, 83, 45] },
         ],
         14,
-        143,
+        visualTitleY + 7,
       );
 
       drawPieChart(
@@ -348,20 +361,21 @@ const DashboardOverview: React.FC<{
           { label: "Premium", value: premiumUsers, color: [29, 78, 216] },
         ],
         109,
-        143,
+        visualTitleY + 7,
       );
 
       doc.setFontSize(11);
       doc.setTextColor(17, 24, 39);
-      doc.text("Operational Details", 14, 213);
+      const operationalTitleY = visualTitleY + 77;
+      doc.text("Operational Details", 14, operationalTitleY);
 
       autoTable(doc, {
-        startY: 219,
+        startY: operationalTitleY + 6,
         head: [["Category", "Metric", "Value"]],
         body: rows.map((row) => [row.category, row.metric, row.value]),
         margin: { left: 14, right: 14, bottom: 17 },
         headStyles: { fillColor: [18, 48, 38], textColor: 255, fontSize: 8 },
-        bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+        bodyStyles: { fontSize: 8, overflow: "linebreak", textColor: [55, 65, 81] },
         alternateRowStyles: { fillColor: [248, 250, 252] },
         columnStyles: {
           0: { cellWidth: 34, fontStyle: "bold" },
@@ -391,46 +405,42 @@ const DashboardOverview: React.FC<{
         { title: "System Diagnostics", rows: getCategoryRows(rows, "System") },
       ].filter((section) => section.rows.length > 0);
 
-      let sectionY = 48;
       groupedTables.forEach((section) => {
-        if (sectionY > 235) {
-          doc.addPage();
-          sectionY = 24;
-        }
+        doc.addPage();
+        drawReportHeader(doc, logoDataUrl);
 
         doc.setFontSize(10);
         doc.setTextColor(17, 24, 39);
-        doc.text(section.title, 14, sectionY);
+        doc.text(section.title, 14, 36);
         autoTable(doc, {
-          startY: sectionY + 4,
+          startY: 42,
           theme: "grid",
           head: [["Metric", "Value"]],
           body: section.rows.map((row) => [row.metric, row.value]),
           margin: { left: 14, right: 14, bottom: 17 },
           headStyles: { fillColor: [229, 231, 235], textColor: [17, 24, 39], fontSize: 8 },
-          bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+          bodyStyles: { fontSize: 8, overflow: "linebreak", textColor: [55, 65, 81] },
           columnStyles: {
             0: { cellWidth: 120 },
             1: { cellWidth: 62 },
           },
         });
-
-        sectionY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY
-          ? (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12
-          : sectionY + 36;
       });
 
+      doc.addPage();
+      drawReportHeader(doc, logoDataUrl);
+      const sectionY = 36;
       doc.setFillColor(248, 250, 252);
-      doc.roundedRect(14, Math.min(sectionY, 244), 182, 25, 2, 2, "F");
+      doc.roundedRect(14, sectionY, 182, 25, 2, 2, "F");
       doc.setFontSize(9);
       doc.setTextColor(17, 24, 39);
-      doc.text("Notes", 20, Math.min(sectionY + 9, 253));
+      doc.text("Notes", 20, sectionY + 9);
       doc.setFontSize(8);
       doc.setTextColor(75, 85, 99);
       doc.text(
         `High priority reports: ${highPriorityReports}. Review open reports and system warnings before archiving this export.`,
         20,
-        Math.min(sectionY + 17, 261),
+        sectionY + 17,
         { maxWidth: 168 },
       );
 
