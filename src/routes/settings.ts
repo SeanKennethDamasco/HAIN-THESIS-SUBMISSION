@@ -2,10 +2,12 @@ import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import { getOptionalAllowedValue, parseDateOnly } from "../security";
 
 const router = Router();
 
 type DiagnosticStatus = "CRITICAL" | "WARNING" | "INFO";
+const diagnosticStatuses = new Set(["critical", "warning", "info"] as const);
 
 type LiveDiagnostic = {
   diagnostic_id: string;
@@ -473,9 +475,14 @@ router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
     const liveDiagnostics = await runLiveDiagnostics();
     const params: any[] = [];
     let whereClause = "";
+    const normalizedStatus = getOptionalAllowedValue(status === "All" ? "" : status, diagnosticStatuses);
 
-    if (status && status !== "All") {
-      params.push(status.toString().toUpperCase());
+    if (normalizedStatus === null) {
+      return res.status(400).json({ message: "Invalid diagnostics status filter" });
+    }
+
+    if (normalizedStatus) {
+      params.push(normalizedStatus.toUpperCase());
       whereClause = `WHERE UPPER(status) = $1`;
     }
 
@@ -487,10 +494,9 @@ router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
       params,
     );
 
-    const normalizedStatus =
-      status && status !== "All" ? status.toString().toUpperCase() : "";
-    const filteredLiveDiagnostics = normalizedStatus
-      ? liveDiagnostics.filter((item) => item.status === normalizedStatus)
+    const liveStatus = normalizedStatus ? normalizedStatus.toUpperCase() : "";
+    const filteredLiveDiagnostics = liveStatus
+      ? liveDiagnostics.filter((item) => item.status === liveStatus)
       : liveDiagnostics;
     const liveKeys = new Set(
       filteredLiveDiagnostics.map(
@@ -564,8 +570,15 @@ router.get("/export", verifyToken, async (req: Request, res: Response) => {
   try {
     const { startDate, endDate, reportType } = req.query;
     const liveDiagnostics = await runLiveDiagnostics();
-    const rangeStart = startDate ? `${startDate}T00:00:00.000Z` : "1970-01-01T00:00:00.000Z";
-    const rangeEnd = endDate ? `${endDate}T23:59:59.999Z` : new Date().toISOString();
+    const parsedStartDate = parseDateOnly(startDate);
+    const parsedEndDate = parseDateOnly(endDate);
+
+    if (parsedStartDate === null || parsedEndDate === null) {
+      return res.status(400).json({ message: "Invalid export date range" });
+    }
+
+    const rangeStart = parsedStartDate ? `${parsedStartDate}T00:00:00.000Z` : "1970-01-01T00:00:00.000Z";
+    const rangeEnd = parsedEndDate ? `${parsedEndDate}T23:59:59.999Z` : new Date().toISOString();
 
     const result = await pool.query(
       `SELECT diagnostic_id, error_message, diagnostics, status, source_module, logged_at, created_at
@@ -597,8 +610,8 @@ router.get("/export", verifyToken, async (req: Request, res: Response) => {
 
     res.json({
       reportType: reportType || null,
-      startDate: startDate || null,
-      endDate: endDate || null,
+      startDate: parsedStartDate || null,
+      endDate: parsedEndDate || null,
       exportedAt: new Date().toISOString(),
       data: [...liveRowsInRange, ...historicalRows],
     });

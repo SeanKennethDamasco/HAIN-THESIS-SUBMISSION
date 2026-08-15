@@ -1,8 +1,13 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { getOptionalAllowedValue, parseBoundedInt, parseDateOnly } from "../security";
 
 const router = Router();
+
+const userStatuses = new Set(["active", "inactive", "suspended", "banned", "pending_deletion"] as const);
+const subscriptionTiers = new Set(["free", "basic", "premium"] as const);
+const sortDirections = new Set(["asc", "desc"] as const);
 
 const getLatestBackupOrNull = async () => {
   const tableCheck = await pool.query(
@@ -549,17 +554,29 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
       page = "1",
       limit = "10",
     } = req.query;
-    const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
-    const pageLimit = Math.min(
-      Math.max(parseInt(limit as string, 10) || 10, 1),
-      100,
-    );
+    const currentPage = parseBoundedInt(page, 1, 1, 10_000);
+    const pageLimit = parseBoundedInt(limit, 10, 1, 100);
     const offset = (currentPage - 1) * pageLimit;
 
     const params: any[] = [];
     let paramCount = 1;
     let conditions = ["u.deleted_at IS NULL"];
-    const normalizedTierSort = String(tierSort).toLowerCase();
+    const normalizedTierSort = getOptionalAllowedValue(tierSort, sortDirections);
+    const normalizedStatus = getOptionalAllowedValue(status, userStatuses);
+    const normalizedTier = getOptionalAllowedValue(tier, subscriptionTiers);
+    const normalizedDateFrom = parseDateOnly(dateFrom);
+    const normalizedDateTo = parseDateOnly(dateTo);
+
+    if (
+      normalizedTierSort === null ||
+      normalizedStatus === null ||
+      normalizedTier === null ||
+      normalizedDateFrom === null ||
+      normalizedDateTo === null
+    ) {
+      return res.status(400).json({ message: "Invalid users-list filter" });
+    }
+
     const orderBy =
       normalizedTierSort === "asc" || normalizedTierSort === "desc"
         ? `ORDER BY CASE LOWER(COALESCE(u.subscription_tier, 'free'))
@@ -578,26 +595,26 @@ router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
       paramCount++;
     }
 
-    if (status) {
+    if (normalizedStatus) {
       conditions.push(`u.status = $${paramCount}`);
-      params.push(status);
+      params.push(normalizedStatus);
       paramCount++;
     }
 
-    if (tier) {
+    if (normalizedTier) {
       conditions.push(`LOWER(COALESCE(u.subscription_tier, 'free')) = $${paramCount}`);
-      params.push(String(tier).toLowerCase());
+      params.push(normalizedTier);
       paramCount++;
     }
 
-    if (dateFrom) {
+    if (normalizedDateFrom) {
       conditions.push(`u.created_at >= $${paramCount}`);
-      params.push(dateFrom);
+      params.push(`${normalizedDateFrom}T00:00:00.000Z`);
       paramCount++;
     }
-    if (dateTo) {
+    if (normalizedDateTo) {
       conditions.push(`u.created_at <= $${paramCount}`);
-      params.push(`${dateTo} 23:59:59`);
+      params.push(`${normalizedDateTo}T23:59:59.999Z`);
       paramCount++;
     }
 

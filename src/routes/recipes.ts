@@ -2,6 +2,12 @@ import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import {
+  getOptionalAllowedValue,
+  normalizeString,
+  parseBoundedInt,
+  quoteIdentifier,
+} from "../security";
 
 const router = Router();
 
@@ -40,8 +46,8 @@ const ADMIN_MANAGED_RECIPE_FIELDS = new Set<RecipeField>([
   "user_post_id",
 ]);
 
-const normalizeString = (value: unknown) =>
-  typeof value === "string" ? value.trim() : "";
+const recipeStatusFilters = new Set(["active", "archived", "all"] as const);
+const recipeIdRegex = /^[A-Za-z0-9_-]{1,100}$/;
 
 const hasColumn = (columns: Set<string>, column: string) => columns.has(column);
 
@@ -168,7 +174,9 @@ const extractRecipePayload = (
 
 const getRecipeSelect = (columns: Set<string>) => {
   const selectColumn = (column: string) =>
-    hasColumn(columns, column) ? `r.${column}` : `NULL AS ${column}`;
+    hasColumn(columns, column)
+      ? `r.${quoteIdentifier(column)} AS ${quoteIdentifier(column)}`
+      : `NULL AS ${quoteIdentifier(column)}`;
 
   const statusExpression = hasColumn(columns, "status")
     ? `COALESCE(r.status::text, CASE WHEN ${hasColumn(columns, "archived_at") ? "r.archived_at IS NOT NULL" : "FALSE"} THEN 'archived' ELSE 'active' END) AS status`
@@ -176,7 +184,7 @@ const getRecipeSelect = (columns: Set<string>) => {
 
   return `
     SELECT
-      r.recipe_id,
+      r.${quoteIdentifier("recipe_id")},
       ${selectColumn("title")},
       ${selectColumn("cuisine")},
       ${selectColumn("region")},
@@ -215,16 +223,19 @@ const getRecipeSortExpression = (columns: Set<string>) =>
 router.get("/", verifyToken, async (req: Request, res: Response) => {
   try {
     const columns = await getTableColumns("recipes");
-    const page = Math.max(parseInt((req.query.page as string) || "1", 10), 1);
-    const limit = Math.min(
-      Math.max(parseInt((req.query.limit as string) || "10", 10), 1),
-      100,
-    );
+    const page = parseBoundedInt(req.query.page, 1, 1, 10_000);
+    const limit = parseBoundedInt(req.query.limit, 10, 1, 100);
     const offset = (page - 1) * limit;
     const search = normalizeString(req.query.search);
     const cuisine = normalizeString(req.query.cuisine);
     const source = normalizeString(req.query.source);
-    const statusFilter = normalizeString(req.query.status).toLowerCase() || "active";
+    const requestedStatusFilter = getOptionalAllowedValue(req.query.status, recipeStatusFilters);
+
+    if (requestedStatusFilter === null) {
+      return res.status(400).json({ message: "Invalid status filter" });
+    }
+
+    const statusFilter = requestedStatusFilter || "active";
 
     const params: any[] = [];
     const conditions: string[] = [];
@@ -311,6 +322,10 @@ router.get("/:recipeId", verifyToken, async (req: Request, res: Response) => {
     ? req.params.recipeId[0]
     : req.params.recipeId;
 
+  if (!recipeIdRegex.test(recipeId)) {
+    return res.status(400).json({ message: "Invalid recipeId" });
+  }
+
   try {
     const columns = await getTableColumns("recipes");
     const result = await pool.query(
@@ -376,7 +391,7 @@ router.post("/", verifyToken, async (req: Request, res: Response) => {
     const values: any[] = [];
 
     for (const [field, value] of insertFields) {
-      fieldNames.push(field);
+      fieldNames.push(quoteIdentifier(field));
       if (value && typeof value === "object" && "raw" in value) {
         placeholders.push(String((value as { raw: string }).raw));
       } else {
@@ -429,6 +444,10 @@ router.patch("/:recipeId", verifyToken, async (req: Request, res: Response) => {
   const recipeId = Array.isArray(req.params.recipeId)
     ? req.params.recipeId[0]
     : req.params.recipeId;
+
+  if (!recipeIdRegex.test(recipeId)) {
+    return res.status(400).json({ message: "Invalid recipeId" });
+  }
   const client = await pool.connect();
 
   try {
@@ -466,11 +485,11 @@ router.patch("/:recipeId", verifyToken, async (req: Request, res: Response) => {
     const values: any[] = [];
     const setClauses = updates.map(([field, value]) => {
       if (value && typeof value === "object" && "raw" in value) {
-        return `${field} = ${(value as { raw: string }).raw}`;
+        return `${quoteIdentifier(field)} = ${(value as { raw: string }).raw}`;
       }
 
       values.push(value);
-      return `${field} = $${values.length}`;
+      return `${quoteIdentifier(field)} = $${values.length}`;
     });
 
     values.push(recipeId);
@@ -523,6 +542,10 @@ router.patch("/:recipeId/archive", verifyToken, async (req: Request, res: Respon
   const recipeId = Array.isArray(req.params.recipeId)
     ? req.params.recipeId[0]
     : req.params.recipeId;
+
+  if (!recipeIdRegex.test(recipeId)) {
+    return res.status(400).json({ message: "Invalid recipeId" });
+  }
   const client = await pool.connect();
 
   try {
