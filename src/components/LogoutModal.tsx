@@ -1,14 +1,29 @@
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import { useAuth } from "../context/AuthContext";
+import primaryLogo from "../assets/PrimaryLogoHain.png";
+
+type AdminData = {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  middle_name?: string | null;
+  role: string;
+  profile_picture?: string | null;
+  last_login?: string | null;
+};
 
 interface LogoutModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
+
 const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
-  const { admin, logout } = useAuth();
+  const { admin, token, logout } = useAuth();
+  const [modalAdmin, setModalAdmin] = useState<AdminData | null>(admin);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isLeaving, setIsLeaving] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -32,12 +47,50 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
     return () => window.clearTimeout(timeoutId);
   }, [isOpen, shouldRender]);
 
-  const fullName = admin
-    ? `${admin.last_name}, ${admin.first_name}${admin.middle_name ? " " + admin.middle_name[0] + "." : ""}`
+  useEffect(() => {
+    setModalAdmin(admin);
+  }, [admin]);
+
+  useEffect(() => {
+    if (!isOpen || !token || !API_URL) return;
+
+    const controller = new AbortController();
+
+    const fetchAdmin = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/me`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        });
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+        if (data?.admin) {
+          setModalAdmin(data.admin);
+        }
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+      }
+    };
+
+    fetchAdmin();
+
+    return () => controller.abort();
+  }, [isOpen, token]);
+
+  const displayAdmin = modalAdmin ?? admin;
+
+  const fullName = displayAdmin
+    ? `${displayAdmin.last_name}, ${displayAdmin.first_name}${displayAdmin.middle_name ? " " + displayAdmin.middle_name[0] + "." : ""}`
     : "Admin User";
 
-  const lastLogin = admin?.last_login
-    ? new Date(admin.last_login).toLocaleString("en-PH", {
+  const lastLogin = displayAdmin?.last_login
+    ? new Date(displayAdmin.last_login).toLocaleString("en-PH", {
         month: "short",
         day: "numeric",
         year: "numeric",
@@ -148,23 +201,22 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
             </button>
 
             <div
-              className="relative w-24 h-24 mx-auto mb-5"
+              className="relative mx-auto mb-5 h-24 w-56"
               style={{
                 animation: isLoggingOut
                   ? "logoutAvatarPulse 900ms ease-in-out infinite"
                   : undefined,
               }}
             >
-              <div className="w-full h-full rounded-full bg-primary/10 flex items-center justify-center border-4 border-primary/10 shadow-lg">
-                <span className="material-icons text-primary text-4xl">
-                  person
-                </span>
-              </div>
-              <div className="absolute bottom-1 right-1 bg-green-500 w-5 h-5 rounded-full border-4 border-white"></div>
+              <img
+                src={primaryLogo}
+                alt="HAIN Logo"
+                className="h-full w-full object-contain"
+              />
             </div>
 
             <h2 className="text-xl font-bold text-primary mb-1">{fullName}</h2>
-            <p className="text-slate-400 text-sm mb-8">{admin?.email}</p>
+            <p className="text-slate-400 text-sm mb-8">{displayAdmin?.email}</p>
 
             <div className="flex flex-col gap-3">
               <button
@@ -184,7 +236,7 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
                     Role
                   </p>
                   <p className="text-sm font-semibold text-primary">
-                    {admin?.role ?? "System Administrator"}
+                    {displayAdmin?.role ?? "System Administrator"}
                   </p>
                 </div>
                 <div>

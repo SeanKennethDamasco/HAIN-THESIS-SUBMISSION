@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import axios from "axios";
-import logo from "../../assets/hain_logo.png";
+import logo from "../../assets/PrimaryLogoHain.png";
 
 const LOGOUT_REASON_KEY = "auth_logout_reason";
 const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
@@ -140,12 +140,18 @@ const LoginForm = () => {
 
       <div className="mb-10 text-center">
         <div className="mb-5 flex flex-col items-center">
-          <img src={logo} alt="HAIN Logo" className="size-30 object-contain" />
+          <img
+            src={logo}
+            alt="HAIN Logo"
+            className="h-24 w-full max-w-sm object-contain sm:h-28"
+          />
         </div>
         <div className="flex flex-col lg:items-start">
-          <h1 className="text-3xl font-bold text-slate-900 mt-2">HAIN Admin</h1>
+          <h1 className="text-3xl font-bold text-slate-900 mt-2">
+            Welcome Back
+          </h1>
           <p className="text-slate-500 text-sm mt-1">
-            Recipe Community Management
+            Enter your login credentials to continue.
           </p>
         </div>
       </div>

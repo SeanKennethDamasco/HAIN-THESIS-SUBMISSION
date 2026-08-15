@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import hainLogo from "../assets/hain_logo.png";
+import hainLogo from "../assets/AppIcon.png";
 import Footer from "../components/Footer";
 import Pagination from "../components/Pagination";
 import ReportExportMonthModal from "../components/ReportExportMonthModal";
@@ -105,13 +105,18 @@ const drawReportFooter = (doc: jsPDF, exportedAt: string) => {
 
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
+    const pageWidth = doc.internal.pageSize.getWidth();
     doc.setDrawColor(229, 231, 235);
-    doc.line(14, 285, 196, 285);
+    doc.line(14, 285, pageWidth - 14, 285);
     doc.setFontSize(7);
     doc.setTextColor(107, 114, 128);
     doc.text("HAIN Admin Dashboard", 14, 291);
-    doc.text(`Generated ${formatReportDate(exportedAt)}`, 78, 291);
-    doc.text(`Page ${page} of ${pageCount}`, 178, 291);
+    doc.text(`Generated ${formatReportDate(exportedAt)}`, pageWidth / 2, 291, {
+      align: "center",
+    });
+    doc.text(`Page ${page} of ${pageCount}`, pageWidth - 14, 291, {
+      align: "right",
+    });
   }
 };
 
@@ -137,6 +142,10 @@ const drawReportHeader = (doc: jsPDF, logoDataUrl: string | null) => {
   doc.setLineWidth(0.8);
   doc.line(14, 27, pageWidth - 14, 27);
 };
+
+const getLastAutoTableFinalY = (doc: jsPDF, fallback: number) =>
+  (doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable
+    ?.finalY ?? fallback;
 
 function toFirstOfMonth(): string {
   const now = new Date();
@@ -1096,7 +1105,12 @@ const ExportCard = ({
       autoTable(doc, {
         startY: 49,
         theme: "plain",
-        styles: { fontSize: 8, cellPadding: 1.6, textColor: [55, 65, 81] },
+        styles: {
+          cellPadding: 1.6,
+          fontSize: 8,
+          overflow: "linebreak",
+          textColor: [55, 65, 81],
+        },
         body: [
           ["Date Generated", formatReportDate(exportedAt), "Module", "Settings / System Status"],
           ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
@@ -1112,20 +1126,34 @@ const ExportCard = ({
         },
       });
 
+      const detailsTitleY = getLastAutoTableFinalY(doc, 71) + 12;
       doc.setFontSize(11);
       doc.setTextColor(17, 24, 39);
-      doc.text("Report Details", 14, 80);
+      doc.text("Report Details", 14, detailsTitleY);
 
       autoTable(doc, {
-        startY: 86,
+        startY: detailsTitleY + 6,
         head: [headers],
         body: rows.length
           ? rows.map((row) => headers.map((header) => extractCellValue(row, header)))
           : [headers.map((_, index) => index === 0 ? "No system diagnostics found" : "-")],
         margin: { left: 14, right: 14, bottom: 17 },
-        headStyles: { fillColor: [18, 48, 38], textColor: 255, fontSize: 8 },
-        bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+        headStyles: { fillColor: [18, 48, 38], fontSize: 7, textColor: 255 },
+        bodyStyles: {
+          cellPadding: 1.4,
+          fontSize: 7,
+          minCellHeight: 8,
+          overflow: "linebreak",
+          textColor: [55, 65, 81],
+        },
         alternateRowStyles: { fillColor: [248, 250, 252] },
+        columnStyles: {
+          0: { cellWidth: 42 },
+          1: { cellWidth: 74 },
+          2: { cellWidth: 18 },
+          3: { cellWidth: 24 },
+          4: { cellWidth: 24 },
+        },
       });
 
       drawReportFooter(doc, exportedAt);

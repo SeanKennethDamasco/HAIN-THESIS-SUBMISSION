@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import hainLogo from "../assets/hain_logo.png";
+import hainLogo from "../assets/AppIcon.png";
 import Footer from "../components/Footer";
 import Pagination from "../components/Pagination";
 import ReportExportMonthModal from "../components/ReportExportMonthModal";
@@ -152,13 +152,18 @@ const drawFooter = (doc: jsPDF, exportedAt: string) => {
 
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
+    const pageWidth = doc.internal.pageSize.getWidth();
     doc.setDrawColor(229, 231, 235);
-    doc.line(14, 197, 283, 197);
+    doc.line(14, 197, pageWidth - 14, 197);
     doc.setFontSize(7);
     doc.setTextColor(107, 114, 128);
     doc.text("HAIN Admin Dashboard", 14, 203);
-    doc.text(`Generated ${formatReportDate(exportedAt)}`, 124, 203);
-    doc.text(`Page ${page} of ${pageCount}`, 260, 203);
+    doc.text(`Generated ${formatReportDate(exportedAt)}`, pageWidth / 2, 203, {
+      align: "center",
+    });
+    doc.text(`Page ${page} of ${pageCount}`, pageWidth - 14, 203, {
+      align: "right",
+    });
   }
 };
 
@@ -184,6 +189,10 @@ const drawReportHeader = (doc: jsPDF, logoDataUrl: string | null) => {
   doc.setLineWidth(0.8);
   doc.line(14, 27, pageWidth - 14, 27);
 };
+
+const getLastAutoTableFinalY = (doc: jsPDF, fallback: number) =>
+  (doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable
+    ?.finalY ?? fallback;
 
 const getAdminLabel = (admin: AuditAdmin | null) => {
   if (!admin) return "Unknown admin";
@@ -344,7 +353,12 @@ const AuditLogs = () => {
       autoTable(doc, {
         startY: 44,
         theme: "plain",
-        styles: { fontSize: 8, cellPadding: 1.5, textColor: [55, 65, 81] },
+        styles: {
+          cellPadding: 1.5,
+          fontSize: 8,
+          overflow: "linebreak",
+          textColor: [55, 65, 81],
+        },
         body: [
           ["Date Generated", formatReportDate(exportedAt), "Module", "Audit Logs"],
           ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
@@ -361,7 +375,7 @@ const AuditLogs = () => {
       });
 
       autoTable(doc, {
-        startY: 70,
+        startY: getLastAutoTableFinalY(doc, 64) + 8,
         head: [["Timestamp", "Admin", "Email", "Module", "Action", "Target", "Description"]],
         body: rows.length
           ? rows.map((row) => [
@@ -376,9 +390,17 @@ const AuditLogs = () => {
           : [["No matching audit logs", "-", "-", "-", "-", "-", "No records were found for the selected filters or date range."]],
         margin: { left: 14, right: 14, bottom: 18 },
         headStyles: { fillColor: [18, 48, 38], textColor: 255, fontSize: 8 },
-        bodyStyles: { fontSize: 8, textColor: [55, 65, 81] },
+        bodyStyles: { fontSize: 8, overflow: "linebreak", textColor: [55, 65, 81] },
         alternateRowStyles: { fillColor: [248, 250, 252] },
-        columnStyles: { 6: { cellWidth: 70 } },
+        columnStyles: {
+          0: { cellWidth: 30 },
+          1: { cellWidth: 36 },
+          2: { cellWidth: 45 },
+          3: { cellWidth: 24 },
+          4: { cellWidth: 34 },
+          5: { cellWidth: 28 },
+          6: { cellWidth: 72 },
+        },
       });
 
       drawFooter(doc, exportedAt);

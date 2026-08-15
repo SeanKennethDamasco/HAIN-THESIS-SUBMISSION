@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import LogoutModal from "./LogoutModal";
 import { useAuth } from "../context/AuthContext";
-import hainLogo from "../assets/HAINLOGOHAIN.png";
+import appIcon from "../assets/AppIcon.png";
+import horizontalLogo from "../assets/HorizontalLogoLightMode.png";
 
 type ActiveView =
   | "dashboard"
@@ -152,25 +153,22 @@ const Sidebar: React.FC<SidebarProps> = ({
           }}
           title={isDesktop ? (collapsed ? "Expand sidebar" : "Collapse sidebar") : undefined}
           aria-label={isDesktop ? (collapsed ? "Expand sidebar" : "Collapse sidebar") : "HAIN"}
-          className={`h-16 flex items-center border-b border-white/10 flex-shrink-0 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center px-2" : "gap-3 px-6"}`}
+          className={`h-16 flex items-center border-b border-white/10 flex-shrink-0 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center px-2" : "justify-center px-6"}`}
         >
           {collapsed ? (
             <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white/20 flex-shrink-0">
               <img
-                src={hainLogo}
+                src={appIcon}
                 alt="HAIN Logo"
-                className="w-full h-full object-contain"
+                className="h-full w-full object-cover"
               />
             </div>
           ) : (
             <img
-              src={hainLogo}
+              src={horizontalLogo}
               alt="HAIN Logo"
-              className="h-10 w-auto object-contain flex-shrink-0"
+              className="h-12 w-full min-w-0 -translate-x-1 object-contain object-center flex-shrink"
             />
-          )}
-          {!collapsed && (
-            <span className="font-bold text-xl whitespace-nowrap">HAIN</span>
           )}
         </button>
 
