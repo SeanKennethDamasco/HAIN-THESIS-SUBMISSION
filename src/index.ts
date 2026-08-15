@@ -16,6 +16,15 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const allowedOrigins = [
+  "https://hainadmin.vercel.app",
+  "http://localhost:5173",
+  "http://localhost:5174",
+  ...(process.env.FRONTEND_URL ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+];
 
 const initDb = async () => {
   await pool.query(`
@@ -55,11 +64,7 @@ const initDb = async () => {
 
 app.use(
   cors({
-    origin: [
-      process.env.FRONTEND_URL || "https://hainadmin.vercel.app",
-      "http://localhost:5173",
-      "http://localhost:5174",
-    ],
+    origin: Array.from(new Set(allowedOrigins)),
   }),
 );
 app.use(express.json({ limit: "2mb" }));

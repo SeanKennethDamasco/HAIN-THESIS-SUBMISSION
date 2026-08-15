@@ -31,6 +31,21 @@ const allowedResolutions: Record<ReportType, Set<string>> = {
   recipe: new Set(["keep_recipe", "remove_recipe", "dismissed"]),
 };
 
+const resolutionDisplayLabels: Record<string, string> = {
+  warning_issued: "warning",
+  content_removed: "content removal",
+  temporary_suspend_posting: "temporary posting suspension",
+  permanent_ban_posting: "permanent posting ban",
+  remove_comment: "comment removal",
+  ban_user_from_commenting: "commenting ban",
+  restrict_profile: "profile restriction",
+  ban_user: "user ban",
+  keep_recipe: "recipe kept",
+  remove_recipe: "recipe removal",
+  dismissed: "dismissal",
+  undo_resolution: "report action undo",
+};
+
 const uuidRegex =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -42,8 +57,51 @@ const getAuthUserId = (req: Request) => {
 const normalizeString = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
 
-const getTableColumns = async (tableName: string) => {
-  const result = await pool.query(
+const createReportUserNotification = async (
+  client: PoolClient,
+  report: any,
+  resolution: string,
+  adminId: string,
+) => {
+  const targetUserId = report.target_owner_user_id || report.reporter_user_id;
+  if (!targetUserId) return;
+
+  const tableCheck = await client.query(
+    "SELECT to_regclass('public.report_user_notifications') AS table_name",
+  );
+
+  if (!tableCheck.rows[0]?.table_name) {
+    return;
+  }
+
+  await client.query(
+    `
+      INSERT INTO report_user_notifications (
+        report_id,
+        user_id,
+        report_type,
+        resolution,
+        title,
+        message,
+        created_by
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `,
+    [
+      report.report_id,
+      targetUserId,
+      report.report_type,
+      resolution,
+      "Report action completed",
+      `An admin completed a ${resolutionDisplayLabels[resolution] ?? resolution.replace(/_/g, " ")} action for a ${report.report_type} report.`,
+      adminId,
+    ],
+  );
+};
+
+const getTableColumns = async (tableName: string, client?: PoolClient) => {
+  const executor = client ?? pool;
+  const result = await executor.query(
     `
       SELECT column_name
       FROM information_schema.columns
@@ -54,6 +112,384 @@ const getTableColumns = async (tableName: string) => {
   );
 
   return new Set(result.rows.map((row) => row.column_name as string));
+};
+
+const hasColumn = (columns: Set<string>, column: string) => columns.has(column);
+
+interface EnforcementEffect {
+  table: string;
+  idColumn: string;
+  id: string;
+  previous: Record<string, unknown> | null;
+  action: string;
+}
+
+const selectForRestore = async (
+  client: PoolClient,
+  table: string,
+  idColumn: string,
+  id: string,
+  columns: Set<string>,
+) => {
+  const selectColumns = [idColumn, ...[...columns].filter((column) => column !== idColumn)]
+    .map((column) => `"${column}"`)
+    .join(", ");
+
+  const result = await client.query(
+    `SELECT ${selectColumns} FROM ${table} WHERE ${idColumn}::text = $1 FOR UPDATE`,
+    [id],
+  );
+
+  return result.rows[0] ?? null;
+};
+
+const updateFromSnapshot = async (
+  client: PoolClient,
+  effect: EnforcementEffect,
+) => {
+  if (!effect.previous) {
+    await client.query(
+      `DELETE FROM ${effect.table} WHERE ${effect.idColumn}::text = $1`,
+      [effect.id],
+    );
+    return;
+  }
+
+  const columns = Object.keys(effect.previous).filter(
+    (column) => column !== effect.idColumn,
+  );
+  if (columns.length === 0) return;
+
+  const values = columns.map((column) => effect.previous?.[column] ?? null);
+  const setClauses = columns.map((column, index) => `"${column}" = $${index + 1}`);
+  values.push(effect.id);
+
+  await client.query(
+    `UPDATE ${effect.table} SET ${setClauses.join(", ")} WHERE ${effect.idColumn}::text = $${values.length}`,
+    values,
+  );
+};
+
+const upsertUserModeration = async (
+  client: PoolClient,
+  userId: string,
+  action: "suspend" | "ban",
+  reason: string,
+  adminId: string,
+  suspendedUntilSql: string | null,
+) => {
+  const existing = await client.query(
+    "SELECT * FROM user_moderation WHERE user_id::text = $1 FOR UPDATE",
+    [userId],
+  );
+
+  if ((existing.rowCount ?? 0) > 0) {
+    await client.query(
+      `UPDATE user_moderation
+       SET status = $2,
+           reason = $3,
+           suspended_until = ${suspendedUntilSql ?? "NULL"},
+           ban_type = $4,
+           actioned_by = $5,
+           updated_at = NOW()
+       WHERE user_id::text = $1`,
+      [
+        userId,
+        action,
+        reason,
+        action === "suspend" ? "temporary" : "permanent",
+        adminId,
+      ],
+    );
+  } else {
+    await client.query(
+      `INSERT INTO user_moderation (
+         user_id, status, reason, suspended_until, ban_type, actioned_by, updated_at
+       )
+       VALUES ($1, $2, $3, ${suspendedUntilSql ?? "NULL"}, $4, $5, NOW())`,
+      [
+        userId,
+        action,
+        reason,
+        action === "suspend" ? "temporary" : "permanent",
+        adminId,
+      ],
+    );
+  }
+
+  return existing.rows[0] ?? null;
+};
+
+const applyUserEnforcement = async (
+  client: PoolClient,
+  userId: string | null,
+  mode: "suspend" | "ban",
+  reason: string,
+  adminId: string,
+): Promise<EnforcementEffect[]> => {
+  if (!userId) return [];
+
+  const effects: EnforcementEffect[] = [];
+  const userColumns = await getTableColumns("users", client);
+  const previousUser = await selectForRestore(client, "users", "user_id", userId, userColumns);
+
+  if (!previousUser || previousUser.deleted_at) return effects;
+
+  const finalStatus = mode === "suspend" ? "suspended" : "banned";
+  const setClauses = ["status = $2"];
+  const values: any[] = [userId, finalStatus];
+
+  if (hasColumn(userColumns, "is_active")) {
+    values.push(false);
+    setClauses.push(`is_active = $${values.length}`);
+  }
+
+  if (hasColumn(userColumns, "updated_at")) {
+    setClauses.push("updated_at = NOW()");
+  }
+
+  await client.query(
+    `UPDATE users SET ${setClauses.join(", ")} WHERE user_id::text = $1`,
+    values,
+  );
+
+  effects.push({
+    table: "users",
+    idColumn: "user_id",
+    id: userId,
+    previous: previousUser,
+    action: mode === "suspend" ? "suspend_user" : "ban_user",
+  });
+
+  const previousModeration = await upsertUserModeration(
+    client,
+    userId,
+    mode,
+    reason,
+    adminId,
+    mode === "suspend" ? "NOW() + INTERVAL '7 days'" : null,
+  );
+
+  effects.push({
+    table: "user_moderation",
+    idColumn: "user_id",
+    id: userId,
+    previous: previousModeration,
+    action: mode === "suspend" ? "upsert_user_suspension" : "upsert_user_ban",
+  });
+
+  return effects;
+};
+
+const applyPostRemoval = async (
+  client: PoolClient,
+  report: any,
+): Promise<EnforcementEffect[]> => {
+  const columns = await getTableColumns("posts", client);
+  const previous = await selectForRestore(client, "posts", "id", String(report.target_id), columns);
+  if (!previous) return [];
+
+  const setClauses: string[] = [];
+  const values: any[] = [String(report.target_id)];
+
+  if (hasColumn(columns, "status")) {
+    values.push("REJECTED");
+    setClauses.push(`status = $${values.length}`);
+  }
+  if (hasColumn(columns, "is_active")) {
+    values.push(false);
+    setClauses.push(`is_active = $${values.length}`);
+  }
+  if (hasColumn(columns, "rejection_reason")) {
+    values.push(`Removed after report resolution ${report.report_id}.`);
+    setClauses.push(`rejection_reason = $${values.length}`);
+  }
+  if (hasColumn(columns, "reviewed_at")) {
+    setClauses.push("reviewed_at = NOW()");
+  }
+  if (hasColumn(columns, "updated_at")) {
+    setClauses.push("updated_at = NOW()");
+  }
+
+  if (setClauses.length > 0) {
+    await client.query(
+      `UPDATE posts SET ${setClauses.join(", ")} WHERE id::text = $1`,
+      values,
+    );
+  }
+
+  return [{
+    table: "posts",
+    idColumn: "id",
+    id: String(report.target_id),
+    previous,
+    action: "remove_post_content",
+  }];
+};
+
+const applyPostCommentRemoval = async (
+  client: PoolClient,
+  commentId: string,
+): Promise<EnforcementEffect[]> => {
+  const columns = await getTableColumns("post_comments", client);
+  const previous = await selectForRestore(client, "post_comments", "id", commentId, columns);
+  if (!previous) return [];
+
+  const setClauses: string[] = [];
+
+  if (hasColumn(columns, "is_active")) setClauses.push("is_active = FALSE");
+  if (hasColumn(columns, "updated_at")) setClauses.push("updated_at = NOW()");
+
+  if (setClauses.length > 0) {
+    await client.query(
+      `UPDATE post_comments SET ${setClauses.join(", ")} WHERE id::text = $1`,
+      [commentId],
+    );
+  }
+
+  return [{
+    table: "post_comments",
+    idColumn: "id",
+    id: commentId,
+    previous,
+    action: "remove_post_comment",
+  }];
+};
+
+const applyRecipeCommentRemoval = async (
+  client: PoolClient,
+  commentId: string,
+): Promise<EnforcementEffect[]> => {
+  const columns = await getTableColumns("comments", client);
+  const previous = await selectForRestore(client, "comments", "comment_id", commentId, columns);
+  if (!previous) return [];
+
+  const setClauses: string[] = [];
+
+  if (hasColumn(columns, "is_hidden")) setClauses.push("is_hidden = TRUE");
+  if (hasColumn(columns, "is_flagged")) setClauses.push("is_flagged = TRUE");
+  if (hasColumn(columns, "deleted_at")) setClauses.push("deleted_at = COALESCE(deleted_at, NOW())");
+  if (hasColumn(columns, "updated_at")) setClauses.push("updated_at = NOW()");
+
+  if (setClauses.length > 0) {
+    await client.query(
+      `UPDATE comments SET ${setClauses.join(", ")} WHERE comment_id::text = $1`,
+      [commentId],
+    );
+  }
+
+  return [{
+    table: "comments",
+    idColumn: "comment_id",
+    id: commentId,
+    previous,
+    action: "remove_recipe_comment",
+  }];
+};
+
+const applyCommentRemoval = async (
+  client: PoolClient,
+  report: any,
+): Promise<EnforcementEffect[]> => {
+  const targetSubtype = report.target_subtype as TargetSubtype | null;
+  const commentId = String(report.target_id);
+
+  if (targetSubtype === "post_comment") {
+    return applyPostCommentRemoval(client, commentId);
+  }
+
+  if (targetSubtype === "recipe_comment") {
+    return applyRecipeCommentRemoval(client, commentId);
+  }
+
+  const postEffects = await applyPostCommentRemoval(client, commentId);
+  return postEffects.length > 0
+    ? postEffects
+    : applyRecipeCommentRemoval(client, commentId);
+};
+
+const applyRecipeRemoval = async (
+  client: PoolClient,
+  report: any,
+  adminId: string,
+): Promise<EnforcementEffect[]> => {
+  const table = report.target_subtype === "ai_suggestion" ? "ai_suggestions" : "recipes";
+  const idColumn = report.target_subtype === "ai_suggestion" ? "suggestion_id" : "recipe_id";
+  const columns = await getTableColumns(table, client);
+  const previous = await selectForRestore(client, table, idColumn, String(report.target_id), columns);
+  if (!previous) return [];
+
+  const setClauses: string[] = [];
+  const values: any[] = [String(report.target_id)];
+
+  if (hasColumn(columns, "archived_at")) setClauses.push("archived_at = NOW()");
+  if (hasColumn(columns, "archived_by")) {
+    values.push(adminId);
+    setClauses.push(`archived_by = $${values.length}`);
+  }
+  if (hasColumn(columns, "status")) {
+    values.push("archived");
+    setClauses.push(`status = $${values.length}`);
+  }
+  if (hasColumn(columns, "deleted_at")) setClauses.push("deleted_at = COALESCE(deleted_at, NOW())");
+  if (hasColumn(columns, "updated_at")) setClauses.push("updated_at = NOW()");
+
+  if (setClauses.length > 0) {
+    await client.query(
+      `UPDATE ${table} SET ${setClauses.join(", ")} WHERE ${idColumn}::text = $1`,
+      values,
+    );
+  }
+
+  return [{
+    table,
+    idColumn,
+    id: String(report.target_id),
+    previous,
+    action: "remove_recipe",
+  }];
+};
+
+const applyReportResolutionEffects = async (
+  client: PoolClient,
+  report: any,
+  resolution: string,
+  adminId: string,
+): Promise<EnforcementEffect[]> => {
+  const reportType = report.report_type as ReportType;
+  const reason = `Report ${report.report_id} resolved as ${resolution}.`;
+
+  if (reportType === "post") {
+    if (resolution === "content_removed") return applyPostRemoval(client, report);
+    if (resolution === "temporary_suspend_posting") {
+      return applyUserEnforcement(client, report.target_owner_user_id, "suspend", reason, adminId);
+    }
+    if (resolution === "permanent_ban_posting") {
+      return applyUserEnforcement(client, report.target_owner_user_id, "ban", reason, adminId);
+    }
+  }
+
+  if (reportType === "comment") {
+    if (resolution === "remove_comment") return applyCommentRemoval(client, report);
+    if (resolution === "ban_user_from_commenting") {
+      return applyUserEnforcement(client, report.target_owner_user_id, "ban", reason, adminId);
+    }
+  }
+
+  if (reportType === "recipe" && resolution === "remove_recipe") {
+    return applyRecipeRemoval(client, report, adminId);
+  }
+
+  if (reportType === "user") {
+    if (resolution === "restrict_profile") {
+      return applyUserEnforcement(client, String(report.target_id), "suspend", reason, adminId);
+    }
+    if (resolution === "ban_user") {
+      return applyUserEnforcement(client, String(report.target_id), "ban", reason, adminId);
+    }
+  }
+
+  return [];
 };
 
 const getFirstColumn = (columns: Set<string>, candidates: string[]) =>
@@ -914,12 +1350,24 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
       return res.status(404).json({ message: "Report not found" });
     }
 
+    if (report.status === "resolved") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ message: "Report is already resolved" });
+    }
+
     const reportType = report.report_type as ReportType;
 
     if (!allowedResolutions[reportType]?.has(resolution)) {
       await client.query("ROLLBACK");
       return res.status(400).json({ message: "Invalid resolution for report_type" });
     }
+
+    const enforcementEffects = await applyReportResolutionEffects(
+      client,
+      report,
+      resolution,
+      adminId,
+    );
 
     await client.query(
       `
@@ -934,6 +1382,7 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
           resolution,
           previous_status: report.status,
           report_type: reportType,
+          enforcement_effects: enforcementEffects,
         }),
       ],
     );
@@ -953,6 +1402,8 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
       [reportId, resolution, resolutionNotes, adminId],
     );
 
+    await createReportUserNotification(client, report, resolution, adminId);
+
     await logAdminAction(
       {
         adminId: Number(adminId),
@@ -968,6 +1419,7 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
           nextStatus: "resolved",
           resolution,
           resolutionNotes,
+          enforcementEffects,
         },
         ...getAuditRequestDetails(req),
       },
@@ -983,6 +1435,136 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
   } catch (err) {
     await client.query("ROLLBACK");
     console.error("Error resolving report:", err);
+    res.status(500).json({ message: "Server error" });
+  } finally {
+    client.release();
+  }
+});
+
+router.patch("/:reportId/undo-resolution", verifyToken, async (req: Request, res: Response) => {
+  const reportId = normalizeString(req.params.reportId);
+  const adminId = getAuthUserId(req);
+
+  if (!uuidRegex.test(reportId)) {
+    return res.status(400).json({ message: "Invalid reportId" });
+  }
+
+  if (!adminId) {
+    return res.status(400).json({ message: "Missing authenticated admin id" });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const existing = await client.query(
+      "SELECT * FROM reports WHERE report_id = $1 FOR UPDATE",
+      [reportId],
+    );
+
+    const report = existing.rows[0];
+
+    if (!report) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Report not found" });
+    }
+
+    if (report.status !== "resolved") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ message: "Only resolved reports can be undone" });
+    }
+
+    const latestResolution = await client.query(
+      `
+        SELECT *
+        FROM report_actions
+        WHERE report_id = $1
+        AND action_type = 'resolved'
+        ORDER BY created_at DESC
+        LIMIT 1
+      `,
+      [reportId],
+    );
+
+    const previousStatus =
+      latestResolution.rows[0]?.metadata?.previous_status === "pending"
+        ? "pending"
+        : "under_review";
+    const enforcementEffects = Array.isArray(
+      latestResolution.rows[0]?.metadata?.enforcement_effects,
+    )
+      ? (latestResolution.rows[0].metadata.enforcement_effects as EnforcementEffect[])
+      : [];
+
+    for (const effect of [...enforcementEffects].reverse()) {
+      await updateFromSnapshot(client, effect);
+    }
+
+    await client.query(
+      `
+        INSERT INTO report_actions (report_id, admin_id, action_type, notes, metadata)
+        VALUES ($1, $2, 'undo_resolution', $3, $4::jsonb)
+      `,
+      [
+        reportId,
+        adminId,
+        "Admin undid the previous report action.",
+        JSON.stringify({
+          previous_status: report.status,
+          restored_status: previousStatus,
+          previous_resolution: report.resolution,
+          report_type: report.report_type,
+          restored_enforcement_effects: enforcementEffects,
+        }),
+      ],
+    );
+
+    const updated = await client.query(
+      `
+        UPDATE reports
+        SET status = $2,
+            resolution = NULL,
+            resolution_notes = NULL,
+            updated_at = NOW()
+        WHERE report_id = $1
+        RETURNING *
+      `,
+      [reportId, previousStatus],
+    );
+
+    await createReportUserNotification(client, report, "undo_resolution", adminId);
+
+    await logAdminAction(
+      {
+        adminId: Number(adminId),
+        module: "reports",
+        action: "undo_report_resolution",
+        entityType: "report",
+        entityId: reportId,
+        description: `Undid resolution for ${report.report_type} report ${reportId}.`,
+        metadata: {
+          reportId,
+          reportType: report.report_type,
+          previousStatus: report.status,
+          nextStatus: previousStatus,
+          previousResolution: report.resolution,
+          restoredEnforcementEffects: enforcementEffects,
+        },
+        ...getAuditRequestDetails(req),
+      },
+      client,
+    );
+
+    await client.query("COMMIT");
+
+    res.json({
+      message: "Report action undone",
+      report: updated.rows[0],
+    });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Error undoing report resolution:", err);
     res.status(500).json({ message: "Server error" });
   } finally {
     client.release();
