@@ -168,6 +168,11 @@ export async function createPost(req, res) {
       ? String(title ?? description ?? "").trim() || "Untitled Recipe"
       : (title || null);
 
+    const normalizedInstructions = normalizeInstructionPayload(rawInstructions);
+    if (safePostType === "recipe" && normalizedInstructions.length < 2) {
+      return res.status(400).json({ error: "A recipe post needs at least 2 cooking steps." });
+    }
+
     const createdPost = await createPostService({
       user_id:      userId,
       title:        safeTitle,
@@ -178,7 +183,7 @@ export async function createPost(req, res) {
       visibility:   safeVisibility,
       tags:         Array.isArray(tags) ? tags : [],
       ingredients:  Array.isArray(ingredients) ? ingredients : [],
-      instructions: normalizeInstructionPayload(rawInstructions),
+      instructions: normalizedInstructions,
       cuisine:      cuisine      || null,
       cooking_time: cooking_time != null ? Number(cooking_time) : null,
       servings:     servings     != null ? Number(servings)     : null,

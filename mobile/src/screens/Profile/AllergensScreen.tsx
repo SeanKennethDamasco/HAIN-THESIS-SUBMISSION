@@ -12,6 +12,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
+import { sanitizeFoodNameInput } from "../../utils/validation";
 
 // ─── Common allergens ─────────────────────────────────────────────────────────
 
@@ -267,8 +268,9 @@ export default function AllergensScreen() {
               placeholderTextColor="#9CA3AF"
               value={searchQuery}
               onChangeText={(text) => {
-                setSearchQuery(text);
-                setShowDropdown(text.trim().length > 0);
+                const clean = sanitizeFoodNameInput(text);
+                setSearchQuery(clean);
+                setShowDropdown(clean.trim().length > 0);
               }}
               onFocus={() => setShowDropdown(searchQuery.trim().length > 0)}
               returnKeyType="search"
@@ -392,7 +394,7 @@ export default function AllergensScreen() {
                   placeholder="Enter allergen..."
                   placeholderTextColor="#9CA3AF"
                   value={otherValue}
-                  onChangeText={setOtherValue}
+                  onChangeText={(text) => setOtherValue(sanitizeFoodNameInput(text))}
                   returnKeyType="done"
                   onSubmitEditing={() => {
                     addFromDropdown(otherValue);

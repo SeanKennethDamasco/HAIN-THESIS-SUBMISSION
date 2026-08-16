@@ -262,7 +262,7 @@ export default function GCashPaymentScreen() {
             <ActivityIndicator color="#fff" />
           ) : (
             <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
-              Pay ₱{amount.toLocaleString()} with GCash
+              Pay with GCash
             </Text>
           )}
         </TouchableOpacity>

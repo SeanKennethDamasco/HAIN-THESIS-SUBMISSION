@@ -548,6 +548,7 @@ export const feedApi = {
     isFollowing: boolean;
     followStatus: "none" | "pending" | "accepted";
     followsYou: boolean;
+    isMuted: boolean;
   }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/stats`);
     return response.data;

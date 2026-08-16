@@ -96,6 +96,8 @@ const UserProfileScreen = () => {
   const [submittingReport, setSubmittingReport] = useState(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState(false);
   const [blockingUser, setBlockingUser] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [togglingMute, setTogglingMute] = useState(false);
 
   // ── Data fetching ─────────────────────────────────────────────────────────
   const fetchData = useCallback(async () => {
@@ -113,6 +115,7 @@ const UserProfileScreen = () => {
       });
       setFollowStatus(userStats.followStatus);
       setFollowsYou(userStats.followsYou ?? false);
+      setIsMuted(userStats.isMuted ?? false);
       setPosts(userPosts);
     } catch (err) {
       console.error("UserProfileScreen fetch error:", err);
@@ -262,6 +265,24 @@ const UserProfileScreen = () => {
       Alert.alert("Error", "Failed to block user. Please try again.");
     } finally {
       setBlockingUser(false);
+    }
+  };
+
+  // ── Mute / Unmute user ────────────────────────────────────────────────────
+  const handleToggleMute = async () => {
+    if (togglingMute) return;
+    const wasMuted = isMuted;
+    setTogglingMute(true);
+    setIsMuted(!wasMuted);
+    setShowOptionsMenu(false);
+    try {
+      if (wasMuted) await feedApi.unmuteUser(userId);
+      else await feedApi.muteUser(userId);
+    } catch {
+      setIsMuted(wasMuted);
+      Alert.alert("Error", "Failed to update mute status. Please try again.");
+    } finally {
+      setTogglingMute(false);
     }
   };
 
@@ -829,6 +850,26 @@ const UserProfileScreen = () => {
                 </View>
               </TouchableOpacity>
             )}
+
+            {/* Mute / Unmute User */}
+            <TouchableOpacity
+              style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: "#f9fafb" }}
+              onPress={handleToggleMute}
+              disabled={togglingMute}
+            >
+              <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", marginRight: 14 }}>
+                {togglingMute
+                  ? <ActivityIndicator size="small" color="#374151" />
+                  : <Ionicons name={isMuted ? "volume-high-outline" : "volume-mute-outline"} size={22} color="#374151" />
+                }
+              </View>
+              <View>
+                <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }}>{isMuted ? "Unmute" : "Mute"} User</Text>
+                <Text style={{ fontSize: 13, color: "#9ca3af", marginTop: 2 }}>
+                  {isMuted ? `Show ${displayName}'s posts in your feed again` : `Hide ${displayName}'s posts from your feed`}
+                </Text>
+              </View>
+            </TouchableOpacity>
 
             {/* Block User */}
             <TouchableOpacity

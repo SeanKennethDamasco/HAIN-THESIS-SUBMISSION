@@ -11,62 +11,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
-
-// ─── Diet options ─────────────────────────────────────────────────────────────
-
-interface DietOption {
-  key: string;
-  label: string;
-  description: string;
-}
-
-const DIET_OPTIONS: DietOption[] = [
-  {
-    key: "vegetarian",
-    label: "Vegetarian",
-    description: "No meat, poultry, and fish, but includes eggs and dairy.",
-  },
-  {
-    key: "vegan",
-    label: "Vegan",
-    description: "No animal products, including meat, diary, eggs, etc.",
-  },
-  {
-    key: "low-carb",
-    label: "Low-Carb",
-    description: "Low-carb, focusing on protein and fats instead.",
-  },
-  {
-    key: "dairy-free",
-    label: "Dairy-Free",
-    description: "No dairy products due to lactose intolerance.",
-  },
-  {
-    key: "soy-free",
-    label: "Soy-Free",
-    description: "Excludes all forms of soy and soy-based ingredients.",
-  },
-  {
-    key: "gluten-free",
-    label: "Gluten-Free",
-    description: "Avoids gluten, a protein found in wheat, barley, and rye.",
-  },
-  {
-    key: "pescatarian",
-    label: "Pescatarian",
-    description: "No meat except fish and other seafood.",
-  },
-  {
-    key: "halal",
-    label: "Halal",
-    description: "Follows Islamic dietary laws, no pork or alcohol.",
-  },
-  {
-    key: "no-restrictions",
-    label: "No Restrictions",
-    description: "No specific dietary restrictions or preferences.",
-  },
-];
+import { DIET_OPTIONS } from "../../constants/dietaryOptions";
 
 // ─── Component ────────────────────────────────────────────────────────────────
 

@@ -127,6 +127,53 @@ router.delete("/:id", async (req, res) => {
   }
 });
 
+// PATCH /grocery/:id — edit a grocery item's quantity/unit/notes
+// (the item name is shared reference data on the `ingredients` table, so it
+// isn't editable here — add a new item instead if the ingredient is wrong)
+router.patch("/:id", async (req, res) => {
+  try {
+    const { quantity, unit, notes } = req.body;
+
+    const result = await query(
+      `UPDATE grocery_lists SET
+         quantity   = COALESCE($1, quantity),
+         unit       = COALESCE($2, unit),
+         notes      = COALESCE($3, notes),
+         updated_at = NOW()
+       WHERE grocery_item_id = $4 AND user_id = $5
+       RETURNING grocery_item_id`,
+      [quantity ?? null, unit ?? null, notes ?? null, req.params.id, req.user.user_id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "Grocery item not found." });
+    }
+
+    const joined = await query(
+      `SELECT
+        gl.grocery_item_id,
+        i.name_en AS ingredient_name,
+        i.category,
+        gl.quantity,
+        gl.unit,
+        gl.estimated_cost,
+        gl.is_purchased,
+        gl.notes,
+        gl.priority,
+        gl.created_at
+      FROM grocery_lists gl
+      JOIN ingredients i ON i.ingredient_id = gl.ingredient_id
+      WHERE gl.grocery_item_id = $1`,
+      [req.params.id]
+    );
+
+    res.json(joined.rows[0]);
+  } catch (err) {
+    console.error("PATCH /grocery/:id error:", err);
+    res.status(500).json({ error: "Failed to update grocery item." });
+  }
+});
+
 // PATCH /grocery/:id/purchase — mark item as purchased
 router.patch("/:id/purchase", async (req, res) => {
   try {

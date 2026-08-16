@@ -22,7 +22,7 @@ type LoginScreenNavigationProp = NativeStackNavigationProp<
 
 const LoginScreen = () => {
   const navigation = useNavigation<LoginScreenNavigationProp>();
-  const { login, isLoading } = useAuthStore();
+  const { login, isLoading, clearAccountReactivated } = useAuthStore();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,6 +35,13 @@ const LoginScreen = () => {
 
     try {
       await login({ email, password });
+      if (useAuthStore.getState().accountReactivated) {
+        clearAccountReactivated();
+        Alert.alert(
+          "Welcome back!",
+          "You logged in before your scheduled account deletion, so your account has been reactivated and your data is safe.",
+        );
+      }
     } catch (error: any) {
       Alert.alert(
         "Login Failed",

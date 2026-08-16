@@ -36,21 +36,24 @@ router.get("/", async (req, res) => {
   }
 });
 
-// Maps frontend category labels → DB-allowed category values
+// DB-allowed values — must match the ingredients.category CHECK constraint.
+// "poultry" and "pasta" were added as their own categories (previously the
+// constraint didn't allow them, so the app silently collapsed Poultry into
+// Meat and Pasta into Grain, which is why those items showed the wrong icon).
+const VALID_CATEGORIES = new Set([
+  "meat", "poultry", "vegetable", "fruit", "grain", "pasta", "dairy",
+  "condiments", "spices", "herbs", "seafood", "legumes", "nuts",
+  "baking", "oils", "sweeteners", "beverages", "other",
+]);
+// Maps the mobile app's display labels (PANTRY_CATEGORIES / GROCERY_CATEGORIES
+// in constants/groceryCategories.tsx) → DB category values, plus legacy variants.
 const CATEGORY_MAP = {
   vegetables: "vegetable",
   fruits: "fruit",
   seafoods: "seafood",
-  poultry: "meat",
-  pasta: "grain",
   "bread & grains": "grain",
   "condiments and sauces": "condiments",
 };
-const VALID_CATEGORIES = new Set([
-  "meat","vegetable","fruit","grain","dairy","condiments",
-  "spices","herbs","seafood","legumes","nuts","baking",
-  "oils","sweeteners","beverages","other",
-]);
 function normalizeCategory(raw) {
   const lower = (raw || "").toLowerCase().trim();
   if (CATEGORY_MAP[lower]) return CATEGORY_MAP[lower];

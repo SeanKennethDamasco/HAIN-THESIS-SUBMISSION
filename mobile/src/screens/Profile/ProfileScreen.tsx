@@ -157,6 +157,20 @@ const ProfileScreen = () => {
           })
         );
       }
+
+      // Re-fetch bookmarked posts from the server on every focus — bookmarks
+      // toggled from Feed/PostDetail/Recipe screens don't live in this
+      // screen's local state, so the Saved tab must pull fresh data rather
+      // than rely on stale state from initial mount.
+      feedApi.getBookmarkedPosts().then((fresh) =>
+        setSavedPosts((cur) => {
+          const curMap = new Map(cur.map((p) => [p.id, p]));
+          return fresh.map((p) => {
+            const live = curMap.get(p.id);
+            return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+          });
+        })
+      ).catch(() => {});
     }, [])
   );
 

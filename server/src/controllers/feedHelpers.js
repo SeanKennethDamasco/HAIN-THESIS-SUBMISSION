@@ -21,13 +21,14 @@ export const followNotificationTimers = new Map();
 export const LIKE_NOTIFICATION_DEBOUNCE_MS = 800;
 export const FOLLOW_NOTIFICATION_DEBOUNCE_MS = 800;
 
+// Counts ALL active comments on a post, including threaded replies —
+// not just top-level ones — so the feed comment icon reflects the full thread.
 export const topLevelCommentsCountSql = (postAlias = "p") => `
   (
     SELECT COUNT(*)::int
     FROM post_comments pc
     WHERE pc.post_id = ${postAlias}.id
       AND COALESCE(pc.is_active, TRUE) = TRUE
-      AND pc.parent_comment_id IS NULL
   )
 `;
 

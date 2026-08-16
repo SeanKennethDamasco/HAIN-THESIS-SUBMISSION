@@ -90,9 +90,12 @@ const GROCERY_ALIASES: Record<string, string> = {
 };
 
 const PANTRY_ALIASES: Record<string, string> = {
-  // Old lowercase single-word categories stored by previous code
+  // Lowercase singular category values as stored by the backend (matches
+  // the ingredients.category DB column, e.g. "fruit", "grain")
   "vegetable":             "Vegetables",
   "seafood":               "Seafoods",
+  "fruit":                 "Fruits",
+  "grain":                 "Bread & Grains",
   "condiments":            "Condiments and Sauces",
   // Old combined grocery label that got carried into pantry
   "meat & poultry":        "Meat",

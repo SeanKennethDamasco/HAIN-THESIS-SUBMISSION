@@ -190,8 +190,8 @@ const ImprovedRegisterScreen = () => {
       {/* Green Header */}
       <View className=" pt-16 pb-5 items-center">
         <Image
-          source={require("../../../assets/images/hainBanner5.png")}
-          className=" w-56 h-32"
+          source={require("../../../assets/images/hain_logov2.png")}
+          className="w-20 h-20 rounded-2xl"
           resizeMode="contain"
         />
         <Text className=" text-white font-montserrat-bold-italic">

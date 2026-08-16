@@ -168,24 +168,38 @@ async function callMistralAgent(message) {
 // POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
   try {
-    const { region } = req.body;
+    const { region, source } = req.body;
+    // source: "pantry" (default) suggests from what's already in stock;
+    // "grocery" suggests from the user's grocery (shopping) list instead.
+    const useGrocery = source === "grocery";
 
-    // 1. Fetch the user's pantry ingredients AND user profile (food preferences + dietary restrictions)
-    const [pantryResult, userProfileResult] = await Promise.all([
-      query(
-        `SELECT i.name_en
-         FROM user_pantry up
-         JOIN ingredients i ON i.ingredient_id = up.ingredient_id
-         WHERE up.user_id = $1`,
-        [req.user.user_id],
-      ),
+    // 1. Fetch the user's pantry/grocery ingredients AND user profile (food preferences + dietary restrictions)
+    const [ingredientsResult, userProfileResult] = await Promise.all([
+      useGrocery
+        ? query(
+            `SELECT i.name_en
+             FROM grocery_lists gl
+             JOIN ingredients i ON i.ingredient_id = gl.ingredient_id
+             WHERE gl.user_id = $1`,
+            [req.user.user_id],
+          )
+        : query(
+            `SELECT i.name_en
+             FROM user_pantry up
+             JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+             WHERE up.user_id = $1`,
+            [req.user.user_id],
+          ),
       query(
         `SELECT dietary_restrictions, food_preferences, disliked_foods, allergen_profile FROM users WHERE user_id = $1`,
         [req.user.user_id],
       ),
     ]);
 
-    const ingredientNames = pantryResult.rows.map((r) => r.name_en);
+    // Dedupe — a user can have multiple pantry/grocery rows with the same
+    // ingredient (e.g. added "Chicken" twice); without this, matching logic
+    // below counts and displays that single ingredient as if it were two.
+    const ingredientNames = [...new Set(ingredientsResult.rows.map((r) => r.name_en))];
     const userProfile = userProfileResult.rows[0] || {};
     // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
     // disliked_foods       = specific foods to AVOID — saved by the "Not to my liking" screen
@@ -206,7 +220,7 @@ router.post("/suggest", async (req, res) => {
       ...userAllergens,
     ];
 
-    console.log("User pantry ingredients:", ingredientNames);
+    console.log(`User ${useGrocery ? "grocery" : "pantry"} ingredients:`, ingredientNames);
     console.log("User dietary restrictions:", userDietaryRestrictions);
     console.log("User foods to avoid:", userFoodsToAvoid);
 
@@ -431,12 +445,22 @@ router.post("/suggest", async (req, res) => {
         : suggestions
     );
 
-    const finalSuggestions = finalPool.slice(0, 10);
+    // Sample 10 from the top of the ranked pool rather than always returning
+    // the exact same top-10 slice — otherwise every "refresh" call is fully
+    // deterministic (same pantry in → same recipes out, same order) and looks
+    // like nothing happened. Sampling from a wider quality-ranked window keeps
+    // relevance high while giving repeated refreshes real variety.
+    const candidatePool = finalPool.slice(0, 20);
+    for (let i = candidatePool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidatePool[i], candidatePool[j]] = [candidatePool[j], candidatePool[i]];
+    }
+    const finalSuggestions = candidatePool.slice(0, 10);
 
     // 7. Generate richer descriptions from recipe metadata (fast, no external call)
     for (const s of finalSuggestions) {
       const matchHint = s.match_count > 0
-        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
+        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your ${useGrocery ? "grocery list" : "pantry"}.`
         : "";
       s.description = `A traditional ${s.region || "Filipino"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
     }

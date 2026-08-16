@@ -60,10 +60,10 @@ export const pantryApi = {
     await ApiCLient.delete(`/pantry/${pantryId}`);
   },
 
-  getMealSuggestions: async (): Promise<MealSuggestion[]> => {
+  getMealSuggestions: async (source: "pantry" | "grocery" = "pantry"): Promise<MealSuggestion[]> => {
     const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
-      {},
+      { source },
       { timeout: 45000 },
     );
     return response.data.suggestions;

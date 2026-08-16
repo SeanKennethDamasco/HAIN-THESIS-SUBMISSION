@@ -10,7 +10,10 @@ import {
   AppStateStatus,
   ScrollView,
   Platform,
-  Alert } from "react-native";
+  Alert,
+  Animated,
+  PanResponder,
+  StyleSheet } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -325,6 +328,74 @@ const createInitialPaginationState = (): NotificationPaginationState => ({
   account: { hasMore: false, exhausted: false },
 });
 
+// ─── Swipe-to-dismiss row ────────────────────────────────────────────────────
+// Same hand-rolled Animated + PanResponder pattern used for grocery folder
+// swipe actions (see GroceryListScreen's SwipeableFolderCard).
+const SWIPE_DELETE_THRESHOLD = 0.3;
+
+const SwipeableNotificationRow: React.FC<{
+  onDelete: () => void;
+  children: React.ReactNode;
+}> = ({ onDelete, children }) => {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const rowWidth = useRef(0);
+
+  const snapBack = () => {
+    Animated.spring(translateX, {
+      toValue: 0,
+      useNativeDriver: true,
+      friction: 8,
+      tension: 80,
+    }).start();
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, gs) =>
+        Math.abs(gs.dx) > 8 && Math.abs(gs.dx) > Math.abs(gs.dy),
+      onPanResponderMove: (_e, gs) => {
+        if (gs.dx < 0) {
+          translateX.setValue(Math.max(gs.dx, -rowWidth.current));
+        }
+      },
+      onPanResponderRelease: (_e, gs) => {
+        if (gs.dx < -(rowWidth.current * SWIPE_DELETE_THRESHOLD)) {
+          Animated.timing(translateX, {
+            toValue: -rowWidth.current,
+            duration: 180,
+            useNativeDriver: true,
+          }).start(onDelete);
+        } else {
+          snapBack();
+        }
+      },
+      onPanResponderTerminate: () => snapBack(),
+    }),
+  ).current;
+
+  return (
+    <View onLayout={(e) => { rowWidth.current = e.nativeEvent.layout.width; }}>
+      {/* Delete action revealed behind the row */}
+      <View
+        style={{
+          ...StyleSheet.absoluteFillObject,
+          flexDirection: "row",
+          alignItems: "stretch",
+          justifyContent: "flex-end",
+        }}
+      >
+        <View style={{ backgroundColor: "#ef4444", width: 88, alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="trash-outline" size={20} color="#ffffff" />
+        </View>
+      </View>
+
+      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+};
+
 const NotificationsScreen = () => {
   const navigation = useNavigation();
   const theme = useTheme();
@@ -516,31 +587,32 @@ const NotificationsScreen = () => {
     feedApi.markNotificationRead(id).catch(() => {});
   }, []);
 
+  // Swipe is itself the confirmation gesture — delete immediately, no dialog.
+  const removeNotification = useCallback((notif: AppNotification) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+    setFollowRequestStates((prev) => {
+      const next = { ...prev };
+      delete next[notif.id];
+      return next;
+    });
+    feedApi.deleteNotification(notif.id).catch((error) => {
+      console.error("Delete notification error:", error);
+      loadNotifications(true);
+    });
+  }, [loadNotifications]);
+
+  // Tap-through-menu delete keeps a confirmation dialog, since it's a less
+  // deliberate action than a full swipe.
   const deleteNotification = useCallback((notif: AppNotification) => {
     Alert.alert(
       "Delete Notification",
       "Remove this notification?",
       [
         { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
-            setFollowRequestStates((prev) => {
-              const next = { ...prev };
-              delete next[notif.id];
-              return next;
-            });
-            feedApi.deleteNotification(notif.id).catch((error) => {
-              console.error("Delete notification error:", error);
-              loadNotifications(true);
-            });
-          },
-        },
+        { text: "Delete", style: "destructive", onPress: () => removeNotification(notif) },
       ]
     );
-  }, [loadNotifications]);
+  }, [removeNotification]);
 
   const handleAcceptFollow = useCallback(async (notif: AppNotification) => {
     const senderId = notif.data?.follower_id || notif.data?.sender_id;
@@ -1144,6 +1216,7 @@ const NotificationsScreen = () => {
         : {};
 
     return (
+      <SwipeableNotificationRow onDelete={() => removeNotification(item)}>
       <TouchableOpacity
         onPress={() => handleNotifPress(item)}
         activeOpacity={isTappable ? 0.7 : 1}
@@ -1204,6 +1277,7 @@ const NotificationsScreen = () => {
           )}
         </View>
       </TouchableOpacity>
+      </SwipeableNotificationRow>
     );
   };
 

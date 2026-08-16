@@ -49,6 +49,7 @@ export interface AuthResponse {
   refreshToken: string;
   message?: string;
   verificationExpiresAt?: string;
+  accountReactivated?: boolean;
 }
 
 export interface VerificationMessageResponse {

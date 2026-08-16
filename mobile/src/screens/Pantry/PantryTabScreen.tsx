@@ -32,6 +32,7 @@ import {
   PANTRY_CATEGORIES,
   GroceryCategoryDef,
   CategoryIcon,
+  getPantryCategoryDef,
 } from "../../constants/groceryCategories";
 import type { PantryItem } from "../../api/pantryApi";
 import { feedApi, OfficialRecipe } from "../../api/feedApi";
@@ -68,8 +69,9 @@ const SwipeableFolderCard: React.FC<{
   item: GroceryFolder;
   onPress: () => void;
   onDelete: () => void;
+  onEdit: () => void;
   theme: ReturnType<typeof useTheme>;
-}> = ({ item, onPress, onDelete, theme }) => {
+}> = ({ item, onPress, onDelete, onEdit, theme }) => {
   const translateX = React.useRef(new Animated.Value(0)).current;
   const cardWidth = React.useRef(0);
 
@@ -118,18 +120,27 @@ const SwipeableFolderCard: React.FC<{
     >
       {/* Container clips the red zone so it is invisible at rest */}
       <View style={{ borderRadius: 16, overflow: "hidden" }}>
-        {/* Red delete zone — behind the card, revealed on swipe */}
+        {/* Edit + delete zone — behind the card, revealed on swipe */}
         <View
           style={{
             ...StyleSheet.absoluteFillObject,
-            backgroundColor: "#ef4444",
             flexDirection: "row",
-            alignItems: "center",
+            alignItems: "stretch",
             justifyContent: "flex-end",
-            paddingRight: 24,
           }}
         >
-          <Ionicons name="trash-outline" size={24} color="#ffffff" />
+          <TouchableOpacity
+            onPress={onEdit}
+            style={{ backgroundColor: "#194132", width: 72, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="pencil-outline" size={22} color="#ffffff" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onDelete}
+            style={{ backgroundColor: "#ef4444", width: 72, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="trash-outline" size={22} color="#ffffff" />
+          </TouchableOpacity>
         </View>
 
         {/* Card — fully opaque, covers red zone completely at rest */}
@@ -217,6 +228,7 @@ const PantryTabScreen = () => {
   const [sortBy, setSortBy] = useState<"name_asc" | "date_desc" | "expiry_asc">("date_desc");
   const [filterCategory, setFilterCategory] = useState<string>("All");
   const [filterExpiringSoon, setFilterExpiringSoon] = useState(false);
+  const [excludeAllergens, setExcludeAllergens] = useState(false);
   const filterActive =
     sortBy !== "date_desc" || filterCategory !== "All" || filterExpiringSoon;
   const [searchQuery, setSearchQuery] = useState("");
@@ -336,11 +348,15 @@ const PantryTabScreen = () => {
     loadFolders,
     createFolder,
     deleteFolder,
+    renameFolder,
     syncFolderCounts,
   } = useGroceryStore();
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [folderNameError, setFolderNameError] = useState("");
+  const [renameFolderId, setRenameFolderId] = useState<string | null>(null);
+  const [renameFolderName, setRenameFolderName] = useState("");
+  const [isSuggestingFromGrocery, setIsSuggestingFromGrocery] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<GroceryCategoryDef>(
     GROCERY_CATEGORIES[0],
   );
@@ -474,7 +490,12 @@ const PantryTabScreen = () => {
       : [...pantryItems];
 
     if (filterCategory !== "All") {
-      items = items.filter((item) => item.category === filterCategory);
+      // item.category is the raw backend value (e.g. "poultry", "grain");
+      // filterCategory is the display label (e.g. "Poultry", "Bread & Grains").
+      // Resolve both through the same lookup used for icons so they compare equal.
+      items = items.filter(
+        (item) => getPantryCategoryDef(item.category ?? "").label === filterCategory,
+      );
     }
 
     if (filterExpiringSoon) {
@@ -536,6 +557,32 @@ const PantryTabScreen = () => {
     deleteFolder(id);
   };
 
+  const handleEditFolder = (id: string, currentName: string) => {
+    setRenameFolderId(id);
+    setRenameFolderName(currentName);
+  };
+
+  const handleConfirmRename = async () => {
+    const trimmed = renameFolderName.trim();
+    if (!trimmed || !renameFolderId) return;
+    await renameFolder(renameFolderId, trimmed);
+    setRenameFolderId(null);
+    setRenameFolderName("");
+  };
+
+  const handleSuggestFromGrocery = async () => {
+    if (isSuggestingFromGrocery) return;
+    setIsSuggestingFromGrocery(true);
+    try {
+      await fetchMealSuggestions("grocery");
+      setActiveTab("meals");
+    } catch {
+      Alert.alert("Error", "Failed to get recipe suggestions. Please try again.");
+    } finally {
+      setIsSuggestingFromGrocery(false);
+    }
+  };
+
   const handleCloseCreateFolder = () => {
     Keyboard.dismiss();
     setShowCreateFolderModal(false);
@@ -567,7 +614,25 @@ const PantryTabScreen = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120, flexGrow: 1 }}
       >
-        <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">Grocery List</Text>
+        <View className="flex-row items-center justify-between mb-1">
+          <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">Grocery List</Text>
+          {groceryFolders.length > 0 && (
+            <TouchableOpacity
+              onPress={handleSuggestFromGrocery}
+              disabled={isSuggestingFromGrocery}
+              className="flex-row items-center bg-primary-50 dark:bg-[#1c1c1e] rounded-full px-3 py-1.5"
+            >
+              {isSuggestingFromGrocery ? (
+                <ActivityIndicator size="small" color="#194132" />
+              ) : (
+                <>
+                  <Ionicons name="sparkles-outline" size={14} color="#194132" />
+                  <Text className="text-xs font-semibold text-primary-700 ml-1">Suggest Recipes</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
         <Text className="text-sm text-gray-500 dark:text-[#8e8e93] mb-4">Manage your grocery shopping lists</Text>
 
         {filteredFolders.length === 0 ? (
@@ -594,10 +659,54 @@ const PantryTabScreen = () => {
                 })
               }
               onDelete={() => handleDeleteFolder(item.id)}
+              onEdit={() => handleEditFolder(item.id, item.name)}
             />
           ))
         )}
       </ScrollView>
+
+      {/* ─── Rename Folder Modal ─── */}
+      <Modal
+        visible={renameFolderId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameFolderId(null)}
+        statusBarTranslucent
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }}
+          activeOpacity={1}
+          onPress={() => setRenameFolderId(null)}
+        >
+          <TouchableOpacity activeOpacity={1} style={{ backgroundColor: theme.bgCard, borderRadius: 20, padding: 24, width: "85%", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 10 }}>
+            <Text style={{ fontSize: 18, fontWeight: "800", color: theme.text, marginBottom: 16 }}>
+              Rename Folder
+            </Text>
+            <TextInput
+              style={{ backgroundColor: theme.bgSubtle, borderRadius: 12, paddingHorizontal: 16, height: 48, fontSize: 14, color: theme.text }}
+              value={renameFolderName}
+              onChangeText={setRenameFolderName}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleConfirmRename}
+            />
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 20 }}>
+              <TouchableOpacity
+                onPress={() => setRenameFolderId(null)}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: theme.bgSubtle, alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmRename}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: "#194132", alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "700", color: "#ffffff" }}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </>
   );
 
@@ -734,7 +843,6 @@ const PantryTabScreen = () => {
   );
 
   const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
-  const [excludeAllergens, setExcludeAllergens] = useState(false);
 
   const onRefreshMeals = async () => {
     await fetchMealSuggestions();

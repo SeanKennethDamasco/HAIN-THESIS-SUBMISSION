@@ -185,7 +185,7 @@ const CreatePostScreen = () => {
 
   const hasMedia = !!postMedia || !!existingImageUrl || !!existingVideoUrl;
   const isPostEnabled = isRecipeMode
-    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length > 0)
+    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length >= 2)
     : postCaption.trim().length > 0;
 
   // ─── Media ─────────────────────────────────────────────────────────────────
@@ -289,7 +289,7 @@ const CreatePostScreen = () => {
         if (!postTitle.trim()) missing.push("dish title");
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
-        if (validSteps.length === 0) missing.push("at least one cooking step");
+        if (validSteps.length < 2) missing.push("at least 2 cooking steps");
         Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
         Alert.alert("Almost There!", "Please write a caption before posting.");
@@ -335,7 +335,7 @@ const CreatePostScreen = () => {
                 : undefined,
             }))
           : null,
-        instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
+        instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         // Extended metadata
@@ -370,7 +370,7 @@ const CreatePostScreen = () => {
         if (!postTitle.trim()) missing.push("dish title");
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
-        if (validSteps.length === 0) missing.push("at least one cooking step");
+        if (validSteps.length < 2) missing.push("at least 2 cooking steps");
         Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
         Alert.alert("Almost There!", "Please write a caption before posting.");
@@ -417,7 +417,7 @@ const CreatePostScreen = () => {
                 : undefined,
             }))
           : null,
-        instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
+        instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         cuisine:      isRecipeMode ? effectiveCuisine || null : null,
@@ -564,9 +564,9 @@ const CreatePostScreen = () => {
           {postMedia ? (
             <View>
               {postMedia.type === "image" ? (
-                <Image source={{ uri: postMedia.uri }} style={{ width: "100%", height: 300 }} resizeMode="cover" />
+                <Image source={{ uri: postMedia.uri }} style={{ width: "100%", height: 340 }} resizeMode="cover" />
               ) : (
-                <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
+                <View style={{ height: 340, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
                   <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
                     <Ionicons name="videocam" size={28} color="white" />
                   </View>
@@ -589,7 +589,7 @@ const CreatePostScreen = () => {
             </View>
           ) : existingImageUrl ? (
             <View>
-              <Image source={{ uri: existingImageUrl }} style={{ width: "100%", height: 300 }} resizeMode="cover" />
+              <Image source={{ uri: existingImageUrl }} style={{ width: "100%", height: 340 }} resizeMode="cover" />
               <TouchableOpacity
                 onPress={() => setExistingImageUrl(null)}
                 style={{ position: "absolute", top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
@@ -606,7 +606,7 @@ const CreatePostScreen = () => {
             </View>
           ) : existingVideoUrl ? (
             <View>
-              <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ height: 340, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
                 <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
                   <Ionicons name="videocam" size={28} color="white" />
                 </View>

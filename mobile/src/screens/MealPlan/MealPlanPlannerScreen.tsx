@@ -10,6 +10,7 @@ import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { addDays, format } from "date-fns";
+import { sanitizeDisplayNameInput } from "../../utils/validation";
 
 type Props = {
   editingPlanId: string | null;
@@ -112,7 +113,7 @@ export default function MealPlanPlannerScreen(props: Props) {
             placeholder="e.g. Gym Week, Dorm Diet, Normal Week..."
             placeholderTextColor="#9ca3af"
             value={planTitle}
-            onChangeText={setPlanTitle}
+            onChangeText={(text) => setPlanTitle(sanitizeDisplayNameInput(text))}
             returnKeyType="done"
           />
         </View>
@@ -272,7 +273,7 @@ export default function MealPlanPlannerScreen(props: Props) {
                     placeholder="e.g. Afternoon Snack, Pre-workout..."
                     placeholderTextColor="#9ca3af"
                     value={newMealTypeInput}
-                    onChangeText={setNewMealTypeInput}
+                    onChangeText={(text) => setNewMealTypeInput(sanitizeDisplayNameInput(text))}
                     autoFocus
                     onSubmitEditing={addCustomMealType}
                   />
