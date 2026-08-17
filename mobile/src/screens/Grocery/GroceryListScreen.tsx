@@ -34,9 +34,14 @@ if (
 
 const FOLDER_ICON_BG = "rgba(194, 98, 42, 0.12)";
 const FOLDER_ICON_COLOR = "#c2622a";
-const DELETE_THRESHOLD = 0.5;
+const ACTION_BUTTON_WIDTH = 72;
+const ACTIONS_WIDTH = ACTION_BUTTON_WIDTH * 2; // edit + delete
 
 // ─── SwipeableFolderCard ─────────────────────────────────────────────────────
+// Swipe reveals the edit/delete buttons and STAYS open — it never
+// auto-deletes on a full swipe. Deleting only happens via an explicit tap
+// on the trash button. Tapping the card while open closes it instead of
+// navigating (first tap = close, second tap = navigate).
 
 const SwipeableFolderCard: React.FC<{
   item: GroceryFolder;
@@ -45,11 +50,12 @@ const SwipeableFolderCard: React.FC<{
   onEdit: () => void;
 }> = ({ item, onPress, onDelete, onEdit }) => {
   const translateX = useRef(new Animated.Value(0)).current;
-  const cardWidth = useRef(0);
+  const isOpenRef = useRef(false);
 
-  const snapBack = () => {
+  const snapTo = (open: boolean) => {
+    isOpenRef.current = open;
     Animated.spring(translateX, {
-      toValue: 0,
+      toValue: open ? -ACTIONS_WIDTH : 0,
       useNativeDriver: true,
       friction: 8,
       tension: 80,
@@ -61,33 +67,30 @@ const SwipeableFolderCard: React.FC<{
       onMoveShouldSetPanResponder: (_e, gs) =>
         Math.abs(gs.dx) > 8 && Math.abs(gs.dx) > Math.abs(gs.dy),
       onPanResponderMove: (_e, gs) => {
-        if (gs.dx < 0) {
-          translateX.setValue(Math.max(gs.dx, -cardWidth.current));
-        }
+        const base = isOpenRef.current ? -ACTIONS_WIDTH : 0;
+        const next = base + gs.dx;
+        translateX.setValue(Math.min(0, Math.max(-ACTIONS_WIDTH, next)));
       },
       onPanResponderRelease: (_e, gs) => {
-        if (gs.dx < -(cardWidth.current * DELETE_THRESHOLD)) {
-          Animated.timing(translateX, {
-            toValue: -cardWidth.current,
-            duration: 180,
-            useNativeDriver: true,
-          }).start(onDelete);
-        } else {
-          snapBack();
-        }
+        const base = isOpenRef.current ? -ACTIONS_WIDTH : 0;
+        const current = base + gs.dx;
+        snapTo(current < -ACTIONS_WIDTH / 2);
       },
-      onPanResponderTerminate: () => snapBack(),
+      onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
 
+  const handlePress = () => {
+    if (isOpenRef.current) {
+      snapTo(false);
+      return;
+    }
+    onPress();
+  };
+
   return (
     <View style={{ marginBottom: 12 }}>
-      <View
-        style={{ borderRadius: 16, overflow: "hidden" }}
-        onLayout={(e) => {
-          cardWidth.current = e.nativeEvent.layout.width;
-        }}
-      >
+      <View style={{ borderRadius: 16, overflow: "hidden" }}>
         {/* Action zone (edit + delete) */}
         <View
           style={{
@@ -99,14 +102,14 @@ const SwipeableFolderCard: React.FC<{
           }}
         >
           <TouchableOpacity
-            onPress={onEdit}
-            style={{ backgroundColor: "#194132", width: 72, alignItems: "center", justifyContent: "center" }}
+            onPress={() => { snapTo(false); onEdit(); }}
+            style={{ backgroundColor: "#194132", width: ACTION_BUTTON_WIDTH, alignItems: "center", justifyContent: "center" }}
           >
             <Ionicons name="pencil-outline" size={22} color="#ffffff" />
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={onDelete}
-            style={{ backgroundColor: "#ef4444", width: 72, alignItems: "center", justifyContent: "center", borderTopRightRadius: 16, borderBottomRightRadius: 16 }}
+            onPress={() => { snapTo(false); onDelete(); }}
+            style={{ backgroundColor: "#ef4444", width: ACTION_BUTTON_WIDTH, alignItems: "center", justifyContent: "center", borderTopRightRadius: 16, borderBottomRightRadius: 16 }}
           >
             <Ionicons name="trash-outline" size={22} color="#ffffff" />
           </TouchableOpacity>
@@ -118,7 +121,7 @@ const SwipeableFolderCard: React.FC<{
           {...panResponder.panHandlers}
         >
           <TouchableOpacity
-            onPress={onPress}
+            onPress={handlePress}
             activeOpacity={0.85}
             style={{
               backgroundColor: "#ffffff",

@@ -38,6 +38,7 @@ import {
   GroceryItem as APIGroceryItem,
 } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
+import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 if (
@@ -85,7 +86,6 @@ type PantryModalItem = {
 
 type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 
-const DELETE_THRESHOLD = 0.5;
 const FOLDER_ICON_COLOR = "#c2622a";
 
 // ─── Food Validation ──────────────────────────────────────────────────────────
@@ -183,6 +183,8 @@ type SwipeableGroceryItemProps = {
   showDivider: boolean;
 };
 
+const ITEM_ACTIONS_WIDTH = 128; // edit (64) + delete (64)
+
 const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   item,
   onToggle,
@@ -192,14 +194,15 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   showDivider,
 }) => {
   const translateX = useRef(new Animated.Value(0)).current;
-  const cardWidth = useRef(0);
+  const isOpenRef = useRef(false);
 
-  const snapBack = () => {
+  const snapTo = (open: boolean) => {
+    isOpenRef.current = open;
     Animated.spring(translateX, {
-      toValue: 0,
+      toValue: open ? -ITEM_ACTIONS_WIDTH : 0,
       useNativeDriver: true,
-      friction: 7,
-      tension: 60,
+      friction: 8,
+      tension: 70,
       restDisplacementThreshold: 0.1,
       restSpeedThreshold: 0.1,
     }).start();
@@ -210,22 +213,18 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
       onMoveShouldSetPanResponder: (_e, gs) =>
         Math.abs(gs.dx) > 10 && Math.abs(gs.dx) > Math.abs(gs.dy) * 2.5,
       onPanResponderMove: (_e, gs) => {
-        if (gs.dx < 0) {
-          translateX.setValue(Math.max(gs.dx, -cardWidth.current));
-        }
+        const base = isOpenRef.current ? -ITEM_ACTIONS_WIDTH : 0;
+        const next = base + gs.dx;
+        translateX.setValue(Math.min(0, Math.max(-ITEM_ACTIONS_WIDTH, next)));
       },
       onPanResponderRelease: (_e, gs) => {
-        if (gs.dx < -(cardWidth.current * DELETE_THRESHOLD)) {
-          Animated.timing(translateX, {
-            toValue: -cardWidth.current,
-            duration: 200,
-            useNativeDriver: true,
-          }).start(() => onDelete(item.id));
-        } else {
-          snapBack();
-        }
+        const base = isOpenRef.current ? -ITEM_ACTIONS_WIDTH : 0;
+        const current = base + gs.dx;
+        // Swipe reveals and stays open — deleting only happens via an
+        // explicit tap on the trash button, never from a full swipe.
+        snapTo(current < -ITEM_ACTIONS_WIDTH / 2);
       },
-      onPanResponderTerminate: () => snapBack(),
+      onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
 
@@ -233,7 +232,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   const isAdded   = item.state === "added";
 
   return (
-    <View onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}>
+    <View>
       <View style={{ overflow: "hidden" }}>
         {/* Edit + delete zone */}
         <View
@@ -246,13 +245,13 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
           }}
         >
           <TouchableOpacity
-            onPress={() => onEdit(item)}
+            onPress={() => { snapTo(false); onEdit(item); }}
             style={{ backgroundColor: "#194132", width: 64, alignItems: "center", justifyContent: "center" }}
           >
             <Ionicons name="pencil-outline" size={20} color="#fff" />
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => onDelete(item.id)}
+            onPress={() => { snapTo(false); onDelete(item.id); }}
             style={{ backgroundColor: "#ef4444", width: 64, alignItems: "center", justifyContent: "center" }}
           >
             <Ionicons name="trash-outline" size={20} color="#fff" />
@@ -405,6 +404,7 @@ export default function EditGroceryItemScreen() {
   const [showAddItemModal,     setShowAddItemModal]     = useState(false);
   const [showAddToPantryModal, setShowAddToPantryModal] = useState(false);
   const [showResetConfirm,     setShowResetConfirm]     = useState(false);
+  const [isSuggestingRecipe,   setIsSuggestingRecipe]   = useState(false);
 
   // ── Add Item modal state ───────────────────────────────────────────────────
   const [newItemName,           setNewItemName]           = useState("");
@@ -535,6 +535,43 @@ export default function EditGroceryItemScreen() {
   const handleReset = () => {
     setItems((prev) => prev.map((item) => ({ ...item, state: "unchecked" })));
     setShowResetConfirm(false);
+  };
+
+  const handleSuggestRecipe = async () => {
+    if (isSuggestingRecipe || items.length === 0) return;
+    setIsSuggestingRecipe(true);
+    try {
+      const suggestions = await pantryApi.suggestForIngredients(
+        items.map((i) => i.name),
+      );
+      const best = suggestions[0];
+      if (!best) {
+        Alert.alert(
+          "No Match Found",
+          "Couldn't find a recipe that fits these ingredients. Try adding a few more items.",
+        );
+        return;
+      }
+      const suggestion = best as MealSuggestion;
+      navigation.navigate("SuggestionDetail", {
+        recipeId: suggestion.recipe_id,
+        name: suggestion.name,
+        description: suggestion.description,
+        food_image: suggestion.food_image,
+        cooking_time: suggestion.cooking_time,
+        servings: suggestion.servings,
+        region: suggestion.region,
+        matched_ingredients: suggestion.matched_ingredients,
+        missing_ingredients: suggestion.missing_ingredients,
+        similarity_score: suggestion.similarity_score,
+        ingredients: suggestion.ingredients,
+        instructions: suggestion.instructions,
+      });
+    } catch {
+      Alert.alert("Error", "Failed to get a recipe suggestion. Please try again.");
+    } finally {
+      setIsSuggestingRecipe(false);
+    }
   };
 
   const handleAddToPantry = () => {
@@ -1579,6 +1616,30 @@ export default function EditGroceryItemScreen() {
           {folderCategory}
         </Text>
       </View>
+
+      {/* ── Suggest Recipe — fetches the best-matching recipe for this folder's items ── */}
+      {items.length > 0 && (
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, alignItems: "flex-end" }}>
+          <TouchableOpacity
+            onPress={handleSuggestRecipe}
+            disabled={isSuggestingRecipe}
+            style={{
+              flexDirection: "row", alignItems: "center",
+              backgroundColor: "#fff7ed", borderRadius: 999,
+              paddingHorizontal: 12, paddingVertical: 6,
+            }}
+          >
+            {isSuggestingRecipe ? (
+              <ActivityIndicator size="small" color="#c2622a" />
+            ) : (
+              <Ionicons name="sparkles-outline" size={14} color="#c2622a" />
+            )}
+            <Text style={{ fontSize: 12, fontWeight: "600", color: "#c2622a", marginLeft: 6 }}>
+              {isSuggestingRecipe ? "Finding a recipe..." : "Suggest Recipe"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* ── Content ── */}
       <ScrollView

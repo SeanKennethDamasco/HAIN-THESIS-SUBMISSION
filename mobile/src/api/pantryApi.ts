@@ -68,6 +68,16 @@ export const pantryApi = {
     );
     return response.data.suggestions;
   },
+
+  /** Suggests recipes scoped to a specific ingredient list (e.g. one grocery folder). */
+  suggestForIngredients: async (ingredientNames: string[]): Promise<MealSuggestion[]> => {
+    const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
+      "/meals/suggest",
+      { ingredientNames },
+      { timeout: 45000 },
+    );
+    return response.data.suggestions;
+  },
 };
 
 export default pantryApi;

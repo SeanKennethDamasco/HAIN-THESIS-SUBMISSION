@@ -168,14 +168,19 @@ async function callMistralAgent(message) {
 // POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
   try {
-    const { region, source } = req.body;
+    const { region, source, ingredientNames: explicitIngredientNames } = req.body;
     // source: "pantry" (default) suggests from what's already in stock;
     // "grocery" suggests from the user's grocery (shopping) list instead.
+    // explicitIngredientNames, when provided, overrides both — used to scope
+    // a suggestion to a single grocery folder's items instead of the whole list.
     const useGrocery = source === "grocery";
+    const hasExplicitIngredients = Array.isArray(explicitIngredientNames) && explicitIngredientNames.length > 0;
 
     // 1. Fetch the user's pantry/grocery ingredients AND user profile (food preferences + dietary restrictions)
     const [ingredientsResult, userProfileResult] = await Promise.all([
-      useGrocery
+      hasExplicitIngredients
+        ? Promise.resolve({ rows: explicitIngredientNames.map((name_en) => ({ name_en })) })
+        : useGrocery
         ? query(
             `SELECT i.name_en
              FROM grocery_lists gl
@@ -220,7 +225,7 @@ router.post("/suggest", async (req, res) => {
       ...userAllergens,
     ];
 
-    console.log(`User ${useGrocery ? "grocery" : "pantry"} ingredients:`, ingredientNames);
+    console.log(`User ${hasExplicitIngredients ? "folder" : useGrocery ? "grocery" : "pantry"} ingredients:`, ingredientNames);
     console.log("User dietary restrictions:", userDietaryRestrictions);
     console.log("User foods to avoid:", userFoodsToAvoid);
 
@@ -460,7 +465,7 @@ router.post("/suggest", async (req, res) => {
     // 7. Generate richer descriptions from recipe metadata (fast, no external call)
     for (const s of finalSuggestions) {
       const matchHint = s.match_count > 0
-        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your ${useGrocery ? "grocery list" : "pantry"}.`
+        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from ${hasExplicitIngredients ? "this list" : useGrocery ? "your grocery list" : "your pantry"}.`
         : "";
       s.description = `A traditional ${s.region || "Filipino"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
     }
