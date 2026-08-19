@@ -1,9 +1,11 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getOptionalAllowedValue, parseBoundedInt, parseDateOnly } from "../security";
 
 const router = Router();
+const statsAccess = requireRole(["super_admin", "admin"]);
 
 const userStatuses = new Set(["active", "inactive", "suspended", "banned", "pending_deletion"] as const);
 const subscriptionTiers = new Set(["free", "basic", "premium"] as const);
@@ -38,7 +40,7 @@ const tableExists = async (tableName: string) => {
   return Boolean(result.rows[0]?.exists);
 };
 
-router.get("/users", verifyToken, async (req: Request, res: Response) => {
+router.get("/users", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(
       "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL",
@@ -50,7 +52,7 @@ router.get("/users", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/recipes", verifyToken, async (req: Request, res: Response) => {
+router.get("/recipes", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -72,7 +74,7 @@ router.get("/recipes", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/reports", verifyToken, async (req: Request, res: Response) => {
+router.get("/reports", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(`
       SELECT 
@@ -100,7 +102,7 @@ router.get("/reports", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/user-tiers", verifyToken, async (req: Request, res: Response) => {
+router.get("/user-tiers", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(`
       SELECT subscription_tier, COUNT(*) 
@@ -125,7 +127,7 @@ router.get("/user-tiers", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/dashboard-export-months", verifyToken, async (_req: Request, res: Response) => {
+router.get("/dashboard-export-months", verifyToken, statsAccess, async (_req: Request, res: Response) => {
   try {
     const sources: string[] = [];
 
@@ -171,7 +173,7 @@ router.get("/dashboard-export-months", verifyToken, async (_req: Request, res: R
   }
 });
 
-router.get("/dashboard-export", verifyToken, async (req: Request, res: Response) => {
+router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const startDate = typeof req.query.startDate === "string" ? req.query.startDate : "";
     const endDate = typeof req.query.endDate === "string" ? req.query.endDate : "";
@@ -360,7 +362,7 @@ router.get("/dashboard-export", verifyToken, async (req: Request, res: Response)
   }
 });
 
-router.get("/system", verifyToken, async (req: Request, res: Response) => {
+router.get("/system", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const dbStart = Date.now();
     await pool.query("SELECT 1");
@@ -432,6 +434,7 @@ router.get("/system", verifyToken, async (req: Request, res: Response) => {
 router.get(
   "/active-users",
   verifyToken,
+  statsAccess,
   async (req: Request, res: Response) => {
     try {
       const requestedRange = parseInt((req.query.range as string) || "28", 10);
@@ -505,6 +508,7 @@ router.get(
 router.post(
   "/active-users/track",
   verifyToken,
+  statsAccess,
   async (req: Request, res: Response) => {
     const authUser = (req as any).user || {};
     const userId =
@@ -542,7 +546,7 @@ router.post(
   },
 );
 
-router.get("/users-list", verifyToken, async (req: Request, res: Response) => {
+router.get("/users-list", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const {
       search = "",

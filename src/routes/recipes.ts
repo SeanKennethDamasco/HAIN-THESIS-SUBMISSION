@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import {
   getOptionalAllowedValue,
@@ -10,6 +11,7 @@ import {
 } from "../security";
 
 const router = Router();
+const recipeManagementAccess = requireRole(["super_admin", "admin"]);
 
 const RECIPE_FIELDS = [
   "title",
@@ -220,7 +222,7 @@ const getRecipeSortExpression = (columns: Set<string>) =>
     ? "COALESCE(r.updated_at, r.created_at) DESC NULLS LAST, r.recipe_id DESC"
     : "r.created_at DESC NULLS LAST, r.recipe_id DESC";
 
-router.get("/", verifyToken, async (req: Request, res: Response) => {
+router.get("/", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
   try {
     const columns = await getTableColumns("recipes");
     const page = parseBoundedInt(req.query.page, 1, 1, 10_000);
@@ -317,7 +319,7 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/:recipeId", verifyToken, async (req: Request, res: Response) => {
+router.get("/:recipeId", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
   const recipeId = Array.isArray(req.params.recipeId)
     ? req.params.recipeId[0]
     : req.params.recipeId;
@@ -348,7 +350,7 @@ router.get("/:recipeId", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.post("/", verifyToken, async (req: Request, res: Response) => {
+router.post("/", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
   const adminId = (req as any).user?.id ?? null;
   const title = normalizeString(req.body.title);
 
@@ -439,7 +441,7 @@ router.post("/", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.patch("/:recipeId", verifyToken, async (req: Request, res: Response) => {
+router.patch("/:recipeId", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
   const adminId = (req as any).user?.id ?? null;
   const recipeId = Array.isArray(req.params.recipeId)
     ? req.params.recipeId[0]
@@ -537,7 +539,7 @@ router.patch("/:recipeId", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.patch("/:recipeId/archive", verifyToken, async (req: Request, res: Response) => {
+router.patch("/:recipeId/archive", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
   const adminId = (req as any).user?.id ?? null;
   const recipeId = Array.isArray(req.params.recipeId)
     ? req.params.recipeId[0]

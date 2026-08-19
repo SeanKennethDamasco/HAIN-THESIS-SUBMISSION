@@ -1,10 +1,12 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { getOptionalAllowedValue, parseDateOnly } from "../security";
 
 const router = Router();
+const superAdminOnly = requireRole(["super_admin"]);
 
 type DiagnosticStatus = "CRITICAL" | "WARNING" | "INFO";
 const diagnosticStatuses = new Set(["critical", "warning", "info"] as const);
@@ -365,7 +367,7 @@ const runLiveDiagnostics = async () => {
   return diagnostics;
 };
 
-router.get("/overview", verifyToken, async (req: Request, res: Response) => {
+router.get("/overview", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const backupResult = await pool.query(
       `SELECT backup_id, backup_type, status, integrity_status, started_at, completed_at, file_path, notes, created_at
@@ -420,6 +422,7 @@ router.get("/overview", verifyToken, async (req: Request, res: Response) => {
 router.get(
   "/backup-status",
   verifyToken,
+  superAdminOnly,
   async (req: Request, res: Response) => {
     try {
       const result = await pool.query(
@@ -436,7 +439,7 @@ router.get(
   },
 );
 
-router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
+router.post("/backup-now", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const adminId = (req as any).user?.id ?? null;
     const result = await pool.query(
@@ -469,7 +472,7 @@ router.post("/backup-now", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
+router.get("/diagnostics", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const { status } = req.query;
     const liveDiagnostics = await runLiveDiagnostics();
@@ -519,7 +522,7 @@ router.get("/diagnostics", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/export-months", verifyToken, async (_req: Request, res: Response) => {
+router.get("/export-months", verifyToken, superAdminOnly, async (_req: Request, res: Response) => {
   try {
     const liveDiagnostics = await runLiveDiagnostics();
     const result = await pool.query(
@@ -566,7 +569,7 @@ router.get("/export-months", verifyToken, async (_req: Request, res: Response) =
   }
 });
 
-router.get("/export", verifyToken, async (req: Request, res: Response) => {
+router.get("/export", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const { startDate, endDate, reportType } = req.query;
     const liveDiagnostics = await runLiveDiagnostics();

@@ -1,9 +1,11 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
+const moderationAccess = requireRole(["super_admin", "admin", "moderator"]);
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -55,7 +57,7 @@ const getCommentTableHint = (contentId: string) => {
 
 // ── Banned Words ──────────────────────────────────────────────────────────────
 
-router.get("/banned-words", verifyToken, async (_req: Request, res: Response) => {
+router.get("/banned-words", verifyToken, moderationAccess, async (_req: Request, res: Response) => {
   try {
     const result = await pool.query(
       `SELECT id, word, severity, source, created_at
@@ -68,7 +70,7 @@ router.get("/banned-words", verifyToken, async (_req: Request, res: Response) =>
   }
 });
 
-router.post("/banned-words", verifyToken, async (req: Request, res: Response) => {
+router.post("/banned-words", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const { word, severity = "moderate" } = req.body;
   const adminId = (req as any).user?.id ?? null;
 
@@ -105,7 +107,7 @@ router.post("/banned-words", verifyToken, async (req: Request, res: Response) =>
   }
 });
 
-router.delete("/banned-words/:id", verifyToken, async (req: Request, res: Response) => {
+router.delete("/banned-words/:id", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const adminId = (req as any).user?.id ?? null;
 
@@ -134,7 +136,7 @@ router.delete("/banned-words/:id", verifyToken, async (req: Request, res: Respon
 
 // ── Scanner ───────────────────────────────────────────────────────────────────
 
-router.post("/scan/posts", verifyToken, async (req: Request, res: Response) => {
+router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   try {
     const wordsResult = await pool.query(
       `SELECT word, severity FROM banned_words ORDER BY LENGTH(word) DESC`,
@@ -253,7 +255,7 @@ router.post("/scan/posts", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.post("/scan/usernames", verifyToken, async (req: Request, res: Response) => {
+router.post("/scan/usernames", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   try {
     const wordsResult = await pool.query(
       `SELECT word, severity FROM banned_words ORDER BY LENGTH(word) DESC`,
@@ -306,7 +308,7 @@ router.post("/scan/usernames", verifyToken, async (req: Request, res: Response) 
 
 // ── Flagged Queue ─────────────────────────────────────────────────────────────
 
-router.get("/queue", verifyToken, async (req: Request, res: Response) => {
+router.get("/queue", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   try {
     const page  = Math.max(parseInt((req.query.page  as string) || "1",  10), 1);
     const limit = Math.min(parseInt((req.query.limit as string) || "20", 10), 100);
@@ -383,7 +385,7 @@ router.get("/queue", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.post("/queue/:id/resolve", verifyToken, async (req: Request, res: Response) => {
+router.post("/queue/:id/resolve", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { resolution } = req.body; // "cleared" | "action_taken"
   const adminId = (req as any).user?.id ?? null;
@@ -560,7 +562,7 @@ router.post("/queue/:id/resolve", verifyToken, async (req: Request, res: Respons
 
 // ── Word Suggestions ──────────────────────────────────────────────────────────
 
-router.get("/suggestions", verifyToken, async (_req: Request, res: Response) => {
+router.get("/suggestions", verifyToken, moderationAccess, async (_req: Request, res: Response) => {
   try {
     // Also compute report-threshold suggestions on-the-fly
     await pool.query(`
@@ -599,7 +601,7 @@ router.get("/suggestions", verifyToken, async (_req: Request, res: Response) => 
   }
 });
 
-router.post("/suggestions/:id/review", verifyToken, async (req: Request, res: Response) => {
+router.post("/suggestions/:id/review", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { action, severity = "moderate" } = req.body; // action: "confirm" | "dismiss"
   const adminId = (req as any).user?.id ?? null;

@@ -1,10 +1,12 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { normalizeString, parseBoundedInt, parseDateOnly } from "../security";
 
 const router = Router();
 const EXPORT_LIMIT = 5000;
+const superAdminOnly = requireRole(["super_admin"]);
 
 const buildAuditFilters = (req: Request) => {
   const params: any[] = [];
@@ -94,7 +96,7 @@ const baseSelect = `
   LEFT JOIN admins a ON a.id = l.admin_id
 `;
 
-router.get("/export-months", verifyToken, async (req: Request, res: Response) => {
+router.get("/export-months", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const filters = buildAuditFilters(req);
     if ("error" in filters) {
@@ -123,7 +125,7 @@ router.get("/export-months", verifyToken, async (req: Request, res: Response) =>
   }
 });
 
-router.get("/", verifyToken, async (req: Request, res: Response) => {
+router.get("/", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const page = parseBoundedInt(req.query.page, 1, 1, 10_000);
     const limit = parseBoundedInt(req.query.limit, 10, 1, 100);
@@ -170,7 +172,7 @@ router.get("/", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/export", verifyToken, async (req: Request, res: Response) => {
+router.get("/export", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const filters = buildAuditFilters(req);
     if ("error" in filters) {

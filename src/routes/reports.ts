@@ -2,10 +2,12 @@ import { Router, Request, Response } from "express";
 import { PoolClient } from "pg";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { isUuid, normalizeString, quoteIdentifier } from "../security";
 
 const router = Router();
+const reportAccess = requireRole(["super_admin", "admin", "moderator"]);
 
 type ReportType = "post" | "comment" | "recipe" | "user";
 type TargetSubtype = "post_comment" | "recipe_comment" | "recipe_master" | "ai_suggestion";
@@ -689,7 +691,7 @@ const validateCreateReportBody = (body: any) => {
   };
 };
 
-router.post("/", verifyToken, async (req: Request, res: Response) => {
+router.post("/", verifyToken, reportAccess, async (req: Request, res: Response) => {
   const reporterUserId = getAuthUserId(req);
 
   if (!reporterUserId) {
@@ -798,7 +800,7 @@ router.post("/", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.get("/", verifyToken, async (req: Request, res: Response) => {
+router.get("/", verifyToken, reportAccess, async (req: Request, res: Response) => {
   try {
     const { status = "", report_type = "", priority = "", search = "" } = req.query;
     const params: any[] = [];
@@ -1180,7 +1182,7 @@ const getTargetSummary = async (report: any) => {
   return null;
 };
 
-router.get("/:reportId", verifyToken, async (req: Request, res: Response) => {
+router.get("/:reportId", verifyToken, reportAccess, async (req: Request, res: Response) => {
   const reportId = normalizeString(req.params.reportId);
 
   if (!isUuid(reportId)) {
@@ -1242,7 +1244,7 @@ router.get("/:reportId", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.patch("/:reportId/review", verifyToken, async (req: Request, res: Response) => {
+router.patch("/:reportId/review", verifyToken, reportAccess, async (req: Request, res: Response) => {
   const reportId = normalizeString(req.params.reportId);
   const adminId = getAuthUserId(req);
 
@@ -1327,7 +1329,7 @@ router.patch("/:reportId/review", verifyToken, async (req: Request, res: Respons
   }
 });
 
-router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Response) => {
+router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Request, res: Response) => {
   const reportId = normalizeString(req.params.reportId);
   const adminId = getAuthUserId(req);
   const resolution = normalizeString(req.body.resolution);
@@ -1453,7 +1455,7 @@ router.patch("/:reportId/resolve", verifyToken, async (req: Request, res: Respon
   }
 });
 
-router.patch("/:reportId/undo-resolution", verifyToken, async (req: Request, res: Response) => {
+router.patch("/:reportId/undo-resolution", verifyToken, reportAccess, async (req: Request, res: Response) => {
   const reportId = normalizeString(req.params.reportId);
   const adminId = getAuthUserId(req);
 

@@ -10,6 +10,7 @@ import settingsRoutes from "./routes/settings";
 import auditLogsRoutes from "./routes/auditLogs";
 import recipesRoutes from "./routes/recipes";
 import moderationRoutes from "./routes/moderation";
+import adminsRoutes from "./routes/admins";
 import pool from "./db/neon";
 
 dotenv.config();
@@ -78,6 +79,7 @@ app.use("/api/reports", reportsRoutes);
 app.use("/api/recipes", recipesRoutes);
 app.use("/api/audit-logs", auditLogsRoutes);
 app.use("/api/moderation", moderationRoutes);
+app.use("/api/admins", adminsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });

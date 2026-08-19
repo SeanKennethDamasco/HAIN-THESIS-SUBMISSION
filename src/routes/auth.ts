@@ -26,6 +26,7 @@ type AdminRecord = {
   role: string;
   profile_picture: string | null;
   last_login: string | Date | null;
+  is_active?: boolean;
 };
 
 const buildAdminPayload = (admin: AdminRecord, sessionId: string) => ({
@@ -64,6 +65,12 @@ router.post("/login", async (req: Request, res: Response) => {
     if (!admin) {
       await client.query("ROLLBACK");
       res.status(401).json({ message: "Invalid email or password" });
+      return;
+    }
+
+    if (admin.is_active === false) {
+      await client.query("ROLLBACK");
+      res.status(403).json({ message: "Admin account is deactivated" });
       return;
     }
 
@@ -128,7 +135,7 @@ router.get("/me", verifyToken, async (req: Request, res: Response) => {
     const adminId = (req as any).user?.id;
 
     const result = await pool.query(
-      `SELECT id, email, first_name, last_name, middle_name, role, profile_picture, last_login
+      `SELECT id, email, first_name, last_name, middle_name, role, profile_picture, last_login, is_active
        FROM admins
        WHERE id = $1`,
       [adminId],
@@ -165,7 +172,7 @@ router.patch("/me", verifyToken, async (req: Request, res: Response) => {
       `UPDATE admins
        SET profile_picture = $2
        WHERE id = $1
-       RETURNING id, email, first_name, last_name, middle_name, role, profile_picture, last_login`,
+       RETURNING id, email, first_name, last_name, middle_name, role, profile_picture, last_login, is_active`,
       [adminId, profilePicture],
     );
 
