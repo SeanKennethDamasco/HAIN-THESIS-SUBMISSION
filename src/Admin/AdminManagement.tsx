@@ -6,6 +6,7 @@ import {
   MotionPanel,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
+import ConfirmActionModal from "../components/ConfirmActionModal";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const roles = ["super_admin", "admin", "moderator"] as const;
@@ -25,6 +26,36 @@ interface AdminAccount {
   deactivated_at?: string | null;
   deactivated_by?: number | null;
   created_at?: string | null;
+}
+
+interface PasswordChangeRequest {
+  id: number;
+  admin_id: number;
+  status: "pending" | "approved" | "denied";
+  created_at: string;
+  admin: {
+    id: number;
+    email: string;
+    first_name: string | null;
+    last_name: string | null;
+    middle_name: string | null;
+    role: AdminRole;
+  };
+}
+
+interface AdminEditDraft {
+  email: string;
+  firstName: string;
+  lastName: string;
+  middleName: string;
+  password: string;
+}
+
+interface ConfirmState {
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void> | void;
 }
 
 const roleLabels: Record<AdminRole, string> = {
@@ -47,6 +78,14 @@ const emptyForm = {
   initialPassword: "",
   role: "admin" as AdminRole,
 };
+
+const toEditDraft = (admin: AdminAccount): AdminEditDraft => ({
+  email: admin.email,
+  firstName: admin.first_name ?? "",
+  lastName: admin.last_name ?? "",
+  middleName: admin.middle_name ?? "",
+  password: "",
+});
 
 const formatDateTime = (value?: string | null) => {
   if (!value) return "Never";
@@ -77,9 +116,14 @@ const authHeaders = (token: string | null, json = false): HeadersInit => ({
 const AdminManagement = () => {
   const { token, admin: signedInAdmin } = useAuth();
   const [admins, setAdmins] = useState<AdminAccount[]>([]);
+  const [requests, setRequests] = useState<PasswordChangeRequest[]>([]);
   const [form, setForm] = useState(emptyForm);
+  const [editDrafts, setEditDrafts] = useState<Record<number, AdminEditDraft>>({});
+  const [requestPasswords, setRequestPasswords] = useState<Record<number, string>>({});
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmLoading, setConfirmLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -108,6 +152,15 @@ const AdminManagement = () => {
       }
 
       setAdmins(Array.isArray(data?.admins) ? data.admins : []);
+      setEditDrafts(
+        (Array.isArray(data?.admins) ? data.admins : []).reduce(
+          (acc: Record<number, AdminEditDraft>, account: AdminAccount) => {
+            acc[account.id] = toEditDraft(account);
+            return acc;
+          },
+          {},
+        ),
+      );
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load admin accounts");
     } finally {
@@ -115,9 +168,41 @@ const AdminManagement = () => {
     }
   };
 
+  const loadRequests = async () => {
+    if (!token) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/requests`, {
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to load password requests");
+      }
+
+      setRequests(Array.isArray(data?.requests) ? data.requests : []);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to load password requests");
+    }
+  };
+
   useEffect(() => {
     loadAdmins();
+    loadRequests();
   }, [token]);
+
+  const runConfirmed = async () => {
+    if (!confirmState) return;
+
+    setConfirmLoading(true);
+    try {
+      await confirmState.onConfirm();
+      setConfirmState(null);
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
 
   const createAdmin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -152,6 +237,14 @@ const AdminManagement = () => {
   const changeRole = async (account: AdminAccount, nextRole: AdminRole) => {
     if (!token || account.role === nextRole || account.id === signedInAdmin?.id) return;
 
+    setConfirmState({
+      message: `Change ${account.email}'s role to ${roleLabels[nextRole]}?`,
+      confirmLabel: "Change Role",
+      onConfirm: () => performRoleChange(account, nextRole),
+    });
+  };
+
+  const performRoleChange = async (account: AdminAccount, nextRole: AdminRole) => {
     setError("");
     setMessage("");
 
@@ -179,9 +272,15 @@ const AdminManagement = () => {
   const deactivateAdmin = async (account: AdminAccount) => {
     if (!token || account.id === signedInAdmin?.id || !account.is_active) return;
 
-    const confirmed = window.confirm(`Deactivate ${account.email}? They will be signed out and unable to log in.`);
-    if (!confirmed) return;
+    setConfirmState({
+      message: `Deactivate ${account.email}? They will be signed out and unable to log in.`,
+      confirmLabel: "Deactivate",
+      danger: true,
+      onConfirm: () => performDeactivateAdmin(account),
+    });
+  };
 
+  const performDeactivateAdmin = async (account: AdminAccount) => {
     setError("");
     setMessage("");
 
@@ -202,6 +301,131 @@ const AdminManagement = () => {
       );
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Unable to deactivate admin account");
+    }
+  };
+
+  const updateDraft = (adminId: number, patch: Partial<AdminEditDraft>) => {
+    setEditDrafts((current) => ({
+      ...current,
+      [adminId]: {
+        ...(current[adminId] ?? {
+          email: "",
+          firstName: "",
+          lastName: "",
+          middleName: "",
+          password: "",
+        }),
+        ...patch,
+      },
+    }));
+  };
+
+  const saveAdminDetails = async (account: AdminAccount) => {
+    if (!token || account.id === signedInAdmin?.id) return;
+    const draft = editDrafts[account.id] ?? toEditDraft(account);
+
+    setConfirmState({
+      message: `Update account details for ${account.email}?`,
+      confirmLabel: "Save Changes",
+      onConfirm: () => performSaveAdminDetails(account, draft),
+    });
+  };
+
+  const performSaveAdminDetails = async (account: AdminAccount, draft: AdminEditDraft) => {
+    if (!token) return;
+
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/${account.id}`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          email: draft.email,
+          firstName: draft.firstName,
+          lastName: draft.lastName,
+          middleName: draft.middleName,
+          ...(draft.password ? { password: draft.password } : {}),
+        }),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to update admin account");
+      }
+
+      setMessage(`Updated admin account ${data.admin.email}.`);
+      setAdmins((current) =>
+        current.map((item) => (item.id === account.id ? data.admin : item)),
+      );
+      setEditDrafts((current) => ({
+        ...current,
+        [account.id]: toEditDraft(data.admin),
+      }));
+    } catch (editError) {
+      setError(editError instanceof Error ? editError.message : "Unable to update admin account");
+    }
+  };
+
+  const resolvePasswordRequest = (
+    request: PasswordChangeRequest,
+    action: "approve" | "deny",
+  ) => {
+    const password = requestPasswords[request.id] ?? "";
+
+    if (action === "approve" && password.length < 8) {
+      setError("Approval password must be at least 8 characters.");
+      return;
+    }
+
+    setConfirmState({
+      message:
+        action === "approve"
+          ? `Approve password change request for ${request.admin.email}?`
+          : `Deny password change request for ${request.admin.email}?`,
+      confirmLabel: action === "approve" ? "Approve" : "Deny",
+      danger: action === "deny",
+      onConfirm: () => performResolvePasswordRequest(request, action, password),
+    });
+  };
+
+  const performResolvePasswordRequest = async (
+    request: PasswordChangeRequest,
+    action: "approve" | "deny",
+    password: string,
+  ) => {
+    if (!token) return;
+
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/requests/${request.id}`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          action,
+          ...(action === "approve" ? { newPassword: password } : {}),
+        }),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to resolve password request");
+      }
+
+      setMessage(
+        `${action === "approve" ? "Approved" : "Denied"} password request for ${request.admin.email}.`,
+      );
+      setRequests((current) => current.filter((item) => item.id !== request.id));
+      setRequestPasswords((current) => {
+        const next = { ...current };
+        delete next[request.id];
+        return next;
+      });
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to resolve password request");
     }
   };
 
@@ -245,6 +469,71 @@ const AdminManagement = () => {
             </div>
           )}
 
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-5 py-4">
+              <h2 className="text-base font-bold text-slate-900">Pending Requests</h2>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {requests.length === 0 ? (
+                <p className="px-5 py-6 text-sm text-slate-400">
+                  No pending password change requests.
+                </p>
+              ) : (
+                requests.map((request) => (
+                  <div
+                    key={request.id}
+                    className="grid gap-4 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_260px_160px]"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-800">
+                        {getAdminName({
+                          id: request.admin.id,
+                          email: request.admin.email,
+                          first_name: request.admin.first_name,
+                          last_name: request.admin.last_name,
+                          middle_name: request.admin.middle_name,
+                          role: request.admin.role,
+                          is_active: true,
+                        })}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {request.admin.email} requested on {formatDateTime(request.created_at)}
+                      </p>
+                    </div>
+                    <input
+                      type="password"
+                      placeholder="New password"
+                      value={requestPasswords[request.id] ?? ""}
+                      onChange={(event) =>
+                        setRequestPasswords((current) => ({
+                          ...current,
+                          [request.id]: event.target.value,
+                        }))
+                      }
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => resolvePasswordRequest(request, "approve")}
+                        className="flex-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => resolvePasswordRequest(request, "deny")}
+                        className="flex-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                      >
+                        Deny
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
             <MotionPanel delayMs={70}>
               <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -256,7 +545,7 @@ const AdminManagement = () => {
                   <table className="w-full min-w-[850px] table-fixed text-sm">
                     <thead>
                       <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
-                        <th className="w-[240px] px-4 py-3">Admin</th>
+                        <th className="w-[320px] px-4 py-3">Admin</th>
                         <th className="w-[155px] px-4 py-3">Role</th>
                         <th className="w-[130px] px-4 py-3">Status</th>
                         <th className="w-[170px] px-4 py-3">Last Login</th>
@@ -291,6 +580,56 @@ const AdminManagement = () => {
                                   {isSelf ? <span className="ml-2 text-xs text-slate-400">(You)</span> : null}
                                 </p>
                                 <p className="mt-1 truncate text-xs text-slate-500">{account.email}</p>
+                                {!isSelf && account.is_active ? (
+                                  <div className="mt-3 grid gap-2">
+                                    <input
+                                      type="email"
+                                      value={editDrafts[account.id]?.email ?? account.email}
+                                      onChange={(event) =>
+                                        updateDraft(account.id, { email: event.target.value })
+                                      }
+                                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                    />
+                                    <div className="grid gap-2 sm:grid-cols-3">
+                                      <input
+                                        type="text"
+                                        placeholder="First"
+                                        value={editDrafts[account.id]?.firstName ?? account.first_name ?? ""}
+                                        onChange={(event) =>
+                                          updateDraft(account.id, { firstName: event.target.value })
+                                        }
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Middle"
+                                        value={editDrafts[account.id]?.middleName ?? account.middle_name ?? ""}
+                                        onChange={(event) =>
+                                          updateDraft(account.id, { middleName: event.target.value })
+                                        }
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Last"
+                                        value={editDrafts[account.id]?.lastName ?? account.last_name ?? ""}
+                                        onChange={(event) =>
+                                          updateDraft(account.id, { lastName: event.target.value })
+                                        }
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                      />
+                                    </div>
+                                    <input
+                                      type="password"
+                                      placeholder="New password (optional)"
+                                      value={editDrafts[account.id]?.password ?? ""}
+                                      onChange={(event) =>
+                                        updateDraft(account.id, { password: event.target.value })
+                                      }
+                                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                    />
+                                  </div>
+                                ) : null}
                               </td>
                               <td className="px-4 py-4">
                                 {account.is_active && !isSelf ? (
@@ -331,8 +670,16 @@ const AdminManagement = () => {
                                 <button
                                   type="button"
                                   disabled={isSelf || !account.is_active}
+                                  onClick={() => saveAdminDetails(account)}
+                                  className="mb-2 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Save Details
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSelf || !account.is_active}
                                   onClick={() => deactivateAdmin(account)}
-                                  className="inline-flex items-center justify-center rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                  className="inline-flex w-full items-center justify-center rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   Deactivate
                                 </button>
@@ -453,6 +800,15 @@ const AdminManagement = () => {
       </main>
 
       <Footer />
+      <ConfirmActionModal
+        open={Boolean(confirmState)}
+        message={confirmState?.message ?? ""}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger}
+        loading={confirmLoading}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={runConfirmed}
+      />
     </section>
   );
 };

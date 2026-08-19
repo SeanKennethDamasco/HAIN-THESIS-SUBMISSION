@@ -49,7 +49,7 @@ const viewRoles: Record<ActiveView, string[]> = {
   content: ["super_admin", "admin", "moderator"],
   recipes: ["super_admin", "admin"],
   reports: ["super_admin", "admin", "moderator"],
-  settings: ["super_admin"],
+  settings: ["super_admin", "admin", "moderator"],
   notifications: ["super_admin", "admin", "moderator"],
   audit: ["super_admin"],
   admins: ["super_admin"],
