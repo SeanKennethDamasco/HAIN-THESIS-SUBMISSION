@@ -1,9 +1,11 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
+const userManagementAccess = requireRole(["super_admin", "admin"]);
 
 /**
  * @route   GET /api/users/deletion-queue
@@ -13,6 +15,7 @@ const router = Router();
 router.get(
   "/deletion-queue",
   verifyToken,
+  userManagementAccess,
   async (req: Request, res: Response) => {
     try {
       const page = Math.max(parseInt((req.query.page as string) || "1", 10), 1);
@@ -73,6 +76,7 @@ router.get(
 router.patch(
   "/:userId/restore",
   verifyToken,
+  userManagementAccess,
   async (req: Request, res: Response) => {
     const userId = Array.isArray(req.params.userId)
       ? req.params.userId[0]
@@ -131,6 +135,7 @@ router.patch(
 router.post(
   "/:userId/moderate",
   verifyToken,
+  userManagementAccess,
   async (req: Request, res: Response) => {
     const userId = Array.isArray(req.params.userId)
       ? req.params.userId[0]
@@ -261,6 +266,7 @@ router.post(
 router.get(
   "/:userId/profile",
   verifyToken,
+  userManagementAccess,
   async (req: Request, res: Response) => {
     const userId = Array.isArray(req.params.userId)
       ? req.params.userId[0]

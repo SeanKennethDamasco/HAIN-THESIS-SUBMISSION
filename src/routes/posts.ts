@@ -2,9 +2,11 @@ import { Router, Request, Response } from "express";
 import { PoolClient } from "pg";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
+import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
+const moderationAccess = requireRole(["super_admin", "admin", "moderator"]);
 
 const hasColumn = (columns: Set<string>, column: string) => columns.has(column);
 
@@ -300,7 +302,7 @@ const syncApprovedRecipe = async (
 };
 
 // GET: Lightweight pending queue version for auto-refresh checks
-router.get("/pending/version", verifyToken, async (_req: Request, res: Response) => {
+router.get("/pending/version", verifyToken, moderationAccess, async (_req: Request, res: Response) => {
   try {
     const result = await pool.query(`
       WITH pending AS (
@@ -344,7 +346,7 @@ router.get("/pending/version", verifyToken, async (_req: Request, res: Response)
 });
 
 // GET: Pending posts — all pending content lives in posts table only
-router.get("/pending", verifyToken, async (req: Request, res: Response) => {
+router.get("/pending", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   try {
     const { type = "", search = "" } = req.query;
     const params: any[] = [];
@@ -440,7 +442,7 @@ router.get("/pending", verifyToken, async (req: Request, res: Response) => {
   }
 });
 
-router.post("/pending/auto-approve", verifyToken, async (req: Request, res: Response) => {
+router.post("/pending/auto-approve", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const adminId = (req as any).user?.id ?? null;
   const requestedType = typeof req.body?.type === "string" ? req.body.type : "";
 
@@ -562,7 +564,7 @@ router.post("/pending/auto-approve", verifyToken, async (req: Request, res: Resp
   }
 });
 
-router.post("/pending/auto-reject", verifyToken, async (req: Request, res: Response) => {
+router.post("/pending/auto-reject", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const adminId = (req as any).user?.id ?? null;
   const requestedType = typeof req.body?.type === "string" ? req.body.type : "";
 
@@ -687,7 +689,7 @@ router.post("/pending/auto-reject", verifyToken, async (req: Request, res: Respo
 });
 
 // PATCH: Accept, reject, or request revision for a pending post
-router.patch("/:id/status", verifyToken, async (req: Request, res: Response) => {
+router.patch("/:id/status", verifyToken, moderationAccess, async (req: Request, res: Response) => {
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const adminId = (req as any).user?.id ?? null;
   const {

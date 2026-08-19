@@ -10,7 +10,9 @@ import settingsRoutes from "./routes/settings";
 import auditLogsRoutes from "./routes/auditLogs";
 import recipesRoutes from "./routes/recipes";
 import moderationRoutes from "./routes/moderation";
+import adminsRoutes from "./routes/admins";
 import pool from "./db/neon";
+import { maintenanceMode } from "./middleware/maintenanceMode";
 
 dotenv.config();
 
@@ -68,6 +70,7 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "2mb" }));
+app.use(maintenanceMode);
 
 app.use("/api", authRoutes);
 app.use("/api/stats", statsRoutes);
@@ -78,6 +81,7 @@ app.use("/api/reports", reportsRoutes);
 app.use("/api/recipes", recipesRoutes);
 app.use("/api/audit-logs", auditLogsRoutes);
 app.use("/api/moderation", moderationRoutes);
+app.use("/api/admins", adminsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });

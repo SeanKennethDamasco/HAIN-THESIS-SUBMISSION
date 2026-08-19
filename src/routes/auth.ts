@@ -26,6 +26,7 @@ type AdminRecord = {
   role: string;
   profile_picture: string | null;
   last_login: string | Date | null;
+  is_active?: boolean;
 };
 
 const buildAdminPayload = (admin: AdminRecord, sessionId: string) => ({
@@ -64,6 +65,12 @@ router.post("/login", async (req: Request, res: Response) => {
     if (!admin) {
       await client.query("ROLLBACK");
       res.status(401).json({ message: "Invalid email or password" });
+      return;
+    }
+
+    if (admin.is_active === false) {
+      await client.query("ROLLBACK");
+      res.status(403).json({ message: "Admin account is deactivated" });
       return;
     }
 
@@ -128,7 +135,7 @@ router.get("/me", verifyToken, async (req: Request, res: Response) => {
     const adminId = (req as any).user?.id;
 
     const result = await pool.query(
-      `SELECT id, email, first_name, last_name, middle_name, role, profile_picture, last_login
+      `SELECT id, email, first_name, last_name, middle_name, role, profile_picture, last_login, is_active
        FROM admins
        WHERE id = $1`,
       [adminId],
@@ -165,7 +172,7 @@ router.patch("/me", verifyToken, async (req: Request, res: Response) => {
       `UPDATE admins
        SET profile_picture = $2
        WHERE id = $1
-       RETURNING id, email, first_name, last_name, middle_name, role, profile_picture, last_login`,
+       RETURNING id, email, first_name, last_name, middle_name, role, profile_picture, last_login, is_active`,
       [adminId, profilePicture],
     );
 
@@ -197,63 +204,9 @@ router.patch("/me", verifyToken, async (req: Request, res: Response) => {
 });
 
 router.patch("/me/password", verifyToken, async (req: Request, res: Response) => {
-  const adminId = (req as any).user?.id;
-  const { currentPassword, newPassword } = req.body ?? {};
-
-  if (typeof currentPassword !== "string" || typeof newPassword !== "string") {
-    res.status(400).json({ message: "Current and new passwords are required" });
-    return;
-  }
-
-  if (newPassword.length < 8) {
-    res.status(400).json({ message: "New password must be at least 8 characters" });
-    return;
-  }
-
-  try {
-    const result = await pool.query(
-      "SELECT id, email, password_hash FROM admins WHERE id = $1",
-      [adminId],
-    );
-
-    if (result.rowCount === 0) {
-      res.status(404).json({ message: "Admin account not found" });
-      return;
-    }
-
-    const admin = result.rows[0];
-    const isCurrentPasswordValid = await bcrypt.compare(
-      currentPassword,
-      admin.password_hash,
-    );
-
-    if (!isCurrentPasswordValid) {
-      res.status(401).json({ message: "Current password is incorrect" });
-      return;
-    }
-
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-    await pool.query("UPDATE admins SET password_hash = $2 WHERE id = $1", [
-      adminId,
-      passwordHash,
-    ]);
-
-    await logAdminAction({
-      adminId,
-      module: "auth",
-      action: "change_password",
-      entityType: "admin",
-      entityId: adminId,
-      description: `Admin ${admin.email} changed their password.`,
-      metadata: { changedFields: ["password_hash"] },
-      ...getAuditRequestDetails(req),
-    });
-
-    res.json({ success: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Server error" });
-  }
+  res.status(410).json({
+    message: "Direct password changes are disabled. Submit a password change request instead.",
+  });
 });
 
 router.post("/logout", verifyToken, async (req: Request, res: Response) => {
