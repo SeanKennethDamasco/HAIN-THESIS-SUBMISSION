@@ -18,6 +18,7 @@ interface AdminData {
   role: string;
   profile_picture?: string;
   last_login?: string;
+  is_active?: boolean;
 }
 
 interface AuthContextType {

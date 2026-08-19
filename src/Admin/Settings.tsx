@@ -579,7 +579,7 @@ const AccountSettingsCard = () => {
 
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-slate-800">{fullName}</p>
-            <p className="mt-1 text-sm text-slate-500">{admin?.role ?? "System Administrator"}</p>
+            <p className="mt-1 text-sm text-slate-500">{admin?.role ?? "super_admin"}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <input
                 ref={fileInputRef}
