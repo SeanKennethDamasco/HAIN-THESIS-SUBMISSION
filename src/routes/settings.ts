@@ -4,9 +4,43 @@ import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { getOptionalAllowedValue, parseDateOnly } from "../security";
+import {
+  isSettingToggleKey,
+  settingToggleAccess,
+  settingToggleKeys,
+  settingToggleLabels,
+  type SettingToggleKey,
+} from "../settings/toggles";
 
 const router = Router();
 const superAdminOnly = requireRole(["super_admin"]);
+
+const seedSystemSettings = async () => {
+  await pool.query(
+    `INSERT INTO system_settings (key, value)
+     VALUES
+       ('auto_approve_recipe_submissions', FALSE),
+       ('auto_approve_reject_flagged_content', FALSE),
+       ('new_admin_accounts_require_approval', FALSE),
+       ('maintenance_mode', FALSE)
+     ON CONFLICT (key) DO NOTHING`,
+  );
+};
+
+const canAccessToggle = (role: string | undefined, key: SettingToggleKey) =>
+  Boolean(role && settingToggleAccess[key].includes(role));
+
+const serializeToggle = (row: any, role: string | undefined) => {
+  const key = row.key as SettingToggleKey;
+  return {
+    key,
+    label: settingToggleLabels[key],
+    value: Boolean(row.value),
+    updated_at: row.updated_at,
+    updated_by: row.updated_by,
+    canEdit: canAccessToggle(role, key),
+  };
+};
 
 type DiagnosticStatus = "CRITICAL" | "WARNING" | "INFO";
 const diagnosticStatuses = new Set(["critical", "warning", "info"] as const);
@@ -366,6 +400,84 @@ const runLiveDiagnostics = async () => {
 
   return diagnostics;
 };
+
+router.get("/toggles", verifyToken, async (req: Request, res: Response) => {
+  try {
+    const role = (req as any).user?.role;
+    await seedSystemSettings();
+
+    const result = await pool.query(
+      `SELECT key, value, updated_at, updated_by
+       FROM system_settings
+       WHERE key = ANY($1::text[])
+       ORDER BY key ASC`,
+      [settingToggleKeys],
+    );
+
+    const toggles = result.rows
+      .filter((row) => isSettingToggleKey(row.key) && canAccessToggle(role, row.key))
+      .map((row) => serializeToggle(row, role));
+
+    res.json({ toggles });
+  } catch (err) {
+    console.error("Error fetching settings toggles:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.patch("/toggles/:key", verifyToken, async (req: Request, res: Response) => {
+  const key = String(req.params.key ?? "");
+  const role = (req as any).user?.role;
+  const adminId = (req as any).user?.id ?? null;
+  const value = req.body?.value;
+
+  if (!isSettingToggleKey(key)) {
+    res.status(404).json({ message: "Unknown settings toggle" });
+    return;
+  }
+
+  if (!canAccessToggle(role, key)) {
+    res.status(403).json({ message: "You are not authorized to update this setting" });
+    return;
+  }
+
+  if (typeof value !== "boolean") {
+    res.status(400).json({ message: "Toggle value must be boolean" });
+    return;
+  }
+
+  try {
+    await seedSystemSettings();
+    const result = await pool.query(
+      `UPDATE system_settings
+       SET value = $2,
+           updated_at = NOW(),
+           updated_by = $3
+       WHERE key = $1
+       RETURNING key, value, updated_at, updated_by`,
+      [key, value, adminId],
+    );
+
+    await logAdminAction({
+      adminId,
+      module: "settings",
+      action: "update_toggle",
+      entityType: "system_setting",
+      entityId: key,
+      description: `Set ${settingToggleLabels[key]} to ${value ? "enabled" : "disabled"}.`,
+      metadata: {
+        key,
+        value,
+      },
+      ...getAuditRequestDetails(req),
+    });
+
+    res.json({ toggle: serializeToggle(result.rows[0], role) });
+  } catch (err) {
+    console.error("Error updating settings toggle:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
 
 router.get("/overview", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {

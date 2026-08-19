@@ -12,6 +12,7 @@ import recipesRoutes from "./routes/recipes";
 import moderationRoutes from "./routes/moderation";
 import adminsRoutes from "./routes/admins";
 import pool from "./db/neon";
+import { maintenanceMode } from "./middleware/maintenanceMode";
 
 dotenv.config();
 
@@ -69,6 +70,7 @@ app.use(
   }),
 );
 app.use(express.json({ limit: "2mb" }));
+app.use(maintenanceMode);
 
 app.use("/api", authRoutes);
 app.use("/api/stats", statsRoutes);

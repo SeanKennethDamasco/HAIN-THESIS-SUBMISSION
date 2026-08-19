@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "migrate:admin-rbac": "ts-node src/scripts/migrateAdminRbac.ts",
+    "migrate:admin-requests-settings": "ts-node src/scripts/migrateAdminRequestsSettings.ts",
     "test:security": "ts-node src/security.test.ts"
   },
   "keywords": [],
