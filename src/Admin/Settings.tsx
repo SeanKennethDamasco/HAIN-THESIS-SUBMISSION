@@ -20,18 +20,13 @@ import hainLogo from "../assets/AppIcon.png";
 import Footer from "../components/Footer";
 import Pagination from "../components/Pagination";
 import ReportExportMonthModal from "../components/ReportExportMonthModal";
+import ConfirmActionModal from "../components/ConfirmActionModal";
 import {
   DashboardMotionStyles,
   fadeUpStyle,
   MotionPanel,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
-import {
-  AUTO_APPROVE_CLEAN_POSTS_KEY,
-  AUTO_REJECT_VIOLATION_POSTS_KEY,
-  readModerationAutomationSetting,
-  writeModerationAutomationSetting,
-} from "../components/ContentModerationComp/moderationAutomationSettings";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -169,7 +164,16 @@ function headerToKey(header: string): string {
 }
 
 type DiagnosticStatus = "CRITICAL" | "WARNING" | "INFO";
-type SettingsModule = "hub" | "account" | "system" | "website";
+type SettingsModule =
+  | "hub"
+  | "account"
+  | "about"
+  | "content"
+  | "notifications"
+  | "privacy"
+  | "access"
+  | "copy"
+  | "system";
 
 interface BackupStatus {
   started_at: string;
@@ -223,13 +227,63 @@ const settingsModules: Array<{
   description: string;
   icon: React.ReactNode;
   meta: string;
+  badgeClassName: string;
 }> = [
   {
     id: "account",
     title: "Account Settings",
-    description: "Manage admin identity, profile picture, and password access.",
+    description: "Manage profile picture and password-change requests.",
     icon: <Shield size={20} />,
     meta: "Profile and security",
+    badgeClassName: "bg-emerald-100 text-emerald-700 ring-emerald-200",
+  },
+  {
+    id: "about",
+    title: "About HAIN",
+    description: "Manage app description, support copy, mission text, and public identity notes.",
+    icon: <Info size={20} />,
+    meta: "Brand content",
+    badgeClassName: "bg-teal-100 text-teal-700 ring-teal-200",
+  },
+  {
+    id: "content",
+    title: "Content Guidelines",
+    description: "Manage posting rules, recipe submission rules, and moderation policy copy.",
+    icon: <Shield size={20} />,
+    meta: "Policy copy",
+    badgeClassName: "bg-orange-100 text-orange-700 ring-orange-200",
+  },
+  {
+    id: "notifications",
+    title: "Notifications",
+    description: "Manage default notification copy for reports, approvals, password events, and announcements.",
+    icon: <Bell size={20} />,
+    meta: "Message templates",
+    badgeClassName: "bg-cyan-100 text-cyan-700 ring-cyan-200",
+  },
+  {
+    id: "privacy",
+    title: "Privacy and Terms",
+    description: "Manage privacy policy, terms, account deletion notes, and data request copy.",
+    icon: <FileText size={20} />,
+    meta: "Legal copy",
+    badgeClassName: "bg-lime-100 text-lime-800 ring-lime-200",
+  },
+  {
+    id: "access",
+    title: "Access Rules",
+    description: "Manage persisted access and automation toggles based on admin role.",
+    icon: <Lock size={20} />,
+    meta: "Role-gated toggles",
+    badgeClassName: "bg-amber-100 text-amber-700 ring-amber-200",
+  },
+  {
+    id: "copy",
+    title: "System Copy",
+    description: "Manage reusable labels, empty states, support text, and operational copy.",
+    icon: <Globe size={20} />,
+    meta: "Interface copy",
+    badgeClassName: "bg-sky-100 text-sky-700 ring-sky-200",
   },
   {
     id: "system",
@@ -237,46 +291,7 @@ const settingsModules: Array<{
     description: "Review diagnostics, backup status, and system export reports.",
     icon: <Activity size={20} />,
     meta: "Health and reports",
-  },
-  {
-    id: "website",
-    title: "Website Settings",
-    description: "Plan site-level content, legal, notification, and policy controls.",
-    icon: <Globe size={20} />,
-    meta: "Suggested modules",
-  },
-];
-
-const websiteSettingSuggestions = [
-  {
-    title: "About HAIN",
-    description: "Editable app description, mission statement, support email, and footer copy.",
-    icon: <Info size={18} />,
-  },
-  {
-    title: "Content Guidelines",
-    description: "Public posting rules, recipe submission rules, moderation notes, and banned-content policy.",
-    icon: <Shield size={18} />,
-  },
-  {
-    title: "Notifications",
-    description: "Default notification templates for reports, approvals, rejections, password events, and announcements.",
-    icon: <Bell size={18} />,
-  },
-  {
-    title: "Privacy and Terms",
-    description: "Links or editable sections for privacy policy, terms of use, account deletion notes, and data requests.",
-    icon: <FileText size={18} />,
-  },
-  {
-    title: "Access Rules",
-    description: "Future controls for admin roles, permission groups, session limits, and password requirements.",
-    icon: <Lock size={18} />,
-  },
-  {
-    title: "System Copy",
-    description: "Reusable labels, empty states, help text, and support messages shown across the website.",
-    icon: <Globe size={18} />,
+    badgeClassName: "bg-slate-200 text-slate-700 ring-slate-300",
   },
 ];
 
@@ -307,134 +322,206 @@ const ModuleHeader = ({
 
 const SettingsHub = ({
   onOpenModule,
+  modules,
 }: {
   onOpenModule: (module: Exclude<SettingsModule, "hub">) => void;
+  modules: typeof settingsModules;
 }) => (
   <MotionPanel delayMs={70}>
-    <div className="grid gap-4 md:grid-cols-3">
-      {settingsModules.map((module) => (
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+      {modules.map((module) => (
         <button
           key={module.id}
           type="button"
           onClick={() => onOpenModule(module.id)}
-          className="group flex min-h-44 flex-col justify-between rounded-lg border border-slate-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md"
+          className="group flex w-full items-center gap-5 border-b border-slate-100 px-6 py-5 text-left transition-colors last:border-b-0 hover:bg-[#F7FBF9]"
         >
-          <div>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                {module.icon}
+          <span
+            className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full ring-1 ${module.badgeClassName}`}
+          >
+            {module.icon}
+          </span>
+
+          <span className="min-w-0 flex-1 py-1">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-base font-bold text-slate-800">
+                {module.title}
               </span>
-              <ChevronRight
-                size={18}
-                className="text-slate-300 transition-colors group-hover:text-primary"
-              />
-            </div>
-            <h2 className="text-base font-bold text-slate-800">{module.title}</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {module.meta}
+              </span>
+            </span>
+            <span className="mt-1.5 block max-w-4xl text-sm leading-6 text-slate-500">
               {module.description}
-            </p>
-          </div>
-          <p className="mt-5 text-xs font-bold uppercase tracking-wide text-slate-400">
-            {module.meta}
-          </p>
+            </span>
+          </span>
+
+          <ChevronRight
+            size={20}
+            className="flex-shrink-0 text-slate-300 transition-colors group-hover:text-primary"
+          />
         </button>
       ))}
     </div>
   </MotionPanel>
 );
 
-const WebsiteSettingsSuggestions = () => (
-  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-    {websiteSettingSuggestions.map((item) => (
-      <div
-        key={item.title}
-        className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            {item.icon}
-          </span>
-          <h2 className="text-base font-bold text-slate-800">{item.title}</h2>
-        </div>
-        <p className="mt-3 text-sm leading-6 text-slate-500">{item.description}</p>
-        <span className="mt-4 inline-flex rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-          Suggested
-        </span>
-      </div>
-    ))}
+const StaticSettingsModule = ({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) => (
+  <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <h2 className="text-base font-bold text-slate-800">{title}</h2>
+    <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-500">
+      {description}
+    </p>
+    <span className="mt-5 inline-flex rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
+      Content module
+    </span>
   </div>
 );
 
-const ModerationAutomationSettings = () => {
-  const [autoApproveClean, setAutoApproveClean] = useState(() =>
-    readModerationAutomationSetting(AUTO_APPROVE_CLEAN_POSTS_KEY),
-  );
-  const [autoRejectViolations, setAutoRejectViolations] = useState(() =>
-    readModerationAutomationSetting(AUTO_REJECT_VIOLATION_POSTS_KEY),
-  );
+interface SettingsToggle {
+  key: string;
+  label: string;
+  value: boolean;
+  updated_at: string;
+  updated_by: number | null;
+  canEdit: boolean;
+}
 
-  const updateAutoApproveClean = (enabled: boolean) => {
-    setAutoApproveClean(enabled);
-    writeModerationAutomationSetting(AUTO_APPROVE_CLEAN_POSTS_KEY, enabled);
+const AccessRulesSettings = () => {
+  const [toggles, setToggles] = useState<SettingsToggle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [savingKey, setSavingKey] = useState("");
+  const [status, setStatus] = useState("");
+  const [confirmToggle, setConfirmToggle] = useState<{
+    toggle: SettingsToggle;
+    nextValue: boolean;
+  } | null>(null);
+
+  const fetchToggles = async () => {
+    setLoading(true);
+    setStatus("");
+    try {
+      const res = await fetch(`${API_URL}/api/settings/toggles`, {
+        headers: authHeaders(),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message || "Unable to load access rules.");
+      setToggles(Array.isArray(data?.toggles) ? data.toggles : []);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to load access rules.");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const updateAutoRejectViolations = (enabled: boolean) => {
-    setAutoRejectViolations(enabled);
-    writeModerationAutomationSetting(AUTO_REJECT_VIOLATION_POSTS_KEY, enabled);
-  };
+  useEffect(() => {
+    fetchToggles();
+  }, []);
 
-  const ToggleRow = ({
-    title,
-    description,
-    checked,
-    onChange,
-  }: {
-    title: string;
-    description: string;
-    checked: boolean;
-    onChange: (enabled: boolean) => void;
-  }) => (
-    <label className="flex items-start justify-between gap-4 rounded-lg border border-slate-200 bg-white p-4">
-      <span>
-        <span className="block text-sm font-bold text-slate-800">{title}</span>
-        <span className="mt-1 block text-sm leading-6 text-slate-500">
-          {description}
-        </span>
-      </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="mt-1 h-5 w-5 accent-primary"
-      />
-    </label>
-  );
+  const saveToggle = async () => {
+    if (!confirmToggle) return;
+
+    const { toggle, nextValue } = confirmToggle;
+    setSavingKey(toggle.key);
+    setStatus("");
+
+    try {
+      const res = await fetch(`${API_URL}/api/settings/toggles/${toggle.key}`, {
+        method: "PATCH",
+        headers: {
+          ...authHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ value: nextValue }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message || "Unable to update access rule.");
+
+      setToggles((current) =>
+        current.map((item) => (item.key === toggle.key ? data.toggle : item)),
+      );
+      setStatus(`${toggle.label} ${nextValue ? "enabled" : "disabled"}.`);
+      setConfirmToggle(null);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to update access rule.");
+    } finally {
+      setSavingKey("");
+    }
+  };
 
   return (
-    <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-      <div className="mb-4">
-        <h2 className="text-base font-bold text-slate-800">
-          Moderation Automation
-        </h2>
+    <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-5">
+        <h2 className="text-base font-bold text-slate-800">Access Rules</h2>
         <p className="mt-1 text-sm leading-6 text-slate-500">
-          Controls whether bulk automation buttons are available in Content
-          Moderation. These actions still require an admin click.
+          Toggles are filtered by your role on the server. Hidden rules are not
+          available to your account.
         </p>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        <ToggleRow
-          title="Allow auto-approve clean posts"
-          description="Shows a manual button that approves pending posts only when banned-word and minimum-content checks pass."
-          checked={autoApproveClean}
-          onChange={updateAutoApproveClean}
-        />
-        <ToggleRow
-          title="Allow auto-reject violations"
-          description="Shows a manual button that rejects pending posts when configured banned words are detected."
-          checked={autoRejectViolations}
-          onChange={updateAutoRejectViolations}
-        />
+
+      <div className="space-y-3">
+        {loading ? (
+          Array.from({ length: 3 }, (_, index) => (
+            <div key={index} className="h-20 animate-pulse rounded-lg bg-slate-100" />
+          ))
+        ) : toggles.length === 0 ? (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-400">
+            No access rules are available for your role.
+          </p>
+        ) : (
+          toggles.map((toggle) => (
+            <div
+              key={toggle.key}
+              className="flex items-center justify-between gap-4 rounded-lg border border-slate-200 bg-slate-50/70 p-4"
+            >
+              <div>
+                <p className="text-sm font-bold text-slate-800">{toggle.label}</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Last updated {formatDateTime(toggle.updated_at)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmToggle({ toggle, nextValue: !toggle.value })
+                }
+                disabled={!toggle.canEdit || savingKey === toggle.key}
+                className={`relative h-7 w-12 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                  toggle.value ? "bg-primary" : "bg-slate-300"
+                }`}
+                aria-label={toggle.label}
+              >
+                <span
+                  className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-transform ${
+                    toggle.value ? "translate-x-5" : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
+          ))
+        )}
       </div>
+
+      {status ? <p className="mt-4 text-sm text-slate-500">{status}</p> : null}
+
+      <ConfirmActionModal
+        open={Boolean(confirmToggle)}
+        message={
+          confirmToggle
+            ? `${confirmToggle.nextValue ? "Enable" : "Disable"} ${confirmToggle.toggle.label}?`
+            : ""
+        }
+        confirmLabel={confirmToggle?.nextValue ? "Enable" : "Disable"}
+        loading={Boolean(savingKey)}
+        onCancel={() => setConfirmToggle(null)}
+        onConfirm={saveToggle}
+      />
     </div>
   );
 };
@@ -451,13 +538,10 @@ const AccountSettingsCard = () => {
   const { admin, refreshSession } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [profilePicture, setProfilePicture] = useState(admin?.profile_picture ?? "");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [profileStatus, setProfileStatus] = useState("");
   const [passwordStatus, setPasswordStatus] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
-  const [savingPassword, setSavingPassword] = useState(false);
+  const [requestingPassword, setRequestingPassword] = useState(false);
 
   useEffect(() => {
     setProfilePicture(admin?.profile_picture ?? "");
@@ -517,39 +601,34 @@ const AccountSettingsCard = () => {
     }
   };
 
-  const savePassword = async () => {
+  const requestPasswordChange = async () => {
     setPasswordStatus("");
 
-    if (newPassword !== confirmPassword) {
-      setPasswordStatus("New passwords do not match.");
-      return;
-    }
-
-    setSavingPassword(true);
+    setRequestingPassword(true);
 
     try {
-      const res = await fetch(`${API_URL}/api/me/password`, {
-        method: "PATCH",
+      const res = await fetch(`${API_URL}/api/admins/me/request-password-change`, {
+        method: "POST",
         headers: {
           ...authHeaders(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ currentPassword, newPassword }),
       });
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
-        throw new Error(data?.message || "Unable to change password.");
+        throw new Error(data?.message || "Unable to submit password change request.");
       }
 
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setPasswordStatus("Password changed.");
+      setPasswordStatus(
+        data?.existing
+          ? "You already have a pending password change request."
+          : "Password change request submitted.",
+      );
     } catch (error) {
-      setPasswordStatus(error instanceof Error ? error.message : "Unable to change password.");
+      setPasswordStatus(error instanceof Error ? error.message : "Unable to submit password change request.");
     } finally {
-      setSavingPassword(false);
+      setRequestingPassword(false);
     }
   };
 
@@ -579,7 +658,7 @@ const AccountSettingsCard = () => {
 
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-slate-800">{fullName}</p>
-            <p className="mt-1 text-sm text-slate-500">{admin?.role ?? "System Administrator"}</p>
+            <p className="mt-1 text-sm text-slate-500">{admin?.role ?? "super_admin"}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <input
                 ref={fileInputRef}
@@ -639,56 +718,27 @@ const AccountSettingsCard = () => {
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-800">Password</h2>
-            <p className="text-sm text-slate-500">Change the signed-in admin password.</p>
+            <p className="text-sm text-slate-500">
+              Request a password reset from a super admin.
+            </p>
           </div>
         </div>
 
-        <div className="mt-5 grid gap-4 md:grid-cols-3">
-          <label className="block">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Current
-            </span>
-            <input
-              type="password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              New
-            </span>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Confirm
-            </span>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-            />
-          </label>
+        <div className="mt-5 rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
+          A pending request lets super admins review the account and set a new
+          password from Admin Management. You will not enter the new password here.
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-3">
           <p className="text-sm text-slate-500">{passwordStatus}</p>
           <button
             type="button"
-            onClick={savePassword}
-            disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword}
+            onClick={requestPasswordChange}
+            disabled={requestingPassword}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Save size={16} />
-            {savingPassword ? "Saving..." : "Update Password"}
+            {requestingPassword ? "Submitting..." : "Request Password Change"}
           </button>
         </div>
       </div>
@@ -1522,12 +1572,19 @@ const DiagnosticsTable = ({
 };
 
 const Settings = () => {
+  const { admin } = useAuth();
   const [overview, setOverview] = useState<SettingsOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [activeModule, setActiveModule] = useState<SettingsModule>("hub");
+  const isSuperAdmin = admin?.role === "super_admin";
 
   useEffect(() => {
     const fetchOverview = async () => {
+      if (!isSuperAdmin) {
+        setLoadingOverview(false);
+        return;
+      }
+
       setLoadingOverview(true);
       try {
         const res = await fetch(`${API_URL}/api/settings/overview`, {
@@ -1544,7 +1601,13 @@ const Settings = () => {
     };
 
     fetchOverview();
-  }, []);
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (!isSuperAdmin && activeModule === "system") {
+      setActiveModule("hub");
+    }
+  }, [isSuperAdmin, activeModule]);
 
   const reportTypes = overview?.reportTypes ?? [];
   const filterOptions = overview?.filters.statuses ?? [
@@ -1557,6 +1620,9 @@ const Settings = () => {
   const defaultStartDate = overview?.filters.defaultStartDate ?? toFirstOfMonth();
   const defaultEndDate = overview?.filters.defaultEndDate ?? toLastOfMonth();
   const pageSize = overview?.filters.pageSize ?? 5;
+  const visibleSettingsModules = settingsModules.filter(
+    (module) => module.id !== "system" || isSuperAdmin,
+  );
   const activeModuleConfig = settingsModules.find((module) => module.id === activeModule);
 
   return (
@@ -1583,7 +1649,10 @@ const Settings = () => {
                 </div>
               </div>
 
-              <SettingsHub onOpenModule={setActiveModule} />
+              <SettingsHub
+                modules={visibleSettingsModules}
+                onOpenModule={setActiveModule}
+              />
             </>
           ) : null}
 
@@ -1628,16 +1697,95 @@ const Settings = () => {
             </>
           ) : null}
 
-          {activeModule === "website" ? (
+          {activeModule === "access" ? (
             <>
               <ModuleHeader
-                title={activeModuleConfig?.title ?? "Website Settings"}
-                description="Suggested settings you can add next for public site content and operational controls."
+                title={activeModuleConfig?.title ?? "Access Rules"}
+                description="Manage role-gated automation and system access toggles."
                 onBack={() => setActiveModule("hub")}
               />
               <MotionPanel delayMs={70}>
-                <ModerationAutomationSettings />
-                <WebsiteSettingsSuggestions />
+                <AccessRulesSettings />
+              </MotionPanel>
+            </>
+          ) : null}
+
+          {activeModule === "about" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "About HAIN"}
+                description="Manage app description, support copy, mission text, and public identity notes."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <StaticSettingsModule
+                  title="About HAIN"
+                  description="This module is reserved for editable app description, mission statement, support email, footer copy, and public brand text."
+                />
+              </MotionPanel>
+            </>
+          ) : null}
+
+          {activeModule === "content" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "Content Guidelines"}
+                description="Manage posting rules, recipe submission rules, and moderation policy copy."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <StaticSettingsModule
+                  title="Content Guidelines"
+                  description="This module is reserved for public posting rules, recipe submission guidelines, moderation notes, and banned-content policy copy."
+                />
+              </MotionPanel>
+            </>
+          ) : null}
+
+          {activeModule === "notifications" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "Notifications"}
+                description="Manage default notification copy for reports, approvals, password events, and announcements."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <StaticSettingsModule
+                  title="Notifications"
+                  description="This module is reserved for report, approval, rejection, password-event, and announcement notification templates."
+                />
+              </MotionPanel>
+            </>
+          ) : null}
+
+          {activeModule === "privacy" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "Privacy and Terms"}
+                description="Manage privacy policy, terms, account deletion notes, and data request copy."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <StaticSettingsModule
+                  title="Privacy and Terms"
+                  description="This module is reserved for privacy policy, terms of use, account deletion notes, and data request support copy."
+                />
+              </MotionPanel>
+            </>
+          ) : null}
+
+          {activeModule === "copy" ? (
+            <>
+              <ModuleHeader
+                title={activeModuleConfig?.title ?? "System Copy"}
+                description="Manage reusable labels, empty states, support text, and operational copy."
+                onBack={() => setActiveModule("hub")}
+              />
+              <MotionPanel delayMs={70}>
+                <StaticSettingsModule
+                  title="System Copy"
+                  description="This module is reserved for reusable labels, empty states, help text, support messages, and operational copy across the admin experience."
+                />
               </MotionPanel>
             </>
           ) : null}

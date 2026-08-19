@@ -1,0 +1,816 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Footer from "../components/Footer";
+import {
+  DashboardMotionStyles,
+  fadeUpStyle,
+  MotionPanel,
+} from "../components/DashboardOverview/DashboardMotion";
+import { useAuth } from "../context/AuthContext";
+import ConfirmActionModal from "../components/ConfirmActionModal";
+
+const API_URL = import.meta.env.VITE_API_URL;
+const roles = ["super_admin", "admin", "moderator"] as const;
+
+type AdminRole = (typeof roles)[number];
+
+interface AdminAccount {
+  id: number;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  middle_name: string | null;
+  role: AdminRole;
+  profile_picture?: string | null;
+  last_login?: string | null;
+  is_active: boolean;
+  deactivated_at?: string | null;
+  deactivated_by?: number | null;
+  created_at?: string | null;
+}
+
+interface PasswordChangeRequest {
+  id: number;
+  admin_id: number;
+  status: "pending" | "approved" | "denied";
+  created_at: string;
+  admin: {
+    id: number;
+    email: string;
+    first_name: string | null;
+    last_name: string | null;
+    middle_name: string | null;
+    role: AdminRole;
+  };
+}
+
+interface AdminEditDraft {
+  email: string;
+  firstName: string;
+  lastName: string;
+  middleName: string;
+  password: string;
+}
+
+interface ConfirmState {
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void> | void;
+}
+
+const roleLabels: Record<AdminRole, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  moderator: "Moderator",
+};
+
+const roleBadgeStyles: Record<AdminRole, string> = {
+  super_admin: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  admin: "bg-sky-50 text-sky-700 ring-sky-200",
+  moderator: "bg-amber-50 text-amber-700 ring-amber-200",
+};
+
+const emptyForm = {
+  email: "",
+  firstName: "",
+  lastName: "",
+  middleName: "",
+  initialPassword: "",
+  role: "admin" as AdminRole,
+};
+
+const toEditDraft = (admin: AdminAccount): AdminEditDraft => ({
+  email: admin.email,
+  firstName: admin.first_name ?? "",
+  lastName: admin.last_name ?? "",
+  middleName: admin.middle_name ?? "",
+  password: "",
+});
+
+const formatDateTime = (value?: string | null) => {
+  if (!value) return "Never";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+const getAdminName = (admin: AdminAccount) => {
+  const middleInitial = admin.middle_name ? ` ${admin.middle_name[0]}.` : "";
+  const name = [admin.first_name, admin.last_name].filter(Boolean).join(" ");
+  return name ? `${admin.first_name ?? ""}${middleInitial} ${admin.last_name ?? ""}`.trim() : admin.email;
+};
+
+const authHeaders = (token: string | null, json = false): HeadersInit => ({
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  ...(json ? { "Content-Type": "application/json" } : {}),
+});
+
+const AdminManagement = () => {
+  const { token, admin: signedInAdmin } = useAuth();
+  const [admins, setAdmins] = useState<AdminAccount[]>([]);
+  const [requests, setRequests] = useState<PasswordChangeRequest[]>([]);
+  const [form, setForm] = useState(emptyForm);
+  const [editDrafts, setEditDrafts] = useState<Record<number, AdminEditDraft>>({});
+  const [requestPasswords, setRequestPasswords] = useState<Record<number, string>>({});
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const activeCount = useMemo(
+    () => admins.filter((account) => account.is_active).length,
+    [admins],
+  );
+
+  const loadAdmins = async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins`, {
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to load admin accounts");
+      }
+
+      setAdmins(Array.isArray(data?.admins) ? data.admins : []);
+      setEditDrafts(
+        (Array.isArray(data?.admins) ? data.admins : []).reduce(
+          (acc: Record<number, AdminEditDraft>, account: AdminAccount) => {
+            acc[account.id] = toEditDraft(account);
+            return acc;
+          },
+          {},
+        ),
+      );
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Unable to load admin accounts");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadRequests = async () => {
+    if (!token) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/requests`, {
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to load password requests");
+      }
+
+      setRequests(Array.isArray(data?.requests) ? data.requests : []);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to load password requests");
+    }
+  };
+
+  useEffect(() => {
+    loadAdmins();
+    loadRequests();
+  }, [token]);
+
+  const runConfirmed = async () => {
+    if (!confirmState) return;
+
+    setConfirmLoading(true);
+    try {
+      await confirmState.onConfirm();
+      setConfirmState(null);
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
+
+  const createAdmin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!token || saving) return;
+
+    setSaving(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins`, {
+        method: "POST",
+        headers: authHeaders(token, true),
+        body: JSON.stringify(form),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to create admin account");
+      }
+
+      setMessage(`Created admin account ${data.admin.email}.`);
+      setForm(emptyForm);
+      await loadAdmins();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Unable to create admin account");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const changeRole = async (account: AdminAccount, nextRole: AdminRole) => {
+    if (!token || account.role === nextRole || account.id === signedInAdmin?.id) return;
+
+    setConfirmState({
+      message: `Change ${account.email}'s role to ${roleLabels[nextRole]}?`,
+      confirmLabel: "Change Role",
+      onConfirm: () => performRoleChange(account, nextRole),
+    });
+  };
+
+  const performRoleChange = async (account: AdminAccount, nextRole: AdminRole) => {
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/${account.id}/role`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({ role: nextRole }),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to change admin role");
+      }
+
+      setMessage(`Updated ${account.email} to ${roleLabels[nextRole]}.`);
+      setAdmins((current) =>
+        current.map((item) => (item.id === account.id ? data.admin : item)),
+      );
+    } catch (roleError) {
+      setError(roleError instanceof Error ? roleError.message : "Unable to change admin role");
+    }
+  };
+
+  const deactivateAdmin = async (account: AdminAccount) => {
+    if (!token || account.id === signedInAdmin?.id || !account.is_active) return;
+
+    setConfirmState({
+      message: `Deactivate ${account.email}? They will be signed out and unable to log in.`,
+      confirmLabel: "Deactivate",
+      danger: true,
+      onConfirm: () => performDeactivateAdmin(account),
+    });
+  };
+
+  const performDeactivateAdmin = async (account: AdminAccount) => {
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/${account.id}`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to deactivate admin account");
+      }
+
+      setMessage(`Deactivated admin account ${account.email}.`);
+      setAdmins((current) =>
+        current.map((item) => (item.id === account.id ? data.admin : item)),
+      );
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to deactivate admin account");
+    }
+  };
+
+  const updateDraft = (adminId: number, patch: Partial<AdminEditDraft>) => {
+    setEditDrafts((current) => ({
+      ...current,
+      [adminId]: {
+        ...(current[adminId] ?? {
+          email: "",
+          firstName: "",
+          lastName: "",
+          middleName: "",
+          password: "",
+        }),
+        ...patch,
+      },
+    }));
+  };
+
+  const saveAdminDetails = async (account: AdminAccount) => {
+    if (!token || account.id === signedInAdmin?.id) return;
+    const draft = editDrafts[account.id] ?? toEditDraft(account);
+
+    setConfirmState({
+      message: `Update account details for ${account.email}?`,
+      confirmLabel: "Save Changes",
+      onConfirm: () => performSaveAdminDetails(account, draft),
+    });
+  };
+
+  const performSaveAdminDetails = async (account: AdminAccount, draft: AdminEditDraft) => {
+    if (!token) return;
+
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/${account.id}`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          email: draft.email,
+          firstName: draft.firstName,
+          lastName: draft.lastName,
+          middleName: draft.middleName,
+          ...(draft.password ? { password: draft.password } : {}),
+        }),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to update admin account");
+      }
+
+      setMessage(`Updated admin account ${data.admin.email}.`);
+      setAdmins((current) =>
+        current.map((item) => (item.id === account.id ? data.admin : item)),
+      );
+      setEditDrafts((current) => ({
+        ...current,
+        [account.id]: toEditDraft(data.admin),
+      }));
+    } catch (editError) {
+      setError(editError instanceof Error ? editError.message : "Unable to update admin account");
+    }
+  };
+
+  const resolvePasswordRequest = (
+    request: PasswordChangeRequest,
+    action: "approve" | "deny",
+  ) => {
+    const password = requestPasswords[request.id] ?? "";
+
+    if (action === "approve" && password.length < 8) {
+      setError("Approval password must be at least 8 characters.");
+      return;
+    }
+
+    setConfirmState({
+      message:
+        action === "approve"
+          ? `Approve password change request for ${request.admin.email}?`
+          : `Deny password change request for ${request.admin.email}?`,
+      confirmLabel: action === "approve" ? "Approve" : "Deny",
+      danger: action === "deny",
+      onConfirm: () => performResolvePasswordRequest(request, action, password),
+    });
+  };
+
+  const performResolvePasswordRequest = async (
+    request: PasswordChangeRequest,
+    action: "approve" | "deny",
+    password: string,
+  ) => {
+    if (!token) return;
+
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/requests/${request.id}`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          action,
+          ...(action === "approve" ? { newPassword: password } : {}),
+        }),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to resolve password request");
+      }
+
+      setMessage(
+        `${action === "approve" ? "Approved" : "Denied"} password request for ${request.admin.email}.`,
+      );
+      setRequests((current) => current.filter((item) => item.id !== request.id));
+      setRequestPasswords((current) => {
+        const next = { ...current };
+        delete next[request.id];
+        return next;
+      });
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to resolve password request");
+    }
+  };
+
+  return (
+    <section
+      className="flex flex-col bg-[#EEF8F5]"
+      style={{ minHeight: "calc(100vh - 4rem)" }}
+    >
+      <DashboardMotionStyles />
+
+      <main className="relative flex flex-1 flex-col">
+        <div className="flex-1 p-6 md:p-8">
+          <div
+            className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
+            style={fadeUpStyle(0)}
+          >
+            <div>
+              <h1 className="text-2xl font-bold text-primary">Admin Management</h1>
+              <p className="mt-1 text-secondary">
+                Manage dashboard administrators, roles, and account access.
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                Active Admins
+              </p>
+              <p className="mt-1 text-2xl font-bold text-primary">{activeCount}</p>
+            </div>
+          </div>
+
+          {(message || error) && (
+            <div
+              className={`mb-5 rounded-lg border px-4 py-3 text-sm ${
+                error
+                  ? "border-red-200 bg-red-50 text-red-700"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              {error || message}
+            </div>
+          )}
+
+          <div className="mb-6 rounded-lg border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-5 py-4">
+              <h2 className="text-base font-bold text-slate-900">Pending Requests</h2>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {requests.length === 0 ? (
+                <p className="px-5 py-6 text-sm text-slate-400">
+                  No pending password change requests.
+                </p>
+              ) : (
+                requests.map((request) => (
+                  <div
+                    key={request.id}
+                    className="grid gap-4 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_260px_160px]"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-800">
+                        {getAdminName({
+                          id: request.admin.id,
+                          email: request.admin.email,
+                          first_name: request.admin.first_name,
+                          last_name: request.admin.last_name,
+                          middle_name: request.admin.middle_name,
+                          role: request.admin.role,
+                          is_active: true,
+                        })}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {request.admin.email} requested on {formatDateTime(request.created_at)}
+                      </p>
+                    </div>
+                    <input
+                      type="password"
+                      placeholder="New password"
+                      value={requestPasswords[request.id] ?? ""}
+                      onChange={(event) =>
+                        setRequestPasswords((current) => ({
+                          ...current,
+                          [request.id]: event.target.value,
+                        }))
+                      }
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => resolvePasswordRequest(request, "approve")}
+                        className="flex-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => resolvePasswordRequest(request, "deny")}
+                        className="flex-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50"
+                      >
+                        Deny
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <MotionPanel delayMs={70}>
+              <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 px-5 py-4">
+                  <h2 className="text-base font-bold text-slate-900">Admin Accounts</h2>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[850px] table-fixed text-sm">
+                    <thead>
+                      <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                        <th className="w-[320px] px-4 py-3">Admin</th>
+                        <th className="w-[155px] px-4 py-3">Role</th>
+                        <th className="w-[130px] px-4 py-3">Status</th>
+                        <th className="w-[170px] px-4 py-3">Last Login</th>
+                        <th className="w-[180px] px-4 py-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {loading ? (
+                        Array.from({ length: 5 }, (_, index) => (
+                          <tr key={`admin-loading-${index}`}>
+                            <td className="px-4 py-4"><div className="h-3 w-40 animate-pulse rounded bg-slate-200" /></td>
+                            <td className="px-4 py-4"><div className="h-3 w-24 animate-pulse rounded bg-slate-200" /></td>
+                            <td className="px-4 py-4"><div className="h-3 w-20 animate-pulse rounded bg-slate-200" /></td>
+                            <td className="px-4 py-4"><div className="h-3 w-28 animate-pulse rounded bg-slate-200" /></td>
+                            <td className="px-4 py-4"><div className="h-8 w-28 animate-pulse rounded bg-slate-200" /></td>
+                          </tr>
+                        ))
+                      ) : admins.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-16 text-center text-slate-400">
+                            No admin accounts found.
+                          </td>
+                        </tr>
+                      ) : (
+                        admins.map((account) => {
+                          const isSelf = account.id === signedInAdmin?.id;
+                          return (
+                            <tr key={account.id} className="align-top hover:bg-slate-50/80">
+                              <td className="px-4 py-4">
+                                <p className="truncate font-semibold text-slate-800">
+                                  {getAdminName(account)}
+                                  {isSelf ? <span className="ml-2 text-xs text-slate-400">(You)</span> : null}
+                                </p>
+                                <p className="mt-1 truncate text-xs text-slate-500">{account.email}</p>
+                                {!isSelf && account.is_active ? (
+                                  <div className="mt-3 grid gap-2">
+                                    <input
+                                      type="email"
+                                      value={editDrafts[account.id]?.email ?? account.email}
+                                      onChange={(event) =>
+                                        updateDraft(account.id, { email: event.target.value })
+                                      }
+                                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                    />
+                                    <div className="grid gap-2 sm:grid-cols-3">
+                                      <input
+                                        type="text"
+                                        placeholder="First"
+                                        value={editDrafts[account.id]?.firstName ?? account.first_name ?? ""}
+                                        onChange={(event) =>
+                                          updateDraft(account.id, { firstName: event.target.value })
+                                        }
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Middle"
+                                        value={editDrafts[account.id]?.middleName ?? account.middle_name ?? ""}
+                                        onChange={(event) =>
+                                          updateDraft(account.id, { middleName: event.target.value })
+                                        }
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder="Last"
+                                        value={editDrafts[account.id]?.lastName ?? account.last_name ?? ""}
+                                        onChange={(event) =>
+                                          updateDraft(account.id, { lastName: event.target.value })
+                                        }
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                      />
+                                    </div>
+                                    <input
+                                      type="password"
+                                      placeholder="New password (optional)"
+                                      value={editDrafts[account.id]?.password ?? ""}
+                                      onChange={(event) =>
+                                        updateDraft(account.id, { password: event.target.value })
+                                      }
+                                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
+                                    />
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td className="px-4 py-4">
+                                {account.is_active && !isSelf ? (
+                                  <select
+                                    value={account.role}
+                                    onChange={(event) =>
+                                      changeRole(account, event.target.value as AdminRole)
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                                  >
+                                    {roles.map((role) => (
+                                      <option key={role} value={role}>
+                                        {roleLabels[role]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ring-1 ${roleBadgeStyles[account.role]}`}>
+                                    {roleLabels[account.role]}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-4">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ring-1 ${
+                                    account.is_active
+                                      ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                                      : "bg-slate-100 text-slate-600 ring-slate-200"
+                                  }`}
+                                >
+                                  {account.is_active ? "Active" : "Inactive"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-4 text-slate-500">
+                                {formatDateTime(account.last_login)}
+                              </td>
+                              <td className="px-4 py-4">
+                                <button
+                                  type="button"
+                                  disabled={isSelf || !account.is_active}
+                                  onClick={() => saveAdminDetails(account)}
+                                  className="mb-2 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Save Details
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSelf || !account.is_active}
+                                  onClick={() => deactivateAdmin(account)}
+                                  className="inline-flex w-full items-center justify-center rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  Deactivate
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </MotionPanel>
+
+            <MotionPanel delayMs={110}>
+              <form
+                onSubmit={createAdmin}
+                className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <h2 className="text-base font-bold text-slate-900">Create Admin</h2>
+
+                <div className="mt-5 space-y-4">
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Email
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={form.email}
+                      onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    />
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+                    <div>
+                      <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                        First Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.firstName}
+                        onChange={(event) => setForm((current) => ({ ...current, firstName: event.target.value }))}
+                        className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Last Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.lastName}
+                        onChange={(event) => setForm((current) => ({ ...current, lastName: event.target.value }))}
+                        className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Middle Name
+                    </label>
+                    <input
+                      type="text"
+                      value={form.middleName}
+                      onChange={(event) => setForm((current) => ({ ...current, middleName: event.target.value }))}
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Initial Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      value={form.initialPassword}
+                      onChange={(event) => setForm((current) => ({ ...current, initialPassword: event.target.value }))}
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      Role
+                    </label>
+                    <select
+                      value={form.role}
+                      onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as AdminRole }))}
+                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    >
+                      {roles.map((role) => (
+                        <option key={role} value={role}>
+                          {roleLabels[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="mt-6 inline-flex w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? "Creating..." : "Create Admin"}
+                </button>
+              </form>
+            </MotionPanel>
+          </div>
+        </div>
+      </main>
+
+      <Footer />
+      <ConfirmActionModal
+        open={Boolean(confirmState)}
+        message={confirmState?.message ?? ""}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger}
+        loading={confirmLoading}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={runConfirmed}
+      />
+    </section>
+  );
+};
+
+export default AdminManagement;

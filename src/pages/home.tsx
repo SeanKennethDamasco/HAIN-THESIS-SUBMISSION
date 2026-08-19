@@ -8,10 +8,12 @@ import Settings from "../Admin/Settings";
 import Notifications from "../Admin/Notifications";
 import AuditLogs from "../Admin/AuditLogs";
 import Recipes from "../Admin/Recipes";
+import AdminManagement from "../Admin/AdminManagement";
 import NotificationModal from "../components/notificationModal";
 import { useState, useEffect } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
+import { useAuth } from "../context/AuthContext";
 
 type ActiveView =
   | "dashboard"
@@ -21,7 +23,8 @@ type ActiveView =
   | "reports"
   | "settings"
   | "notifications"
-  | "audit";
+  | "audit"
+  | "admins";
 type ReportView = "posts" | "recipes" | "comments" | "users";
 type ReportNavigationTarget = {
   reportView: ReportView;
@@ -37,7 +40,25 @@ const activeViews: ActiveView[] = [
   "settings",
   "notifications",
   "audit",
+  "admins",
 ];
+
+const viewRoles: Record<ActiveView, string[]> = {
+  dashboard: ["super_admin", "admin"],
+  users: ["super_admin", "admin"],
+  content: ["super_admin", "admin", "moderator"],
+  recipes: ["super_admin", "admin"],
+  reports: ["super_admin", "admin", "moderator"],
+  settings: ["super_admin", "admin", "moderator"],
+  notifications: ["super_admin", "admin", "moderator"],
+  audit: ["super_admin"],
+  admins: ["super_admin"],
+};
+
+const getDefaultViewForRole = (role?: string): ActiveView => {
+  if (role === "moderator") return "content";
+  return "dashboard";
+};
 
 const pageTitles: Record<string, string> = {
   dashboard: "HAIN Admin - Overview",
@@ -48,6 +69,7 @@ const pageTitles: Record<string, string> = {
   settings: "HAIN Admin - Settings",
   notifications: "HAIN Admin - Notifications",
   audit: "HAIN Admin - Audit Logs",
+  admins: "HAIN Admin - Admin Management",
 };
 
 const getSavedActiveView = (): ActiveView => {
@@ -58,6 +80,7 @@ const getSavedActiveView = (): ActiveView => {
 };
 
 const Home = () => {
+  const { admin } = useAuth();
   const [activeView, setActiveView] = useState<ActiveView>(getSavedActiveView);
   const [subView, setSubView] = useState("");
   const [notifModal, setNotifModal] = useState(false);
@@ -67,12 +90,28 @@ const Home = () => {
   const [reportsInitialReportId, setReportsInitialReportId] = useState<string | undefined>();
   const [reportsNavigationKey, setReportsNavigationKey] = useState(0);
 
+  const canAccessView = (view: ActiveView) =>
+    Boolean(admin?.role && viewRoles[view].includes(admin.role));
+
   useEffect(() => {
     document.title = pageTitles[activeView];
     localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, activeView);
   }, [activeView]);
 
+  useEffect(() => {
+    if (admin?.role && !canAccessView(activeView)) {
+      setSubView("");
+      setActiveView(getDefaultViewForRole(admin.role));
+    }
+  }, [admin?.role, activeView]);
+
   const handleViewChange = (view: ActiveView) => {
+    if (!canAccessView(view)) {
+      setSubView("");
+      setActiveView(getDefaultViewForRole(admin?.role));
+      return;
+    }
+
     setNotifModal(false);
     setSubView("");
     setActiveView(view);
@@ -82,6 +121,10 @@ const Home = () => {
     setNotifModal(false);
 
     if (target.view === "settings") {
+      if (!canAccessView("settings")) {
+        setActiveView(getDefaultViewForRole(admin?.role));
+        return;
+      }
       setSubView("");
       setActiveView("settings");
       return;
@@ -106,6 +149,11 @@ const Home = () => {
   };
 
   const handleReportNavigate = ({ reportView, reportId }: ReportNavigationTarget) => {
+    if (!canAccessView("reports")) {
+      setActiveView(getDefaultViewForRole(admin?.role));
+      return;
+    }
+
     setNotifModal(false);
     setReportsInitialView(reportView);
     setReportsInitialReportId(reportId);
@@ -155,6 +203,7 @@ const Home = () => {
             />
           )}
           {activeView === "audit" && <AuditLogs />}
+          {activeView === "admins" && <AdminManagement />}
         </main>
       </div>
 

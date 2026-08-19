@@ -236,7 +236,7 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
                     Role
                   </p>
                   <p className="text-sm font-semibold text-primary">
-                    {displayAdmin?.role ?? "System Administrator"}
+                    {displayAdmin?.role ?? "super_admin"}
                   </p>
                 </div>
                 <div>

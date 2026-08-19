@@ -12,7 +12,8 @@ type ActiveView =
   | "reports"
   | "settings"
   | "notifications"
-  | "audit";
+  | "audit"
+  | "admins";
 
 interface SidebarProps {
   activeView: string;
@@ -39,7 +40,23 @@ const systemItems = [
   { label: "Reports", icon: "analytics", view: "reports" as ActiveView },
   { label: "Audit Logs", icon: "fact_check", view: "audit" as ActiveView },
   { label: "Settings", icon: "settings", view: "settings" as ActiveView },
+  { label: "Admin Management", icon: "admin_panel_settings", view: "admins" as ActiveView },
 ];
+
+const viewRoles: Record<ActiveView, string[]> = {
+  dashboard: ["super_admin", "admin"],
+  users: ["super_admin", "admin"],
+  content: ["super_admin", "admin", "moderator"],
+  recipes: ["super_admin", "admin"],
+  reports: ["super_admin", "admin", "moderator"],
+  settings: ["super_admin", "admin", "moderator"],
+  notifications: ["super_admin", "admin", "moderator"],
+  audit: ["super_admin"],
+  admins: ["super_admin"],
+};
+
+const canViewItem = (role: string | undefined, view: ActiveView) =>
+  Boolean(role && viewRoles[view].includes(role));
 
 const SIDEBAR_COLLAPSED_KEY = "hain-admin-sidebar-collapsed";
 
@@ -96,6 +113,12 @@ const Sidebar: React.FC<SidebarProps> = ({
   });
   const isDesktop = useIsDesktop();
   const { admin } = useAuth();
+  const role = admin?.role;
+  const visibleNavItems = navItems.filter((item) => canViewItem(role, item.view));
+  const visibleManagementItems = managementItems.filter((item) =>
+    canViewItem(role, item.view),
+  );
+  const visibleSystemItems = systemItems.filter((item) => canViewItem(role, item.view));
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(isCollapsed));
@@ -182,7 +205,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavButton
               key={item.view}
               icon={item.icon}
@@ -193,43 +216,51 @@ const Sidebar: React.FC<SidebarProps> = ({
             />
           ))}
 
-          {collapsed ? (
-            <div className="pt-4 mb-1 border-t border-white/10" />
-          ) : (
-            <div className="pt-4 px-3 mb-1 text-xs font-semibold text-white/50 uppercase tracking-wider">
-              Management
-            </div>
+          {visibleManagementItems.length > 0 && (
+            <>
+              {collapsed ? (
+                <div className="pt-4 mb-1 border-t border-white/10" />
+              ) : (
+                <div className="pt-4 px-3 mb-1 text-xs font-semibold text-white/50 uppercase tracking-wider">
+                  Management
+                </div>
+              )}
+
+              {visibleManagementItems.map((item) => (
+                <NavButton
+                  key={item.view}
+                  icon={item.icon}
+                  label={item.label}
+                  active={activeView === item.view}
+                  collapsed={collapsed}
+                  onClick={() => handleNavClick(item.view)}
+                />
+              ))}
+            </>
           )}
 
-          {managementItems.map((item) => (
-            <NavButton
-              key={item.view}
-              icon={item.icon}
-              label={item.label}
-              active={activeView === item.view}
-              collapsed={collapsed}
-              onClick={() => handleNavClick(item.view)}
-            />
-          ))}
+          {visibleSystemItems.length > 0 && (
+            <>
+              {collapsed ? (
+                <div className="pt-4 mb-1 border-t border-white/10" />
+              ) : (
+                <div className="pt-4 px-3 mb-1 text-xs font-semibold text-white/50 uppercase tracking-wider">
+                  System
+                </div>
+              )}
 
-          {collapsed ? (
-            <div className="pt-4 mb-1 border-t border-white/10" />
-          ) : (
-            <div className="pt-4 px-3 mb-1 text-xs font-semibold text-white/50 uppercase tracking-wider">
-              System
-            </div>
+              {visibleSystemItems.map((item) => (
+                <NavButton
+                  key={item.view}
+                  icon={item.icon}
+                  label={item.label}
+                  active={activeView === item.view}
+                  collapsed={collapsed}
+                  onClick={() => handleNavClick(item.view)}
+                />
+              ))}
+            </>
           )}
-
-          {systemItems.map((item) => (
-            <NavButton
-              key={item.view}
-              icon={item.icon}
-              label={item.label}
-              active={activeView === item.view}
-              collapsed={collapsed}
-              onClick={() => handleNavClick(item.view)}
-            />
-          ))}
         </nav>
 
         {/* Admin Profile */}
