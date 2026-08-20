@@ -3,9 +3,16 @@ import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import {
+  MODERATION_SAFE_THRESHOLD,
+  MODERATION_UNSAFE_THRESHOLD,
+  classifyContent,
+  type ContentClassification,
+} from "../moderation/classifyContent";
 
 const router = Router();
 const moderationAccess = requireRole(["super_admin", "admin", "moderator"]);
+const FLAGGED_CONTENT_TOGGLE_KEY = "auto_approve_reject_flagged_content";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -53,6 +60,165 @@ const getCommentTableHint = (contentId: string) => {
   if (contentId.startsWith("post_comments:")) return "post_comments";
   if (contentId.startsWith("comments:")) return "comments";
   return null;
+};
+
+const getTableColumns = async (tableName: string) => {
+  const result = await pool.query(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1`,
+    [tableName],
+  );
+  return new Set(result.rows.map((row) => row.column_name as string));
+};
+
+const getActiveRowSql = (columns: Set<string>, alias?: string) => {
+  const prefix = alias ? `${alias}.` : "";
+  if (columns.has("deleted_at")) return `${prefix}deleted_at IS NULL`;
+  if (columns.has("is_active")) return `${prefix}is_active IS DISTINCT FROM FALSE`;
+  return "";
+};
+
+const isFlaggedContentAutomationEnabled = async () => {
+  const result = await pool.query(
+    "SELECT value FROM system_settings WHERE key = $1",
+    [FLAGGED_CONTENT_TOGGLE_KEY],
+  );
+  return Boolean(result.rows[0]?.value);
+};
+
+const moderationAuditMetadata = (
+  classification: ContentClassification,
+  extra: Record<string, unknown>,
+) => ({
+  actor: "system",
+  decision: classification.decision,
+  layer: classification.layer,
+  matchedWords: classification.matchedWords,
+  maxScore: classification.maxScore ?? null,
+  maxCategory: classification.maxCategory ?? null,
+  thresholds: {
+    safe: MODERATION_SAFE_THRESHOLD,
+    unsafe: MODERATION_UNSAFE_THRESHOLD,
+  },
+  toggleKey: FLAGGED_CONTENT_TOGGLE_KEY,
+  error: classification.error ?? null,
+  ...extra,
+});
+
+const applyAutomatedFlagDecision = async (
+  item: {
+    content_type: string;
+    content_id: string;
+    content_text: string;
+    matched_words: string[];
+    severity: string;
+  },
+  classification: ContentClassification,
+  req: Request,
+) => {
+  if (classification.decision === "SAFE") {
+    await logAdminAction({
+      adminId: null,
+      module: "moderation",
+      action: "automated_moderation_decision",
+      entityType: "flagged_content",
+      entityId: item.content_id,
+      description: `${item.content_type} ${item.content_id} auto-classified as SAFE and not queued.`,
+      metadata: moderationAuditMetadata(classification, {
+        contentType: item.content_type,
+        contentId: item.content_id,
+        nextStatus: "not_queued",
+      }),
+      ...getAuditRequestDetails(req),
+    });
+    return false;
+  }
+
+  const status = classification.decision === "UNSAFE" ? "pending" : "under_review";
+  const severity = classification.severity ?? item.severity;
+  const matchedWords =
+    classification.matchedWords.length > 0
+      ? classification.matchedWords
+      : item.matched_words;
+
+  const result = await pool.query(
+    `INSERT INTO flagged_content
+       (content_type, content_id, content_text, matched_words, severity, status)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (content_type, content_id)
+     DO UPDATE
+       SET matched_words = EXCLUDED.matched_words,
+           severity      = EXCLUDED.severity,
+           content_text  = EXCLUDED.content_text,
+           status        = CASE
+             WHEN flagged_content.status = 'resolved' THEN flagged_content.status
+             ELSE flagged_content.status
+           END
+     WHERE flagged_content.status <> 'resolved'
+     RETURNING id, status`,
+    [
+      item.content_type,
+      item.content_id,
+      item.content_text,
+      matchedWords,
+      severity,
+      status,
+    ],
+  );
+
+  if (result.rowCount === 0) {
+    await logAdminAction({
+      adminId: null,
+      module: "moderation",
+      action: "automated_moderation_decision",
+      entityType: "flagged_content",
+      entityId: item.content_id,
+      description: `${item.content_type} ${item.content_id} remained resolved and was not re-queued.`,
+      metadata: moderationAuditMetadata(classification, {
+        contentType: item.content_type,
+        contentId: item.content_id,
+        nextStatus: "already_resolved",
+      }),
+      ...getAuditRequestDetails(req),
+    });
+    return false;
+  }
+
+  await logAdminAction({
+    adminId: null,
+    module: "moderation",
+    action: "automated_moderation_decision",
+    entityType: "flagged_content",
+    entityId: result.rows[0]?.id ?? item.content_id,
+    description: `${item.content_type} ${item.content_id} auto-classified as ${classification.decision}.`,
+    metadata: moderationAuditMetadata(classification, {
+      contentType: item.content_type,
+      contentId: item.content_id,
+      nextStatus: status,
+      flagId: result.rows[0]?.id ?? null,
+    }),
+    ...getAuditRequestDetails(req),
+  });
+
+  if (classification.decision !== "UNSAFE") {
+    return true;
+  }
+
+  if (item.content_type === "post") {
+    await pool.query(
+      `UPDATE posts
+       SET status = 'REJECTED',
+           rejection_reason = $2,
+           reviewed_at = NOW()
+       WHERE id::text = $1`,
+      [
+        item.content_id,
+        `Auto-rejected after automated moderation classified content as unsafe.`,
+      ],
+    );
+  }
+
+  return true;
 };
 
 // ── Banned Words ──────────────────────────────────────────────────────────────
@@ -143,8 +309,7 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
     );
     const bannedWords: { word: string; severity: string }[] = wordsResult.rows;
 
-    if (bannedWords.length === 0)
-      return res.json({ flagged: 0, message: "No banned words configured." });
+    const automationEnabled = await isFlaggedContentAutomationEnabled();
 
     // Detect posts columns
     const postColsResult = await pool.query(
@@ -154,12 +319,13 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
     const postCols = new Set(postColsResult.rows.map((r: any) => r.column_name as string));
 
     const descCol    = postCols.has("description") ? `COALESCE(description,'')` : `''`;
-    const deletedCol = postCols.has("deleted_at")  ? `WHERE deleted_at IS NULL`  : ``;
+    const activePostFilter = getActiveRowSql(postCols);
+    const activePostWhere = activePostFilter ? `WHERE ${activePostFilter}` : ``;
 
     const postsResult = await pool.query(
       `SELECT id::text AS id,
               COALESCE(title,'') || ' ' || ${descCol} AS text
-       FROM posts ${deletedCol}`,
+       FROM posts ${activePostWhere}`,
     );
 
     // Detect comment table + columns
@@ -172,20 +338,21 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
     let commentsRows: { id: string; text: string }[] = [];
     for (const tableRow of tableCheck.rows) {
       const commentTable = tableRow.table_name as "post_comments" | "comments";
-      const commentColsResult = await pool.query(
-        `SELECT column_name FROM information_schema.columns
-         WHERE table_schema = 'public' AND table_name = $1`,
-        [commentTable],
-      );
-      const commentCols = new Set(commentColsResult.rows.map((r: any) => r.column_name as string));
+      const commentCols = await getTableColumns(commentTable);
 
       const idCol   = ["comment_id", "id"].find((c) => commentCols.has(c)) ?? "id";
       const textCol = ["content", "body", "text", "comment"].find((c) => commentCols.has(c));
+      const commentConditions: string[] = [];
+
+      const activeCommentFilter = getActiveRowSql(commentCols);
+      if (activeCommentFilter) commentConditions.push(activeCommentFilter);
+      if (commentCols.has("is_hidden")) commentConditions.push("is_hidden IS DISTINCT FROM TRUE");
 
       if (textCol) {
         const cr = await pool.query(
           `SELECT ($1 || ':' || ${idCol}::text) AS id, COALESCE(${textCol}, '') AS text
-           FROM ${commentTable}`,
+           FROM ${commentTable}
+           ${commentConditions.length ? `WHERE ${commentConditions.join(" AND ")}` : ""}`,
           [commentTable],
         );
         commentsRows = [...commentsRows, ...cr.rows];
@@ -202,7 +369,7 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
 
     for (const post of postsResult.rows) {
       const matches = matchBannedWords(post.text, bannedWords);
-      if (matches.length === 0) continue;
+      if (!automationEnabled && matches.length === 0) continue;
       toFlag.push({
         content_type: "post",
         content_id: post.id,
@@ -214,7 +381,7 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
 
     for (const comment of commentsRows) {
       const matches = matchBannedWords(comment.text, bannedWords);
-      if (matches.length === 0) continue;
+      if (!automationEnabled && matches.length === 0) continue;
       toFlag.push({
         content_type: "comment",
         content_id: comment.id,
@@ -229,6 +396,13 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
     // Upsert — skip already-resolved flags
     let inserted = 0;
     for (const item of toFlag) {
+      if (automationEnabled) {
+        const classification = await classifyContent(item.content_text, pool);
+        const queued = await applyAutomatedFlagDecision(item, classification, req);
+        if (queued) inserted++;
+        continue;
+      }
+
       const r = await pool.query(
         `INSERT INTO flagged_content
            (content_type, content_id, content_text, matched_words, severity)
@@ -238,9 +412,10 @@ router.post("/scan/posts", verifyToken, moderationAccess, async (req: Request, r
                severity      = EXCLUDED.severity,
                content_text  = EXCLUDED.content_text,
                status        = CASE
-                 WHEN flagged_content.status = 'resolved' THEN 'pending'
+                 WHEN flagged_content.status = 'resolved' THEN flagged_content.status
                  ELSE flagged_content.status
                END
+         WHERE flagged_content.status <> 'resolved'
          RETURNING id`,
         [item.content_type, item.content_id, item.content_text,
          item.matched_words, item.severity],
@@ -262,8 +437,7 @@ router.post("/scan/usernames", verifyToken, moderationAccess, async (req: Reques
     );
     const bannedWords: { word: string; severity: string }[] = wordsResult.rows;
 
-    if (bannedWords.length === 0)
-      return res.json({ flagged: 0, message: "No banned words configured." });
+    const automationEnabled = await isFlaggedContentAutomationEnabled();
 
     const usersResult = await pool.query(
       `SELECT user_id::text AS id,
@@ -277,7 +451,23 @@ router.post("/scan/usernames", verifyToken, moderationAccess, async (req: Reques
     for (const user of usersResult.rows) {
       const combined = `${user.display_name} ${user.username}`.trim();
       const matches  = matchBannedWords(combined, bannedWords);
-      if (matches.length === 0) continue;
+      if (!automationEnabled && matches.length === 0) continue;
+
+      if (automationEnabled) {
+        const item = {
+          content_type: "username",
+          content_id: user.id,
+          content_text: `${user.display_name} (${user.email})`,
+          matched_words: matches.map((m) => m.word),
+          severity: matches.length > 0
+            ? getHighestSeverity(matches.map((m) => m.severity))
+            : "moderate",
+        };
+        const classification = await classifyContent(combined, pool);
+        const queued = await applyAutomatedFlagDecision(item, classification, req);
+        if (queued) flagged++;
+        continue;
+      }
 
       const r = await pool.query(
         `INSERT INTO flagged_content
@@ -288,9 +478,10 @@ router.post("/scan/usernames", verifyToken, moderationAccess, async (req: Reques
                severity      = EXCLUDED.severity,
                content_text  = EXCLUDED.content_text,
                status        = CASE
-                 WHEN flagged_content.status = 'resolved' THEN 'pending'
+                 WHEN flagged_content.status = 'resolved' THEN flagged_content.status
                  ELSE flagged_content.status
                END
+         WHERE flagged_content.status <> 'resolved'
          RETURNING id`,
         [user.id, `${user.display_name} (${user.email})`,
          matches.map((m) => m.word),
@@ -315,7 +506,11 @@ router.get("/queue", verifyToken, moderationAccess, async (req: Request, res: Re
     const type  = (req.query.type as string) || "";
     const offset = (page - 1) * limit;
 
-    const conditions = ["f.status = 'pending'"];
+    const conditions = [
+      "f.status IN ('pending', 'under_review')",
+      "f.resolution IS NULL",
+      "f.resolved_at IS NULL",
+    ];
     const params: any[] = [];
 
     if (type && ["post", "comment", "username"].includes(type)) {
@@ -401,7 +596,7 @@ router.post("/queue/:id/resolve", verifyToken, moderationAccess, async (req: Req
       `UPDATE flagged_content
        SET status = 'resolved', resolution = $1,
            resolved_by = $2, resolved_at = NOW()
-       WHERE id = $3 AND status = 'pending'
+       WHERE id = $3 AND status IN ('pending', 'under_review')
        RETURNING content_type, content_id, content_text, matched_words`,
       [resolution, adminId, id],
     );
@@ -424,27 +619,47 @@ router.post("/queue/:id/resolve", verifyToken, moderationAccess, async (req: Req
       let affectedRows = 0;
 
       if (!tableHint || tableHint === "post_comments") {
-        const postCommentUpdate = await client.query(
-          `UPDATE post_comments
-           SET is_active = FALSE,
-               updated_at = NOW()
-           WHERE id::text = $1`,
-          [commentId],
-        );
-        affectedRows += postCommentUpdate.rowCount ?? 0;
+        const postCommentCols = await getTableColumns("post_comments");
+        const setClauses: string[] = [];
+        if (postCommentCols.has("is_active")) setClauses.push("is_active = FALSE");
+        if (postCommentCols.has("is_hidden")) setClauses.push("is_hidden = TRUE");
+        if (postCommentCols.has("is_flagged")) setClauses.push("is_flagged = TRUE");
+        if (postCommentCols.has("deleted_at")) setClauses.push("deleted_at = COALESCE(deleted_at, NOW())");
+        if (postCommentCols.has("updated_at")) setClauses.push("updated_at = NOW()");
+
+        const idColumns = ["comment_id", "id"].filter((column) => postCommentCols.has(column));
+        for (const idColumn of idColumns) {
+          if (affectedRows > 0 || setClauses.length === 0) break;
+          const postCommentUpdate = await client.query(
+            `UPDATE post_comments
+             SET ${setClauses.join(", ")}
+             WHERE ${idColumn}::text = $1`,
+            [commentId],
+          );
+          affectedRows += postCommentUpdate.rowCount ?? 0;
+        }
       }
 
       if ((!tableHint || tableHint === "comments") && affectedRows === 0) {
-        const recipeCommentUpdate = await client.query(
-          `UPDATE comments
-           SET is_hidden = TRUE,
-               is_flagged = TRUE,
-               deleted_at = COALESCE(deleted_at, NOW()),
-               updated_at = NOW()
-           WHERE comment_id::text = $1`,
-          [commentId],
-        );
-        affectedRows += recipeCommentUpdate.rowCount ?? 0;
+        const recipeCommentCols = await getTableColumns("comments");
+        const setClauses: string[] = [];
+        if (recipeCommentCols.has("is_active")) setClauses.push("is_active = FALSE");
+        if (recipeCommentCols.has("is_hidden")) setClauses.push("is_hidden = TRUE");
+        if (recipeCommentCols.has("is_flagged")) setClauses.push("is_flagged = TRUE");
+        if (recipeCommentCols.has("deleted_at")) setClauses.push("deleted_at = COALESCE(deleted_at, NOW())");
+        if (recipeCommentCols.has("updated_at")) setClauses.push("updated_at = NOW()");
+
+        const idColumns = ["comment_id", "id"].filter((column) => recipeCommentCols.has(column));
+        for (const idColumn of idColumns) {
+          if (affectedRows > 0 || setClauses.length === 0) break;
+          const recipeCommentUpdate = await client.query(
+            `UPDATE comments
+             SET ${setClauses.join(", ")}
+             WHERE ${idColumn}::text = $1`,
+            [commentId],
+          );
+          affectedRows += recipeCommentUpdate.rowCount ?? 0;
+        }
       }
 
       if (affectedRows === 0) {

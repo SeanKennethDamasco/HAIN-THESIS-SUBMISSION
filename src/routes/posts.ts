@@ -37,6 +37,13 @@ const getTableColumns = async (tableName: string) => {
   return new Set(result.rows.map((row) => row.column_name as string));
 };
 
+const getActivePostSql = (columns: Set<string>, alias?: string) => {
+  const prefix = alias ? `${alias}.` : "";
+  if (hasColumn(columns, "deleted_at")) return `${prefix}deleted_at IS NULL`;
+  if (hasColumn(columns, "is_active")) return `${prefix}is_active IS DISTINCT FROM FALSE`;
+  return "";
+};
+
 const getTableColumnMetadata = async (tableName: string) => {
   const result = await pool.query(
     `SELECT column_name, data_type, udt_name
@@ -126,7 +133,7 @@ const normalizeReviewTextValue = (value: unknown): string => {
   return String(value);
 };
 
-const getPostReviewText = (post: Record<string, any>) =>
+export const getPostReviewText = (post: Record<string, any>) =>
   [
     post.title,
     post.description,
@@ -179,7 +186,7 @@ const hasMinimumAutoApprovalContent = (post: Record<string, any>) => {
   );
 };
 
-const approvePendingPost = async (
+export const approvePendingPost = async (
   client: PoolClient,
   post: Record<string, any>,
 ) => {
@@ -304,11 +311,15 @@ const syncApprovedRecipe = async (
 // GET: Lightweight pending queue version for auto-refresh checks
 router.get("/pending/version", verifyToken, moderationAccess, async (_req: Request, res: Response) => {
   try {
+    const postColumns = await getTableColumns("posts");
+    const activePostFilter = getActivePostSql(postColumns);
+    const activePostWhere = activePostFilter ? `AND ${activePostFilter}` : "";
     const result = await pool.query(`
       WITH pending AS (
         SELECT *
         FROM posts
-        WHERE UPPER(status::text) = 'PENDING'
+        WHERE UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW')
+          ${activePostWhere}
       )
       SELECT
         COUNT(*)::int AS total,
@@ -369,7 +380,9 @@ router.get("/pending", verifyToken, moderationAccess, async (req: Request, res: 
       ? `LEFT JOIN users u ON u.user_id = p.${authorColumn}`
       : "LEFT JOIN users u ON false";
 
-    const conditions = ["UPPER(p.status::text) = 'PENDING'"];
+    const conditions = ["UPPER(p.status::text) IN ('PENDING', 'UNDER_REVIEW')"];
+    const activePostFilter = getActivePostSql(postColumns, "p");
+    if (activePostFilter) conditions.push(activePostFilter);
 
     if (requestedType) {
       params.push(requestedType);
@@ -421,14 +434,16 @@ router.get("/pending", verifyToken, moderationAccess, async (req: Request, res: 
       WHERE ${conditions.join(" AND ")}
       ORDER BY p.created_at DESC
     `;
+    const activeCountFilter = getActivePostSql(postColumns);
+    const activeCountWhere = activeCountFilter ? `AND ${activeCountFilter}` : "";
 
     const [result, countsResult] = await Promise.all([
       pool.query(query, params),
       pool.query(`
         SELECT
-          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'standard') AS standard,
-          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING' AND post_type = 'recipe') AS recipe,
-          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) = 'PENDING') AS total
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW') ${activeCountWhere} AND post_type = 'standard') AS standard,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW') ${activeCountWhere} AND post_type = 'recipe') AS recipe,
+          (SELECT COUNT(*)::int FROM posts WHERE UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW') ${activeCountWhere}) AS total
       `),
     ]);
 
@@ -455,6 +470,10 @@ router.post("/pending/auto-approve", verifyToken, moderationAccess, async (req: 
   try {
     await client.query("BEGIN");
 
+    const postColumns = await getTableColumns("posts");
+    const activePostFilter = getActivePostSql(postColumns);
+    const activePostWhere = activePostFilter ? `AND ${activePostFilter}` : "";
+
     const params: any[] = [];
     const typeFilter = requestedType
       ? (params.push(requestedType), `AND post_type = $${params.length}`)
@@ -464,6 +483,7 @@ router.post("/pending/auto-approve", verifyToken, moderationAccess, async (req: 
       `SELECT *
        FROM posts
        WHERE UPPER(status::text) = 'PENDING'
+       ${activePostWhere}
        ${typeFilter}
        ORDER BY created_at ASC
        FOR UPDATE SKIP LOCKED`,
@@ -577,6 +597,10 @@ router.post("/pending/auto-reject", verifyToken, moderationAccess, async (req: R
   try {
     await client.query("BEGIN");
 
+    const postColumns = await getTableColumns("posts");
+    const activePostFilter = getActivePostSql(postColumns);
+    const activePostWhere = activePostFilter ? `AND ${activePostFilter}` : "";
+
     const params: any[] = [];
     const typeFilter = requestedType
       ? (params.push(requestedType), `AND post_type = $${params.length}`)
@@ -586,6 +610,7 @@ router.post("/pending/auto-reject", verifyToken, moderationAccess, async (req: R
       `SELECT *
        FROM posts
        WHERE UPPER(status::text) = 'PENDING'
+       ${activePostWhere}
        ${typeFilter}
        ORDER BY created_at ASC
        FOR UPDATE SKIP LOCKED`,
@@ -715,8 +740,18 @@ router.patch("/:id/status", verifyToken, moderationAccess, async (req: Request, 
   try {
     await client.query("BEGIN");
 
+    const postColumns = await getTableColumns("posts");
+    const activePostFilter = getActivePostSql(postColumns);
+    const activePostWhere = activePostFilter ? `AND ${activePostFilter}` : "";
+
     const { rows } = await client.query(
-      `SELECT * FROM posts WHERE id = $1 AND post_type = $2 AND UPPER(status::text) = 'PENDING' FOR UPDATE`,
+      `SELECT *
+       FROM posts
+       WHERE id = $1
+         AND post_type = $2
+         AND UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW')
+         ${activePostWhere}
+       FOR UPDATE`,
       [id, type],
     );
 

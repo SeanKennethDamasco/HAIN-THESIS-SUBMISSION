@@ -13,6 +13,7 @@ import moderationRoutes from "./routes/moderation";
 import adminsRoutes from "./routes/admins";
 import pool from "./db/neon";
 import { maintenanceMode } from "./middleware/maintenanceMode";
+import { startPendingPostPoller } from "./moderation/pendingPostPoller";
 
 dotenv.config();
 
@@ -103,6 +104,7 @@ initDb()
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
+      startPendingPostPoller();
     });
   })
   .catch((err) => {
