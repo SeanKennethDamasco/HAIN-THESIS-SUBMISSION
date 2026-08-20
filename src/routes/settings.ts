@@ -350,7 +350,7 @@ const runLiveDiagnostics = async () => {
 
   if (availableTables.has("flagged_content")) {
     const pendingFlags = await getCount(
-      "SELECT COUNT(*) AS count FROM flagged_content WHERE status = 'pending'",
+      "SELECT COUNT(*) AS count FROM flagged_content WHERE status IN ('pending', 'under_review')",
     );
 
     diagnostics.push(
@@ -365,7 +365,7 @@ const runLiveDiagnostics = async () => {
 
   if (availableTables.has("posts")) {
     const pendingPosts = await getCount(
-      "SELECT COUNT(*) AS count FROM posts WHERE UPPER(status::text) = 'PENDING'",
+      "SELECT COUNT(*) AS count FROM posts WHERE UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW')",
     );
 
     diagnostics.push(

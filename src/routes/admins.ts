@@ -642,6 +642,76 @@ router.patch("/:id/role", verifyToken, superAdminOnly, async (req: Request, res:
   }
 });
 
+router.delete("/:id/permanent", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
+  const rawTargetId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const targetId = Number.parseInt(rawTargetId, 10);
+  const actorId = (req as any).user?.id;
+
+  if (!Number.isInteger(targetId)) {
+    res.status(400).json({ message: "Invalid admin id" });
+    return;
+  }
+
+  if (targetId === actorId) {
+    res.status(400).json({ message: "You cannot delete your own account" });
+    return;
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const existing = await client.query(
+      "SELECT id, email, role FROM admins WHERE id = $1 FOR UPDATE",
+      [targetId],
+    );
+
+    if (existing.rowCount === 0) {
+      await client.query("ROLLBACK");
+      res.status(404).json({ message: "Admin account not found" });
+      return;
+    }
+
+    await invalidateActiveSessions(client, targetId, "manual_logout");
+
+    await logAdminAction(
+      {
+        adminId: actorId,
+        module: "admins",
+        action: "delete_admin",
+        entityType: "admin",
+        entityId: targetId,
+        description: `Deleted admin account ${existing.rows[0].email}.`,
+        metadata: {
+          targetAdminId: targetId,
+          email: existing.rows[0].email,
+          role: existing.rows[0].role,
+        },
+        ...getAuditRequestDetails(req),
+      },
+      client,
+    );
+
+    await client.query("DELETE FROM admins WHERE id = $1", [targetId]);
+    await client.query("COMMIT");
+    res.json({ success: true, id: targetId });
+  } catch (err: any) {
+    await client.query("ROLLBACK");
+    if (err?.code === "23503") {
+      res.status(409).json({
+        message: "This admin account has related records and cannot be permanently deleted. Archive it instead.",
+      });
+      return;
+    }
+
+    console.error("Error permanently deleting admin:", err);
+    res.status(500).json({ message: "Server error" });
+  } finally {
+    client.release();
+  }
+});
+
 router.delete("/:id", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   const rawTargetId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const targetId = Number.parseInt(rawTargetId, 10);

@@ -5,9 +5,16 @@ import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { isUuid, normalizeString, quoteIdentifier } from "../security";
+import {
+  MODERATION_SAFE_THRESHOLD,
+  MODERATION_UNSAFE_THRESHOLD,
+  classifyContent,
+  type ContentClassification,
+} from "../moderation/classifyContent";
 
 const router = Router();
 const reportAccess = requireRole(["super_admin", "admin", "moderator"]);
+const FLAGGED_CONTENT_TOGGLE_KEY = "auto_approve_reject_flagged_content";
 
 type ReportType = "post" | "comment" | "recipe" | "user";
 type TargetSubtype = "post_comment" | "recipe_comment" | "recipe_master" | "ai_suggestion";
@@ -54,6 +61,47 @@ const resolutionDisplayLabels: Record<string, string> = {
 const getAuthUserId = (req: Request) => {
   const authUser = (req as any).user || {};
   return authUser.user_id || authUser.userId || authUser.sub || authUser.id || null;
+};
+
+const isFlaggedContentAutomationEnabled = async (client: PoolClient) => {
+  const result = await client.query(
+    "SELECT value FROM system_settings WHERE key = $1",
+    [FLAGGED_CONTENT_TOGGLE_KEY],
+  );
+  return Boolean(result.rows[0]?.value);
+};
+
+const reportClassificationText = (
+  validated: {
+    reportType: ReportType;
+    targetSubtype: TargetSubtype | null;
+    targetId: string;
+    reasonCategory: string;
+    reasonText: string | null;
+  },
+  target: ResolvedTarget,
+) =>
+  [
+    validated.reportType,
+    validated.targetSubtype,
+    validated.reasonCategory,
+    validated.reasonText,
+    target.targetId,
+    target.ownerUserId,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+const automatedReportStatus = (classification: ContentClassification) => {
+  if (classification.decision === "SAFE") {
+    return { status: "dismissed", priority: "low" };
+  }
+
+  if (classification.decision === "UNSAFE") {
+    return { status: "under_review", priority: "high" };
+  }
+
+  return { status: "under_review", priority: "normal" };
 };
 
 const createReportUserNotification = async (
@@ -758,6 +806,14 @@ router.post("/", verifyToken, reportAccess, async (req: Request, res: Response) 
       });
     }
 
+    const automationEnabled = await isFlaggedContentAutomationEnabled(client);
+    const classification = automationEnabled
+      ? await classifyContent(reportClassificationText(validated, target), client)
+      : null;
+    const automatedState = classification
+      ? automatedReportStatus(classification)
+      : { status: "pending", priority: "normal" };
+
     const inserted = await client.query(
       `
         INSERT INTO reports (
@@ -771,7 +827,7 @@ router.post("/", verifyToken, reportAccess, async (req: Request, res: Response) 
           status,
           priority
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'normal')
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *
       `,
       [
@@ -782,8 +838,45 @@ router.post("/", verifyToken, reportAccess, async (req: Request, res: Response) 
         reporterUserId,
         validated.reasonCategory,
         validated.reasonText,
+        automatedState.status,
+        automatedState.priority,
       ],
     );
+
+    if (classification) {
+      await logAdminAction(
+        {
+          adminId: null,
+          module: "reports",
+          action: "automated_moderation_decision",
+          entityType: "report",
+          entityId: inserted.rows[0].report_id,
+          description: `Report ${inserted.rows[0].report_id} auto-classified as ${classification.decision}.`,
+          metadata: {
+            actor: "system",
+            reportId: inserted.rows[0].report_id,
+            reportType: validated.reportType,
+            targetSubtype: resolvedTargetSubtype,
+            targetId: validated.targetId,
+            status: automatedState.status,
+            priority: automatedState.priority,
+            decision: classification.decision,
+            layer: classification.layer,
+            matchedWords: classification.matchedWords,
+            maxScore: classification.maxScore ?? null,
+            maxCategory: classification.maxCategory ?? null,
+            thresholds: {
+              safe: MODERATION_SAFE_THRESHOLD,
+              unsafe: MODERATION_UNSAFE_THRESHOLD,
+            },
+            toggleKey: FLAGGED_CONTENT_TOGGLE_KEY,
+            error: classification.error ?? null,
+          },
+          ...getAuditRequestDetails(req),
+        },
+        client,
+      );
+    }
 
     await client.query("COMMIT");
 
