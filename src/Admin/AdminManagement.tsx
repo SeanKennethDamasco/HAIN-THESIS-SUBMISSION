@@ -121,6 +121,8 @@ const AdminManagement = () => {
   const [editDrafts, setEditDrafts] = useState<Record<number, AdminEditDraft>>({});
   const [requestPasswords, setRequestPasswords] = useState<Record<number, string>>({});
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingAdmin, setEditingAdmin] = useState<AdminAccount | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -132,13 +134,15 @@ const AdminManagement = () => {
     [admins],
   );
 
-  const loadAdmins = async () => {
+  const loadAdmins = async (options: { silent?: boolean } = {}) => {
     if (!token) {
       setLoading(false);
       return;
     }
 
-    setLoading(true);
+    if (!options.silent) {
+      setLoading(true);
+    }
     setError("");
 
     try {
@@ -164,7 +168,9 @@ const AdminManagement = () => {
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load admin accounts");
     } finally {
-      setLoading(false);
+      if (!options.silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -226,7 +232,8 @@ const AdminManagement = () => {
 
       setMessage(`Created admin account ${data.admin.email}.`);
       setForm(emptyForm);
-      await loadAdmins();
+      setCreateModalOpen(false);
+      await loadAdmins({ silent: true });
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "Unable to create admin account");
     } finally {
@@ -261,26 +268,24 @@ const AdminManagement = () => {
       }
 
       setMessage(`Updated ${account.email} to ${roleLabels[nextRole]}.`);
-      setAdmins((current) =>
-        current.map((item) => (item.id === account.id ? data.admin : item)),
-      );
+      await loadAdmins({ silent: true });
     } catch (roleError) {
       setError(roleError instanceof Error ? roleError.message : "Unable to change admin role");
     }
   };
 
-  const deactivateAdmin = async (account: AdminAccount) => {
+  const archiveAdmin = async (account: AdminAccount) => {
     if (!token || account.id === signedInAdmin?.id || !account.is_active) return;
 
     setConfirmState({
-      message: `Deactivate ${account.email}? They will be signed out and unable to log in.`,
-      confirmLabel: "Deactivate",
+      message: `Archive ${account.email}? They will be signed out and unable to log in.`,
+      confirmLabel: "Archive",
       danger: true,
-      onConfirm: () => performDeactivateAdmin(account),
+      onConfirm: () => performArchiveAdmin(account),
     });
   };
 
-  const performDeactivateAdmin = async (account: AdminAccount) => {
+  const performArchiveAdmin = async (account: AdminAccount) => {
     setError("");
     setMessage("");
 
@@ -295,12 +300,44 @@ const AdminManagement = () => {
         throw new Error(data?.message || "Unable to deactivate admin account");
       }
 
-      setMessage(`Deactivated admin account ${account.email}.`);
-      setAdmins((current) =>
-        current.map((item) => (item.id === account.id ? data.admin : item)),
-      );
+      setMessage(`Archived admin account ${account.email}.`);
+      await loadAdmins({ silent: true });
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Unable to deactivate admin account");
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to archive admin account");
+    }
+  };
+
+  const deleteAdmin = async (account: AdminAccount) => {
+    if (!token || account.id === signedInAdmin?.id) return;
+
+    setConfirmState({
+      message: `Permanently delete ${account.email}? This removes the admin account record.`,
+      confirmLabel: "Delete",
+      danger: true,
+      onConfirm: () => performDeleteAdmin(account),
+    });
+  };
+
+  const performDeleteAdmin = async (account: AdminAccount) => {
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/admins/${account.id}/permanent`, {
+        method: "DELETE",
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(data?.message || "Unable to delete admin account");
+      }
+
+      setMessage(`Deleted admin account ${account.email}.`);
+      setEditingAdmin((current) => (current?.id === account.id ? null : current));
+      await loadAdmins({ silent: true });
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Unable to delete admin account");
     }
   };
 
@@ -356,13 +393,8 @@ const AdminManagement = () => {
       }
 
       setMessage(`Updated admin account ${data.admin.email}.`);
-      setAdmins((current) =>
-        current.map((item) => (item.id === account.id ? data.admin : item)),
-      );
-      setEditDrafts((current) => ({
-        ...current,
-        [account.id]: toEditDraft(data.admin),
-      }));
+      setEditingAdmin(null);
+      await loadAdmins({ silent: true });
     } catch (editError) {
       setError(editError instanceof Error ? editError.message : "Unable to update admin account");
     }
@@ -424,6 +456,7 @@ const AdminManagement = () => {
         delete next[request.id];
         return next;
       });
+      await loadRequests();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to resolve password request");
     }
@@ -449,11 +482,20 @@ const AdminManagement = () => {
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                Active Admins
-              </p>
-              <p className="mt-1 text-2xl font-bold text-primary">{activeCount}</p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Active Admins
+                </p>
+                <p className="mt-1 text-2xl font-bold text-primary">{activeCount}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(true)}
+                className="inline-flex h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-90"
+              >
+                Create Admin
+              </button>
             </div>
           </div>
 
@@ -534,7 +576,7 @@ const AdminManagement = () => {
             </div>
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div>
             <MotionPanel delayMs={70}>
               <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-100 px-5 py-4">
@@ -542,14 +584,14 @@ const AdminManagement = () => {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[850px] table-fixed text-sm">
+                  <table className="w-full min-w-[1040px] table-fixed text-sm">
                     <thead>
                       <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
-                        <th className="w-[320px] px-4 py-3">Admin</th>
+                        <th className="w-[300px] px-4 py-3">Admin</th>
                         <th className="w-[155px] px-4 py-3">Role</th>
                         <th className="w-[130px] px-4 py-3">Status</th>
                         <th className="w-[170px] px-4 py-3">Last Login</th>
-                        <th className="w-[180px] px-4 py-3">Actions</th>
+                        <th className="w-[280px] px-4 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -580,56 +622,6 @@ const AdminManagement = () => {
                                   {isSelf ? <span className="ml-2 text-xs text-slate-400">(You)</span> : null}
                                 </p>
                                 <p className="mt-1 truncate text-xs text-slate-500">{account.email}</p>
-                                {!isSelf && account.is_active ? (
-                                  <div className="mt-3 grid gap-2">
-                                    <input
-                                      type="email"
-                                      value={editDrafts[account.id]?.email ?? account.email}
-                                      onChange={(event) =>
-                                        updateDraft(account.id, { email: event.target.value })
-                                      }
-                                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
-                                    />
-                                    <div className="grid gap-2 sm:grid-cols-3">
-                                      <input
-                                        type="text"
-                                        placeholder="First"
-                                        value={editDrafts[account.id]?.firstName ?? account.first_name ?? ""}
-                                        onChange={(event) =>
-                                          updateDraft(account.id, { firstName: event.target.value })
-                                        }
-                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
-                                      />
-                                      <input
-                                        type="text"
-                                        placeholder="Middle"
-                                        value={editDrafts[account.id]?.middleName ?? account.middle_name ?? ""}
-                                        onChange={(event) =>
-                                          updateDraft(account.id, { middleName: event.target.value })
-                                        }
-                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
-                                      />
-                                      <input
-                                        type="text"
-                                        placeholder="Last"
-                                        value={editDrafts[account.id]?.lastName ?? account.last_name ?? ""}
-                                        onChange={(event) =>
-                                          updateDraft(account.id, { lastName: event.target.value })
-                                        }
-                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
-                                      />
-                                    </div>
-                                    <input
-                                      type="password"
-                                      placeholder="New password (optional)"
-                                      value={editDrafts[account.id]?.password ?? ""}
-                                      onChange={(event) =>
-                                        updateDraft(account.id, { password: event.target.value })
-                                      }
-                                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
-                                    />
-                                  </div>
-                                ) : null}
                               </td>
                               <td className="px-4 py-4">
                                 {account.is_active && !isSelf ? (
@@ -667,22 +659,32 @@ const AdminManagement = () => {
                                 {formatDateTime(account.last_login)}
                               </td>
                               <td className="px-4 py-4">
-                                <button
-                                  type="button"
-                                  disabled={isSelf || !account.is_active}
-                                  onClick={() => saveAdminDetails(account)}
-                                  className="mb-2 inline-flex w-full items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  Save Details
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isSelf || !account.is_active}
-                                  onClick={() => deactivateAdmin(account)}
-                                  className="inline-flex w-full items-center justify-center rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  Deactivate
-                                </button>
+                                <div className="flex flex-wrap justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={isSelf || !account.is_active}
+                                    onClick={() => setEditingAdmin(account)}
+                                    className="inline-flex h-8 items-center justify-center rounded-md border border-slate-200 px-3 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    Edit Admin
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSelf || !account.is_active}
+                                    onClick={() => archiveAdmin(account)}
+                                    className="inline-flex h-8 items-center justify-center rounded-md border border-amber-200 px-3 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    Archive
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSelf}
+                                    onClick={() => deleteAdmin(account)}
+                                    className="inline-flex h-8 items-center justify-center rounded-md border border-red-200 px-3 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -693,113 +695,242 @@ const AdminManagement = () => {
                 </div>
               </div>
             </MotionPanel>
-
-            <MotionPanel delayMs={110}>
-              <form
-                onSubmit={createAdmin}
-                className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <h2 className="text-base font-bold text-slate-900">Create Admin</h2>
-
-                <div className="mt-5 space-y-4">
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Email
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={form.email}
-                      onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
-                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                    />
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                        First Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={form.firstName}
-                        onChange={(event) => setForm((current) => ({ ...current, firstName: event.target.value }))}
-                        className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                        Last Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={form.lastName}
-                        onChange={(event) => setForm((current) => ({ ...current, lastName: event.target.value }))}
-                        className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Middle Name
-                    </label>
-                    <input
-                      type="text"
-                      value={form.middleName}
-                      onChange={(event) => setForm((current) => ({ ...current, middleName: event.target.value }))}
-                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Initial Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      value={form.initialPassword}
-                      onChange={(event) => setForm((current) => ({ ...current, initialPassword: event.target.value }))}
-                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                      Role
-                    </label>
-                    <select
-                      value={form.role}
-                      onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as AdminRole }))}
-                      className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                    >
-                      {roles.map((role) => (
-                        <option key={role} value={role}>
-                          {roleLabels[role]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="mt-6 inline-flex w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? "Creating..." : "Create Admin"}
-                </button>
-              </form>
-            </MotionPanel>
           </div>
         </div>
       </main>
 
       <Footer />
+
+      {createModalOpen && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-6">
+          <button
+            type="button"
+            aria-label="Close create admin"
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setCreateModalOpen(false)}
+          />
+          <form
+            onSubmit={createAdmin}
+            className="relative z-10 w-full max-w-xl rounded-lg bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <h2 className="text-base font-bold text-slate-900">Create Admin</h2>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="rounded-md px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={form.email}
+                  onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  First Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.firstName}
+                  onChange={(event) => setForm((current) => ({ ...current, firstName: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Last Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.lastName}
+                  onChange={(event) => setForm((current) => ({ ...current, lastName: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Middle Name
+                </label>
+                <input
+                  type="text"
+                  value={form.middleName}
+                  onChange={(event) => setForm((current) => ({ ...current, middleName: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Role
+                </label>
+                <select
+                  value={form.role}
+                  onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as AdminRole }))}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                >
+                  {roles.map((role) => (
+                    <option key={role} value={role}>
+                      {roleLabels[role]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Initial Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={form.initialPassword}
+                  onChange={(event) => setForm((current) => ({ ...current, initialPassword: event.target.value }))}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="inline-flex h-10 items-center rounded-lg border border-slate-200 px-4 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? "Creating..." : "Create Admin"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingAdmin && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-6">
+          <button
+            type="button"
+            aria-label="Close edit admin"
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setEditingAdmin(null)}
+          />
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveAdminDetails(editingAdmin);
+            }}
+            className="relative z-10 w-full max-w-xl rounded-lg bg-white p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <h2 className="text-base font-bold text-slate-900">Edit Admin</h2>
+              <button
+                type="button"
+                onClick={() => setEditingAdmin(null)}
+                className="rounded-md px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={editDrafts[editingAdmin.id]?.email ?? editingAdmin.email}
+                  onChange={(event) => updateDraft(editingAdmin.id, { email: event.target.value })}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  First Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editDrafts[editingAdmin.id]?.firstName ?? editingAdmin.first_name ?? ""}
+                  onChange={(event) => updateDraft(editingAdmin.id, { firstName: event.target.value })}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Last Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editDrafts[editingAdmin.id]?.lastName ?? editingAdmin.last_name ?? ""}
+                  onChange={(event) => updateDraft(editingAdmin.id, { lastName: event.target.value })}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Middle Name
+                </label>
+                <input
+                  type="text"
+                  value={editDrafts[editingAdmin.id]?.middleName ?? editingAdmin.middle_name ?? ""}
+                  onChange={(event) => updateDraft(editingAdmin.id, { middleName: event.target.value })}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  New Password
+                </label>
+                <input
+                  type="password"
+                  minLength={8}
+                  placeholder="Optional"
+                  value={editDrafts[editingAdmin.id]?.password ?? ""}
+                  onChange={(event) => updateDraft(editingAdmin.id, { password: event.target.value })}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingAdmin(null)}
+                className="inline-flex h-10 items-center rounded-lg border border-slate-200 px-4 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-bold text-white"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <ConfirmActionModal
         open={Boolean(confirmState)}
         message={confirmState?.message ?? ""}
