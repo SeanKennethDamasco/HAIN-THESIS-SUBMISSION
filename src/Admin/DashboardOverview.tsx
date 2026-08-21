@@ -19,6 +19,28 @@ interface DashboardExportRow {
   value: string;
 }
 
+interface DashboardChartPoint {
+  label: string;
+  value?: number;
+  opened?: number;
+  resolved?: number;
+  total?: number;
+  successful?: number;
+  failed?: number;
+}
+
+interface DashboardExportPayload {
+  exportedAt?: string;
+  rows?: DashboardExportRow[];
+  charts?: {
+    activeUsers?: DashboardChartPoint[];
+    newUsers?: DashboardChartPoint[];
+    postsCreated?: DashboardChartPoint[];
+    reports?: DashboardChartPoint[];
+    aiRequests?: DashboardChartPoint[];
+  };
+}
+
 interface ReportMonthOption {
   value: string;
   label: string;
@@ -215,6 +237,96 @@ const drawPieChart = (
   });
 };
 
+const drawLineChart = (
+  doc: jsPDF,
+  title: string,
+  data: DashboardChartPoint[],
+  lines: Array<{
+    key: keyof DashboardChartPoint;
+    label: string;
+    color: [number, number, number];
+  }>,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) => {
+  const chartX = x + 9;
+  const chartY = y + 17;
+  const chartWidth = width - 18;
+  const chartHeight = height - 30;
+  const values = data.flatMap((point) =>
+    lines.map((line) => Number(point[line.key] ?? 0)),
+  );
+  const maxValue = Math.max(1, ...values);
+  const xStep = data.length > 1 ? chartWidth / (data.length - 1) : chartWidth;
+
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(x, y, width, height, 2, 2, "F");
+  doc.setFontSize(9);
+  doc.setTextColor(17, 24, 39);
+  doc.text(title, x + 6, y + 10);
+
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.2);
+  for (let index = 0; index <= 4; index += 1) {
+    const gridY = chartY + (chartHeight * index) / 4;
+    doc.line(chartX, gridY, chartX + chartWidth, gridY);
+  }
+
+  doc.setDrawColor(148, 163, 184);
+  doc.line(chartX, chartY, chartX, chartY + chartHeight);
+  doc.line(chartX, chartY + chartHeight, chartX + chartWidth, chartY + chartHeight);
+
+  if (data.length === 0) {
+    doc.setFontSize(8);
+    doc.setTextColor(107, 114, 128);
+    doc.text("No chart data available.", chartX + chartWidth / 2, chartY + chartHeight / 2, {
+      align: "center",
+    });
+  } else {
+    lines.forEach((line) => {
+      doc.setDrawColor(...line.color);
+      doc.setLineWidth(0.8);
+      let previousPoint: { x: number; y: number } | null = null;
+
+      data.forEach((point, index) => {
+        const numericValue = Number(point[line.key] ?? 0);
+        const pointX = chartX + xStep * index;
+        const pointY = chartY + chartHeight - (numericValue / maxValue) * chartHeight;
+
+        if (previousPoint) {
+          doc.line(previousPoint.x, previousPoint.y, pointX, pointY);
+        }
+
+        doc.setFillColor(...line.color);
+        doc.circle(pointX, pointY, 0.8, "F");
+        previousPoint = { x: pointX, y: pointY };
+      });
+    });
+  }
+
+  const firstLabel = data[0]?.label ?? "";
+  const lastLabel = data[data.length - 1]?.label ?? "";
+  doc.setFontSize(6);
+  doc.setTextColor(100, 116, 139);
+  doc.text("0", chartX - 2, chartY + chartHeight, { align: "right" });
+  doc.text(String(maxValue), chartX - 2, chartY + 2, { align: "right" });
+  if (firstLabel) doc.text(firstLabel, chartX, chartY + chartHeight + 6);
+  if (lastLabel) doc.text(lastLabel, chartX + chartWidth, chartY + chartHeight + 6, { align: "right" });
+
+  let legendX = x + 6;
+  const legendY = y + height - 5;
+  lines.forEach((line) => {
+    doc.setFillColor(...line.color);
+    doc.rect(legendX, legendY - 2.5, 3, 3, "F");
+    doc.setFontSize(6.5);
+    doc.setTextColor(55, 65, 81);
+    doc.text(line.label, legendX + 4.5, legendY);
+    legendX += doc.getTextWidth(line.label) + 12;
+  });
+};
+
 const DashboardOverview: React.FC<{
   onNavigate?: (target: DashboardNavigationTarget) => void;
 }> = ({ onNavigate }) => {
@@ -259,8 +371,9 @@ const DashboardOverview: React.FC<{
         throw new Error("Failed to export dashboard report");
       }
 
-      const data = await res.json();
+      const data: DashboardExportPayload = await res.json();
       const rows: DashboardExportRow[] = Array.isArray(data.rows) ? data.rows : [];
+      const charts = data.charts ?? {};
       const exportedAt = data.exportedAt ?? new Date().toISOString();
       const exportedBy =
         [admin?.first_name, admin?.last_name].filter(Boolean).join(" ") ||
@@ -386,6 +499,73 @@ const DashboardOverview: React.FC<{
 
       doc.addPage();
       drawReportHeader(doc, logoDataUrl);
+      doc.setFontSize(17);
+      doc.setTextColor(17, 24, 39);
+      doc.text("Trend Analytics", 14, 30);
+      doc.setFontSize(8);
+      doc.setTextColor(75, 85, 99);
+      doc.text("Line graphs are generated from the selected report period.", 14, 37);
+
+      drawLineChart(
+        doc,
+        "Daily Active Users",
+        charts.activeUsers ?? [],
+        [{ key: "value", label: "Active users", color: [15, 118, 110] }],
+        14,
+        45,
+        88,
+        62,
+      );
+      drawLineChart(
+        doc,
+        "New Users",
+        charts.newUsers ?? [],
+        [{ key: "value", label: "New users", color: [37, 99, 235] }],
+        109,
+        45,
+        88,
+        62,
+      );
+      drawLineChart(
+        doc,
+        "Posts Created",
+        charts.postsCreated ?? [],
+        [{ key: "value", label: "Posts", color: [180, 83, 9] }],
+        14,
+        115,
+        88,
+        62,
+      );
+      drawLineChart(
+        doc,
+        "Reports Flow",
+        charts.reports ?? [],
+        [
+          { key: "opened", label: "Opened", color: [220, 38, 38] },
+          { key: "resolved", label: "Resolved", color: [22, 163, 74] },
+        ],
+        109,
+        115,
+        88,
+        62,
+      );
+      drawLineChart(
+        doc,
+        "AI Requests",
+        charts.aiRequests ?? [],
+        [
+          { key: "total", label: "Total", color: [124, 58, 237] },
+          { key: "successful", label: "Successful", color: [22, 163, 74] },
+          { key: "failed", label: "Failed", color: [220, 38, 38] },
+        ],
+        14,
+        185,
+        183,
+        62,
+      );
+
+      doc.addPage();
+      drawReportHeader(doc, logoDataUrl);
 
       doc.setFontSize(17);
       doc.setTextColor(17, 24, 39);
@@ -402,6 +582,8 @@ const DashboardOverview: React.FC<{
         { title: "Users and Engagement", rows: [...getCategoryRows(rows, "Users"), ...getCategoryRows(rows, "Engagement")] },
         { title: "Recipes and Content", rows: getCategoryRows(rows, "Recipes") },
         { title: "Reports and Moderation", rows: getCategoryRows(rows, "Reports") },
+        { title: "Mobile Health", rows: getCategoryRows(rows, "Mobile Health") },
+        { title: "AI Health", rows: getCategoryRows(rows, "AI Health") },
         { title: "System Diagnostics", rows: getCategoryRows(rows, "System") },
       ].filter((section) => section.rows.length > 0);
 

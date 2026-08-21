@@ -6,6 +6,7 @@ import horizontalLogo from "../assets/HorizontalLogoLightMode.png";
 
 type ActiveView =
   | "dashboard"
+  | "mobileHealth"
   | "users"
   | "content"
   | "recipes"
@@ -24,6 +25,7 @@ interface SidebarProps {
 
 const navItems = [
   { label: "Dashboard", icon: "dashboard", view: "dashboard" as ActiveView },
+  { label: "Mobile Health", icon: "monitor_heart", view: "mobileHealth" as ActiveView },
 ];
 
 const managementItems = [
@@ -45,6 +47,7 @@ const systemItems = [
 
 const viewRoles: Record<ActiveView, string[]> = {
   dashboard: ["super_admin", "admin"],
+  mobileHealth: ["super_admin", "admin"],
   users: ["super_admin", "admin"],
   content: ["super_admin", "admin", "moderator"],
   recipes: ["super_admin", "admin"],
