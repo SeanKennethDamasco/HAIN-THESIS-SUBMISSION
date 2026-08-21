@@ -759,6 +759,43 @@ export async function login(req, res) {
       // Ignore — login should not fail because of this
     }
 
+    // Logging back in during the 30-day deletion grace period reactivates the
+    // account (data — pantry, grocery, posts — was never actually removed
+    // yet). Make that explicit instead of silently leaving the account in a
+    // pending-deletion state the user doesn't know about.
+    let accountReactivated = false;
+    if (user.deletion_requested_at) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          "UPDATE users SET deletion_requested_at = NULL WHERE user_id = $1",
+          [user.user_id]
+        );
+        await client.query(
+          `UPDATE account_deletions
+           SET status = 'cancelled', completed_at = timezone('Asia/Manila', now())
+           WHERE user_id = $1 AND status = 'pending'`,
+          [user.user_id]
+        );
+        await client.query("COMMIT");
+        accountReactivated = true;
+        user.deletion_requested_at = null;
+        createNotification({
+          userId: user.user_id,
+          type: NotificationType.DELETION_UPDATE,
+          title: "Account Reactivated",
+          message: `Welcome back! You logged in before your scheduled deletion, so your account deletion request has been cancelled. Reactivated at ${formatPhilippineTimestamp(new Date())}.`,
+          data: { status: "cancelled", cancelled_at: formatPhilippineTimestamp(new Date()) },
+        }).catch((err) => console.error("Reactivation notification error:", err));
+      } catch (err) {
+        await client.query("ROLLBACK");
+        console.error("Login reactivation error:", err);
+      } finally {
+        client.release();
+      }
+    }
+
     delete user.password_hash;
 
     if (!user.is_verified) {
@@ -775,6 +812,7 @@ export async function login(req, res) {
         user: normalizedUser,
         message: "Verification code sent to your email.",
         verificationExpiresAt: verificationResult.expiresAt,
+        accountReactivated,
       });
     }
 
@@ -785,6 +823,7 @@ export async function login(req, res) {
       accessToken,
       refreshToken,
       user: normalizedUser,
+      accountReactivated,
     });
   } catch (err) {
     console.error("Login error:", err);
@@ -920,7 +959,18 @@ export async function deleteAccount(req, res) {
   const client = await pool.connect();
   try {
     const userId = req.user.user_id;
-    const { reason, feedback } = req.body;
+    const { reason, feedback, password } = req.body;
+
+    if (!password) {
+      return res.status(400).json({ error: "Password is required to delete your account." });
+    }
+
+    const userResult = await client.query("SELECT password_hash FROM users WHERE user_id = $1", [userId]);
+    const passwordHash = userResult.rows[0]?.password_hash;
+    const passwordMatches = passwordHash && await bcrypt.compare(password, passwordHash);
+    if (!passwordMatches) {
+      return res.status(401).json({ error: "Incorrect password." });
+    }
 
     await client.query("BEGIN");
 

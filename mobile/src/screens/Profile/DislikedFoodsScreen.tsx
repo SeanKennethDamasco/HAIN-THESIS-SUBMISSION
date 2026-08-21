@@ -12,6 +12,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
+import { sanitizeFoodNameInput } from "../../utils/validation";
 
 // ─── Common food items ────────────────────────────────────────────────────────
 
@@ -271,11 +272,13 @@ export default function DislikedFoodsScreen() {
               placeholderTextColor="#9CA3AF"
               value={searchQuery}
               onChangeText={(text) => {
-                setSearchQuery(text);
-                setShowDropdown(text.trim().length > 0);
+                const clean = sanitizeFoodNameInput(text);
+                setSearchQuery(clean);
+                setShowDropdown(clean.trim().length > 0);
               }}
               onFocus={() => setShowDropdown(searchQuery.trim().length > 0)}
               returnKeyType="search"
+              onSubmitEditing={() => addFromDropdown(searchQuery)}
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => { setSearchQuery(""); setShowDropdown(false); }}>
@@ -299,6 +302,21 @@ export default function DislikedFoodsScreen() {
                   <Ionicons name="add-circle-outline" size={18} color="#E8763A" />
                 </TouchableOpacity>
               ))}
+            </View>
+          )}
+
+          {/* No matches — offer to add the typed value as a custom entry */}
+          {showDropdown && dropdownItems.length === 0 && searchQuery.trim().length > 0 && (
+            <View className="bg-white border border-gray-200 rounded-2xl mt-1 shadow-md overflow-hidden">
+              <TouchableOpacity
+                onPress={() => addFromDropdown(searchQuery)}
+                className="flex-row items-center justify-between px-4 py-3"
+              >
+                <Text className="text-sm text-gray-700">
+                  Add "{searchQuery.trim()}"
+                </Text>
+                <Ionicons name="add-circle-outline" size={18} color="#E8763A" />
+              </TouchableOpacity>
             </View>
           )}
         </View>

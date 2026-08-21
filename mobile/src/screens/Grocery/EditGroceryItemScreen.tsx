@@ -40,6 +40,7 @@ import {
 } from "../../api/groceryApi";
 import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
+import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 if (
@@ -87,7 +88,6 @@ type PantryModalItem = {
 
 type MCIcon = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 
-const DELETE_THRESHOLD = 0.5;
 const FOLDER_ICON_COLOR = "#c2622a";
 
 // ─── Food Validation ──────────────────────────────────────────────────────────
@@ -185,6 +185,8 @@ type SwipeableGroceryItemProps = {
   showDivider: boolean;
 };
 
+const ITEM_ACTIONS_WIDTH = 128; // edit (64) + delete (64)
+
 const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   item,
   onToggle,
@@ -194,14 +196,15 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   showDivider,
 }) => {
   const translateX = useRef(new Animated.Value(0)).current;
-  const cardWidth = useRef(0);
+  const isOpenRef = useRef(false);
 
-  const snapBack = () => {
+  const snapTo = (open: boolean) => {
+    isOpenRef.current = open;
     Animated.spring(translateX, {
-      toValue: 0,
+      toValue: open ? -ITEM_ACTIONS_WIDTH : 0,
       useNativeDriver: true,
-      friction: 7,
-      tension: 60,
+      friction: 8,
+      tension: 70,
       restDisplacementThreshold: 0.1,
       restSpeedThreshold: 0.1,
     }).start();
@@ -212,22 +215,18 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
       onMoveShouldSetPanResponder: (_e, gs) =>
         Math.abs(gs.dx) > 10 && Math.abs(gs.dx) > Math.abs(gs.dy) * 2.5,
       onPanResponderMove: (_e, gs) => {
-        if (gs.dx < 0) {
-          translateX.setValue(Math.max(gs.dx, -cardWidth.current));
-        }
+        const base = isOpenRef.current ? -ITEM_ACTIONS_WIDTH : 0;
+        const next = base + gs.dx;
+        translateX.setValue(Math.min(0, Math.max(-ITEM_ACTIONS_WIDTH, next)));
       },
       onPanResponderRelease: (_e, gs) => {
-        if (gs.dx < -(cardWidth.current * DELETE_THRESHOLD)) {
-          Animated.timing(translateX, {
-            toValue: -cardWidth.current,
-            duration: 200,
-            useNativeDriver: true,
-          }).start(() => onDelete(item.id));
-        } else {
-          snapBack();
-        }
+        const base = isOpenRef.current ? -ITEM_ACTIONS_WIDTH : 0;
+        const current = base + gs.dx;
+        // Swipe reveals and stays open — deleting only happens via an
+        // explicit tap on the trash button, never from a full swipe.
+        snapTo(current < -ITEM_ACTIONS_WIDTH / 2);
       },
-      onPanResponderTerminate: () => snapBack(),
+      onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
 
@@ -235,21 +234,30 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   const isAdded   = item.state === "added";
 
   return (
-    <View onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}>
+    <View>
       <View style={{ overflow: "hidden" }}>
-        {/* Red delete zone */}
+        {/* Edit + delete zone */}
         <View
           style={{
             position: "absolute",
             top: 0, bottom: 0, left: 0, right: 0,
-            backgroundColor: "#ef4444",
             flexDirection: "row",
-            alignItems: "center",
+            alignItems: "stretch",
             justifyContent: "flex-end",
-            paddingRight: 24,
           }}
         >
-          <Ionicons name="trash-outline" size={22} color="#fff" />
+          <TouchableOpacity
+            onPress={() => { snapTo(false); onEdit(item); }}
+            style={{ backgroundColor: "#194132", width: 64, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="pencil-outline" size={20} color="#fff" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => { snapTo(false); onDelete(item.id); }}
+            style={{ backgroundColor: "#ef4444", width: 64, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="trash-outline" size={20} color="#fff" />
+          </TouchableOpacity>
         </View>
 
         {/* Swipeable card */}
@@ -402,6 +410,7 @@ export default function EditGroceryItemScreen() {
   const [showAddItemModal,     setShowAddItemModal]     = useState(false);
   const [showAddToPantryModal, setShowAddToPantryModal] = useState(false);
   const [showResetConfirm,     setShowResetConfirm]     = useState(false);
+  const [isSuggestingRecipe,   setIsSuggestingRecipe]   = useState(false);
 
   // ── Add/Edit Item modal state ──────────────────────────────────────────────
   const [newItemName,           setNewItemName]           = useState("");
@@ -415,6 +424,13 @@ export default function EditGroceryItemScreen() {
   // ── Add to Pantry modal state ──────────────────────────────────────────────
   const [pantryItems, setPantryItems]   = useState<PantryModalItem[]>([]);
   const iosDatePickerItemId             = useRef<string | null>(null);
+
+  // ── Edit Item modal state ──────────────────────────────────────────────────
+  const [editingItem,        setEditingItem]        = useState<GroceryItem | null>(null);
+  const [editItemQuantity,   setEditItemQuantity]   = useState("");
+  const [editItemUnit,       setEditItemUnit]       = useState<UnitType>("g");
+  const [showEditUnitPicker, setShowEditUnitPicker] = useState(false);
+  const [isSavingEdit,       setIsSavingEdit]       = useState(false);
 
   // ─── Load items from backend ───────────────────────────────────────────────
 
@@ -536,9 +552,76 @@ export default function EditGroceryItemScreen() {
     });
   };
 
+  const handleEditItem = (item: GroceryItem) => {
+    setEditingItem(item);
+    setEditItemQuantity(item.quantity || "");
+    setEditItemUnit(item.unit || "g");
+    setShowEditUnitPicker(false);
+  };
+
+  const handleConfirmEditItem = async () => {
+    if (!editingItem) return;
+    setIsSavingEdit(true);
+    try {
+      await groceryApi.updateGroceryItem(editingItem.id, {
+        quantity: editItemQuantity.trim(),
+        unit: editItemUnit,
+      });
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === editingItem.id
+            ? { ...i, quantity: editItemQuantity.trim(), unit: editItemUnit }
+            : i,
+        ),
+      );
+      setEditingItem(null);
+    } catch {
+      Alert.alert("Error", "Failed to update item.");
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   const handleReset = () => {
     setItems((prev) => prev.map((item) => ({ ...item, state: "unchecked" })));
     setShowResetConfirm(false);
+  };
+
+  const handleSuggestRecipe = async () => {
+    if (isSuggestingRecipe || items.length === 0) return;
+    setIsSuggestingRecipe(true);
+    try {
+      const suggestions = await pantryApi.suggestForIngredients(
+        items.map((i) => i.name),
+      );
+      const best = suggestions[0];
+      if (!best) {
+        Alert.alert(
+          "No Match Found",
+          "Couldn't find a recipe that fits these ingredients. Try adding a few more items.",
+        );
+        return;
+      }
+      const suggestion = best as MealSuggestion;
+      navigation.navigate("SuggestionDetail", {
+        recipeId: suggestion.recipe_id,
+        name: suggestion.name,
+        description: suggestion.description,
+        food_image: suggestion.food_image,
+        cooking_time: suggestion.cooking_time,
+        servings: suggestion.servings,
+        region: suggestion.region,
+        matched_ingredients: suggestion.matched_ingredients,
+        missing_ingredients: suggestion.missing_ingredients,
+        similarity_score: suggestion.similarity_score,
+        ingredients: suggestion.ingredients,
+        instructions: suggestion.instructions,
+      });
+    } catch {
+      Alert.alert("Error", "Failed to get a recipe suggestion. Please try again.");
+    } finally {
+      setIsSuggestingRecipe(false);
+    }
   };
 
   const handleAddToPantry = () => {
@@ -800,7 +883,7 @@ export default function EditGroceryItemScreen() {
               onToggle={handleToggleItem}
               onStepCount={handleStepCount}
               onDelete={handleDeleteItem}
-              onEdit={openEditItemModal}
+              onEdit={handleEditItem}
               showDivider={index < sectionItems.length - 1}
             />
           ))}
@@ -1009,6 +1092,116 @@ export default function EditGroceryItemScreen() {
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
+    </Modal>
+  );
+
+  // ─── Edit Item Modal ──────────────────────────────────────────────────────
+
+  const renderEditItemModal = () => (
+    <Modal
+      visible={editingItem !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setEditingItem(null)}
+      statusBarTranslucent
+    >
+      <TouchableOpacity
+        style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }}
+        activeOpacity={1}
+        onPress={() => setEditingItem(null)}
+      >
+        <TouchableOpacity activeOpacity={1} style={{ backgroundColor: "#fff", borderRadius: 20, padding: 24, width: "85%", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 10 }}>
+          <Text style={{ fontSize: 18, fontWeight: "800", color: "#1f2937", marginBottom: 4 }} numberOfLines={1}>
+            Edit {editingItem?.name}
+          </Text>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginTop: 16, marginBottom: 6 }}>
+            Quantity <Text style={{ fontWeight: "400", color: "#9ca3af" }}>(optional)</Text>
+          </Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <TextInput
+              style={{
+                flex: 1, backgroundColor: "#f9fafb", borderRadius: 10,
+                borderWidth: 1, borderColor: "#e5e7eb",
+                paddingHorizontal: 12, height: 42, fontSize: 14, color: "#1f2937",
+              }}
+              placeholder="Quantity"
+              placeholderTextColor="#9ca3af"
+              value={editItemQuantity}
+              onChangeText={setEditItemQuantity}
+              keyboardType="numeric"
+              returnKeyType="done"
+            />
+            <TouchableOpacity
+              style={{
+                backgroundColor: "#f9fafb", borderRadius: 10,
+                borderWidth: 1, borderColor: "#e5e7eb",
+                paddingHorizontal: 12, height: 42, width: 90,
+                flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+              }}
+              onPress={() => setShowEditUnitPicker((v) => !v)}
+            >
+              <Text style={{ fontSize: 14, color: "#1f2937" }}>{editItemUnit}</Text>
+              <Ionicons
+                name={showEditUnitPicker ? "chevron-up" : "chevron-down"}
+                size={14} color="#6b7280"
+              />
+            </TouchableOpacity>
+          </View>
+          {showEditUnitPicker && (
+            <View
+              style={{
+                backgroundColor: "#fff", borderRadius: 10,
+                borderWidth: 1, borderColor: "#e5e7eb",
+                marginTop: 6, overflow: "hidden", maxHeight: 180,
+              }}
+            >
+              <ScrollView>
+                {UNIT_OPTIONS.map((unit) => (
+                  <TouchableOpacity
+                    key={unit}
+                    style={{
+                      paddingHorizontal: 16, paddingVertical: 10,
+                      borderBottomWidth: 1, borderBottomColor: "#f3f4f6",
+                      backgroundColor: editItemUnit === unit ? "#fff7ed" : "#fff",
+                    }}
+                    onPress={() => { setEditItemUnit(unit); setShowEditUnitPicker(false); }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        color: editItemUnit === unit ? "#c2622a" : "#374151",
+                        fontWeight: editItemUnit === unit ? "600" : "400",
+                      }}
+                    >
+                      {unit}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          <View style={{ flexDirection: "row", gap: 12, marginTop: 20 }}>
+            <TouchableOpacity
+              onPress={() => setEditingItem(null)}
+              style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: "#f3f4f6", alignItems: "center" }}
+            >
+              <Text style={{ fontSize: 15, fontWeight: "600", color: "#6b7280" }}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleConfirmEditItem}
+              disabled={isSavingEdit}
+              style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: "#194132", alignItems: "center", opacity: isSavingEdit ? 0.6 : 1 }}
+            >
+              {isSavingEdit ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Text style={{ fontSize: 15, fontWeight: "700", color: "#ffffff" }}>Save</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
     </Modal>
   );
 
@@ -1507,6 +1700,30 @@ export default function EditGroceryItemScreen() {
         </Text>
       </View>
 
+      {/* ── Suggest Recipe — fetches the best-matching recipe for this folder's items ── */}
+      {items.length > 0 && (
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, alignItems: "flex-end" }}>
+          <TouchableOpacity
+            onPress={handleSuggestRecipe}
+            disabled={isSuggestingRecipe}
+            style={{
+              flexDirection: "row", alignItems: "center",
+              backgroundColor: "#fff7ed", borderRadius: 999,
+              paddingHorizontal: 12, paddingVertical: 6,
+            }}
+          >
+            {isSuggestingRecipe ? (
+              <ActivityIndicator size="small" color="#c2622a" />
+            ) : (
+              <Ionicons name="sparkles-outline" size={14} color="#c2622a" />
+            )}
+            <Text style={{ fontSize: 12, fontWeight: "600", color: "#c2622a", marginLeft: 6 }}>
+              {isSuggestingRecipe ? "Finding a recipe..." : "Suggest Recipe"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* ── Content ── */}
       <ScrollView
         contentContainerStyle={{
@@ -1621,6 +1838,7 @@ export default function EditGroceryItemScreen() {
       </View>
 
       {renderAddItemModal()}
+      {renderEditItemModal()}
       {renderAddToPantryModal()}
       {renderResetConfirmModal()}
     </SafeAreaView>

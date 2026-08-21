@@ -26,7 +26,7 @@ import { getApiErrorMessage } from "../../api/errorMessage";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
-  const { login, isLoading } = useAuthStore();
+  const { login, isLoading, clearAccountReactivated } = useAuthStore();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,6 +57,13 @@ const ImprovedLoginScreen = () => {
 
     try {
       await login({ email: normalizedEmail, password, rememberMe });
+      if (useAuthStore.getState().accountReactivated) {
+        clearAccountReactivated();
+        Alert.alert(
+          "Welcome back!",
+          "You logged in before your scheduled account deletion, so your account has been reactivated and your data is safe.",
+        );
+      }
     } catch (error: any) {
       Alert.alert(
         "Login Failed",
@@ -89,8 +96,8 @@ const ImprovedLoginScreen = () => {
         {/* Green Header */}
         <View className=" pt-20 pb-5 items-center">
           <Image
-            source={require("../../../assets/images/hainBanner5.png")}
-            className=" w-56 h-16"
+            source={require("../../../assets/images/hain_logov2.png")}
+            className="w-20 h-20 rounded-2xl"
             resizeMode="contain"
           />
           <Text className=" text-white font-montserrat-bold-italic">
@@ -182,7 +189,7 @@ const ImprovedLoginScreen = () => {
                 <View
                   className={`w-5 h-5 rounded border-2 mr-2 justify-center items-center ${
                     rememberMe
-                      ? "bg-primary-500 border-primary-500"
+                      ? "bg-secondary-500 border-secondary-500"
                       : "border-gray-300"
                   }`}
                 >

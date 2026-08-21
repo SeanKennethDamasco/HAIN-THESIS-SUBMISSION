@@ -30,6 +30,7 @@ const EMOJI_REGEX = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/u;
 const CONTROL_CHARS_REGEX = /[\u0000-\u001F\u007F]/g;
 const STRICT_TEXT_REGEX = /^[A-Za-z0-9 .,'-]+$/;
 const DISPLAY_NAME_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'-]/g;
+const FOOD_NAME_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'&()-]/g;
 const PROFILE_BIO_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'!?\-()]/g;
 const GENERAL_TEXT_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'!?\-()]/g;
 const DATE_INPUT_ALLOWED_CHARS_REGEX = /[^\d/]/g;
@@ -67,6 +68,11 @@ export function sanitizeInputText(value: string): string {
 
 export function containsEmoji(value: string): boolean {
   return EMOJI_REGEX.test(value);
+}
+
+/** Strips emoji before handing text to TTS — some engines read them aloud. */
+export function stripEmojiForSpeech(value: string): string {
+  return value.replace(new RegExp(EMOJI_REGEX, "gu"), "").replace(/\s{2,}/g, " ").trim();
 }
 
 export function isSafeStrictText(value: string): boolean {
@@ -141,10 +147,9 @@ export function sanitizeProfileBioInput(value: string): string {
   return sanitizeInputText(value).replace(PROFILE_BIO_ALLOWED_CHARS_REGEX, "");
 }
 
-/** For short free-text labels (meal plan titles, meal slot/type names, etc.) —
- *  strips emojis and other unsupported characters as the user types. */
-export function sanitizeGeneralTextInput(value: string): string {
-  return sanitizeInputText(value).replace(GENERAL_TEXT_ALLOWED_CHARS_REGEX, "");
+/** For free-text food/allergen/ingredient names (search boxes, "Other" fields). */
+export function sanitizeFoodNameInput(value: string): string {
+  return sanitizeInputText(value).replace(FOOD_NAME_ALLOWED_CHARS_REGEX, "");
 }
 
 export function sanitizeDateInput(value: string): string {

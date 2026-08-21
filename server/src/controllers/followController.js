@@ -952,7 +952,8 @@ export const getUserStats = async (req, res) => {
         (SELECT COUNT(*) FROM user_followers WHERE follower_id  = $1 AND status = 'accepted') AS following_count,
         (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND is_active = TRUE AND LOWER(COALESCE(status, 'approved')) = 'approved') AS posts_count,
         (SELECT status FROM user_followers WHERE follower_id = $2 AND following_id = $1)      AS follow_status,
-        (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)      AS follows_you_status
+        (SELECT status FROM user_followers WHERE follower_id = $1 AND following_id = $2)      AS follows_you_status,
+        ($1 = ANY(SELECT unnest(muted_users) FROM users WHERE user_id = $2))                  AS is_muted
       `,
       [targetId, currentUserId]
     );
@@ -968,6 +969,7 @@ export const getUserStats = async (req, res) => {
       isFollowing:    followStatus === "accepted",
       followStatus,
       followsYou,
+      isMuted:        row.is_muted === true,
     });
   } catch (err) {
     console.error("Get user stats error:", err);

@@ -21,12 +21,7 @@ interface PantryState {
   /** Add multiple items with a single server refresh at the end. */
   addItemsBatch: (dataList: CreatePantryItemData[]) => Promise<void>;
   removeItem: (pantryId: string) => Promise<void>;
-  /** Fetches a new batch of suggestions. Pass refresh=true to request dishes
-   *  not already shown this session, and to keep the previous batch reachable
-   *  via viewPreviousMealSuggestions(). */
-  fetchMealSuggestions: (opts?: { refresh?: boolean }) => Promise<void>;
-  viewPreviousMealSuggestions: () => void;
-  viewNextMealSuggestions: () => void;
+  fetchMealSuggestions: (source?: "pantry" | "grocery") => Promise<void>;
   clearError: () => void;
 }
 
@@ -111,21 +106,20 @@ export const usePantryStore = create<PantryState>((set, get) => ({
     }
   },
 
-  fetchMealSuggestions: async (opts) => {
+  fetchMealSuggestions: async (source = "pantry") => {
     set({ isLoadingSuggestions: true, error: null });
     try {
-      const refresh = opts?.refresh ?? false;
-      const history = get().mealSuggestionHistory;
-      const excludeNames = refresh
-        ? Array.from(new Set(history.flat().map((m) => m.name)))
-        : [];
-      const suggestions = await pantryApi.getMealSuggestions(excludeNames);
-      const newHistory = refresh ? [...history, suggestions] : [suggestions];
-      set({
-        mealSuggestions: suggestions,
-        mealSuggestionHistory: newHistory,
-        mealSuggestionHistoryIndex: newHistory.length - 1,
-        isLoadingSuggestions: false,
+      const suggestions = await pantryApi.getMealSuggestions(source);
+      // Merge instead of replace — earlier recommendations stay visible/
+      // revisitable after a refresh instead of being wiped out. New results
+      // are shown first; anything already seen (by name) keeps its place.
+      set((state) => {
+        const seen = new Set(suggestions.map((s) => s.name));
+        const stillFresh = state.mealSuggestions.filter((s) => !seen.has(s.name));
+        return {
+          mealSuggestions: [...suggestions, ...stillFresh],
+          isLoadingSuggestions: false,
+        };
       });
     } catch (error: any) {
       set({

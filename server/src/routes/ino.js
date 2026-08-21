@@ -15,6 +15,13 @@ const audioUpload = multer({
   limits: { fileSize: 25 * 1024 * 1024 },
 });
 
+// Strips emoji/pictographs so TTS doesn't read them aloud (e.g. "check mark
+// heavy" or literally spelling out unicode names for some voices/engines).
+const EMOJI_REGEX = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/gu;
+function stripEmojiForSpeech(text) {
+  return text.replace(EMOJI_REGEX, "").replace(/\s{2,}/g, " ").trim();
+}
+
 async function callMistral(messages) {
   const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
     method: "POST",
@@ -146,8 +153,12 @@ Take this cooking step and rewrite it as a more detailed, practical, and helpful
 // POST /ino/speak — Humanized TTS via ElevenLabs
 router.post("/speak", async (req, res) => {
   try {
-    const { text } = req.body;
-    if (!text?.trim()) {
+    const { text: rawText } = req.body;
+    if (!rawText?.trim()) {
+      return res.status(400).json({ error: "text is required" });
+    }
+    const text = stripEmojiForSpeech(rawText);
+    if (!text) {
       return res.status(400).json({ error: "text is required" });
     }
 

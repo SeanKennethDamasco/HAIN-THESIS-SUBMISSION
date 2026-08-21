@@ -61,25 +61,32 @@ type UnitType = (typeof UNIT_OPTIONS)[number];
 
 const FOLDER_ICON_BG = "rgba(194, 98, 42, 0.12)";
 const FOLDER_ICON_COLOR = "#c2622a";
-const DELETE_THRESHOLD = 0.5;
+const ACTION_BUTTON_WIDTH = 72;
+const ACTIONS_WIDTH = ACTION_BUTTON_WIDTH * 2; // edit + delete
 
 // ─── SwipeableFolderCard ─────────────────────────────────────────────────────
+// Swipe reveals the edit/delete buttons and STAYS open — it never
+// auto-deletes on a full swipe. Deleting only happens via an explicit tap
+// on the trash button. Tapping the card while open closes it instead of
+// navigating (first tap = close, second tap = navigate).
 
 const SwipeableFolderCard: React.FC<{
   item: GroceryFolder;
   onPress: () => void;
   onDelete: () => void;
+  onEdit: () => void;
   theme: ReturnType<typeof useTheme>;
-}> = ({ item, onPress, onDelete, theme }) => {
+}> = ({ item, onPress, onDelete, onEdit, theme }) => {
   const translateX = React.useRef(new Animated.Value(0)).current;
-  const cardWidth = React.useRef(0);
+  const isOpenRef = React.useRef(false);
 
-  const snapBack = () => {
+  const snapTo = (open: boolean) => {
+    isOpenRef.current = open;
     Animated.spring(translateX, {
-      toValue: 0,
+      toValue: open ? -ACTIONS_WIDTH : 0,
       useNativeDriver: true,
-      friction: 7,
-      tension: 60,
+      friction: 8,
+      tension: 70,
       restDisplacementThreshold: 0.1,
       restSpeedThreshold: 0.1,
     }).start();
@@ -91,46 +98,54 @@ const SwipeableFolderCard: React.FC<{
       onMoveShouldSetPanResponder: (_e, gs) =>
         Math.abs(gs.dx) > 10 && Math.abs(gs.dx) > Math.abs(gs.dy) * 2.5,
       onPanResponderMove: (_e, gs) => {
-        if (gs.dx < 0) {
-          // Clamp so card never slides past its own width
-          translateX.setValue(Math.max(gs.dx, -cardWidth.current));
-        }
+        const base = isOpenRef.current ? -ACTIONS_WIDTH : 0;
+        const next = base + gs.dx;
+        // Clamp between fully closed (0) and fully open (-ACTIONS_WIDTH)
+        translateX.setValue(Math.min(0, Math.max(-ACTIONS_WIDTH, next)));
       },
       onPanResponderRelease: (_e, gs) => {
-        if (gs.dx < -(cardWidth.current * DELETE_THRESHOLD)) {
-          // Slide fully off then call onDelete
-          Animated.timing(translateX, {
-            toValue: -cardWidth.current,
-            duration: 200,
-            useNativeDriver: true,
-          }).start(() => onDelete());
-        } else {
-          snapBack();
-        }
+        const base = isOpenRef.current ? -ACTIONS_WIDTH : 0;
+        const current = base + gs.dx;
+        // Open if past the halfway point of the actions zone, closed otherwise.
+        snapTo(current < -ACTIONS_WIDTH / 2);
       },
-      onPanResponderTerminate: () => snapBack(),
+      onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
 
+  const handlePress = () => {
+    if (isOpenRef.current) {
+      snapTo(false);
+      return;
+    }
+    onPress();
+  };
+
   return (
-    <View
-      style={{ marginBottom: 12 }}
-      onLayout={(e) => { cardWidth.current = e.nativeEvent.layout.width; }}
-    >
+    <View style={{ marginBottom: 12 }}>
       {/* Container clips the red zone so it is invisible at rest */}
       <View style={{ borderRadius: 16, overflow: "hidden" }}>
-        {/* Red delete zone — behind the card, revealed on swipe */}
+        {/* Edit + delete zone — behind the card, revealed on swipe */}
         <View
           style={{
             ...StyleSheet.absoluteFillObject,
-            backgroundColor: "#ef4444",
             flexDirection: "row",
-            alignItems: "center",
+            alignItems: "stretch",
             justifyContent: "flex-end",
-            paddingRight: 24,
           }}
         >
-          <Ionicons name="trash-outline" size={24} color="#ffffff" />
+          <TouchableOpacity
+            onPress={() => { snapTo(false); onEdit(); }}
+            style={{ backgroundColor: "#194132", width: ACTION_BUTTON_WIDTH, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="pencil-outline" size={22} color="#ffffff" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => { snapTo(false); onDelete(); }}
+            style={{ backgroundColor: "#ef4444", width: ACTION_BUTTON_WIDTH, alignItems: "center", justifyContent: "center" }}
+          >
+            <Ionicons name="trash-outline" size={22} color="#ffffff" />
+          </TouchableOpacity>
         </View>
 
         {/* Card — fully opaque, covers red zone completely at rest */}
@@ -139,7 +154,7 @@ const SwipeableFolderCard: React.FC<{
           {...panResponder.panHandlers}
         >
         <TouchableOpacity
-          onPress={onPress}
+          onPress={handlePress}
           activeOpacity={0.97}
           style={{
             backgroundColor: theme.bgCard,
@@ -218,6 +233,7 @@ const PantryTabScreen = () => {
   const [sortBy, setSortBy] = useState<"name_asc" | "date_desc" | "expiry_asc">("date_desc");
   const [filterCategory, setFilterCategory] = useState<string>("All");
   const [filterExpiringSoon, setFilterExpiringSoon] = useState(false);
+  const [excludeAllergens, setExcludeAllergens] = useState(false);
   const filterActive =
     sortBy !== "date_desc" || filterCategory !== "All" || filterExpiringSoon;
   const [searchQuery, setSearchQuery] = useState("");
@@ -343,11 +359,14 @@ const PantryTabScreen = () => {
     loadFolders,
     createFolder,
     deleteFolder,
+    renameFolder,
     syncFolderCounts,
   } = useGroceryStore();
   const [showCreateFolderModal, setShowCreateFolderModal] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [folderNameError, setFolderNameError] = useState("");
+  const [renameFolderId, setRenameFolderId] = useState<string | null>(null);
+  const [renameFolderName, setRenameFolderName] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<GroceryCategoryDef>(
     GROCERY_CATEGORIES[0],
   );
@@ -481,8 +500,11 @@ const PantryTabScreen = () => {
       : [...pantryItems];
 
     if (filterCategory !== "All") {
+      // item.category is the raw backend value (e.g. "poultry", "grain");
+      // filterCategory is the display label (e.g. "Poultry", "Bread & Grains").
+      // Resolve both through the same lookup used for icons so they compare equal.
       items = items.filter(
-        (item) => getPantryCategoryDef(item.category ?? "").label === filterCategory
+        (item) => getPantryCategoryDef(item.category ?? "").label === filterCategory,
       );
     }
 
@@ -545,6 +567,19 @@ const PantryTabScreen = () => {
     deleteFolder(id);
   };
 
+  const handleEditFolder = (id: string, currentName: string) => {
+    setRenameFolderId(id);
+    setRenameFolderName(currentName);
+  };
+
+  const handleConfirmRename = async () => {
+    const trimmed = renameFolderName.trim();
+    if (!trimmed || !renameFolderId) return;
+    await renameFolder(renameFolderId, trimmed);
+    setRenameFolderId(null);
+    setRenameFolderName("");
+  };
+
   const handleCloseCreateFolder = () => {
     Keyboard.dismiss();
     setShowCreateFolderModal(false);
@@ -603,10 +638,54 @@ const PantryTabScreen = () => {
                 })
               }
               onDelete={() => handleDeleteFolder(item.id)}
+              onEdit={() => handleEditFolder(item.id, item.name)}
             />
           ))
         )}
       </ScrollView>
+
+      {/* ─── Rename Folder Modal ─── */}
+      <Modal
+        visible={renameFolderId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameFolderId(null)}
+        statusBarTranslucent
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }}
+          activeOpacity={1}
+          onPress={() => setRenameFolderId(null)}
+        >
+          <TouchableOpacity activeOpacity={1} style={{ backgroundColor: theme.bgCard, borderRadius: 20, padding: 24, width: "85%", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 10 }}>
+            <Text style={{ fontSize: 18, fontWeight: "800", color: theme.text, marginBottom: 16 }}>
+              Rename Folder
+            </Text>
+            <TextInput
+              style={{ backgroundColor: theme.bgSubtle, borderRadius: 12, paddingHorizontal: 16, height: 48, fontSize: 14, color: theme.text }}
+              value={renameFolderName}
+              onChangeText={setRenameFolderName}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleConfirmRename}
+            />
+            <View style={{ flexDirection: "row", gap: 12, marginTop: 20 }}>
+              <TouchableOpacity
+                onPress={() => setRenameFolderId(null)}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: theme.bgSubtle, alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmRename}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: "#194132", alignItems: "center" }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: "700", color: "#ffffff" }}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </>
   );
 
@@ -741,6 +820,8 @@ const PantryTabScreen = () => {
       )}
     </ScrollView>
   );
+
+  const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
 
   const onRefreshMeals = async () => {
     await fetchMealSuggestions({ refresh: true });

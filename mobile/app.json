@@ -26,7 +26,8 @@
       "package": "com.akhira32.hain",
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS"
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -59,7 +60,14 @@
       "expo-video",
       "expo-audio",
       "expo-av",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/hain_logov2.png",
+          "color": "#194132"
+        }
+      ]
     ],
     "extra": {
       "eas": {

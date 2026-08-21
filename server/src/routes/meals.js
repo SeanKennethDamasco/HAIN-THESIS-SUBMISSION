@@ -270,24 +270,26 @@ router.post("/suggest", async (req, res) => {
   const startedAt = Date.now();
 
   try {
-    const { region } = req.body;
-    // Recipe names the client has already shown this session — excluded so a
-    // refresh surfaces new dishes instead of re-ranking the same top matches.
-    const excludeNames = new Set(
-      (Array.isArray(req.body.excludeNames) ? req.body.excludeNames : [])
-        .map((n) => String(n).toLowerCase()),
-    );
+    const { region, source, ingredientNames: explicitIngredientNames } = req.body;
+    // source: "pantry" (default) suggests from what's already in stock;
+    // "grocery" suggests from the user's grocery (shopping) list instead.
+    // explicitIngredientNames, when provided, overrides both — used to scope
+    // a suggestion to a single grocery folder's items instead of the whole list.
+    const useGrocery = source === "grocery";
+    const hasExplicitIngredients = Array.isArray(explicitIngredientNames) && explicitIngredientNames.length > 0;
 
-    // Optional: suggest from an explicit ingredient list (e.g. a grocery
-    // folder's contents) instead of the user's pantry.
-    const explicitIngredientNames = Array.isArray(req.body.ingredientNames)
-      ? req.body.ingredientNames.map((n) => String(n).trim()).filter(Boolean)
-      : null;
-
-    // 1. Fetch the user's pantry ingredients AND user profile (food preferences + dietary restrictions)
-    const [pantryResult, userProfileResult] = await Promise.all([
-      explicitIngredientNames
+    // 1. Fetch the user's pantry/grocery ingredients AND user profile (food preferences + dietary restrictions)
+    const [ingredientsResult, userProfileResult] = await Promise.all([
+      hasExplicitIngredients
         ? Promise.resolve({ rows: explicitIngredientNames.map((name_en) => ({ name_en })) })
+        : useGrocery
+        ? query(
+            `SELECT i.name_en
+             FROM grocery_lists gl
+             JOIN ingredients i ON i.ingredient_id = gl.ingredient_id
+             WHERE gl.user_id = $1`,
+            [req.user.user_id],
+          )
         : query(
             `SELECT i.name_en
              FROM user_pantry up
@@ -301,20 +303,10 @@ router.post("/suggest", async (req, res) => {
       ),
     ]);
 
-    // Dedupe ingredients by name (case-insensitive) — the pantry (and a
-    // grocery folder) can hold multiple rows with the same ingredient name
-    // (e.g. two separate "Onion" entries), and without this a single
-    // ingredient match would be counted once per duplicate row, inflating
-    // match scores and showing the same ingredient twice in matched_ingredients.
-    const seenIngredientNames = new Set();
-    const ingredientNames = [];
-    for (const row of pantryResult.rows) {
-      const key = row.name_en.toLowerCase();
-      if (!seenIngredientNames.has(key)) {
-        seenIngredientNames.add(key);
-        ingredientNames.push(row.name_en);
-      }
-    }
+    // Dedupe — a user can have multiple pantry/grocery rows with the same
+    // ingredient (e.g. added "Chicken" twice); without this, matching logic
+    // below counts and displays that single ingredient as if it were two.
+    const ingredientNames = [...new Set(ingredientsResult.rows.map((r) => r.name_en))];
     const userProfile = userProfileResult.rows[0] || {};
     // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
     // disliked_foods       = specific foods to AVOID — saved by the "Not to my liking" screen
@@ -335,7 +327,7 @@ router.post("/suggest", async (req, res) => {
       ...userAllergens,
     ];
 
-    console.log("User pantry ingredients:", ingredientNames);
+    console.log(`User ${hasExplicitIngredients ? "folder" : useGrocery ? "grocery" : "pantry"} ingredients:`, ingredientNames);
     console.log("User dietary restrictions:", userDietaryRestrictions);
     console.log("User foods to avoid:", userFoodsToAvoid);
 
@@ -561,19 +553,22 @@ router.post("/suggest", async (req, res) => {
         : suggestions
     );
 
-    // Prefer dishes not already shown this session (variety on refresh), but
-    // fall back to repeats if excluding them would leave too few results.
-    const unseenPool = excludeNames.size > 0
-      ? finalPool.filter((s) => !excludeNames.has(s.name.toLowerCase()))
-      : finalPool;
-    const rankedPool = unseenPool.length >= 5 ? unseenPool : finalPool;
-
-    const finalSuggestions = uniqueSuggestionsByName(rankedPool).slice(0, 10);
+    // Sample 10 from the top of the ranked pool rather than always returning
+    // the exact same top-10 slice — otherwise every "refresh" call is fully
+    // deterministic (same pantry in → same recipes out, same order) and looks
+    // like nothing happened. Sampling from a wider quality-ranked window keeps
+    // relevance high while giving repeated refreshes real variety.
+    const candidatePool = finalPool.slice(0, 20);
+    for (let i = candidatePool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidatePool[i], candidatePool[j]] = [candidatePool[j], candidatePool[i]];
+    }
+    const finalSuggestions = candidatePool.slice(0, 10);
 
     // 7. Generate richer descriptions from recipe metadata (fast, no external call)
     for (const s of finalSuggestions) {
       const matchHint = s.match_count > 0
-        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
+        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from ${hasExplicitIngredients ? "this list" : useGrocery ? "your grocery list" : "your pantry"}.`
         : "";
       s.description = `A traditional ${s.region || "Filipino"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
     }

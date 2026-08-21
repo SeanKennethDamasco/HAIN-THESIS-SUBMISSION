@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import ApiClient from "../../api/client";
 import * as Speech from "expo-speech";
+import { stripEmojiForSpeech } from "../../utils/validation";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
@@ -190,7 +191,7 @@ const InoAssistantScreen = () => {
       ttsPlayer.play();
     } catch {
       setSpeakingId(null);
-      Speech.speak(text, { language: "en-US", pitch: 1.05, rate: 0.92 });
+      Speech.speak(stripEmojiForSpeech(text), { language: "en-US", pitch: 1.05, rate: 0.92 });
     }
   };
 

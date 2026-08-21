@@ -189,7 +189,7 @@ const CreatePostScreen = () => {
 
   const hasMedia = !!postMedia || !!existingImageUrl || !!existingVideoUrl;
   const isPostEnabled = isRecipeMode
-    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length >= 3)
+    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length >= 2)
     : postCaption.trim().length > 0;
 
   // ─── Media ─────────────────────────────────────────────────────────────────
@@ -327,7 +327,7 @@ const CreatePostScreen = () => {
         if (!postTitle.trim()) missing.push("dish title");
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
-        if (validSteps.length < 3) missing.push("at least 3 cooking steps");
+        if (validSteps.length < 2) missing.push("at least 2 cooking steps");
         Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
         Alert.alert("Almost There!", "Please write a caption before posting.");
@@ -373,13 +373,7 @@ const CreatePostScreen = () => {
                 : undefined,
             }))
           : null,
-        instructions: isRecipeMode && validSteps.length > 0 ? validSteps.map((s) => s.text) : null,
-        stepImages: isRecipeMode && validSteps.length > 0
-          ? await Promise.all(validSteps.map(async (s) => {
-              if (!s.imageUri) return null;
-              try { return (await uploadApi.uploadImage(s.imageUri)).url; } catch { return null; }
-            })).then((urls) => urls.some(Boolean) ? urls.map((u) => u ?? "") : null)
-          : null,
+        instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         // Extended metadata
@@ -414,7 +408,7 @@ const CreatePostScreen = () => {
         if (!postTitle.trim()) missing.push("dish title");
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
-        if (validSteps.length < 3) missing.push("at least 3 cooking steps");
+        if (validSteps.length < 2) missing.push("at least 2 cooking steps");
         Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
         Alert.alert("Almost There!", "Please write a caption before posting.");
@@ -461,15 +455,7 @@ const CreatePostScreen = () => {
                 : undefined,
             }))
           : null,
-        instructions: isRecipeMode && validSteps.length > 0 ? validSteps.map((s) => s.text) : null,
-        stepImages: isRecipeMode && validSteps.length > 0
-          ? await Promise.all(validSteps.map(async (s) => {
-              if (!s.imageUri) return null;
-              // if it's already a remote URL (resubmit), keep it
-              if (s.imageUri.startsWith("http")) return s.imageUri;
-              try { return (await uploadApi.uploadImage(s.imageUri)).url; } catch { return null; }
-            })).then((urls) => urls.some(Boolean) ? urls.map((u) => u ?? "") : null)
-          : null,
+        instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         cuisine:      isRecipeMode ? effectiveCuisine || null : null,
@@ -621,13 +607,9 @@ const CreatePostScreen = () => {
           {postMedia ? (
             <View style={!mediaIsCropped && postMedia.type === "image" ? { backgroundColor: "#f3f4f6" } : undefined}>
               {postMedia.type === "image" ? (
-                <Image
-                  source={{ uri: postMedia.uri }}
-                  style={{ width: "100%", height: mediaIsCropped ? 300 : undefined, aspectRatio: mediaIsCropped ? undefined : 4 / 3 }}
-                  resizeMode={mediaIsCropped ? "cover" : "contain"}
-                />
+                <Image source={{ uri: postMedia.uri }} style={{ width: "100%", height: 340 }} resizeMode="cover" />
               ) : (
-                <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
+                <View style={{ height: 340, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
                   <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
                     <Ionicons name="videocam" size={28} color="white" />
                   </View>
@@ -650,7 +632,7 @@ const CreatePostScreen = () => {
             </View>
           ) : existingImageUrl ? (
             <View>
-              <Image source={{ uri: existingImageUrl }} style={{ width: "100%", height: 300 }} resizeMode="cover" />
+              <Image source={{ uri: existingImageUrl }} style={{ width: "100%", height: 340 }} resizeMode="cover" />
               <TouchableOpacity
                 onPress={() => setExistingImageUrl(null)}
                 style={{ position: "absolute", top: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
@@ -667,7 +649,7 @@ const CreatePostScreen = () => {
             </View>
           ) : existingVideoUrl ? (
             <View>
-              <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ height: 340, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
                 <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
                   <Ionicons name="videocam" size={28} color="white" />
                 </View>

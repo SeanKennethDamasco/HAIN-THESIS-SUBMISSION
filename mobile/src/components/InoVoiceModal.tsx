@@ -17,6 +17,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import ApiClient from "../api/client";
 import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
+import { stripEmojiForSpeech } from "../utils/validation";
 
 const { width: W } = Dimensions.get("window");
 const ORB_SIZE = Math.round(W * 0.72);
@@ -285,7 +286,7 @@ const InoVoiceModal: React.FC<Props> = ({
       console.error("[Voice] playReply error:", e);
       setVoiceState("idle");
       setStatusText("Tap the orb to speak");
-      Speech.speak(text, { language: "en-US", pitch: 1.05, rate: 0.92 });
+      Speech.speak(stripEmojiForSpeech(text), { language: "en-US", pitch: 1.05, rate: 0.92 });
     }
   }, []); // eslint-disable-line
 

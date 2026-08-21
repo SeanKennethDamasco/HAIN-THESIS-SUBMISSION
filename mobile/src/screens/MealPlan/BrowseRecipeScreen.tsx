@@ -81,14 +81,13 @@ const BrowseRecipeScreen = () => {
 
   // ─── API ───────────────────────────────────────────────────────────────────
 
-  const fetchBrowseRecipes = async (search?: string) => {
+  // Fetches the full recipe list once — search and cuisine filtering both
+  // happen client-side against this cached list (see `displayedRecipes`
+  // below) instead of round-tripping to the server on every keystroke.
+  const fetchBrowseRecipes = async () => {
     setRecipesLoading(true);
     try {
-      // Browsing/searching is interactive — 600 rows (each with full
-      // ingredients/instructions) was making this screen slow to load.
-      const params: Record<string, string> = { limit: "100" };
-      if (search?.trim()) params.search = search.trim();
-      const response = await ApiClient.get("/meals/browse", { params });
+      const response = await ApiClient.get("/meals/browse", { params: { limit: "600" } });
       setRecipes(shuffleArray(response.data || []));
     } catch {
       setRecipes([]);
@@ -111,18 +110,6 @@ const BrowseRecipeScreen = () => {
       }
     };
   }, [selectionTarget, setSelectionTarget]);
-
-  // Debounced search
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchQuery.trim()) {
-        fetchBrowseRecipes(searchQuery);
-      } else {
-        fetchBrowseRecipes();
-      }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
 
   // ─── Selection ─────────────────────────────────────────────────────────────
 
@@ -292,16 +279,26 @@ const BrowseRecipeScreen = () => {
   }, [recipes]);
 
   const displayedRecipes = useMemo(() => {
-    if (!activeCuisineFilter) return recipes;
-    const q = activeCuisineFilter.toLowerCase();
-    return recipes.filter(
-      (r) =>
-        r.cuisine?.toLowerCase() === q ||
-        (r.meal_type ?? r.mealType ?? []).some((t) => t.toLowerCase() === q) ||
-        (r.food_category ?? []).some((t) => t.toLowerCase() === q) ||
-        (r.course_type ?? []).some((t) => t.toLowerCase() === q)
-    );
-  }, [recipes, activeCuisineFilter]);
+    let result = recipes;
+
+    const search = searchQuery.trim().toLowerCase();
+    if (search) {
+      result = result.filter((r) => r.title?.toLowerCase().includes(search));
+    }
+
+    if (activeCuisineFilter) {
+      const q = activeCuisineFilter.toLowerCase();
+      result = result.filter(
+        (r) =>
+          r.cuisine?.toLowerCase() === q ||
+          (r.meal_type ?? r.mealType ?? []).some((t) => t.toLowerCase() === q) ||
+          (r.food_category ?? []).some((t) => t.toLowerCase() === q) ||
+          (r.course_type ?? []).some((t) => t.toLowerCase() === q)
+      );
+    }
+
+    return result;
+  }, [recipes, searchQuery, activeCuisineFilter]);
 
   const selectedRecipeObjects = useMemo(
     () => recipes.filter((r) => selectedRecipes.includes(r.id)),
@@ -526,7 +523,7 @@ const BrowseRecipeScreen = () => {
           recipesRefreshing={recipesRefreshing}
           refreshRecipes={async () => {
             setRecipesRefreshing(true);
-            await fetchBrowseRecipes(searchQuery.trim() || undefined);
+            await fetchBrowseRecipes();
             setRecipesRefreshing(false);
           }}
           renderRecipeCard={renderRecipeCard}

@@ -127,39 +127,22 @@ router.delete("/:id", async (req, res) => {
   }
 });
 
-// PATCH /grocery/:id — edit an existing grocery item's name, quantity, or unit
+// PATCH /grocery/:id — edit a grocery item's quantity/unit/notes
+// (the item name is shared reference data on the `ingredients` table, so it
+// isn't editable here — add a new item instead if the ingredient is wrong)
 router.patch("/:id", async (req, res) => {
   try {
-    const { name, quantity, unit } = req.body;
-
-    let ingredientId;
-    if (typeof name === "string" && name.trim()) {
-      const ingredientResult = await query(
-        `SELECT ingredient_id FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
-        [name.trim()]
-      );
-      if (ingredientResult.rows.length === 0) {
-        const inserted = await query(
-          `INSERT INTO ingredients (ingredient_id, name_en, category)
-           VALUES (gen_random_uuid(), $1, 'other')
-           RETURNING ingredient_id`,
-          [name.trim()]
-        );
-        ingredientId = inserted.rows[0].ingredient_id;
-      } else {
-        ingredientId = ingredientResult.rows[0].ingredient_id;
-      }
-    }
+    const { quantity, unit, notes } = req.body;
 
     const result = await query(
       `UPDATE grocery_lists SET
-         ingredient_id = COALESCE($1, ingredient_id),
-         quantity      = COALESCE($2, quantity),
-         unit          = COALESCE($3, unit),
-         updated_at    = NOW()
+         quantity   = COALESCE($1, quantity),
+         unit       = COALESCE($2, unit),
+         notes      = COALESCE($3, notes),
+         updated_at = NOW()
        WHERE grocery_item_id = $4 AND user_id = $5
        RETURNING grocery_item_id`,
-      [ingredientId || null, quantity ?? null, unit ?? null, req.params.id, req.user.user_id]
+      [quantity ?? null, unit ?? null, notes ?? null, req.params.id, req.user.user_id]
     );
 
     if (result.rows.length === 0) {

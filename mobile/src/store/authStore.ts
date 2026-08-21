@@ -19,6 +19,7 @@ interface AuthState {
   verificationExpiresAt: string | null;
   pendingSignupToken: string | null;
   pendingVerificationEmail: string | null;
+  accountReactivated: boolean;
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
@@ -29,10 +30,11 @@ interface AuthState {
   updateProfile: (data: CompleteProfileData) => Promise<void>;
   verifyEmail: (code: string) => Promise<string>;
   resendVerification: () => Promise<string>;
-  deleteAccount: (reason?: string, feedback?: string) => Promise<void>;
+  deleteAccount: (password: string, reason?: string, feedback?: string) => Promise<void>;
   cancelDeletion: () => Promise<void>;
   clearError: () => void;
   clearOnboardingSuccess: () => void;
+  clearAccountReactivated: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -45,6 +47,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   verificationExpiresAt: null,
   pendingSignupToken: null,
   pendingVerificationEmail: null,
+  accountReactivated: false,
 
   login: async (credentials) => {
     set({ isLoading: true, error: null });
@@ -56,6 +59,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         profileCompleted: response.user.profile_completed ?? false,
         showOnboardingSuccess: false,
         verificationExpiresAt: response.verificationExpiresAt ?? null,
+        accountReactivated: response.accountReactivated ?? false,
         isLoading: false,
       });
     } catch (error: any) {
@@ -199,10 +203,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  deleteAccount: async (reason?: string, feedback?: string) => {
+  deleteAccount: async (password, reason, feedback) => {
     set({ isLoading: true, error: null });
     try {
-      await ApiClient.delete("/auth/account", { data: { reason, feedback } });
+      await ApiClient.delete("/auth/account", { data: { password, reason, feedback } });
       const data = await authApi.me();
       set({
         user: data.user,
@@ -298,4 +302,5 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   clearError: () => set({ error: null }),
   clearOnboardingSuccess: () => set({ showOnboardingSuccess: false }),
+  clearAccountReactivated: () => set({ accountReactivated: false }),
 }));

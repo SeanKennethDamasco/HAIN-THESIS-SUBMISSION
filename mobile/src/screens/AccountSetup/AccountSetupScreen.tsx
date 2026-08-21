@@ -15,6 +15,7 @@ import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import * as ImageManipulator from "expo-image-manipulator";
 import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
@@ -28,6 +29,7 @@ import {
   sanitizeDisplayNameInput,
   sanitizeProfileBioInput,
 } from "../../utils/validation";
+import { DIET_OPTIONS } from "../../constants/dietaryOptions";
 
 const TOTAL_STEPS = 6;
 
@@ -39,16 +41,6 @@ const INTERESTS = [
   "Quick & Easy Meals",
   "Advanced Cooking",
   "Meal Preparation",
-];
-
-const PREFERENCES = [
-  "No restrictions",
-  "Vegetarian",
-  "Vegan",
-  "Pescatarian",
-  "Halal",
-  "Low-carb",
-  "Gluten-free",
 ];
 
 const Allergens = [
@@ -161,6 +153,29 @@ const AccountSetupScreen = () => {
     }
   };
 
+  // expo-image-picker's native crop UI doesn't offer a rotate control (an
+  // iOS platform limitation carried through on Android too), so rotation is
+  // handled as a manual post-crop step here.
+  const handleRotateImage = async () => {
+    if (!profileImageUri || isUploadingImage) return;
+    setIsUploadingImage(true);
+    try {
+      const rotated = await ImageManipulator.manipulateAsync(
+        profileImageUri,
+        [{ rotate: 90 }],
+        { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
+      );
+      setProfileImageUri(rotated.uri);
+      const uploaded = await uploadApi.uploadProfileImage(rotated.uri);
+      setUploadedImageUrl(uploaded.url);
+    } catch (err) {
+      console.error("[ProfileUpload] rotate failed:", err);
+      Alert.alert("Rotate failed", "Could not rotate the photo. Please try again.");
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
   const canProceed = () => {
     switch (step) {
       case 0:
@@ -223,7 +238,7 @@ const AccountSetupScreen = () => {
           dateOfBirth: formatDateForDB(birthdate),
           gender: gender || undefined,
           interests: selectedInterests,
-          foodPreferences: selectedPrefs,
+          dietaryRestrictions: selectedPrefs,
           allergens: selectedAllergens.filter((a) => a !== "None"),
           displayName: sanitizedDisplayName || undefined,
           bio: sanitizedBio || undefined,
@@ -467,17 +482,17 @@ const AccountSetupScreen = () => {
         Do you have any dietary preferences or restrictions?{" "}
         <Text className="text-red-500">*</Text>
       </Text>
-      {PREFERENCES.map((item) => {
-        const isSelected = selectedPrefs.includes(item);
+      {DIET_OPTIONS.map((option) => {
+        const isSelected = selectedPrefs.includes(option.key);
         return (
           <TouchableOpacity
-            key={item}
+            key={option.key}
             className={`flex-row items-center p-4 rounded-xl border mb-3 ${
               isSelected
                 ? "border-primary-500 bg-primary-50"
                 : "border-gray-200 bg-gray-50"
             }`}
-            onPress={() => toggleItem(setSelectedPrefs, item)}
+            onPress={() => toggleItem(setSelectedPrefs, option.key)}
           >
             <View
               className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
@@ -491,7 +506,7 @@ const AccountSetupScreen = () => {
               )}
             </View>
             <Text className="text-base font-montserrat-medium text-gray-800">
-              {item}
+              {option.label}
             </Text>
           </TouchableOpacity>
         );
@@ -542,30 +557,42 @@ const AccountSetupScreen = () => {
         Add a display name and bio so others can get to know you.
       </Text>
 
-      <TouchableOpacity
-        className="items-center mb-6"
-        onPress={pickImage}
-        disabled={isUploadingImage}
-      >
-        <View className="w-24 h-24 rounded-full bg-gray-200 justify-center items-center overflow-hidden">
-          {profileImageUri ? (
-            <Image
-              source={{ uri: profileImageUri }}
-              className="w-24 h-24 rounded-full"
-            />
-          ) : (
-            <Ionicons name="camera-outline" size={32} color="#9ca3af" />
-          )}
-          {isUploadingImage && (
-            <View className="absolute inset-0 bg-black/40 justify-center items-center">
-              <ActivityIndicator color="#fff" />
-            </View>
+      <View className="items-center mb-6">
+        <View className="w-24 h-24">
+          <TouchableOpacity
+            onPress={pickImage}
+            disabled={isUploadingImage}
+            className="w-24 h-24 rounded-full bg-gray-200 justify-center items-center overflow-hidden"
+          >
+            {profileImageUri ? (
+              <Image
+                source={{ uri: profileImageUri }}
+                className="w-24 h-24 rounded-full"
+              />
+            ) : (
+              <Ionicons name="camera-outline" size={32} color="#9ca3af" />
+            )}
+            {isUploadingImage && (
+              <View className="absolute inset-0 bg-black/40 justify-center items-center">
+                <ActivityIndicator color="#fff" />
+              </View>
+            )}
+          </TouchableOpacity>
+          {profileImageUri && !isUploadingImage && (
+            <TouchableOpacity
+              onPress={handleRotateImage}
+              className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-primary-600 justify-center items-center border-2 border-white"
+            >
+              <Ionicons name="reload-outline" size={16} color="#fff" />
+            </TouchableOpacity>
           )}
         </View>
-        <Text className="text-sm font-montserrat text-gray-500 mt-2">
-          {profileImageUri ? "Change Photo" : "Add Photo"}
-        </Text>
-      </TouchableOpacity>
+        <TouchableOpacity onPress={pickImage} disabled={isUploadingImage}>
+          <Text className="text-sm font-montserrat text-gray-500 mt-2">
+            {profileImageUri ? "Change Photo" : "Add Photo"}
+          </Text>
+        </TouchableOpacity>
+      </View>
 
       <View className="mb-5">
         <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">

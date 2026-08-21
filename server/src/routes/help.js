@@ -114,6 +114,37 @@ router.patch("/:id/reply", adminMiddleware, async (req, res) => {
   }
 });
 
+// PATCH /help/admin/:id/close — admin closes any ticket
+router.patch("/admin/:id/close", adminMiddleware, async (req, res) => {
+  try {
+    const result = await query(
+      `UPDATE help_tickets SET status = 'closed', updated_at = NOW()
+       WHERE ticket_id = $1
+       RETURNING ticket_id, user_id, subject`,
+      [req.params.id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Help ticket not found." });
+    }
+
+    const ticket = result.rows[0];
+
+    createNotification({
+      userId: ticket.user_id,
+      type: NotificationType.HELP_REPLY,
+      title: "Update from Help Center",
+      message: `Your support ticket "${ticket.subject}" has been closed.`,
+      data: { ticket_id: ticket.ticket_id },
+    }).catch((err) => console.error("Help ticket close notification error:", err));
+
+    return res.json({ message: "Ticket closed.", ticket_id: ticket.ticket_id });
+  } catch (err) {
+    console.error("PATCH /help/admin/:id/close error:", err);
+    return res.status(500).json({ error: "Failed to close ticket." });
+  }
+});
+
 // PATCH /help/:id/close — user closes their own ticket
 router.patch("/:id/close", authMiddleware, async (req, res) => {
   try {
