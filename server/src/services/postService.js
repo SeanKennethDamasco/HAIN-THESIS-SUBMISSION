@@ -49,6 +49,7 @@ export async function createPost({
   dietary_tags,
   ingredients,    // [{ name, qty, unit }]
   instructions,   // string[]
+  step_images,    // string[]
   substitutions,  // string[]
 }) {
   // Transform data before acquiring a connection — keeps transaction as short as possible
@@ -71,16 +72,16 @@ export async function createPost({
     const postResult = await client.query(
       `INSERT INTO posts (
         user_id, title, description, image_url, video_url,
-        post_type, visibility, tags, ingredients, instructions,
+        post_type, visibility, tags, ingredients, instructions, step_images,
         cuisine, cooking_time, servings,
         meal_type, course_type, food_category, allergens, dietary_tags,
         substitutions, status, edit_attempts, created_at
       ) VALUES (
         $1, $2, $3, $4, $5,
-        $6, $7, $8::TEXT[], $9::jsonb, $10::TEXT[],
-        $11, $12, $13,
-        $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb,
-        $19::jsonb, 'pending', 0, NOW()
+        $6, $7, $8::TEXT[], $9::jsonb, $10::TEXT[], $11::TEXT[],
+        $12, $13, $14,
+        $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb,
+        $20::jsonb, 'pending', 0, NOW()
       ) RETURNING id, user_id, post_type, title, created_at`,
       [
         user_id,
@@ -93,6 +94,7 @@ export async function createPost({
         Array.isArray(tags) ? tags : [],
         JSON.stringify(cleanIngredients),
         instructionsArr,
+        Array.isArray(step_images) ? step_images : [],
         cuisine      || null,
         cooking_time != null ? Number(cooking_time) : null,
         servings     != null ? Number(servings)     : null,

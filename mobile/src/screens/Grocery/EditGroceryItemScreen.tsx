@@ -12,7 +12,8 @@ import {
   UIManager,
   ActivityIndicator,
   Animated,
-  PanResponder } from "react-native";
+  PanResponder,
+  Image } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,6 +38,7 @@ import {
   groceryApi,
   GroceryItem as APIGroceryItem,
 } from "../../api/groceryApi";
+import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
@@ -179,6 +181,7 @@ type SwipeableGroceryItemProps = {
   onToggle: (id: string) => void;
   onStepCount: (id: string, delta: number) => void;
   onDelete: (id: string) => void;
+  onEdit: (item: GroceryItem) => void;
   showDivider: boolean;
 };
 
@@ -187,6 +190,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   onToggle,
   onStepCount,
   onDelete,
+  onEdit,
   showDivider,
 }) => {
   const translateX = useRef(new Animated.Value(0)).current;
@@ -290,9 +294,11 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
               </TouchableOpacity>
             )}
 
-            {/* Name */}
+            {/* Name — tap to check off, long-press to edit */}
             <TouchableOpacity
               onPress={() => !isAdded && onToggle(item.id)}
+              onLongPress={() => !isAdded && onEdit(item)}
+              delayLongPress={350}
               style={{ flex: 1, marginRight: 8 }}
               activeOpacity={isAdded ? 1 : 0.7}
             >
@@ -385,6 +391,8 @@ export default function EditGroceryItemScreen() {
   const [items, setItems]               = useState<GroceryItem[]>([]);
   const [isLoadingItems, setIsLoading]  = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [recipeIdeas, setRecipeIdeas]           = useState<MealSuggestion[]>([]);
+  const [isLoadingRecipeIdeas, setIsLoadingRecipeIdeas] = useState(false);
 
   const uncheckedItems = items.filter((i) => i.state === "unchecked");
   const checkedItems   = items.filter((i) => i.state === "checked");
@@ -395,13 +403,14 @@ export default function EditGroceryItemScreen() {
   const [showAddToPantryModal, setShowAddToPantryModal] = useState(false);
   const [showResetConfirm,     setShowResetConfirm]     = useState(false);
 
-  // ── Add Item modal state ───────────────────────────────────────────────────
+  // ── Add/Edit Item modal state ──────────────────────────────────────────────
   const [newItemName,           setNewItemName]           = useState("");
   const [newItemNameError,      setNewItemNameError]      = useState("");
   const [newItemQuantity,       setNewItemQuantity]       = useState("");
   const [newItemUnit,           setNewItemUnit]           = useState<UnitType>("g");
   const [showNewItemUnitPicker, setShowNewItemUnitPicker] = useState(false);
   const [newItemCount,          setNewItemCount]          = useState(1);
+  const [editingItemId,         setEditingItemId]         = useState<string | null>(null);
 
   // ── Add to Pantry modal state ──────────────────────────────────────────────
   const [pantryItems, setPantryItems]   = useState<PantryModalItem[]>([]);
@@ -444,6 +453,49 @@ export default function EditGroceryItemScreen() {
   useEffect(() => {
     loadGroceryItems();
   }, [loadGroceryItems]);
+
+  // Surface recipe ideas based on this folder's items (skip meal folders —
+  // those already came from a specific recipe).
+  useEffect(() => {
+    if (isMealFolder || items.length === 0) {
+      setRecipeIdeas([]);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingRecipeIdeas(true);
+    const ingredientNames = Array.from(new Set(items.map((i) => i.name)));
+    pantryApi
+      .getMealSuggestionsForIngredients(ingredientNames)
+      .then((suggestions) => {
+        if (!cancelled) setRecipeIdeas(suggestions.slice(0, 5));
+      })
+      .catch(() => {
+        if (!cancelled) setRecipeIdeas([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingRecipeIdeas(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMealFolder, items.length]);
+
+  const openRecipeIdea = (suggestion: MealSuggestion) => {
+    navigation.navigate("SuggestionDetail", {
+      recipeId: suggestion.recipe_id,
+      name: suggestion.name,
+      description: suggestion.description,
+      food_image: suggestion.food_image,
+      cooking_time: suggestion.cooking_time,
+      servings: suggestion.servings,
+      region: suggestion.region,
+      matched_ingredients: suggestion.matched_ingredients,
+      missing_ingredients: suggestion.missing_ingredients,
+      ingredients: suggestion.ingredients,
+      instructions: suggestion.instructions,
+    });
+  };
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
 
@@ -641,6 +693,16 @@ export default function EditGroceryItemScreen() {
     setNewItemUnit("g");
     setShowNewItemUnitPicker(false);
     setNewItemCount(1);
+    setEditingItemId(null);
+  };
+
+  const openEditItemModal = (item: GroceryItem) => {
+    setEditingItemId(item.id);
+    setNewItemName(item.name);
+    setNewItemQuantity(item.quantity || "");
+    setNewItemUnit(item.unit);
+    setNewItemCount(item.count);
+    setShowAddItemModal(true);
   };
 
   const handleConfirmAddItem = async () => {
@@ -655,6 +717,27 @@ export default function EditGroceryItemScreen() {
     }
     setIsSubmitting(true);
     try {
+      if (editingItemId) {
+        const updated = await groceryApi.updateGroceryItem(editingItemId, {
+          name: trimmed,
+          quantity: newItemQuantity.trim() || undefined,
+          unit: newItemQuantity.trim() ? newItemUnit : undefined,
+        });
+        LayoutAnimation.configureNext(
+          LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+        );
+        const mapped = mapApiItem(updated, folderCategory);
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === editingItemId
+              ? { ...mapped, state: it.state, count: newItemCount }
+              : it,
+          ),
+        );
+        closeAddItemModal();
+        return;
+      }
+
       const payload = {
         name: trimmed,
         category: folderCategory !== "No Category" ? folderCategory : undefined,
@@ -672,8 +755,8 @@ export default function EditGroceryItemScreen() {
       setItems((prev) => [...prev, { ...newItem, count: newItemCount }]);
       closeAddItemModal();
     } catch (err: any) {
-      console.error("ADD GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
-      Alert.alert("Error", "Failed to add item. Please try again.");
+      console.error("ADD/EDIT GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
+      Alert.alert("Error", `Failed to ${editingItemId ? "update" : "add"} item. Please try again.`);
     } finally {
       setIsSubmitting(false);
     }
@@ -717,6 +800,7 @@ export default function EditGroceryItemScreen() {
               onToggle={handleToggleItem}
               onStepCount={handleStepCount}
               onDelete={handleDeleteItem}
+              onEdit={openEditItemModal}
               showDivider={index < sectionItems.length - 1}
             />
           ))}
@@ -754,7 +838,7 @@ export default function EditGroceryItemScreen() {
             </TouchableOpacity>
             <View style={{ flex: 1, alignItems: "center" }}>
               <Text style={{ fontSize: 17, fontWeight: "700", color: "#1f2937" }}>
-                Add Item
+                {editingItemId ? "Edit Item" : "Add Item"}
               </Text>
             </View>
             <View style={{ width: 26 }} />
@@ -917,7 +1001,9 @@ export default function EditGroceryItemScreen() {
               {isSubmitting ? (
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
-                <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>Add Item</Text>
+                <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
+                  {editingItemId ? "Save Changes" : "Add Item"}
+                </Text>
               )}
             </TouchableOpacity>
           </View>
@@ -1452,9 +1538,61 @@ export default function EditGroceryItemScreen() {
             </Text>
           </View>
         ) : (
-          visibleSections.map((section, index) =>
-            renderSection(section.label, section.sectionItems, index === 0),
-          )
+          <>
+            {(isLoadingRecipeIdeas || recipeIdeas.length > 0) && (
+              <View style={{ marginBottom: 20 }}>
+                <Text
+                  style={{
+                    fontSize: 11, fontWeight: "700", color: "#9ca3af",
+                    letterSpacing: 0.8, marginBottom: 10, textTransform: "uppercase",
+                  }}
+                >
+                  Recipe Ideas
+                </Text>
+                {isLoadingRecipeIdeas ? (
+                  <ActivityIndicator size="small" color="#c2622a" />
+                ) : (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    {recipeIdeas.map((suggestion, index) => (
+                      <TouchableOpacity
+                        key={`${suggestion.name}-${index}`}
+                        onPress={() => openRecipeIdea(suggestion)}
+                        style={{
+                          width: 150, marginRight: 12, backgroundColor: "#fff",
+                          borderRadius: 14, overflow: "hidden",
+                          borderWidth: 1, borderColor: "#f3f4f6",
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        {suggestion.food_image ? (
+                          <Image
+                            source={{ uri: suggestion.food_image }}
+                            style={{ width: "100%", height: 90 }}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={{ width: "100%", height: 90, backgroundColor: "#fef3ec", alignItems: "center", justifyContent: "center" }}>
+                            <MaterialCommunityIcons name="silverware-fork-knife" size={28} color="#c2622a" />
+                          </View>
+                        )}
+                        <View style={{ padding: 10 }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: "#1f2937" }} numberOfLines={2}>
+                            {suggestion.name}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
+                            {suggestion.cooking_time}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+            )}
+            {visibleSections.map((section, index) =>
+              renderSection(section.label, section.sectionItems, index === 0),
+            )}
+          </>
         )}
       </ScrollView>
 

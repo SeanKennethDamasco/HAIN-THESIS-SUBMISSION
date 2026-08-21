@@ -171,6 +171,7 @@ export type RootStackParamList = {
   OnboardingSuccess: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
   VerifyEmail: undefined;
+  AccountDeletionPending: undefined;
   PantryItem: { itemId?: string };
   GroceryList: undefined;
   GroceryItem: {

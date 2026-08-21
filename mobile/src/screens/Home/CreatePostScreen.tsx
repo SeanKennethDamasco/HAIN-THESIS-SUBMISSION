@@ -83,6 +83,7 @@ const CreatePostScreen = () => {
   // ── Shared ────────────────────────────────────────────────────────────────
   const [postCaption,          setPostCaption]          = useState("");
   const [postMedia,            setPostMedia]            = useState<{ uri: string; type: "image" | "video" } | null>(null);
+  const [mediaIsCropped,       setMediaIsCropped]       = useState(false);
   const [postVisibility,       setPostVisibility]       = useState<"public" | "followers" | "private">("public");
   const [showVisibilityPicker, setShowVisibilityPicker] = useState(false);
   const [creatingPost,         setCreatingPost]         = useState(false);
@@ -104,7 +105,7 @@ const CreatePostScreen = () => {
   const [unitPickerIndex, setUnitPickerIndex] = useState<number | null>(null);
 
   // ── Recipe: Method & Prep ─────────────────────────────────────────────────
-  const [steps,       setSteps]       = useState<string[]>([""]);
+  const [steps, setSteps] = useState<{ text: string; imageUri?: string }[]>([{ text: "" }]);
   const [cookingTime, setCookingTime] = useState("");
   const [servings,    setServings]    = useState("");
 
@@ -153,9 +154,12 @@ const CreatePostScreen = () => {
         );
       }
       if (resubmitPost.instructions?.length) {
-        setSteps(resubmitPost.instructions as string[]);
+        setSteps(resubmitPost.instructions.map((t, i) => ({
+          text: t,
+          imageUri: resubmitPost.stepImages?.[i] ?? undefined,
+        })));
       } else if (resubmitPost.steps?.length) {
-        setSteps(resubmitPost.steps as string[]);
+        setSteps(resubmitPost.steps.map((t) => ({ text: t })));
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -180,12 +184,12 @@ const CreatePostScreen = () => {
   // ─── Derived ───────────────────────────────────────────────────────────────
   const isRecipeMode    = postMode === "recipe";
   const validIngredients = ingredients.filter((i) => i.name.trim());
-  const validSteps       = steps.filter((s) => s.trim());
+  const validSteps = steps.filter((s) => s.text.trim());
   const effectiveCuisine = cuisine === "Other" ? customCuisine.trim() : cuisine;
 
   const hasMedia = !!postMedia || !!existingImageUrl || !!existingVideoUrl;
   const isPostEnabled = isRecipeMode
-    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length > 0)
+    ? !!(postTitle.trim() && hasMedia && validIngredients.length > 0 && validSteps.length >= 3)
     : postCaption.trim().length > 0;
 
   // ─── Media ─────────────────────────────────────────────────────────────────
@@ -195,20 +199,35 @@ const CreatePostScreen = () => {
       Alert.alert("Permission needed", "Please allow access to your media library.");
       return;
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images", "videos"],
-      allowsEditing: false,
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      const isVideo = asset.type === "video";
-      if (isVideo && asset.duration && asset.duration > 300000) {
-        Alert.alert("Video too long", "Please select a video 5 minutes or shorter.");
-        return;
+
+    const launchPicker = async (allowsEditing: boolean) => {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images", "videos"],
+        allowsEditing,
+        aspect: allowsEditing ? [1, 1] : undefined,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]) {
+        const asset = result.assets[0];
+        const isVideo = asset.type === "video";
+        if (isVideo && asset.duration && asset.duration > 300000) {
+          Alert.alert("Video too long", "Please select a video 5 minutes or shorter.");
+          return;
+        }
+        setMediaIsCropped(allowsEditing);
+        setPostMedia({ uri: asset.uri, type: isVideo ? "video" : "image" });
       }
-      setPostMedia({ uri: asset.uri, type: isVideo ? "video" : "image" });
-    }
+    };
+
+    Alert.alert(
+      "Select Media",
+      "Do you want to crop your image after selecting?",
+      [
+        { text: "Crop", onPress: () => launchPicker(true) },
+        { text: "Use Original", onPress: () => launchPicker(false) },
+        { text: "Cancel", style: "cancel" },
+      ]
+    );
   };
 
   // ─── Ingredient helpers ─────────────────────────────────────────────────────
@@ -259,13 +278,32 @@ const CreatePostScreen = () => {
   };
 
   // ─── Step helpers ───────────────────────────────────────────────────────────
-  const addStep = () => setSteps((prev) => [...prev, ""]);
+  const addStep = () => setSteps((prev) => [...prev, { text: "" }]);
   const removeStep = (idx: number) => {
     if (steps.length === 1) return;
     setSteps((prev) => prev.filter((_, i) => i !== idx));
   };
   const updateStep = (idx: number, value: string) =>
-    setSteps((prev) => prev.map((s, i) => i === idx ? value : s));
+    setSteps((prev) => prev.map((s, i) => i === idx ? { ...s, text: value } : s));
+  const updateStepImage = (idx: number, uri: string | undefined) =>
+    setSteps((prev) => prev.map((s, i) => i === idx ? { ...s, imageUri: uri } : s));
+
+  const pickStepImage = async (idx: number) => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission needed", "Please allow access to your media library.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0]) {
+      updateStepImage(idx, result.assets[0].uri);
+    }
+  };
 
   // ─── Toggle chip (multi-select) ─────────────────────────────────────────────
   const toggleMulti = (list: string[], setList: (v: string[]) => void, value: string) =>
@@ -289,7 +327,7 @@ const CreatePostScreen = () => {
         if (!postTitle.trim()) missing.push("dish title");
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
-        if (validSteps.length === 0) missing.push("at least one cooking step");
+        if (validSteps.length < 3) missing.push("at least 3 cooking steps");
         Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
         Alert.alert("Almost There!", "Please write a caption before posting.");
@@ -335,7 +373,13 @@ const CreatePostScreen = () => {
                 : undefined,
             }))
           : null,
-        instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
+        instructions: isRecipeMode && validSteps.length > 0 ? validSteps.map((s) => s.text) : null,
+        stepImages: isRecipeMode && validSteps.length > 0
+          ? await Promise.all(validSteps.map(async (s) => {
+              if (!s.imageUri) return null;
+              try { return (await uploadApi.uploadImage(s.imageUri)).url; } catch { return null; }
+            })).then((urls) => urls.some(Boolean) ? urls.map((u) => u ?? "") : null)
+          : null,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         // Extended metadata
@@ -370,7 +414,7 @@ const CreatePostScreen = () => {
         if (!postTitle.trim()) missing.push("dish title");
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
-        if (validSteps.length === 0) missing.push("at least one cooking step");
+        if (validSteps.length < 3) missing.push("at least 3 cooking steps");
         Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
         Alert.alert("Almost There!", "Please write a caption before posting.");
@@ -417,7 +461,15 @@ const CreatePostScreen = () => {
                 : undefined,
             }))
           : null,
-        instructions: isRecipeMode && validSteps.length > 0 ? validSteps : null,
+        instructions: isRecipeMode && validSteps.length > 0 ? validSteps.map((s) => s.text) : null,
+        stepImages: isRecipeMode && validSteps.length > 0
+          ? await Promise.all(validSteps.map(async (s) => {
+              if (!s.imageUri) return null;
+              // if it's already a remote URL (resubmit), keep it
+              if (s.imageUri.startsWith("http")) return s.imageUri;
+              try { return (await uploadApi.uploadImage(s.imageUri)).url; } catch { return null; }
+            })).then((urls) => urls.some(Boolean) ? urls.map((u) => u ?? "") : null)
+          : null,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         cuisine:      isRecipeMode ? effectiveCuisine || null : null,
@@ -561,10 +613,19 @@ const CreatePostScreen = () => {
               MEDIA
               ════════════════════════════ */}
           {/* New local media takes priority, then existing uploaded media, then empty state */}
+          {isRecipeMode && (postMedia || existingImageUrl) && (
+            <View style={{ position: "absolute", top: 12, left: 12, zIndex: 10, backgroundColor: "#194132", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 }}>
+              <Text style={{ color: "white", fontSize: 11, fontWeight: "700", letterSpacing: 0.5 }}>THUMBNAIL</Text>
+            </View>
+          )}
           {postMedia ? (
-            <View>
+            <View style={!mediaIsCropped && postMedia.type === "image" ? { backgroundColor: "#f3f4f6" } : undefined}>
               {postMedia.type === "image" ? (
-                <Image source={{ uri: postMedia.uri }} style={{ width: "100%", height: 300 }} resizeMode="cover" />
+                <Image
+                  source={{ uri: postMedia.uri }}
+                  style={{ width: "100%", height: mediaIsCropped ? 300 : undefined, aspectRatio: mediaIsCropped ? undefined : 4 / 3 }}
+                  resizeMode={mediaIsCropped ? "cover" : "contain"}
+                />
               ) : (
                 <View style={{ height: 300, backgroundColor: "#0d1117", alignItems: "center", justifyContent: "center" }}>
                   <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: "#194132", alignItems: "center", justifyContent: "center" }}>
@@ -841,20 +902,20 @@ const CreatePostScreen = () => {
               <Divider />
 
               {/* ── 3. Method & Prep ── */}
-              <SectionHeader icon="flame-outline" title="Method & Prep" onAdd={addStep} />
+              <SectionHeader icon="flame-outline" title="Method & Prep" subtitle="Minimum 3 steps required" onAdd={addStep} />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {/* Steps */}
                 {steps.map((step, idx) => (
-                  <View key={idx}>
-                    <View style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 10, gap: 12 }}>
+                  <View key={idx} style={{ marginBottom: 12 }}>
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
                       <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: "#194132", alignItems: "center", justifyContent: "center", marginTop: 10, flexShrink: 0 }}>
                         <Text style={{ fontSize: 11, fontWeight: "700", color: "white" }}>{idx + 1}</Text>
                       </View>
                       <TextInput
                         placeholder={`Step ${idx + 1}`}
                         placeholderTextColor="#d1d5db"
-                        value={step}
+                        value={step.text}
                         onChangeText={(v) => updateStep(idx, v)}
                         multiline
                         textAlignVertical="top"
@@ -869,8 +930,38 @@ const CreatePostScreen = () => {
                         <Ionicons name="close" size={16} color={steps.length === 1 ? "#e5e7eb" : "#d1d5db"} />
                       </TouchableOpacity>
                     </View>
+                    {/* Step image */}
+                    <View style={{ marginLeft: 34, marginTop: 6 }}>
+                      {step.imageUri ? (
+                        <View style={{ borderRadius: 12, overflow: "hidden", backgroundColor: "#f3f4f6" }}>
+                          <Image source={{ uri: step.imageUri }} style={{ width: "100%", aspectRatio: 4 / 3 }} resizeMode="cover" />
+                          <TouchableOpacity
+                            onPress={() => updateStepImage(idx, undefined)}
+                            style={{ position: "absolute", top: 8, right: 8, width: 28, height: 28, borderRadius: 14, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" }}
+                          >
+                            <Ionicons name="close" size={14} color="white" />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => pickStepImage(idx)}
+                            style={{ position: "absolute", bottom: 8, right: 8, flexDirection: "row", alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16 }}
+                          >
+                            <Ionicons name="images-outline" size={12} color="white" />
+                            <Text style={{ color: "white", fontSize: 11, fontWeight: "500", marginLeft: 4 }}>Change</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          onPress={() => pickStepImage(idx)}
+                          style={{ flexDirection: "row", alignItems: "center", paddingVertical: 7, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: "#e5e7eb", borderStyle: "dashed", alignSelf: "flex-start", gap: 6 }}
+                          activeOpacity={0.7}
+                        >
+                          <Ionicons name="camera-outline" size={15} color="#9ca3af" />
+                          <Text style={{ fontSize: 12, color: "#9ca3af" }}>Add photo (optional)</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                     {idx < steps.length - 1 && (
-                      <View style={{ height: 1, backgroundColor: "#f3f4f6", marginLeft: 34 }} />
+                      <View style={{ height: 1, backgroundColor: "#f3f4f6", marginLeft: 34, marginTop: 12 }} />
                     )}
                   </View>
                 ))}

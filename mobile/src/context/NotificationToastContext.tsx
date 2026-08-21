@@ -777,7 +777,6 @@ export function NotificationToastProvider({
       {/* Global Notification Toast — rendered above all screens */}
       <Animated.View
         style={[styles.container, { transform: [{ translateY: toastAnim }] }]}
-        pointerEvents="box-none"
         {...swipePanResponder.panHandlers}
       >
         <TouchableOpacity

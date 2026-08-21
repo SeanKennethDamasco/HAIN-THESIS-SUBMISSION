@@ -21,6 +21,12 @@ export interface AddGroceryItemData {
   notes?:    string;
 }
 
+export interface UpdateGroceryItemData {
+  name?:     string;
+  quantity?: string;
+  unit?:     string;
+}
+
 export const groceryApi = {
   getGroceryItems: async (): Promise<GroceryItem[]> => {
     const response = await ApiClient.get<GroceryItem[]>("/grocery");
@@ -29,6 +35,11 @@ export const groceryApi = {
 
   addGroceryItem: async (data: AddGroceryItemData): Promise<GroceryItem> => {
     const response = await ApiClient.post<GroceryItem>("/grocery", data);
+    return response.data;
+  },
+
+  updateGroceryItem: async (id: string, data: UpdateGroceryItemData): Promise<GroceryItem> => {
+    const response = await ApiClient.patch<GroceryItem>(`/grocery/${id}`, data);
     return response.data;
   },
 

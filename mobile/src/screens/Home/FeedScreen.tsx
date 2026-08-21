@@ -15,6 +15,7 @@ import {
   Alert,
   Animated,
   Linking,
+  Dimensions,
   StyleSheet } from "react-native";
 import Text from "../../components/Text";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -937,18 +938,67 @@ const FeedScreen = () => {
     ) : null;
 
     // ── Shared: Media (tappable → opens full-screen media viewer) ──────────
+    const feedCardW = Dimensions.get("window").width - 40; // px5 each side
+    const stepImages = (item.stepImages ?? []).filter(Boolean);
+    const instructions = item.instructions ?? item.steps ?? [];
+    const slides = item.image
+      ? [
+          { uri: item.image, label: stepImages.length > 0 ? "Thumbnail" : undefined },
+          ...stepImages.map((uri: string, i: number) => ({
+            uri,
+            label: `Step ${i + 1}${instructions[i] ? `: ${instructions[i]}` : ""}`,
+          })),
+        ]
+      : [];
+
     const Media = item.image ? (
-      <TouchableOpacity
-        activeOpacity={0.92}
-        onPress={() => openMediaViewer(item)}
-        className="px-5 mt-4"
-      >
-        <Image
-          source={{ uri: item.image }}
-          style={{ width: "100%", height: 340, borderRadius: 20 }}
-          resizeMode="cover"
-        />
-      </TouchableOpacity>
+      slides.length > 1 ? (
+        <View style={{ marginTop: 16 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={feedCardW + 10}
+            snapToAlignment="start"
+            decelerationRate="fast"
+            style={{ height: feedCardW }}
+            contentContainerStyle={{ paddingHorizontal: 20 }}
+          >
+            {slides.map((slide, i) => (
+              <TouchableOpacity
+                key={i}
+                activeOpacity={0.92}
+                onPress={() => openMediaViewer(item)}
+                style={{ width: feedCardW, height: feedCardW, borderRadius: 20, overflow: "hidden", backgroundColor: "#f3f4f6", marginRight: i < slides.length - 1 ? 10 : 0 }}
+              >
+                <Image source={{ uri: slide.uri }} style={{ width: feedCardW, height: feedCardW }} resizeMode="cover" />
+                {slide.label && (
+                  <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)", paddingHorizontal: 14, paddingVertical: 10 }}>
+                    <Text style={{ color: "white", fontSize: 12, fontWeight: "600", lineHeight: 17 }} numberOfLines={2}>{slide.label}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          {/* dot indicators */}
+          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 8, gap: 5 }}>
+            {slides.map((_, i) => (
+              <View key={i} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: "#194132", opacity: i === 0 ? 1 : 0.3 }} />
+            ))}
+          </View>
+        </View>
+      ) : (
+        <TouchableOpacity
+          activeOpacity={0.92}
+          onPress={() => openMediaViewer(item)}
+          className="px-5 mt-4"
+        >
+          <Image
+            source={{ uri: item.image }}
+            style={{ width: "100%", height: 340, borderRadius: 20 }}
+            resizeMode="cover"
+          />
+        </TouchableOpacity>
+      )
     ) : item.video ? (
       <TouchableOpacity
         activeOpacity={0.92}
@@ -1101,19 +1151,52 @@ const FeedScreen = () => {
 
             {/* 4. Media — tappable → RecipeDetailScreen */}
             {item.image ? (
-              <TouchableOpacity
-                activeOpacity={0.92}
-                onPress={() =>
-                  navigation.navigate("RecipeDetail", { postId: item.id })
-                }
-                className="px-5 mt-4"
-              >
-                <Image
-                  source={{ uri: item.image }}
-                  style={{ width: "100%", height: 340, borderRadius: 20 }}
-                  resizeMode="cover"
-                />
-              </TouchableOpacity>
+              slides.length > 1 ? (
+                <View style={{ marginTop: 16 }}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    snapToInterval={feedCardW + 10}
+                    snapToAlignment="start"
+                    decelerationRate="fast"
+                    style={{ height: feedCardW }}
+                    contentContainerStyle={{ paddingHorizontal: 20 }}
+                  >
+                    {slides.map((slide, i) => (
+                      <TouchableOpacity
+                        key={i}
+                        activeOpacity={0.92}
+                        onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                        style={{ width: feedCardW, height: feedCardW, borderRadius: 20, overflow: "hidden", backgroundColor: "#f3f4f6", marginRight: i < slides.length - 1 ? 10 : 0 }}
+                      >
+                        <Image source={{ uri: slide.uri }} style={{ width: feedCardW, height: feedCardW }} resizeMode="cover" />
+                        {slide.label && (
+                          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)", paddingHorizontal: 14, paddingVertical: 10 }}>
+                            <Text style={{ color: "white", fontSize: 12, fontWeight: "600", lineHeight: 17 }} numberOfLines={2}>{slide.label}</Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 8, gap: 5 }}>
+                    {slides.map((_, i) => (
+                      <View key={i} style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: "#194132", opacity: i === 0 ? 1 : 0.3 }} />
+                    ))}
+                  </View>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  activeOpacity={0.92}
+                  onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
+                  className="px-5 mt-4"
+                >
+                  <Image
+                    source={{ uri: item.image }}
+                    style={{ width: "100%", height: 340, borderRadius: 20 }}
+                    resizeMode="cover"
+                  />
+                </TouchableOpacity>
+              )
             ) : item.video ? (
               <TouchableOpacity
                 activeOpacity={0.92}

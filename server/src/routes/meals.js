@@ -163,29 +163,158 @@ async function callMistralAgent(message) {
   return data.choices?.[0]?.message?.content || "";
 }
 
+function parseMinutes(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  const match = String(value || "").match(/\d+/);
+  return match ? parseInt(match[0], 10) : null;
+}
+
+function formatInstructions(instructions, fallback) {
+  if (Array.isArray(instructions) && instructions.length > 0) {
+    return instructions.map((step, i) => `${i + 1}. ${String(step)}`).join("\n");
+  }
+  return fallback || "Follow the recipe details shown in the app.";
+}
+
+function uniqueSuggestionsByName(suggestions) {
+  const seen = new Set();
+  return suggestions.filter((suggestion) => {
+    const key = String(suggestion.name || "").trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function persistMealSuggestions({
+  userId,
+  requestPayload,
+  aiPrompt,
+  suggestions,
+  responseTimeMs,
+}) {
+  const requestResult = await query(
+    `INSERT INTO ai_requests (
+       user_id,
+       request_type,
+       request_payload,
+       ai_prompt,
+       ai_response,
+       model_version,
+       response_time_ms,
+       is_successful
+     )
+     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, true)
+     RETURNING request_id`,
+    [
+      userId,
+      "meal_suggestion",
+      JSON.stringify(requestPayload),
+      aiPrompt,
+      JSON.stringify({ suggestions }),
+      "mistral-embed+pinecone-rag",
+      responseTimeMs,
+    ],
+  );
+
+  const requestId = requestResult.rows[0]?.request_id;
+  if (!requestId || suggestions.length === 0) return requestId;
+
+  await Promise.all(
+    suggestions.map((suggestion, index) =>
+      query(
+        `INSERT INTO ai_suggestions (
+           request_id,
+           user_id,
+           recipe_title,
+           recipe_description,
+           ingredients_list,
+           missing_ingredients,
+           available_ingredients,
+           cooking_instructions,
+           cook_time_minutes,
+           servings,
+           cuisine_type,
+           confidence_score,
+           display_order
+         )
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10, $11, $12, $13)`,
+        [
+          requestId,
+          userId,
+          suggestion.name,
+          suggestion.description || null,
+          JSON.stringify(suggestion.ingredients || []),
+          JSON.stringify(suggestion.missing_ingredients || []),
+          JSON.stringify(suggestion.matched_ingredients || []),
+          formatInstructions(suggestion.instructions, suggestion.description),
+          parseMinutes(suggestion.cooking_time),
+          suggestion.servings || 1,
+          suggestion.region || "Filipino",
+          typeof suggestion.similarity_score === "number"
+            ? suggestion.similarity_score / 100
+            : null,
+          index + 1,
+        ],
+      ),
+    ),
+  );
+
+  return requestId;
+}
+
 // ─── Route ───ok this is route ok ok ok ahahahaha
 
 // POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
+  const startedAt = Date.now();
+
   try {
     const { region } = req.body;
+    // Recipe names the client has already shown this session — excluded so a
+    // refresh surfaces new dishes instead of re-ranking the same top matches.
+    const excludeNames = new Set(
+      (Array.isArray(req.body.excludeNames) ? req.body.excludeNames : [])
+        .map((n) => String(n).toLowerCase()),
+    );
+
+    // Optional: suggest from an explicit ingredient list (e.g. a grocery
+    // folder's contents) instead of the user's pantry.
+    const explicitIngredientNames = Array.isArray(req.body.ingredientNames)
+      ? req.body.ingredientNames.map((n) => String(n).trim()).filter(Boolean)
+      : null;
 
     // 1. Fetch the user's pantry ingredients AND user profile (food preferences + dietary restrictions)
     const [pantryResult, userProfileResult] = await Promise.all([
-      query(
-        `SELECT i.name_en
-         FROM user_pantry up
-         JOIN ingredients i ON i.ingredient_id = up.ingredient_id
-         WHERE up.user_id = $1`,
-        [req.user.user_id],
-      ),
+      explicitIngredientNames
+        ? Promise.resolve({ rows: explicitIngredientNames.map((name_en) => ({ name_en })) })
+        : query(
+            `SELECT i.name_en
+             FROM user_pantry up
+             JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+             WHERE up.user_id = $1`,
+            [req.user.user_id],
+          ),
       query(
         `SELECT dietary_restrictions, food_preferences, disliked_foods, allergen_profile FROM users WHERE user_id = $1`,
         [req.user.user_id],
       ),
     ]);
 
-    const ingredientNames = pantryResult.rows.map((r) => r.name_en);
+    // Dedupe ingredients by name (case-insensitive) — the pantry (and a
+    // grocery folder) can hold multiple rows with the same ingredient name
+    // (e.g. two separate "Onion" entries), and without this a single
+    // ingredient match would be counted once per duplicate row, inflating
+    // match scores and showing the same ingredient twice in matched_ingredients.
+    const seenIngredientNames = new Set();
+    const ingredientNames = [];
+    for (const row of pantryResult.rows) {
+      const key = row.name_en.toLowerCase();
+      if (!seenIngredientNames.has(key)) {
+        seenIngredientNames.add(key);
+        ingredientNames.push(row.name_en);
+      }
+    }
     const userProfile = userProfileResult.rows[0] || {};
     // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
     // disliked_foods       = specific foods to AVOID — saved by the "Not to my liking" screen
@@ -346,6 +475,7 @@ router.post("/suggest", async (req, res) => {
       const matchPercent = parseFloat(((matched.length / totalIngs) * 100).toFixed(1));
 
       return {
+        recipe_id: r.recipe_id,
         name: r.title,
         description: `A ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
         matched_ingredients: matched,
@@ -431,7 +561,14 @@ router.post("/suggest", async (req, res) => {
         : suggestions
     );
 
-    const finalSuggestions = finalPool.slice(0, 10);
+    // Prefer dishes not already shown this session (variety on refresh), but
+    // fall back to repeats if excluding them would leave too few results.
+    const unseenPool = excludeNames.size > 0
+      ? finalPool.filter((s) => !excludeNames.has(s.name.toLowerCase()))
+      : finalPool;
+    const rankedPool = unseenPool.length >= 5 ? unseenPool : finalPool;
+
+    const finalSuggestions = uniqueSuggestionsByName(rankedPool).slice(0, 10);
 
     // 7. Generate richer descriptions from recipe metadata (fast, no external call)
     for (const s of finalSuggestions) {
@@ -463,6 +600,23 @@ router.post("/suggest", async (req, res) => {
         ...rest,
         disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,
       };
+    });
+
+    await persistMealSuggestions({
+      userId: req.user.user_id,
+      requestPayload: {
+        region: region || null,
+        excludeNames: Array.from(excludeNames),
+        ingredientNames,
+        explicitIngredientNames: explicitIngredientNames || null,
+        dietaryRestrictions: userDietaryRestrictions,
+        foodsToAvoid: userFoodsToAvoid,
+      },
+      aiPrompt: pantryText,
+      suggestions: cleanSuggestions,
+      responseTimeMs: Date.now() - startedAt,
+    }).catch((persistErr) => {
+      console.error("Failed to persist AI meal suggestions:", persistErr);
     });
 
     // Track usage before responding so getLimits immediately reflects the new count
@@ -690,7 +844,7 @@ router.get("/browse", async (req, res) => {
       cuisine,
       region,
       meal_type,
-      limit = 600,
+      limit = 100,
       offset = 0,
     } = req.query;
 

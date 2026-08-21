@@ -27,7 +27,6 @@ export const topLevelCommentsCountSql = (postAlias = "p") => `
     FROM post_comments pc
     WHERE pc.post_id = ${postAlias}.id
       AND COALESCE(pc.is_active, TRUE) = TRUE
-      AND pc.parent_comment_id IS NULL
   )
 `;
 

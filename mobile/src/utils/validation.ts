@@ -31,6 +31,7 @@ const CONTROL_CHARS_REGEX = /[\u0000-\u001F\u007F]/g;
 const STRICT_TEXT_REGEX = /^[A-Za-z0-9 .,'-]+$/;
 const DISPLAY_NAME_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'-]/g;
 const PROFILE_BIO_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'!?\-()]/g;
+const GENERAL_TEXT_ALLOWED_CHARS_REGEX = /[^A-Za-z0-9 .,'!?\-()]/g;
 const DATE_INPUT_ALLOWED_CHARS_REGEX = /[^\d/]/g;
 const GENDER_OPTIONS = ["Male", "Female", "Prefer not to say"] as const;
 
@@ -138,6 +139,12 @@ export function sanitizeDisplayNameInput(value: string): string {
 
 export function sanitizeProfileBioInput(value: string): string {
   return sanitizeInputText(value).replace(PROFILE_BIO_ALLOWED_CHARS_REGEX, "");
+}
+
+/** For short free-text labels (meal plan titles, meal slot/type names, etc.) —
+ *  strips emojis and other unsupported characters as the user types. */
+export function sanitizeGeneralTextInput(value: string): string {
+  return sanitizeInputText(value).replace(GENERAL_TEXT_ALLOWED_CHARS_REGEX, "");
 }
 
 export function sanitizeDateInput(value: string): string {

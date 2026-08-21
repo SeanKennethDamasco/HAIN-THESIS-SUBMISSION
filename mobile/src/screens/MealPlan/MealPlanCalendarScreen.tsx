@@ -217,6 +217,10 @@ const MealPlanCalendarScreen = () => {
   const [viewMode, setViewMode] = useState<ViewMode>("monthly");
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [isLoading, setIsLoading] = useState(false);
+  // Independent from selectedDate so a day in the weekly view can be
+  // collapsed back (tapping an already-expanded day) without losing the
+  // app's notion of the currently selected date.
+  const [expandedWeeklyDay, setExpandedWeeklyDay] = useState<Date | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -401,7 +405,7 @@ const MealPlanCalendarScreen = () => {
 
               {weekDays.map((day) => {
                 const dayGroups = getMealsForDay(currentMealPlan, day);
-                const isSelected = isSameDay(day, selectedDate);
+                const isExpanded = !!expandedWeeklyDay && isSameDay(day, expandedWeeklyDay);
                 const isTodayDay = isToday(day);
                 const totalMeals = dayGroups.reduce(
                   (s, g) => s + g.recipes.length,
@@ -411,16 +415,21 @@ const MealPlanCalendarScreen = () => {
                 return (
                   <TouchableOpacity
                     key={day.toISOString()}
-                    onPress={() => setSelectedDate(day)}
+                    onPress={() => {
+                      setSelectedDate(day);
+                      setExpandedWeeklyDay((prev) =>
+                        prev && isSameDay(day, prev) ? null : day
+                      );
+                    }}
                     activeOpacity={0.85}
                     className={`rounded-2xl mb-2 overflow-hidden border ${
-                      isSelected ? "border-[#194132]" : "border-gray-100"
+                      isExpanded ? "border-[#194132]" : "border-gray-100"
                     }`}
                   >
                     {/* Day row header */}
                     <View
                       className={`flex-row items-center px-4 py-3 ${
-                        isSelected
+                        isExpanded
                           ? "bg-[#194132]"
                           : isTodayDay
                           ? "bg-[#EEF8F5]"
@@ -430,14 +439,14 @@ const MealPlanCalendarScreen = () => {
                       <View className="flex-1">
                         <Text
                           className={`font-bold text-sm ${
-                            isSelected ? "text-white" : "text-gray-800"
+                            isExpanded ? "text-white" : "text-gray-800"
                           }`}
                         >
                           {format(day, "EEEE")}
                         </Text>
                         <Text
                           className={`text-xs mt-0.5 ${
-                            isSelected ? "text-green-200" : "text-gray-400"
+                            isExpanded ? "text-green-200" : "text-gray-400"
                           }`}
                         >
                           {format(day, "MMM d")}
@@ -448,7 +457,7 @@ const MealPlanCalendarScreen = () => {
                       {totalMeals > 0 && (
                         <View
                           className={`rounded-full px-2.5 py-0.5 mr-2 ${
-                            isSelected ? "bg-white/20" : "bg-[#194132]"
+                            isExpanded ? "bg-white/20" : "bg-[#194132]"
                           }`}
                         >
                           <Text className="text-[10px] font-bold text-white">
@@ -458,14 +467,14 @@ const MealPlanCalendarScreen = () => {
                       )}
 
                       <Ionicons
-                        name={isSelected ? "chevron-up" : "chevron-down"}
+                        name={isExpanded ? "chevron-up" : "chevron-down"}
                         size={16}
-                        color={isSelected ? "#fff" : "#9ca3af"}
+                        color={isExpanded ? "#fff" : "#9ca3af"}
                       />
                     </View>
 
                     {/* Expanded meal list */}
-                    {isSelected && (
+                    {isExpanded && (
                       <View className="bg-white px-4 pt-3 pb-3">
                         <DayDetailCard
                           title={`${format(day, "EEEE")} meal list`}

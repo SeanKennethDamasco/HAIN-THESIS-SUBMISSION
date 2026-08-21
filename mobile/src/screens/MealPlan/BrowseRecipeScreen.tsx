@@ -84,7 +84,9 @@ const BrowseRecipeScreen = () => {
   const fetchBrowseRecipes = async (search?: string) => {
     setRecipesLoading(true);
     try {
-      const params: Record<string, string> = { limit: "600" };
+      // Browsing/searching is interactive — 600 rows (each with full
+      // ingredients/instructions) was making this screen slow to load.
+      const params: Record<string, string> = { limit: "100" };
       if (search?.trim()) params.search = search.trim();
       const response = await ApiClient.get("/meals/browse", { params });
       setRecipes(shuffleArray(response.data || []));

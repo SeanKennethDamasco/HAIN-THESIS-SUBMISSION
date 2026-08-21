@@ -28,6 +28,7 @@ const pool = new Pool({
     try {
       const u = new URL(process.env.DATABASE_URL);
       u.searchParams.delete("sslmode");
+      u.searchParams.delete("channel_binding");
       return u.toString();
     } catch {
       return process.env.DATABASE_URL;
@@ -36,7 +37,7 @@ const pool = new Pool({
   // Connection pool optimization
   max: 10, // Maximum connections in pool
   idleTimeoutMillis: 30000, // Close idle connections after 30s
-  connectionTimeoutMillis: 30000, // Timeout for new connections (Neon cold start can take ~10-20s)
+  connectionTimeoutMillis: 60000, // Neon cold start can take up to 30-40s after long inactivity
   // SSL required for Neon
   ssl: { rejectUnauthorized: false },
 });
@@ -47,16 +48,33 @@ pool.on("error", (err) => {
   // Don't exit - the pool will attempt to reconnect
 });
 
-// Warm up connection pool on startup
-pool
-  .connect()
-  .then((client) => {
+// Warm up connection pool on startup — retry up to 5 times for Neon cold start
+async function warmUpPool(attempt = 1) {
+  try {
+    const client = await pool.connect();
     console.log("Database pool connected");
     client.release();
-  })
-  .catch((err) => {
-    console.error("Database connection error:", err.message);
-  });
+  } catch (err) {
+    console.error(`Database connection error: ${err.message}`);
+    if (attempt < 5) {
+      const delay = 3000 * attempt;
+      console.log(`Retrying database connection in ${delay / 1000}s (attempt ${attempt}/5)...`);
+      setTimeout(() => warmUpPool(attempt + 1), delay);
+    } else {
+      console.error("Database failed to connect after 5 attempts. Server will continue and retry on first request.");
+    }
+  }
+}
+warmUpPool();
+
+// Keepalive ping every 4 minutes to prevent Neon from going cold
+setInterval(async () => {
+  try {
+    await pool.query("SELECT 1");
+  } catch (_) {
+    // Silent — will reconnect on next real request
+  }
+}, 4 * 60 * 1000);
 
 // Track daily active users — fire-and-forget, never throws
 export async function trackDailyActiveUser(userId) {
@@ -173,12 +191,13 @@ export async function query(text, params, retries = 2) {
       // Wait before retry on connection errors
       if (
         err.code === "ECONNRESET" ||
-        err.message.includes("Connection terminated")
+        err.message.includes("Connection terminated") ||
+        err.message.includes("timeout")
       ) {
         console.log(
           `Database query failed, retrying (${attempt}/${retries})...`,
         );
-        await new Promise((r) => setTimeout(r, 500));
+        await new Promise((r) => setTimeout(r, 2000 * attempt));
       } else {
         throw err;
       }

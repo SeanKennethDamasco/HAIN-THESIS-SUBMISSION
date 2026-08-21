@@ -60,10 +60,22 @@ export const pantryApi = {
     await ApiCLient.delete(`/pantry/${pantryId}`);
   },
 
-  getMealSuggestions: async (): Promise<MealSuggestion[]> => {
+  getMealSuggestions: async (excludeNames: string[] = []): Promise<MealSuggestion[]> => {
     const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
-      {},
+      { excludeNames },
+      { timeout: 45000 },
+    );
+    return response.data.suggestions;
+  },
+
+  /** Suggest recipes from an explicit ingredient list (e.g. a grocery folder's items). */
+  getMealSuggestionsForIngredients: async (
+    ingredientNames: string[],
+  ): Promise<MealSuggestion[]> => {
+    const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
+      "/meals/suggest",
+      { ingredientNames },
       { timeout: 45000 },
     );
     return response.data.suggestions;

@@ -28,6 +28,7 @@ export interface FeedPost {
   ingredients?: Ingredient[];
   instructions?: string[];
   steps?: string[];
+  stepImages?: string[];
   likesCount: number;
   commentsCount: number;
   visibility: "public" | "followers" | "private";
@@ -87,6 +88,7 @@ export interface CreatePostData {
   tags?: string[];
   ingredients?: Ingredient[] | null;
   instructions?: string[] | null;
+  stepImages?: string[] | null;
   visibility?: "public" | "followers" | "private";
   postType?: "recipe" | "simple" | null;
   // Extended recipe metadata
@@ -230,6 +232,7 @@ export const feedApi = {
       tags:         data.tags,
       ingredients:  data.ingredients,
       instructions: data.instructions,
+      stepImages:   data.stepImages,
       visibility:   data.visibility,
       post_type:    data.postType,
       cuisine:      data.cuisine,

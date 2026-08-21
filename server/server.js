@@ -21,6 +21,7 @@ import paymentRouter from "./src/routes/payment.js";
 import { logger } from "./src/middleware/logger.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
 import { initPendingPaymentsTable } from "./src/routes/payment.js";
+import { finalizeScheduledDeletions } from "./src/controllers/authController.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
@@ -87,4 +88,15 @@ app.listen(PORT, "0.0.0.0", async () => {
   await initPendingPaymentsTable().catch((e) =>
     console.error("pending_payments table init failed:", e.message),
   );
+
+  // Finalize any account deletions whose 30-day grace period has elapsed.
+  // Runs once on boot, then every hour.
+  finalizeScheduledDeletions().catch((e) =>
+    console.error("finalizeScheduledDeletions failed:", e.message),
+  );
+  setInterval(() => {
+    finalizeScheduledDeletions().catch((e) =>
+      console.error("finalizeScheduledDeletions failed:", e.message),
+    );
+  }, 60 * 60 * 1000);
 });
