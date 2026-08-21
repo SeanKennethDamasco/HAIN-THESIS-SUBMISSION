@@ -161,6 +161,7 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
       hasUserPushTokens,
       hasNotifications,
       hasAiRequests,
+      hasAiSuggestions,
       hasFeatureUsage,
       hasPendingPayments,
       hasSystemBackups,
@@ -172,6 +173,7 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
       tableExists("user_push_tokens"),
       tableExists("notifications"),
       tableExists("ai_requests"),
+      tableExists("ai_suggestions"),
       tableExists("feature_usage"),
       tableExists("pending_payments"),
       tableExists("system_backups"),
@@ -187,8 +189,10 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
       pushTokenUsers,
       notifications24h,
       unreadNotifications,
-      aiRequests7d,
-      failedAiRequests7d,
+      aiSummaryRows,
+      aiTypeRows,
+      aiSuggestionRows,
+      recentAiErrors,
       featureEvents7d,
       pendingPayments,
       postSummaryRows,
@@ -245,11 +249,123 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
         ? safeCount("SELECT COUNT(*)::int AS count FROM notifications WHERE COALESCE(is_read, FALSE) = FALSE")
         : Promise.resolve(0),
       hasAiRequests
-        ? safeCount("SELECT COUNT(*)::int AS count FROM ai_requests WHERE created_at >= NOW() - INTERVAL '7 days'")
-        : Promise.resolve(0),
+        ? safeRows<{
+          total_all_time: number;
+          total_7d: number;
+          successful_7d: number;
+          failed_7d: number;
+          avg_response_ms: number | null;
+          p95_response_ms: number | null;
+          tokens_7d: number;
+          users_7d: number;
+          avg_rating_30d: number | null;
+          latest_request_at: string | null;
+        }>(`
+          SELECT
+            COUNT(*)::int AS total_all_time,
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS total_7d,
+            COUNT(*) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND is_successful IS TRUE
+            )::int AS successful_7d,
+            COUNT(*) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND (is_successful IS FALSE OR error_message IS NOT NULL)
+            )::int AS failed_7d,
+            ROUND(AVG(response_time_ms) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND response_time_ms IS NOT NULL
+            ))::int AS avg_response_ms,
+            percentile_disc(0.95) WITHIN GROUP (ORDER BY response_time_ms) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND response_time_ms IS NOT NULL
+            )::int AS p95_response_ms,
+            COALESCE(SUM(tokens_used) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+            ), 0)::int AS tokens_7d,
+            COUNT(DISTINCT user_id) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+            )::int AS users_7d,
+            ROUND(AVG(feedback_rating) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '30 days'
+                AND feedback_rating IS NOT NULL
+            ), 2)::numeric AS avg_rating_30d,
+            MAX(created_at)::text AS latest_request_at
+          FROM ai_requests
+        `)
+        : Promise.resolve([]),
       hasAiRequests
-        ? safeCount("SELECT COUNT(*)::int AS count FROM ai_requests WHERE created_at >= NOW() - INTERVAL '7 days' AND LOWER(COALESCE(status::text, '')) IN ('failed', 'error')")
-        : Promise.resolve(0),
+        ? safeRows<{
+          request_type: string;
+          total: number;
+          failed: number;
+          avg_response_ms: number | null;
+        }>(`
+          SELECT
+            request_type,
+            COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE is_successful IS FALSE OR error_message IS NOT NULL)::int AS failed,
+            ROUND(AVG(response_time_ms) FILTER (WHERE response_time_ms IS NOT NULL))::int AS avg_response_ms
+          FROM ai_requests
+          WHERE created_at >= NOW() - INTERVAL '30 days'
+          GROUP BY request_type
+          ORDER BY total DESC, request_type
+          LIMIT 8
+        `)
+        : Promise.resolve([]),
+      hasAiSuggestions
+        ? safeRows<{
+          generated_30d: number;
+          accepted_30d: number;
+          cooked_30d: number;
+          avg_confidence_30d: number | null;
+          avg_rating_30d: number | null;
+          latest_suggestion_at: string | null;
+        }>(`
+          SELECT
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS generated_30d,
+            COUNT(*) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '30 days'
+                AND user_accepted IS TRUE
+            )::int AS accepted_30d,
+            COUNT(*) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '30 days'
+                AND user_cooked IS TRUE
+            )::int AS cooked_30d,
+            ROUND(AVG(confidence_score) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '30 days'
+                AND confidence_score IS NOT NULL
+            ), 2)::numeric AS avg_confidence_30d,
+            ROUND(AVG(user_rating) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '30 days'
+                AND user_rating IS NOT NULL
+            ), 2)::numeric AS avg_rating_30d,
+            MAX(created_at)::text AS latest_suggestion_at
+          FROM ai_suggestions
+        `)
+        : Promise.resolve([]),
+      hasAiRequests
+        ? safeRows<{
+          request_id: string;
+          request_type: string;
+          model_version: string | null;
+          response_time_ms: number | null;
+          error_message: string | null;
+          created_at: string | null;
+        }>(`
+          SELECT
+            request_id::text,
+            request_type,
+            model_version,
+            response_time_ms,
+            LEFT(COALESCE(error_message, 'Request marked unsuccessful'), 180) AS error_message,
+            created_at::text
+          FROM ai_requests
+          WHERE is_successful IS FALSE OR error_message IS NOT NULL
+          ORDER BY created_at DESC
+          LIMIT 8
+        `)
+        : Promise.resolve([]),
       hasFeatureUsage
         ? safeCount("SELECT COUNT(*)::int AS count FROM feature_usage WHERE created_at >= NOW() - INTERVAL '7 days'")
         : Promise.resolve(0),
@@ -469,7 +585,35 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
       .filter((row) => row.status === "ban")
       .reduce((sum, row) => sum + Number(row.count || 0), 0);
     const latestBackup = latestBackupRows[0] ?? null;
-    const [activeUserTrend, newUserTrend, postTrend, reportTrend] = await Promise.all([
+    const aiSummary = aiSummaryRows[0] ?? {
+      total_all_time: 0,
+      total_7d: 0,
+      successful_7d: 0,
+      failed_7d: 0,
+      avg_response_ms: 0,
+      p95_response_ms: 0,
+      tokens_7d: 0,
+      users_7d: 0,
+      avg_rating_30d: null,
+      latest_request_at: null,
+    };
+    const aiSuggestions = aiSuggestionRows[0] ?? {
+      generated_30d: 0,
+      accepted_30d: 0,
+      cooked_30d: 0,
+      avg_confidence_30d: null,
+      avg_rating_30d: null,
+      latest_suggestion_at: null,
+    };
+    const aiRequests7d = Number(aiSummary.total_7d ?? 0);
+    const failedAiRequests7d = Number(aiSummary.failed_7d ?? 0);
+    const successfulAiRequests7d = Number(aiSummary.successful_7d ?? 0);
+    const aiSuccessRate7d = aiRequests7d > 0 ? Math.round((successfulAiRequests7d / aiRequests7d) * 100) : 100;
+    const aiSuggestionAcceptanceRate30d = Number(aiSuggestions.generated_30d ?? 0) > 0
+      ? Math.round((Number(aiSuggestions.accepted_30d ?? 0) / Number(aiSuggestions.generated_30d ?? 0)) * 100)
+      : 0;
+    const aiP95ResponseMs = Number(aiSummary.p95_response_ms ?? 0);
+    const [activeUserTrend, newUserTrend, postTrend, reportTrend, aiRequestTrend] = await Promise.all([
       hasDailyActiveUsers
         ? safeRows(`
           WITH days AS (
@@ -559,6 +703,35 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
         LEFT JOIN resolved ON resolved.day = days.day
         ORDER BY days.day ASC
       `),
+      hasAiRequests
+        ? safeRows(`
+          WITH days AS (
+            SELECT generate_series(
+              (NOW() AT TIME ZONE 'Asia/Manila')::date - 13,
+              (NOW() AT TIME ZONE 'Asia/Manila')::date,
+              INTERVAL '1 day'
+            )::date AS day
+          ),
+          counts AS (
+            SELECT
+              (created_at AT TIME ZONE 'Asia/Manila')::date AS day,
+              COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE is_successful IS TRUE)::int AS successful,
+              COUNT(*) FILTER (WHERE is_successful IS FALSE OR error_message IS NOT NULL)::int AS failed
+            FROM ai_requests
+            WHERE created_at >= NOW() - INTERVAL '14 days'
+            GROUP BY (created_at AT TIME ZONE 'Asia/Manila')::date
+          )
+          SELECT
+            TO_CHAR(days.day, 'Mon DD') AS label,
+            COALESCE(counts.total, 0)::int AS total,
+            COALESCE(counts.successful, 0)::int AS successful,
+            COALESCE(counts.failed, 0)::int AS failed
+          FROM days
+          LEFT JOIN counts ON counts.day = days.day
+          ORDER BY days.day ASC
+        `)
+        : Promise.resolve([]),
     ]);
 
     const warnings = [
@@ -570,6 +743,8 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
       posts.missing_owner > 0 ? `${posts.missing_owner} approved post(s) are missing user_id.` : null,
       posts.missing_type > 0 ? `${posts.missing_type} approved post(s) are missing post_type.` : null,
       pendingDeletionRequests > 0 ? `${pendingDeletionRequests} account deletion request(s) are pending.` : null,
+      failedAiRequests7d > 0 ? `${failedAiRequests7d} AI request(s) failed in the last 7 days.` : null,
+      aiP95ResponseMs >= 5000 ? `AI p95 response time is ${aiP95ResponseMs}ms.` : null,
       dbResponseTimeMs >= 1000 ? `Database response time is ${dbResponseTimeMs}ms.` : null,
     ].filter(Boolean);
 
@@ -619,6 +794,28 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
         featureEvents7d,
         pendingPayments,
       },
+      ai: {
+        totalAllTime: Number(aiSummary.total_all_time ?? 0),
+        total7d: aiRequests7d,
+        successful7d: successfulAiRequests7d,
+        failed7d: failedAiRequests7d,
+        successRate7d: aiSuccessRate7d,
+        avgResponseMs: Number(aiSummary.avg_response_ms ?? 0),
+        p95ResponseMs: aiP95ResponseMs,
+        tokens7d: Number(aiSummary.tokens_7d ?? 0),
+        users7d: Number(aiSummary.users_7d ?? 0),
+        avgRating30d: aiSummary.avg_rating_30d === null ? null : Number(aiSummary.avg_rating_30d),
+        latestRequestAt: aiSummary.latest_request_at,
+        suggestionsGenerated30d: Number(aiSuggestions.generated_30d ?? 0),
+        suggestionsAccepted30d: Number(aiSuggestions.accepted_30d ?? 0),
+        suggestionsCooked30d: Number(aiSuggestions.cooked_30d ?? 0),
+        suggestionAcceptanceRate30d: aiSuggestionAcceptanceRate30d,
+        avgConfidence30d: aiSuggestions.avg_confidence_30d === null ? null : Number(aiSuggestions.avg_confidence_30d),
+        avgSuggestionRating30d: aiSuggestions.avg_rating_30d === null ? null : Number(aiSuggestions.avg_rating_30d),
+        latestSuggestionAt: aiSuggestions.latest_suggestion_at,
+        requestTypes: aiTypeRows,
+        recentErrors: recentAiErrors,
+      },
       system: {
         dbResponseTimeMs,
         latestBackup,
@@ -629,6 +826,7 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
         newUsers: newUserTrend,
         postsCreated: postTrend,
         reports: reportTrend,
+        aiRequests: aiRequestTrend,
       },
     });
   } catch (err) {
@@ -720,6 +918,18 @@ router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, r
       hasDateRange ? `AND ${column} >= $1::timestamptz AND ${column} <= $2::timestamptz` : "";
     const dateWhere = (column: string, baseCondition = "TRUE") =>
       `WHERE ${baseCondition} ${dateFilter(column)}`;
+    const hasDailyActiveUsers = await tableExists("daily_active_users");
+    const hasAiRequests = await tableExists("ai_requests");
+    const hasAiSuggestions = await tableExists("ai_suggestions");
+    const hasFlaggedContent = await tableExists("flagged_content");
+    const hasAccountDeletions = await tableExists("account_deletions");
+    const hasNotifications = await tableExists("notifications");
+    const startExpr = hasDateRange
+      ? "$1::date"
+      : "(NOW() AT TIME ZONE 'Asia/Manila')::date - 13";
+    const endExpr = hasDateRange
+      ? "$2::date"
+      : "(NOW() AT TIME ZONE 'Asia/Manila')::date";
 
     const [
       usersResult,
@@ -727,6 +937,12 @@ router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, r
       reportsResult,
       tiersResult,
       latestBackup,
+      mobileContentResult,
+      pendingDeletionRequests,
+      notifications24h,
+      flaggedSummaryRows,
+      aiSummaryRows,
+      aiSuggestionRows,
     ] = await Promise.all([
       pool.query(
         `SELECT COUNT(*)::int AS total
@@ -761,6 +977,87 @@ router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, r
         GROUP BY subscription_tier
       `, dateParams),
       getLatestBackupOrNull(),
+      pool.query(`
+        SELECT
+          COUNT(*) FILTER (WHERE is_active IS DISTINCT FROM FALSE AND UPPER(status::text) = 'APPROVED')::int AS approved_active,
+          COUNT(*) FILTER (WHERE is_active IS DISTINCT FROM FALSE AND UPPER(status::text) IN ('PENDING', 'UNDER_REVIEW'))::int AS pending_review,
+          COUNT(*) FILTER (WHERE is_active IS DISTINCT FROM FALSE AND UPPER(status::text) = 'APPROVED' AND user_id IS NULL)::int AS missing_owner,
+          COUNT(*) FILTER (WHERE is_active IS DISTINCT FROM FALSE AND UPPER(status::text) = 'APPROVED' AND post_type IS NULL)::int AS missing_type,
+          COUNT(*) FILTER (
+            WHERE is_active IS DISTINCT FROM FALSE
+              AND UPPER(status::text) = 'APPROVED'
+              AND post_type = 'recipe'
+              AND NOT EXISTS (
+                SELECT 1 FROM recipes r
+                WHERE r.user_post_id::text = posts.id::text
+              )
+          )::int AS recipe_posts_without_recipe
+        FROM posts
+      `),
+      hasAccountDeletions
+        ? safeCount("SELECT COUNT(*)::int AS count FROM account_deletions WHERE status = 'pending'")
+        : Promise.resolve(0),
+      hasNotifications
+        ? safeCount("SELECT COUNT(*)::int AS count FROM notifications WHERE created_at >= NOW() - INTERVAL '24 hours'")
+        : Promise.resolve(0),
+      hasFlaggedContent
+        ? safeRows<{
+          pending_flags: number;
+          inconsistent_flags: number;
+        }>(`
+          SELECT
+            COUNT(*) FILTER (WHERE status IN ('pending', 'under_review'))::int AS pending_flags,
+            COUNT(*) FILTER (
+              WHERE
+                (status = 'resolved' AND (resolution IS NULL OR resolved_at IS NULL))
+                OR (status IN ('pending', 'under_review') AND (resolution IS NOT NULL OR resolved_at IS NOT NULL))
+            )::int AS inconsistent_flags
+          FROM flagged_content
+        `)
+        : Promise.resolve([]),
+      hasAiRequests
+        ? safeRows<{
+          total_7d: number;
+          successful_7d: number;
+          failed_7d: number;
+          avg_response_ms: number | null;
+          p95_response_ms: number | null;
+          tokens_7d: number;
+          latest_request_at: string | null;
+        }>(`
+          SELECT
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS total_7d,
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days' AND is_successful IS TRUE)::int AS successful_7d,
+            COUNT(*) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND (is_successful IS FALSE OR error_message IS NOT NULL)
+            )::int AS failed_7d,
+            ROUND(AVG(response_time_ms) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND response_time_ms IS NOT NULL
+            ))::int AS avg_response_ms,
+            percentile_disc(0.95) WITHIN GROUP (ORDER BY response_time_ms) FILTER (
+              WHERE created_at >= NOW() - INTERVAL '7 days'
+                AND response_time_ms IS NOT NULL
+            )::int AS p95_response_ms,
+            COALESCE(SUM(tokens_used) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days'), 0)::int AS tokens_7d,
+            MAX(created_at)::text AS latest_request_at
+          FROM ai_requests
+        `)
+        : Promise.resolve([]),
+      hasAiSuggestions
+        ? safeRows<{
+          generated_30d: number;
+          accepted_30d: number;
+          cooked_30d: number;
+        }>(`
+          SELECT
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS generated_30d,
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days' AND user_accepted IS TRUE)::int AS accepted_30d,
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days' AND user_cooked IS TRUE)::int AS cooked_30d
+          FROM ai_suggestions
+        `)
+        : Promise.resolve([]),
     ]);
 
     const dbStart = Date.now();
@@ -862,6 +1159,148 @@ router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, r
       hasDateRange
         ? Number(activeUsersResult.rows[0]?.peak_daily ?? 0)
         : activeUserValues.length > 0 ? Math.max(...activeUserValues) : 0;
+    const mobileContent = mobileContentResult.rows[0] ?? {
+      approved_active: 0,
+      pending_review: 0,
+      missing_owner: 0,
+      missing_type: 0,
+      recipe_posts_without_recipe: 0,
+    };
+    const flaggedSummary = flaggedSummaryRows[0] ?? {
+      pending_flags: 0,
+      inconsistent_flags: 0,
+    };
+    const aiSummary = aiSummaryRows[0] ?? {
+      total_7d: 0,
+      successful_7d: 0,
+      failed_7d: 0,
+      avg_response_ms: 0,
+      p95_response_ms: 0,
+      tokens_7d: 0,
+      latest_request_at: null,
+    };
+    const aiSuggestions = aiSuggestionRows[0] ?? {
+      generated_30d: 0,
+      accepted_30d: 0,
+      cooked_30d: 0,
+    };
+    const aiTotal7d = Number(aiSummary.total_7d ?? 0);
+    const aiSuccessRate7d = aiTotal7d > 0
+      ? Math.round((Number(aiSummary.successful_7d ?? 0) / aiTotal7d) * 100)
+      : 0;
+
+    const [
+      activeUsersTrend,
+      newUsersTrend,
+      postsCreatedTrend,
+      reportsTrend,
+      aiRequestsTrend,
+    ] = await Promise.all([
+      hasDailyActiveUsers
+        ? safeRows(`
+          WITH days AS (
+            SELECT generate_series(${startExpr}, ${endExpr}, INTERVAL '1 day')::date AS day
+          ),
+          counts AS (
+            SELECT activity_date::date AS day, COUNT(DISTINCT user_id)::int AS value
+            FROM daily_active_users
+            WHERE activity_date >= ${startExpr} AND activity_date <= ${endExpr}
+            GROUP BY activity_date::date
+          )
+          SELECT TO_CHAR(days.day, 'Mon DD') AS label, COALESCE(counts.value, 0)::int AS value
+          FROM days
+          LEFT JOIN counts ON counts.day = days.day
+          ORDER BY days.day ASC
+        `, dateParams)
+        : Promise.resolve([]),
+      safeRows(`
+        WITH days AS (
+          SELECT generate_series(${startExpr}, ${endExpr}, INTERVAL '1 day')::date AS day
+        ),
+        counts AS (
+          SELECT (created_at AT TIME ZONE 'Asia/Manila')::date AS day, COUNT(*)::int AS value
+          FROM users
+          WHERE deleted_at IS NULL
+            AND (created_at AT TIME ZONE 'Asia/Manila')::date >= ${startExpr}
+            AND (created_at AT TIME ZONE 'Asia/Manila')::date <= ${endExpr}
+          GROUP BY (created_at AT TIME ZONE 'Asia/Manila')::date
+        )
+        SELECT TO_CHAR(days.day, 'Mon DD') AS label, COALESCE(counts.value, 0)::int AS value
+        FROM days
+        LEFT JOIN counts ON counts.day = days.day
+        ORDER BY days.day ASC
+      `, dateParams),
+      safeRows(`
+        WITH days AS (
+          SELECT generate_series(${startExpr}, ${endExpr}, INTERVAL '1 day')::date AS day
+        ),
+        counts AS (
+          SELECT (created_at AT TIME ZONE 'Asia/Manila')::date AS day, COUNT(*)::int AS value
+          FROM posts
+          WHERE (created_at AT TIME ZONE 'Asia/Manila')::date >= ${startExpr}
+            AND (created_at AT TIME ZONE 'Asia/Manila')::date <= ${endExpr}
+          GROUP BY (created_at AT TIME ZONE 'Asia/Manila')::date
+        )
+        SELECT TO_CHAR(days.day, 'Mon DD') AS label, COALESCE(counts.value, 0)::int AS value
+        FROM days
+        LEFT JOIN counts ON counts.day = days.day
+        ORDER BY days.day ASC
+      `, dateParams),
+      safeRows(`
+        WITH days AS (
+          SELECT generate_series(${startExpr}, ${endExpr}, INTERVAL '1 day')::date AS day
+        ),
+        opened AS (
+          SELECT (created_at AT TIME ZONE 'Asia/Manila')::date AS day, COUNT(*)::int AS opened
+          FROM reports
+          WHERE (created_at AT TIME ZONE 'Asia/Manila')::date >= ${startExpr}
+            AND (created_at AT TIME ZONE 'Asia/Manila')::date <= ${endExpr}
+          GROUP BY (created_at AT TIME ZONE 'Asia/Manila')::date
+        ),
+        resolved AS (
+          SELECT (reviewed_at AT TIME ZONE 'Asia/Manila')::date AS day, COUNT(*)::int AS resolved
+          FROM reports
+          WHERE reviewed_at IS NOT NULL
+            AND (reviewed_at AT TIME ZONE 'Asia/Manila')::date >= ${startExpr}
+            AND (reviewed_at AT TIME ZONE 'Asia/Manila')::date <= ${endExpr}
+          GROUP BY (reviewed_at AT TIME ZONE 'Asia/Manila')::date
+        )
+        SELECT
+          TO_CHAR(days.day, 'Mon DD') AS label,
+          COALESCE(opened.opened, 0)::int AS opened,
+          COALESCE(resolved.resolved, 0)::int AS resolved
+        FROM days
+        LEFT JOIN opened ON opened.day = days.day
+        LEFT JOIN resolved ON resolved.day = days.day
+        ORDER BY days.day ASC
+      `, dateParams),
+      hasAiRequests
+        ? safeRows(`
+          WITH days AS (
+            SELECT generate_series(${startExpr}, ${endExpr}, INTERVAL '1 day')::date AS day
+          ),
+          counts AS (
+            SELECT
+              (created_at AT TIME ZONE 'Asia/Manila')::date AS day,
+              COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE is_successful IS TRUE)::int AS successful,
+              COUNT(*) FILTER (WHERE is_successful IS FALSE OR error_message IS NOT NULL)::int AS failed
+            FROM ai_requests
+            WHERE (created_at AT TIME ZONE 'Asia/Manila')::date >= ${startExpr}
+              AND (created_at AT TIME ZONE 'Asia/Manila')::date <= ${endExpr}
+            GROUP BY (created_at AT TIME ZONE 'Asia/Manila')::date
+          )
+          SELECT
+            TO_CHAR(days.day, 'Mon DD') AS label,
+            COALESCE(counts.total, 0)::int AS total,
+            COALESCE(counts.successful, 0)::int AS successful,
+            COALESCE(counts.failed, 0)::int AS failed
+          FROM days
+          LEFT JOIN counts ON counts.day = days.day
+          ORDER BY days.day ASC
+        `, dateParams)
+        : Promise.resolve([]),
+    ]);
 
     const rows = [
       { category: "Users", metric: "Total Registered Users", value: String(Number(usersResult.rows[0]?.total ?? 0)) },
@@ -885,11 +1324,38 @@ router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, r
       { category: "Engagement", metric: "Active Users (Last 28 Days)", value: String(activeUsersTotal) },
       { category: "Engagement", metric: "Average Daily Active Users", value: String(activeUsersAvgDaily) },
       { category: "Engagement", metric: "Peak Daily Active Users", value: String(activeUsersPeakDaily) },
+      { category: "Mobile Health", metric: "Approved Feed Items", value: String(Number(mobileContent.approved_active ?? 0)) },
+      { category: "Mobile Health", metric: "Content Waiting For Moderation", value: String(Number(mobileContent.pending_review ?? 0)) },
+      { category: "Mobile Health", metric: "Approved Posts Missing Owner", value: String(Number(mobileContent.missing_owner ?? 0)) },
+      { category: "Mobile Health", metric: "Approved Posts Missing Type", value: String(Number(mobileContent.missing_type ?? 0)) },
+      { category: "Mobile Health", metric: "Recipe Sync Gaps", value: String(Number(mobileContent.recipe_posts_without_recipe ?? 0)) },
+      { category: "Mobile Health", metric: "Pending Account Deletion Requests", value: String(pendingDeletionRequests) },
+      { category: "Mobile Health", metric: "Notifications Sent (Last 24 Hours)", value: String(notifications24h) },
+      { category: "Mobile Health", metric: "Scanner Pending Flags", value: String(Number(flaggedSummary.pending_flags ?? 0)) },
+      { category: "Mobile Health", metric: "Scanner Inconsistent Flags", value: String(Number(flaggedSummary.inconsistent_flags ?? 0)) },
+      { category: "AI Health", metric: "AI Requests (Last 7 Days)", value: String(aiTotal7d) },
+      { category: "AI Health", metric: "AI Successful Requests (Last 7 Days)", value: String(Number(aiSummary.successful_7d ?? 0)) },
+      { category: "AI Health", metric: "AI Failed Requests (Last 7 Days)", value: String(Number(aiSummary.failed_7d ?? 0)) },
+      { category: "AI Health", metric: "AI Success Rate (Last 7 Days)", value: `${aiSuccessRate7d}%` },
+      { category: "AI Health", metric: "AI Average Response Time", value: `${Number(aiSummary.avg_response_ms ?? 0)} ms` },
+      { category: "AI Health", metric: "AI P95 Response Time", value: `${Number(aiSummary.p95_response_ms ?? 0)} ms` },
+      { category: "AI Health", metric: "AI Tokens Used (Last 7 Days)", value: String(Number(aiSummary.tokens_7d ?? 0)) },
+      { category: "AI Health", metric: "Latest AI Request", value: aiSummary.latest_request_at ?? "No AI request logs" },
+      { category: "AI Health", metric: "AI Suggestions Generated (Last 30 Days)", value: String(Number(aiSuggestions.generated_30d ?? 0)) },
+      { category: "AI Health", metric: "AI Suggestions Accepted (Last 30 Days)", value: String(Number(aiSuggestions.accepted_30d ?? 0)) },
+      { category: "AI Health", metric: "AI Suggestions Cooked (Last 30 Days)", value: String(Number(aiSuggestions.cooked_30d ?? 0)) },
     ];
 
     res.json({
       exportedAt: new Date().toISOString(),
       rows,
+      charts: {
+        activeUsers: activeUsersTrend,
+        newUsers: newUsersTrend,
+        postsCreated: postsCreatedTrend,
+        reports: reportsTrend,
+        aiRequests: aiRequestsTrend,
+      },
     });
   } catch (err) {
     console.error(err);
