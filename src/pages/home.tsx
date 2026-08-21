@@ -1,6 +1,7 @@
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
 import DashboardOverview from "../Admin/DashboardOverview";
+import MobileHealth from "../Admin/MobileHealth";
 import UserManagement from "../Admin/UserManagement";
 import ContentModeration from "../Admin/ContentModeration";
 import Reports from "../Admin/Reports";
@@ -17,6 +18,7 @@ import { useAuth } from "../context/AuthContext";
 
 type ActiveView =
   | "dashboard"
+  | "mobileHealth"
   | "users"
   | "content"
   | "recipes"
@@ -33,6 +35,7 @@ type ReportNavigationTarget = {
 const ACTIVE_VIEW_STORAGE_KEY = "hain-admin-active-view";
 const activeViews: ActiveView[] = [
   "dashboard",
+  "mobileHealth",
   "users",
   "content",
   "recipes",
@@ -45,6 +48,7 @@ const activeViews: ActiveView[] = [
 
 const viewRoles: Record<ActiveView, string[]> = {
   dashboard: ["super_admin", "admin"],
+  mobileHealth: ["super_admin", "admin"],
   users: ["super_admin", "admin"],
   content: ["super_admin", "admin", "moderator"],
   recipes: ["super_admin", "admin"],
@@ -62,6 +66,7 @@ const getDefaultViewForRole = (role?: string): ActiveView => {
 
 const pageTitles: Record<string, string> = {
   dashboard: "HAIN Admin - Overview",
+  mobileHealth: "HAIN Admin - Mobile Health",
   users: "HAIN Admin - Users",
   content: "HAIN Admin - Content Moderation",
   recipes: "HAIN Admin - Recipes",
@@ -181,6 +186,7 @@ const Home = () => {
           {activeView === "dashboard" && (
             <DashboardOverview onNavigate={handleDashboardNavigate} />
           )}
+          {activeView === "mobileHealth" && <MobileHealth />}
           {activeView === "users" && <UserManagement />}
           {activeView === "content" && (
             <ContentModeration initialType={contentInitialType} />
