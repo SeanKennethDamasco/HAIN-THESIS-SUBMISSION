@@ -203,7 +203,7 @@ const runLiveDiagnostics = async () => {
         `SELECT started_at, completed_at, status, 'settings_backups' AS source
          FROM settings_backups
          WHERE LOWER(COALESCE(status, '')) IN ('success', 'completed', 'passed')
-           AND COALESCE(completed_at, started_at, created_at) IS NOT NULL`,
+           AND COALESCE(completed_at, started_at) IS NOT NULL`,
       );
     }
 
@@ -401,6 +401,22 @@ const runLiveDiagnostics = async () => {
   return diagnostics;
 };
 
+const runLiveDiagnosticsSafely = async () => {
+  try {
+    return await runLiveDiagnostics();
+  } catch (error) {
+    console.error("Live diagnostics failed:", error);
+    return [
+      createDiagnostic(
+        "CRITICAL",
+        "diagnostics",
+        "Live diagnostics failed",
+        error instanceof Error ? error.message : "Unable to run live diagnostics.",
+      ),
+    ];
+  }
+};
+
 router.get("/toggles", verifyToken, async (req: Request, res: Response) => {
   try {
     const role = (req as any).user?.role;
@@ -587,7 +603,7 @@ router.post("/backup-now", verifyToken, superAdminOnly, async (req: Request, res
 router.get("/diagnostics", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const { status } = req.query;
-    const liveDiagnostics = await runLiveDiagnostics();
+    const liveDiagnostics = await runLiveDiagnosticsSafely();
     const params: any[] = [];
     let whereClause = "";
     const normalizedStatus = getOptionalAllowedValue(status === "All" ? "" : status, diagnosticStatuses);
@@ -636,7 +652,7 @@ router.get("/diagnostics", verifyToken, superAdminOnly, async (req: Request, res
 
 router.get("/export-months", verifyToken, superAdminOnly, async (_req: Request, res: Response) => {
   try {
-    const liveDiagnostics = await runLiveDiagnostics();
+    const liveDiagnostics = await runLiveDiagnosticsSafely();
     const result = await pool.query(
       `SELECT
          TO_CHAR(DATE_TRUNC('month', logged_at), 'YYYY-MM') AS value,
@@ -684,7 +700,7 @@ router.get("/export-months", verifyToken, superAdminOnly, async (_req: Request, 
 router.get("/export", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
   try {
     const { startDate, endDate, reportType } = req.query;
-    const liveDiagnostics = await runLiveDiagnostics();
+    const liveDiagnostics = await runLiveDiagnosticsSafely();
     const parsedStartDate = parseDateOnly(startDate);
     const parsedEndDate = parseDateOnly(endDate);
 
