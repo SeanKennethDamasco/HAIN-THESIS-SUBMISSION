@@ -22,6 +22,9 @@ interface TrendPoint {
   value?: number;
   opened?: number;
   resolved?: number;
+  total?: number;
+  successful?: number;
+  failed?: number;
 }
 
 interface MobileHealthResponse {
@@ -92,6 +95,40 @@ interface MobileHealthResponse {
     featureEvents7d: number;
     pendingPayments: number;
   };
+  ai: {
+    totalAllTime: number;
+    total7d: number;
+    successful7d: number;
+    failed7d: number;
+    successRate7d: number;
+    avgResponseMs: number;
+    p95ResponseMs: number;
+    tokens7d: number;
+    users7d: number;
+    avgRating30d: number | null;
+    latestRequestAt: string | null;
+    suggestionsGenerated30d: number;
+    suggestionsAccepted30d: number;
+    suggestionsCooked30d: number;
+    suggestionAcceptanceRate30d: number;
+    avgConfidence30d: number | null;
+    avgSuggestionRating30d: number | null;
+    latestSuggestionAt: string | null;
+    requestTypes: Array<{
+      request_type: string;
+      total: number;
+      failed: number;
+      avg_response_ms: number | null;
+    }>;
+    recentErrors: Array<{
+      request_id: string;
+      request_type: string;
+      model_version: string | null;
+      response_time_ms: number | null;
+      error_message: string | null;
+      created_at: string | null;
+    }>;
+  };
   system: {
     dbResponseTimeMs: number;
     latestBackup: {
@@ -114,6 +151,7 @@ interface MobileHealthResponse {
     newUsers: TrendPoint[];
     postsCreated: TrendPoint[];
     reports: TrendPoint[];
+    aiRequests: TrendPoint[];
   };
 }
 
@@ -376,10 +414,17 @@ const MobileHealth = () => {
           </div>
 
           {loading ? (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {Array.from({ length: 6 }, (_, index) => (
-                <SkeletonBlock key={index} className="h-32 rounded-lg" />
-              ))}
+            <div className="space-y-4">
+              <div className="grid gap-4 xl:grid-cols-3">
+                {Array.from({ length: 3 }, (_, index) => (
+                  <SkeletonBlock key={index} className="h-32 rounded-lg" />
+                ))}
+              </div>
+              <div className="grid gap-4 xl:grid-cols-2">
+                {Array.from({ length: 2 }, (_, index) => (
+                  <SkeletonBlock key={index} className="h-32 rounded-lg" />
+                ))}
+              </div>
             </div>
           ) : error ? (
             <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-red-700">
@@ -388,97 +433,87 @@ const MobileHealth = () => {
             </div>
           ) : data ? (
             <div className="space-y-6">
-              <div className="grid gap-4 xl:grid-cols-3">
-                <MotionPanel delayMs={0}>
-                  <SignalTile
-                    title="App Health"
-                    value={data.health === "operational" ? "Operational" : "Needs Review"}
-                    helper={`${data.warnings.length} active warning${data.warnings.length === 1 ? "" : "s"}`}
-                    icon="monitor_heart"
-                    tone={data.health === "operational" ? "primary" : "warning"}
-                    progress={data.health === "operational" ? 100 : 66}
-                    details={[
-                      { label: "Warnings", value: data.warnings.length },
-                      { label: "DB", value: `${data.system.dbResponseTimeMs}ms` },
-                    ]}
-                  />
-                </MotionPanel>
+              <div className="space-y-4">
+                <div className="grid gap-4 xl:grid-cols-3">
+                  <MotionPanel delayMs={0}>
+                    <SignalTile
+                      title="App Health"
+                      value={data.health === "operational" ? "Operational" : "Needs Review"}
+                      helper={`${data.warnings.length} active warning${data.warnings.length === 1 ? "" : "s"}`}
+                      icon="monitor_heart"
+                      tone={data.health === "operational" ? "primary" : "warning"}
+                      progress={data.health === "operational" ? 100 : 66}
+                      details={[
+                        { label: "Warnings", value: data.warnings.length },
+                        { label: "DB", value: `${data.system.dbResponseTimeMs}ms` },
+                      ]}
+                    />
+                  </MotionPanel>
 
-                <MotionPanel delayMs={35}>
-                  <SignalTile
-                    title="Active Users"
-                    value={data.mobile.activeUsers}
-                    helper={`${data.mobile.activeUsers30d} active users in 30 days`}
-                    icon="groups"
-                    progress={data.mobile.totalUsers > 0 ? (data.mobile.activeUsers / data.mobile.totalUsers) * 100 : 0}
-                    details={[
-                      { label: "New 7d", value: data.mobile.newUsers7d },
-                      { label: "Deletion", value: data.mobile.pendingDeletionRequests },
-                    ]}
-                  />
-                </MotionPanel>
+                  <MotionPanel delayMs={35}>
+                    <SignalTile
+                      title="Active Users"
+                      value={data.mobile.activeUsers}
+                      helper={`${data.mobile.activeUsers30d} active users in 30 days`}
+                      icon="groups"
+                      progress={data.mobile.totalUsers > 0 ? (data.mobile.activeUsers / data.mobile.totalUsers) * 100 : 0}
+                      details={[
+                        { label: "New 7d", value: data.mobile.newUsers7d },
+                        { label: "Deletion", value: data.mobile.pendingDeletionRequests },
+                      ]}
+                    />
+                  </MotionPanel>
 
-                <MotionPanel delayMs={70}>
-                  <SignalTile
-                    title="Approved Feed"
-                    value={data.content.approved_active}
-                    helper={`${data.content.pending_review} waiting for moderation`}
-                    icon="dynamic_feed"
-                    tone={data.content.pending_review > 0 ? "warning" : "primary"}
-                    progress={data.content.pending_review > 0 ? 72 : 100}
-                    details={[
-                      { label: "Missing owner", value: data.content.missing_owner },
-                      { label: "Recipe gaps", value: data.content.recipe_posts_without_recipe },
-                    ]}
-                  />
-                </MotionPanel>
+                  <MotionPanel delayMs={70}>
+                    <SignalTile
+                      title="Approved Feed"
+                      value={data.content.approved_active}
+                      helper={`${data.content.pending_review} waiting for moderation`}
+                      icon="dynamic_feed"
+                      tone={data.content.pending_review > 0 ? "warning" : "primary"}
+                      progress={data.content.pending_review > 0 ? 72 : 100}
+                      details={[
+                        { label: "Missing owner", value: data.content.missing_owner },
+                        { label: "Recipe gaps", value: data.content.recipe_posts_without_recipe },
+                      ]}
+                    />
+                  </MotionPanel>
+                </div>
 
-                <MotionPanel delayMs={105}>
-                  <SignalTile
-                    title="Open Reports"
-                    value={data.reports.openReports}
-                    helper={`${data.reports.staleReports.length} sample reports older than 24h`}
-                    icon="flag"
-                    tone={data.reports.openReports > 0 ? "warning" : "primary"}
-                    progress={data.reports.openReports > 0 ? 58 : 100}
-                    details={[
-                      { label: "Stale", value: data.reports.staleReports.length },
-                      { label: "No action", value: data.reports.resolvedReportsMissingActions },
-                    ]}
-                  />
-                </MotionPanel>
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <MotionPanel delayMs={105}>
+                    <SignalTile
+                      title="Open Reports"
+                      value={data.reports.openReports}
+                      helper={`${data.reports.staleReports.length} sample reports older than 24h`}
+                      icon="flag"
+                      tone={data.reports.openReports > 0 ? "warning" : "primary"}
+                      progress={data.reports.openReports > 0 ? 58 : 100}
+                      details={[
+                        { label: "Stale", value: data.reports.staleReports.length },
+                        { label: "No action", value: data.reports.resolvedReportsMissingActions },
+                      ]}
+                    />
+                  </MotionPanel>
 
-                <MotionPanel delayMs={140}>
-                  <SignalTile
-                    title="Scanner Queue"
-                    value={data.moderation.pendingFlags}
-                    helper={`${data.moderation.inconsistentFlags.length} inconsistent flag samples`}
-                    icon="policy"
-                    tone={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? "danger" : "primary"}
-                    progress={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? 35 : 100}
-                    details={[
-                      { label: "Inconsistent", value: data.moderation.inconsistentFlags.length },
-                      { label: "Suspended", value: data.moderation.suspendedUsers },
-                    ]}
-                  />
-                </MotionPanel>
-
-                <MotionPanel delayMs={175}>
-                  <SignalTile
-                    title="Engagement"
-                    value={data.engagement.featureEvents7d}
-                    helper={`${data.engagement.notifications24h} notifications in 24h`}
-                    icon="insights"
-                    progress={data.engagement.featureEvents7d > 0 ? 80 : 20}
-                    details={[
-                      { label: "AI 7d", value: data.engagement.aiRequests7d },
-                      { label: "Payments", value: data.engagement.pendingPayments },
-                    ]}
-                  />
-                </MotionPanel>
+                  <MotionPanel delayMs={140}>
+                    <SignalTile
+                      title="Scanner Queue"
+                      value={data.moderation.pendingFlags}
+                      helper={`${data.moderation.inconsistentFlags.length} inconsistent flag samples`}
+                      icon="policy"
+                      tone={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? "danger" : "primary"}
+                      progress={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? 35 : 100}
+                      details={[
+                        { label: "Inconsistent", value: data.moderation.inconsistentFlags.length },
+                        { label: "Suspended", value: data.moderation.suspendedUsers },
+                      ]}
+                    />
+                  </MotionPanel>
+                </div>
               </div>
 
-              <div className="grid gap-6 xl:grid-cols-2">
+              <div className="grid gap-6 xl:grid-cols-3">
                 <TrendPanel
                   title="Daily Active Users"
                   metric="daily_active_users.unique_users"
@@ -497,6 +532,9 @@ const MobileHealth = () => {
                   data={data.trends.postsCreated}
                   lines={[{ key: "value", name: "Posts", color: "#B45309" }]}
                 />
+              </div>
+
+              <div className="grid gap-6 xl:grid-cols-2">
                 <TrendPanel
                   title="Reports Flow"
                   metric="reports.created_at / reports.reviewed_at"
@@ -506,8 +544,17 @@ const MobileHealth = () => {
                     { key: "resolved", name: "Resolved", color: "#16A34A" },
                   ]}
                 />
+                <TrendPanel
+                  title="AI Requests"
+                  metric="ai_requests.created_at"
+                  data={data.trends.aiRequests}
+                  lines={[
+                    { key: "total", name: "Total", color: "#7C3AED" },
+                    { key: "successful", name: "Successful", color: "#16A34A" },
+                    { key: "failed", name: "Failed", color: "#DC2626" },
+                  ]}
+                />
               </div>
-
               {data.warnings.length > 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-amber-800">
                   <h2 className="text-sm font-bold uppercase tracking-wide">Needs Attention</h2>
@@ -532,6 +579,31 @@ const MobileHealth = () => {
                     { key: "report_type", label: "Type" },
                     { key: "status", label: "Status" },
                     { key: "created_at", label: "Created", render: (row) => formatDateTime(row.created_at) },
+                  ]}
+                />
+                <MiniTable
+                  title="Recent AI Errors"
+                  emptyText="No recent AI errors."
+                  rows={data.ai.recentErrors}
+                  columns={[
+                    { key: "request_type", label: "Type" },
+                    { key: "model_version", label: "Model" },
+                    { key: "response_time_ms", label: "Latency", render: (row) => `${row.response_time_ms ?? 0}ms` },
+                    { key: "created_at", label: "Time", render: (row) => formatDateTime(row.created_at) },
+                  ]}
+                />
+              </div>
+
+              <div className="grid gap-6 xl:grid-cols-2">
+                <MiniTable
+                  title="AI Request Types"
+                  emptyText="No AI requests in the last 30 days."
+                  rows={data.ai.requestTypes}
+                  columns={[
+                    { key: "request_type", label: "Type" },
+                    { key: "total", label: "Total" },
+                    { key: "failed", label: "Failed" },
+                    { key: "avg_response_ms", label: "Avg Latency", render: (row) => `${row.avg_response_ms ?? 0}ms` },
                   ]}
                 />
                 <MiniTable
@@ -575,6 +647,17 @@ const MobileHealth = () => {
                     <p className="flex justify-between"><span className="text-slate-500">Unread notifications</span><strong>{data.engagement.unreadNotifications}</strong></p>
                     <p className="flex justify-between"><span className="text-slate-500">Feature events 7d</span><strong>{data.engagement.featureEvents7d}</strong></p>
                     <p className="flex justify-between"><span className="text-slate-500">Pending payments</span><strong>{data.engagement.pendingPayments}</strong></p>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+                  <h2 className="text-base font-bold text-slate-900">AI Usage</h2>
+                  <div className="mt-4 space-y-3 text-sm">
+                    <p className="flex justify-between"><span className="text-slate-500">Request logs</span><strong>{data.ai.totalAllTime}</strong></p>
+                    <p className="flex justify-between"><span className="text-slate-500">Latest request</span><strong>{formatDateTime(data.ai.latestRequestAt)}</strong></p>
+                    <p className="flex justify-between"><span className="text-slate-500">Tokens 7d</span><strong>{data.ai.tokens7d.toLocaleString()}</strong></p>
+                    <p className="flex justify-between"><span className="text-slate-500">Avg latency</span><strong>{data.ai.total7d > 0 ? `${data.ai.avgResponseMs}ms` : "No logs"}</strong></p>
+                    <p className="flex justify-between"><span className="text-slate-500">Suggestions accepted</span><strong>{data.ai.suggestionAcceptanceRate30d}%</strong></p>
                   </div>
                 </div>
               </div>
