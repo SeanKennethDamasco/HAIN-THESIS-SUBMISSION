@@ -1,8 +1,20 @@
 import OpenAI from "openai";
 
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+let client: OpenAI | null = null;
+
+const getOpenAIClient = () => {
+  const apiKey = process.env.OPENAI_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("OPENAI_API_KEY is not configured");
+  }
+
+  if (!client) {
+    client = new OpenAI({ apiKey });
+  }
+
+  return client;
+};
 
 export interface OpenAIModerationResult {
   flagged: boolean;
@@ -15,7 +27,7 @@ export interface OpenAIModerationResult {
 export const moderateText = async (
   text: string,
 ): Promise<OpenAIModerationResult> => {
-  const response = await client.moderations.create({
+  const response = await getOpenAIClient().moderations.create({
     model: "omni-moderation-latest",
     input: text,
   });
