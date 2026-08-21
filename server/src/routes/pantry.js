@@ -92,7 +92,7 @@ router.post("/", async (req, res) => {
 
     // 1. Find ingredient by name (case-insensitive)
     let ingredientResult = await query(
-      `SELECT ingredient_id FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
+      `SELECT ingredient_id, category FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
       [name.trim()]
     );
 
@@ -108,7 +108,21 @@ router.post("/", async (req, res) => {
       );
       ingredientId = insertIngredient.rows[0].ingredient_id;
     } else {
-      ingredientId = ingredientResult.rows[0].ingredient_id;
+      const existing = ingredientResult.rows[0];
+      ingredientId = existing.ingredient_id;
+      // Seeded ingredient categories are unreliable — bulk-imported from
+      // recipe data with defaults that don't reflect reality (e.g. "onion"
+      // and "garlic" were seeded as "other", "sibuyas"/"bawang" as "meat").
+      // There's no trustworthy baseline to protect, so when the user
+      // explicitly picks a category, always adopt it rather than silently
+      // keeping stale seed data and showing the wrong icon.
+      const normalized = normalizeCategory(category);
+      if (category && normalized !== existing.category) {
+        await query(
+          `UPDATE ingredients SET category = $1 WHERE ingredient_id = $2`,
+          [normalized, ingredientId]
+        );
+      }
     }
 
     // 3. Insert a new pantry row — each addition gets its own pantry_id.

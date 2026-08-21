@@ -10,7 +10,11 @@ import {
 export async function runFeedMigrations() {
   // Run each migration independently so one failure doesn't block the rest
   const run = async (sql) => {
-    try { await query(sql); } catch (e) { console.error("Migration error:", e.message); }
+    try {
+      await query(sql);
+    } catch (e) {
+      console.error("Migration error:", e.message);
+    }
   };
 
   // --- user_followers ---
@@ -43,7 +47,9 @@ export async function runFeedMigrations() {
     )
   `);
   // Ensure unique constraint exists even if table was created before PK was defined
-  await run(`CREATE UNIQUE INDEX IF NOT EXISTS post_likes_unique ON post_likes (post_id, user_id)`);
+  await run(
+    `CREATE UNIQUE INDEX IF NOT EXISTS post_likes_unique ON post_likes (post_id, user_id)`,
+  );
   // Resync likes_count from actual post_likes rows (fixes inflated counts from old duplicates)
   await run(`
     UPDATE posts p
@@ -80,7 +86,9 @@ export async function runFeedMigrations() {
       GROUP BY post_id, user_id
     )
   `);
-  await run(`CREATE UNIQUE INDEX IF NOT EXISTS post_bookmarks_unique ON post_bookmarks (post_id, user_id)`);
+  await run(
+    `CREATE UNIQUE INDEX IF NOT EXISTS post_bookmarks_unique ON post_bookmarks (post_id, user_id)`,
+  );
 
   // --- post_comments ---
   await run(`
@@ -93,8 +101,12 @@ export async function runFeedMigrations() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
-  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS media_url TEXT`);
-  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS media_type VARCHAR(10)`);
+  await run(
+    `ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS media_url TEXT`,
+  );
+  await run(
+    `ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS media_type VARCHAR(10)`,
+  );
 
   // --- recipe_bookmarks ---
   await run(`
@@ -107,11 +119,22 @@ export async function runFeedMigrations() {
   `);
 
   // --- posts columns ---
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`,
+  );
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS video_url TEXT`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}'`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INTEGER DEFAULT 0`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS tags TEXT[] DEFAULT '{}'`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS likes_count INTEGER DEFAULT 0`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INTEGER DEFAULT 0`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS step_images TEXT[] DEFAULT '{}'`,
+  );
 
   // --- pg_trgm extension for fuzzy / similarity search ---
   await run(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
@@ -177,14 +200,26 @@ export async function runFeedMigrations() {
   // instructions stays as TEXT[] — no conversion needed
 
   // --- users columns ---
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`);
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`);
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`,
+  );
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
+  );
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE`,
+  );
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url TEXT`,
+  );
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`,
+  );
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS follow_requests_required BOOLEAN DEFAULT FALSE`);
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS follow_requests_required BOOLEAN DEFAULT FALSE`,
+  );
   await run(`
     UPDATE users u
     SET follow_requests_required = TRUE
@@ -206,10 +241,14 @@ export async function runFeedMigrations() {
   await run(`ALTER TABLE posts ALTER COLUMN instructions DROP NOT NULL`);
 
   // --- follow status: default 'accepted' so existing rows stay intact ---
-  await run(`ALTER TABLE user_followers ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'accepted'`);
+  await run(
+    `ALTER TABLE user_followers ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'accepted'`,
+  );
 
   // --- post visibility ---
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS visibility VARCHAR(20) DEFAULT 'public'`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS visibility VARCHAR(20) DEFAULT 'public'`,
+  );
 
   // --- notifications table (no-op if already exists) ---
   await run(`
@@ -225,8 +264,12 @@ export async function runFeedMigrations() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )
   `);
-  await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category VARCHAR(50)`);
-  await run(`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS sender_id UUID`);
+  await run(
+    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category VARCHAR(50)`,
+  );
+  await run(
+    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS sender_id UUID`,
+  );
   await run(`
     CREATE TABLE IF NOT EXISTS user_push_tokens (
       token_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -241,11 +284,15 @@ export async function runFeedMigrations() {
   `);
   try {
     const backfilledCount = await backfillPendingFollowRequests();
-    console.log(`[FOLLOW] Backfilled ${backfilledCount} pending follow request notifications`);
+    console.log(
+      `[FOLLOW] Backfilled ${backfilledCount} pending follow request notifications`,
+    );
   } catch (e) {
     console.error("Follow request backfill error:", e.message);
   }
-  await run(`ALTER TABLE notifications DROP CONSTRAINT IF EXISTS chk_notifications_type`);
+  await run(
+    `ALTER TABLE notifications DROP CONSTRAINT IF EXISTS chk_notifications_type`,
+  );
   await run(`
     ALTER TABLE notifications
     ADD CONSTRAINT chk_notifications_type CHECK (
@@ -341,7 +388,9 @@ export async function runFeedMigrations() {
     FOR EACH ROW
     EXECUTE FUNCTION notify_post_moderation()
   `);
-  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
+  await run(
+    `ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`,
+  );
   await run(`
     CREATE OR REPLACE FUNCTION notify_post_like()
     RETURNS TRIGGER AS $$
@@ -605,29 +654,53 @@ export async function runFeedMigrations() {
   `);
 
   // --- recipes: mark source (official vs user-generated) ---
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS source VARCHAR(20) DEFAULT 'official'`);
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS source VARCHAR(20) DEFAULT 'official'`,
+  );
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS user_post_id UUID`);
-  await run(`CREATE UNIQUE INDEX IF NOT EXISTS recipes_user_post_id_unique ON recipes (user_post_id) WHERE user_post_id IS NOT NULL`);
+  await run(
+    `CREATE UNIQUE INDEX IF NOT EXISTS recipes_user_post_id_unique ON recipes (user_post_id) WHERE user_post_id IS NOT NULL`,
+  );
 
   // --- posts: updated_at for edit tracking ---
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`,
+  );
 
   // --- approval workflow columns ---
   // Default 'approved' so existing posts remain visible in the feed
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`,
+  );
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS rejection_reason TEXT`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS edit_attempts INTEGER DEFAULT 0`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_type VARCHAR(20) DEFAULT 'standard'`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS edit_attempts INTEGER DEFAULT 0`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS post_type VARCHAR(20) DEFAULT 'standard'`,
+  );
   // Extended recipe metadata on posts
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS cuisine TEXT`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS cooking_time INTEGER`);
   await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS servings INTEGER`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS meal_type JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS course_type JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE posts ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS meal_type JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS course_type JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE posts ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`,
+  );
   await run(`
     DO $$
     DECLARE
@@ -711,16 +784,32 @@ export async function runFeedMigrations() {
       AND (substitutions IS NULL OR substitutions = '[]'::jsonb)
   `);
   // Sync status column to recipes table
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`);
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'approved'`,
+  );
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS cuisine TEXT`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS cooking_time INTEGER`);
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS cooking_time INTEGER`,
+  );
   await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS servings INTEGER`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS meal_type JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS course_type JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`);
-  await run(`ALTER TABLE recipes ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`);
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS meal_type JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS course_type JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS food_category JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS allergens JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS dietary_tags JSONB DEFAULT '[]'::jsonb`,
+  );
+  await run(
+    `ALTER TABLE recipes ADD COLUMN IF NOT EXISTS substitutions JSONB DEFAULT '[]'::jsonb`,
+  );
   await run(`
     DO $$
     DECLARE
@@ -938,7 +1027,9 @@ export async function runFeedMigrations() {
   `);
 
   // --- blocked_users column on users table ---
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_users UUID[] DEFAULT '{}'`);
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_users UUID[] DEFAULT '{}'`,
+  );
 
   // --- user_reports (table already exists, no-op) ---
   await run(`
@@ -952,10 +1043,18 @@ export async function runFeedMigrations() {
   `);
 
   // --- post_comments: reply support ---
-  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`);
-  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS replies_count INTEGER DEFAULT 0`);
-  await run(`ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`);
-  await run(`CREATE INDEX IF NOT EXISTS idx_post_comments_parent_comment_id ON post_comments (parent_comment_id)`);
+  await run(
+    `ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS parent_comment_id UUID`,
+  );
+  await run(
+    `ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS replies_count INTEGER DEFAULT 0`,
+  );
+  await run(
+    `ALTER TABLE post_comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ`,
+  );
+  await run(
+    `CREATE INDEX IF NOT EXISTS idx_post_comments_parent_comment_id ON post_comments (parent_comment_id)`,
+  );
   await run(`
     DO $$
     BEGIN
@@ -1001,10 +1100,14 @@ export async function runFeedMigrations() {
       PRIMARY KEY (comment_id, user_id)
     )
   `);
-  await run(`CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`);
+  await run(
+    `CREATE UNIQUE INDEX IF NOT EXISTS comment_likes_unique ON comment_likes (comment_id, user_id)`,
+  );
 
   // --- muted_users column on users table ---
-  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_users UUID[] DEFAULT '{}'`);
+  await run(
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_users UUID[] DEFAULT '{}'`,
+  );
 
   // --- followers_count / following_count: trigger to keep cached columns in sync ---
   await run(`

@@ -42,6 +42,7 @@ import {
   eachDayOfInterval,
   parseISO,
 } from "date-fns";
+import { sanitizeGeneralTextInput } from "../../utils/validation";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import { useMealPlanRouteBridgeStore } from "../../store/mealPlanRouteBridgeStore";
@@ -165,7 +166,6 @@ const MealPlanScreen = () => {
   const [cookedMeals, setCookedMeals] = useState<Set<string>>(new Set());
   const [finishedDayKeys, setFinishedDayKeys] = useState<Set<string>>(new Set());
   const [showFinishDayModal, setShowFinishDayModal] = useState(false);
-  const [titleCollapsed, setTitleCollapsed] = useState(false);
   const progressAnim = useRef(new Animated.Value(0)).current;
   const editingPlanId = useMealPlanDraftStore((s) => s.editingPlanId);
   const setEditingPlanId = useMealPlanDraftStore((s) => s.setEditingPlanId);
@@ -996,7 +996,9 @@ const MealPlanScreen = () => {
     setRecipesLoading(true);
     try {
       const params: Record<string, string> = {
-        limit: "600",
+        // Browsing/searching is interactive — 600 rows (each with full
+        // ingredients/instructions) was making this screen slow to load.
+        limit: "100",
       };
       if (search?.trim()) params.search = search.trim();
       const response = await ApiClient.get("/meals/browse", { params });
@@ -3014,7 +3016,7 @@ const MealPlanScreen = () => {
         </TouchableOpacity>
       </Modal>
 
-      {currentMealPlan?.title && !titleCollapsed ? (
+      {currentMealPlan?.title ? (
         <View className="mx-4 mt-4 rounded-3xl bg-[#EEF8F5] px-5 py-4 border border-[#d4ece5]">
           <Text className="text-[11px] font-bold uppercase tracking-[1.8px] text-[#5f7f73]">
             Meal Plan Title
@@ -3041,15 +3043,6 @@ const MealPlanScreen = () => {
           paddingBottom: 120,
           flexGrow: 1,
         }}
-        onScroll={(event) => {
-          const offsetY = event.nativeEvent.contentOffset.y;
-          if (!titleCollapsed && offsetY > 24) {
-            setTitleCollapsed(true);
-          } else if (titleCollapsed && offsetY < 8) {
-            setTitleCollapsed(false);
-          }
-        }}
-        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
@@ -3290,7 +3283,7 @@ const MealPlanScreen = () => {
               placeholder="Meal name"
               placeholderTextColor={theme.textFaint}
               value={addMealInput}
-              onChangeText={setAddMealInput}
+              onChangeText={(v) => setAddMealInput(sanitizeGeneralTextInput(v))}
               autoFocus
               returnKeyType="done"
               onSubmitEditing={confirmAddMealSlot}

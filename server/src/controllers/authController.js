@@ -1012,6 +1012,82 @@ export async function deleteAccount(req, res) {
 }
 
 /**
+ * Finalizes account deletions whose 30-day grace period has elapsed.
+ * Hard-deletes the user's private data (pantry, grocery lists, meal plans) and
+ * revokes sessions, then soft-deletes + scrubs PII on the user row itself
+ * (keeping the row so existing posts/comments/likes made by the user don't
+ * break for other users) and frees the email address for reuse.
+ */
+let isFinalizingDeletions = false;
+
+export async function finalizeScheduledDeletions() {
+  if (isFinalizingDeletions) return;
+  isFinalizingDeletions = true;
+  try {
+    const due = await query(
+      `SELECT id, user_id FROM account_deletions WHERE status = 'pending' AND scheduled_for <= now()`
+    );
+
+    for (const row of due.rows) {
+      const client = await pool.connect();
+      const userId = row.user_id;
+      try {
+        await client.query("BEGIN");
+
+        await client.query(`DELETE FROM user_pantry WHERE user_id = $1`, [userId]);
+        await client.query(`DELETE FROM grocery_lists WHERE user_id = $1`, [userId]);
+        await client.query(
+          `DELETE FROM meal_plan_items WHERE group_id IN (SELECT group_id FROM meal_plan_groups WHERE user_id = $1)`,
+          [userId]
+        );
+        await client.query(`DELETE FROM meal_plan_groups WHERE user_id = $1`, [userId]);
+        await client.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [userId]);
+
+        await client.query(
+          `UPDATE users SET
+             deleted_at = now(),
+             is_active = false,
+             email = $2,
+             password_hash = 'DELETED',
+             username = NULL,
+             first_name = NULL,
+             last_name = NULL,
+             display_name = 'Deleted User',
+             bio = NULL,
+             profile_image_url = NULL,
+             interests = '[]'::jsonb,
+             dietary_restrictions = '[]'::jsonb,
+             disliked_foods = '[]'::jsonb,
+             allergen_profile = '[]'::jsonb,
+             date_of_birth = NULL,
+             address = NULL,
+             gender = NULL,
+             preferred_language = NULL
+           WHERE user_id = $1`,
+          [userId, `deleted-${userId}@hain.invalid`]
+        );
+
+        await client.query(
+          `UPDATE account_deletions SET status = 'completed', completed_at = now() WHERE id = $1`,
+          [row.id]
+        );
+
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK");
+        console.error(`Failed to finalize account deletion for user ${userId}:`, err);
+      } finally {
+        client.release();
+      }
+    }
+  } catch (err) {
+    console.error("finalizeScheduledDeletions error:", err);
+  } finally {
+    isFinalizingDeletions = false;
+  }
+}
+
+/**
  * POST /auth/cancel-deletion
  */
 export async function cancelDeletion(req, res) {

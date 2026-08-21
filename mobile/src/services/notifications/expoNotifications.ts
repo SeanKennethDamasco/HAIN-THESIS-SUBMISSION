@@ -104,14 +104,21 @@ export class NotificationService {
       await this.setupAndroidChannel();
     }
 
-    const projectId = getProjectId();
-    const tokenResponse = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined,
-    );
-
-    const token = tokenResponse.data;
-    await feedApi.registerPushToken(token, Platform.OS);
-    return token;
+    // Expo Go on Android doesn't support Expo push tokens — permission request
+    // still works (shows the dialog) but getExpoPushTokenAsync will throw.
+    // Catch it so we don't crash the app.
+    try {
+      const projectId = getProjectId();
+      const tokenResponse = await Notifications.getExpoPushTokenAsync(
+        projectId ? { projectId } : undefined,
+      );
+      const token = tokenResponse.data;
+      await feedApi.registerPushToken(token, Platform.OS);
+      return token;
+    } catch (err) {
+      console.log("[PushToken] Could not get push token (Expo Go limitation):", err);
+      return null;
+    }
   }
 
   static async setupAndroidChannel(): Promise<void> {

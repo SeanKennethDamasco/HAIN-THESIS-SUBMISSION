@@ -69,9 +69,15 @@ const MediaViewerModal: React.FC<Props> = ({
   const insets = useSafeAreaInsets();
 
   // ── Video player ─────────────────────────────────────────────────────────
+  const [isMuted, setIsMuted] = useState(false);
   const player = useVideoPlayer(post?.video ?? "", (p) => {
     p.loop = false; p.muted = false;
   });
+  const toggleMute = () => {
+    const next = !isMuted;
+    setIsMuted(next);
+    player.muted = next;
+  };
   const [isPlaying,   setIsPlaying]   = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration,    setDuration]    = useState(0);
@@ -333,6 +339,17 @@ const MediaViewerModal: React.FC<Props> = ({
                     color="white"
                     style={isPlaying ? undefined : { marginLeft: 3 }}
                   />
+                </BlurView>
+              </TouchableOpacity>
+
+              {/* Mute / Unmute */}
+              <TouchableOpacity
+                onPress={toggleMute}
+                activeOpacity={0.8}
+                style={{ position: "absolute", bottom: 90, right: 20 }}
+              >
+                <BlurView intensity={26} tint="dark" style={{ width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name={isMuted ? "volume-mute" : "volume-high"} size={18} color="white" />
                 </BlurView>
               </TouchableOpacity>
 

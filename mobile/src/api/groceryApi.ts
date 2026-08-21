@@ -38,6 +38,11 @@ export const groceryApi = {
     return response.data;
   },
 
+  updateGroceryItem: async (id: string, data: UpdateGroceryItemData): Promise<GroceryItem> => {
+    const response = await ApiClient.patch<GroceryItem>(`/grocery/${id}`, data);
+    return response.data;
+  },
+
   deleteGroceryItem: async (id: string): Promise<void> => {
     await ApiClient.delete(`/grocery/${id}`);
   },

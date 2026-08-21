@@ -16,6 +16,7 @@ import Auth_Navigator from "./AuthNavigator";
 import Account_SetupNavigator from "./AccountSetupNavigator";
 import Main_Navigator from "./MainNavigator";
 import VerifyEmailScreen from "../screens/Auth/VerifyEmailScreen";
+import AccountDeletionPendingScreen from "../screens/Auth/AccountDeletionPendingScreen";
 import OnboardingSuccessScreen from "../screens/AccountSetup/OnboardingSuccessScreen";
 import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
@@ -151,6 +152,8 @@ export const RootNavigator = () => {
           </>
         ) : user && !user.is_verified ? (
           <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
+        ) : user?.deletion_requested_at ? (
+          <Stack.Screen name="AccountDeletionPending" component={AccountDeletionPendingScreen} />
         ) : !(profileCompleted || hasTemporaryProfileCompletion) ? (
           <Stack.Screen
             name="AccountSetup"

@@ -86,6 +86,10 @@ export const NEEDS_PANTRY_CATEGORY_SELECTION = new Set([
 const GROCERY_ALIASES: Record<string, string> = {
   "meat & poultry":        "Meat",
   "grains":                "Bread & Grains",
+  "grain":                 "Bread & Grains",
+  "fruit":                 "Fruits",
+  "vegetable":             "Vegetables",
+  "seafood":               "Seafoods",
   "condiments & sauces":   "Condiments and Sauces",
 };
 
@@ -97,6 +101,9 @@ const PANTRY_ALIASES: Record<string, string> = {
   "fruit":                 "Fruits",
   "grain":                 "Bread & Grains",
   "condiments":            "Condiments and Sauces",
+  // Raw ingredients.category values are singular — map them to their plural labels
+  "fruit":                 "Fruits",
+  "grain":                 "Bread & Grains",
   // Old combined grocery label that got carried into pantry
   "meat & poultry":        "Meat",
   "grains":                "Bread & Grains",

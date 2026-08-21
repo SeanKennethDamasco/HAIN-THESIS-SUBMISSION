@@ -9,6 +9,7 @@ import {
   Modal,
   Platform,
   TextInput,
+  Dimensions,
   KeyboardAvoidingView } from "react-native";
 import Text from "../../components/Text";
 import * as ImagePicker from "expo-image-picker";
@@ -161,6 +162,7 @@ const RecipeDetailScreen = () => {
   const [, setUploadingMedia]                    = useState(false);
   const [savingEdit, setSavingEdit]               = useState(false);
 
+  const [carouselIndex, setCarouselIndex] = useState(0);
   const scrollRef = useRef<ScrollView | null>(null);
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState<string | null>(null);
 
@@ -780,19 +782,52 @@ const RecipeDetailScreen = () => {
         </View>
 
         {/* ── MEDIA: between description and ingredients ── */}
-        {post.image ? (
-          <TouchableOpacity
-            activeOpacity={0.92}
-            onPress={() => setShowMediaViewer(true)}
-            className="px-6 mt-5 mb-5"
-          >
-            <Image
-              source={{ uri: post.image }}
-              style={{ width: "100%", aspectRatio: 1, borderRadius: 20 }}
-              resizeMode="cover"
-            />
-          </TouchableOpacity>
-        ) : post.video ? (
+        {post.image ? (() => {
+          const stepImages = (post.stepImages ?? []).filter(Boolean);
+          const instructions = post.instructions ?? post.steps ?? [];
+          const slides: { uri: string; label?: string }[] = [
+            { uri: post.image, label: stepImages.length > 0 ? "Thumbnail" : undefined },
+            ...stepImages.map((uri, i) => ({ uri, label: `Step ${i + 1}${instructions[i] ? `: ${instructions[i]}` : ""}` })),
+          ];
+          const screenW = Dimensions.get("window").width - 48;
+          return (
+            <View style={{ marginTop: 20, marginBottom: 20 }}>
+              <ScrollView
+                horizontal
+                pagingEnabled={false}
+                showsHorizontalScrollIndicator={false}
+                snapToInterval={screenW + 12}
+                snapToAlignment="start"
+                decelerationRate="fast"
+                style={{ height: screenW }}
+                contentContainerStyle={{ paddingHorizontal: 24 }}
+                onMomentumScrollEnd={(e) => {
+                  const idx = Math.round(e.nativeEvent.contentOffset.x / (screenW + 12));
+                  setCarouselIndex(idx);
+                }}
+                scrollEventThrottle={16}
+              >
+                {slides.map((slide, i) => (
+                  <View key={i} style={{ width: screenW, height: screenW, borderRadius: 20, overflow: "hidden", backgroundColor: "#f3f4f6", marginRight: i < slides.length - 1 ? 12 : 0 }}>
+                    <Image source={{ uri: slide.uri }} style={{ width: screenW, height: screenW }} resizeMode="cover" />
+                    {slide.label && (
+                      <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "rgba(0,0,0,0.5)", paddingHorizontal: 14, paddingVertical: 12 }}>
+                        <Text style={{ color: "white", fontSize: 13, fontWeight: "600", lineHeight: 18 }} numberOfLines={3}>{slide.label}</Text>
+                      </View>
+                    )}
+                  </View>
+                ))}
+              </ScrollView>
+              {slides.length > 1 && (
+                <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 10, gap: 6 }}>
+                  {slides.map((_, i) => (
+                    <View key={i} style={{ width: i === carouselIndex ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: "#194132", opacity: i === carouselIndex ? 1 : 0.3 }} />
+                  ))}
+                </View>
+              )}
+            </View>
+          );
+        })() : post.video ? (
           <TouchableOpacity
             activeOpacity={0.92}
             onPress={() => setShowMediaViewer(true)}

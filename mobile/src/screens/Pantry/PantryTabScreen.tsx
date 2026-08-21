@@ -239,17 +239,23 @@ const PantryTabScreen = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [recipeSearchResults, setRecipeSearchResults] = useState<OfficialRecipe[]>([]);
   const [isSearchingRecipes, setIsSearchingRecipes] = useState(false);
+  const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
+  const [excludeAllergens, setExcludeAllergens] = useState(false);
   const searchDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const {
     items: pantryItems,
     mealSuggestions,
+    mealSuggestionHistory,
+    mealSuggestionHistoryIndex,
     isLoading,
     isLoadingSuggestions,
     loadItems,
     addItem,
     removeItem,
     fetchMealSuggestions,
+    viewPreviousMealSuggestions,
+    viewNextMealSuggestions,
   } = usePantryStore();
 
   // Subscription limits state
@@ -818,7 +824,7 @@ const PantryTabScreen = () => {
   const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
 
   const onRefreshMeals = async () => {
-    await fetchMealSuggestions();
+    await fetchMealSuggestions({ refresh: true });
     // Refresh usage counts after a suggestion call
     authApi.getLimits().then((data) => {
       setUserTier(data.tier);
@@ -841,14 +847,40 @@ const PantryTabScreen = () => {
       }
     >
       <View className="px-5 mt-4">
-        <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">
-          Suggested Meals
-        </Text>
-        <Text className="text-sm text-gray-500 dark:text-[#8e8e93] mb-3">
-          {pantryItems.length > 0
-            ? "Based on your pantry ingredients"
-            : "Discover popular Filipino recipes"}
-        </Text>
+        <View className="flex-row items-center justify-between">
+          <View>
+            <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">
+              Suggested Meals
+            </Text>
+            <Text className="text-sm text-gray-500 dark:text-[#8e8e93]">
+              {pantryItems.length > 0
+                ? "Based on your pantry ingredients"
+                : "Discover popular Filipino recipes"}
+            </Text>
+          </View>
+          {mealSuggestionHistory.length > 1 && (
+            <View className="flex-row items-center gap-2">
+              <TouchableOpacity
+                onPress={viewPreviousMealSuggestions}
+                disabled={mealSuggestionHistoryIndex <= 0}
+                style={{ opacity: mealSuggestionHistoryIndex <= 0 ? 0.3 : 1 }}
+              >
+                <Ionicons name="chevron-back-circle-outline" size={26} color="#194132" />
+              </TouchableOpacity>
+              <Text style={{ fontSize: 12, color: theme.textFaint }}>
+                {mealSuggestionHistoryIndex + 1}/{mealSuggestionHistory.length}
+              </Text>
+              <TouchableOpacity
+                onPress={viewNextMealSuggestions}
+                disabled={mealSuggestionHistoryIndex >= mealSuggestionHistory.length - 1}
+                style={{ opacity: mealSuggestionHistoryIndex >= mealSuggestionHistory.length - 1 ? 0.3 : 1 }}
+              >
+                <Ionicons name="chevron-forward-circle-outline" size={26} color="#194132" />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+        <View className="mb-3" />
 
         {/* AI suggestions usage card - always visible */}
         {aiLimit === null ? (
@@ -954,9 +986,9 @@ const PantryTabScreen = () => {
         </TouchableOpacity>
 
         {filteredMealSuggestions.length > 0 ? (
-          filteredMealSuggestions.map((meal) => (
+          filteredMealSuggestions.map((meal, index) => (
             <TouchableOpacity
-              key={meal.name}
+              key={`${meal.recipe_id || meal.name}-${index}`}
               activeOpacity={0.9}
               className="mb-4"
               style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.18, shadowRadius: 1, elevation: 8, borderRadius: 24 }}
