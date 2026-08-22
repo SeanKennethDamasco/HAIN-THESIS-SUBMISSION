@@ -240,7 +240,6 @@ const PantryTabScreen = () => {
   const [recipeSearchResults, setRecipeSearchResults] = useState<OfficialRecipe[]>([]);
   const [isSearchingRecipes, setIsSearchingRecipes] = useState(false);
   const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
-  const [excludeAllergens, setExcludeAllergens] = useState(false);
   const searchDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const {
@@ -821,7 +820,6 @@ const PantryTabScreen = () => {
     </ScrollView>
   );
 
-  const [expandedIngredients, setExpandedIngredients] = useState<Record<string, boolean>>({});
 
   const onRefreshMeals = async () => {
     await fetchMealSuggestions({ refresh: true });

@@ -40,7 +40,6 @@ import {
 } from "../../api/groceryApi";
 import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
-import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 if (
