@@ -149,6 +149,8 @@ export type ProfileStackParamList = {
 
 export type SuggestionDetailParams = {
   recipeId?: string;
+  /** Set only when opened from an AI-generated suggestion — used to record accept/cook feedback. */
+  suggestionId?: string;
   name: string;
   description: string;
   food_image?: string;

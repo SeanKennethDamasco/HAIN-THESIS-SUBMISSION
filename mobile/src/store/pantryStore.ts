@@ -21,7 +21,7 @@ interface PantryState {
   /** Add multiple items with a single server refresh at the end. */
   addItemsBatch: (dataList: CreatePantryItemData[]) => Promise<void>;
   removeItem: (pantryId: string) => Promise<void>;
-  fetchMealSuggestions: (source?: "pantry" | "grocery") => Promise<void>;
+  fetchMealSuggestions: (options?: { refresh?: boolean; source?: "pantry" | "grocery" }) => Promise<void>;
   clearError: () => void;
 }
 
@@ -106,10 +106,16 @@ export const usePantryStore = create<PantryState>((set, get) => ({
     }
   },
 
-  fetchMealSuggestions: async (source = "pantry") => {
+  fetchMealSuggestions: async (options = {}) => {
+    const { refresh = false, source = "pantry" } = options;
     set({ isLoadingSuggestions: true, error: null });
     try {
-      const suggestions = await pantryApi.getMealSuggestions(source);
+      // On refresh, tell the server which dishes are already on screen so it
+      // can surface new ones instead of re-ranking the same top matches.
+      const excludeNames = refresh
+        ? get().mealSuggestions.map((s) => s.name)
+        : undefined;
+      const suggestions = await pantryApi.getMealSuggestions({ source, excludeNames });
       // Merge instead of replace — earlier recommendations stay visible/
       // revisitable after a refresh instead of being wiped out. New results
       // are shown first; anything already seen (by name) keeps its place.

@@ -21,6 +21,7 @@ import { usePantryStore } from "../../store/pantryStore";
 import { useGroceryStore } from "../../store/groceryStore";
 import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
+import { pantryApi } from "../../api/pantryApi";
 
 const SUBSTITUTIONS: Record<string, string[]> = {
   // vinegars
@@ -128,6 +129,7 @@ const SuggestionDetailScreen = () => {
   const { params } = useRoute<RouteProps>();
   const {
     recipeId,
+    suggestionId,
     name,
     food_image,
     cooking_time,
@@ -138,6 +140,16 @@ const SuggestionDetailScreen = () => {
     ingredients,
     instructions,
   } = params;
+
+  // Record that the user opened this AI suggestion — best-effort feedback
+  // signal, only fires when this screen was reached from an AI suggestion
+  // (suggestionId is unset for browsed/DB recipes).
+  useEffect(() => {
+    if (suggestionId) {
+      pantryApi.acceptSuggestion(suggestionId).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggestionId]);
 
   const [servings, setServings] = useState(defaultServings || 4);
   const [addedIngredients, setAddedIngredients] = useState<Set<string>>(

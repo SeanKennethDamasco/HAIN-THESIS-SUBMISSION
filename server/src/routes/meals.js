@@ -65,6 +65,23 @@ async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
     pineconeFilter.cuisine = { $eq: filters.cuisine };
   }
 
+  // Exclude recipes whose indexed allergens overlap the user's allergens —
+  // pushed into the vector query so the candidate pool is already safe,
+  // instead of filtering allergens out of a small post-hoc pool.
+  if (Array.isArray(filters.excludeAllergens) && filters.excludeAllergens.length > 0) {
+    pineconeFilter.allergens = { $nin: filters.excludeAllergens };
+  }
+
+  // Require every one of the user's dietary tags to be present on the
+  // recipe. Pinecone's $eq on a list-type field checks membership, so
+  // requiring ALL tags means ANDing one $eq per tag.
+  if (Array.isArray(filters.requireDietaryTags) && filters.requireDietaryTags.length > 0) {
+    pineconeFilter.$and = [
+      ...(pineconeFilter.$and || []),
+      ...filters.requireDietaryTags.map((tag) => ({ dietary_tags: { $eq: tag } })),
+    ];
+  }
+
   // Query Pinecone for similar recipes
   const queryOptions = {
     vector: embedding,
@@ -186,6 +203,174 @@ function uniqueSuggestionsByName(suggestions) {
   });
 }
 
+// Strip parenthetical translations like "sibuyas (onion)" and split into a
+// lowercase word set — used for whole-word matching so short terms ("egg")
+// don't false-match inside longer words ("eggplant").
+function tokenize(str) {
+  return new Set(
+    String(str || "")
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, " ")
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
+  );
+}
+
+// True if every word of the shorter phrase appears as a whole word in the
+// longer phrase — e.g. "onion" vs "red onion" matches, "egg" vs "eggplant"
+// and "nut" vs "coconut" do not (word-boundary safe, unlike .includes()).
+function hasWordOverlap(a, b) {
+  const tokensA = tokenize(a);
+  const tokensB = tokenize(b);
+  if (tokensA.size === 0 || tokensB.size === 0) return false;
+  const [shorter, longer] = tokensA.size <= tokensB.size ? [tokensA, tokensB] : [tokensB, tokensA];
+  for (const word of shorter) {
+    if (!longer.has(word)) return false;
+  }
+  return true;
+}
+
+// Rank suggestions by ingredient-importance weight first (a matched protein
+// should outrank a recipe whose only match is a low-value staple like
+// onion/salt), then match percent, then vector similarity as a tiebreaker.
+function rankByRelevance(suggestions, hasPantryItems) {
+  return [...suggestions].sort((a, b) => {
+    if (hasPantryItems) {
+      if (b.match_weight !== a.match_weight) return b.match_weight - a.match_weight;
+      if (b.match_percent !== a.match_percent) return b.match_percent - a.match_percent;
+    }
+    return (b.similarity_score || 0) - (a.similarity_score || 0);
+  });
+}
+
+// Ingredient-importance weights for ranking — a matched protein counts for
+// more than a matched condiment/staple.
+const CATEGORY_WEIGHT = {
+  meat: 3,
+  poultry: 3,
+  seafood: 3,
+  dairy: 2,
+  vegetable: 2,
+  fruit: 2,
+  grain: 2,
+  pasta: 2,
+  condiments: 1,
+  other: 1,
+};
+
+// ─── Embedding cache ───
+// No Redis/cache infra exists in this server — a plain in-memory Map is
+// enough for a single-instance deployment. Trade-off: lost on restart, no
+// invalidation when the pantry changes (acceptable for a short TTL).
+const EMBEDDING_CACHE_TTL_MS = 15 * 60 * 1000;
+const EMBEDDING_CACHE_MAX_ENTRIES = 300;
+const embeddingCache = new Map();
+
+function embeddingCacheKey(prefix, ingredientNames) {
+  const normalized = [...ingredientNames].map((n) => n.toLowerCase()).sort().join("|");
+  return `${prefix}:${normalized}`;
+}
+
+async function getCachedEmbedding(text, cacheKey) {
+  const cached = embeddingCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.embedding;
+  }
+
+  const embedding = await getEmbedding(text);
+
+  if (embeddingCache.size >= EMBEDDING_CACHE_MAX_ENTRIES) {
+    const oldestKey = embeddingCache.keys().next().value;
+    embeddingCache.delete(oldestKey);
+  }
+  embeddingCache.set(cacheKey, { embedding, expiresAt: Date.now() + EMBEDDING_CACHE_TTL_MS });
+
+  return embedding;
+}
+
+const MISTRAL_CHAT_MODEL = "mistral-small-latest";
+
+/**
+ * Grounded generation: ask Mistral to write short descriptions using ONLY
+ * the DB-verified facts we hand it (name, region, cooking_time,
+ * matched/missing ingredients) — never allowed to invent ingredients or
+ * claims. Returns a Map<recipe_id, description>, or null if the call or
+ * validation fails for any reason (caller falls back to the deterministic
+ * template description, so correctness never depends on this succeeding).
+ */
+async function generateGroundedDescriptions(suggestions) {
+  if (!process.env.MISTRAL_API_KEY || suggestions.length === 0) return null;
+
+  const facts = suggestions.map((s) => ({
+    recipe_id: s.recipe_id,
+    name: s.name,
+    region: s.region,
+    cooking_time: s.cooking_time,
+    matched_ingredients: s.matched_ingredients,
+    missing_ingredients: s.missing_ingredients.slice(0, 8),
+  }));
+
+  const systemPrompt = [
+    "You write short, factual descriptions for Filipino recipe suggestions.",
+    "You will be given a JSON list of recipes with verified facts: name, region, cooking_time, matched_ingredients (what the user already has), missing_ingredients (what they still need).",
+    "For EACH recipe, write ONE short sentence (max 25 words) describing the dish using ONLY the facts given. Do not invent ingredients, cooking times, health claims, or any detail not present in the facts.",
+    'Respond with ONLY JSON in this exact shape: {"descriptions":[{"recipe_id":"...","description":"..."}]}. No prose outside the JSON.',
+  ].join(" ");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+
+  try {
+    const res = await fetch("https://api.mistral.ai/v1/chat/completions", {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: MISTRAL_CHAT_MODEL,
+        temperature: 0.4,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: JSON.stringify(facts) },
+        ],
+      }),
+    });
+
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const content = data.choices?.[0]?.message?.content;
+    if (!content) return null;
+
+    const parsed = JSON.parse(content);
+    if (!Array.isArray(parsed?.descriptions)) return null;
+
+    const validIds = new Set(suggestions.map((s) => s.recipe_id));
+    const result = new Map();
+    for (const item of parsed.descriptions) {
+      if (
+        item &&
+        validIds.has(item.recipe_id) &&
+        typeof item.description === "string" &&
+        item.description.trim().length > 0 &&
+        item.description.length < 300
+      ) {
+        result.set(item.recipe_id, item.description.trim());
+      }
+    }
+
+    return result.size > 0 ? result : null;
+  } catch (err) {
+    console.error("Grounded description generation failed, using template fallback:", err.message);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function persistMealSuggestions({
   userId,
   requestPayload,
@@ -218,9 +403,9 @@ async function persistMealSuggestions({
   );
 
   const requestId = requestResult.rows[0]?.request_id;
-  if (!requestId || suggestions.length === 0) return requestId;
+  if (!requestId || suggestions.length === 0) return { requestId, suggestionIds: [] };
 
-  await Promise.all(
+  const insertResults = await Promise.all(
     suggestions.map((suggestion, index) =>
       query(
         `INSERT INTO ai_suggestions (
@@ -238,7 +423,8 @@ async function persistMealSuggestions({
            confidence_score,
            display_order
          )
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10, $11, $12, $13)`,
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10, $11, $12, $13)
+         RETURNING suggestion_id`,
         [
           requestId,
           userId,
@@ -260,7 +446,10 @@ async function persistMealSuggestions({
     ),
   );
 
-  return requestId;
+  return {
+    requestId,
+    suggestionIds: insertResults.map((r) => r.rows[0]?.suggestion_id || null),
+  };
 }
 
 // ─── Route ───ok this is route ok ok ok ahahahaha
@@ -287,9 +476,9 @@ router.post("/suggest", async (req, res) => {
     // 1. Fetch the user's pantry ingredients AND user profile (food preferences + dietary restrictions)
     const [pantryResult, userProfileResult] = await Promise.all([
       explicitIngredientNames
-        ? Promise.resolve({ rows: explicitIngredientNames.map((name_en) => ({ name_en })) })
+        ? Promise.resolve({ rows: explicitIngredientNames.map((name_en) => ({ name_en, category: null })) })
         : query(
-            `SELECT i.name_en
+            `SELECT i.name_en, i.category
              FROM user_pantry up
              JOIN ingredients i ON i.ingredient_id = up.ingredient_id
              WHERE up.user_id = $1`,
@@ -306,12 +495,12 @@ router.post("/suggest", async (req, res) => {
     // (e.g. two separate "Onion" entries), and without this a single
     // ingredient match would be counted once per duplicate row, inflating
     // match scores and showing the same ingredient twice in matched_ingredients.
-    const seenIngredientNames = new Set();
+    const ingredientCategoryByName = new Map();
     const ingredientNames = [];
     for (const row of pantryResult.rows) {
       const key = row.name_en.toLowerCase();
-      if (!seenIngredientNames.has(key)) {
-        seenIngredientNames.add(key);
+      if (!ingredientCategoryByName.has(key)) {
+        ingredientCategoryByName.set(key, row.category || null);
         ingredientNames.push(row.name_en);
       }
     }
@@ -334,6 +523,23 @@ router.post("/suggest", async (req, res) => {
       ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
       ...userAllergens,
     ];
+
+    // Canonical dietary tag vocabulary — computed up front so it can both
+    // filter the Pinecone query (retrieval time) and re-check the DB-verified
+    // recipe rows afterward (defense in depth).
+    const dietaryTagMap = {
+      vegetarian: "Vegetarian",
+      vegan: "Vegan",
+      "low-carb": "Low-Carb",
+      "dairy-free": "Dairy-Free",
+      "soy-free": "Soy-Free",
+      "gluten-free": "Gluten-Free",
+      pescatarian: "Pescatarian",
+      halal: "Halal",
+    };
+    const requiredDietaryTags = userDietaryRestrictions
+      .map((r) => dietaryTagMap[r.toLowerCase()] || r)
+      .filter(Boolean);
 
     console.log("User pantry ingredients:", ingredientNames);
     console.log("User dietary restrictions:", userDietaryRestrictions);
@@ -362,13 +568,32 @@ router.post("/suggest", async (req, res) => {
     const pantryText = ingredientNames.length > 0
       ? `Filipino recipe ingredients: ${ingredientNames.join(", ")}. Cook a traditional Filipino dish using these ingredients.`
       : "Popular traditional Filipino home-cooked cuisine recipes";
-    const pantryEmbedding = await getEmbedding(pantryText);
+    const pantryEmbedding = await getCachedEmbedding(
+      pantryText,
+      embeddingCacheKey(explicitIngredientNames ? "explicit" : "pantry", ingredientNames),
+    );
 
-    // 3. Vector search Pinecone — ONLY Filipino cuisine, fetch 30 candidates
+    // 3. Vector search Pinecone — ONLY Filipino cuisine. Push allergen/dietary
+    // safety filters into the query itself so the candidate pool is already
+    // compliant, instead of filtering a small post-hoc pool (the old approach
+    // could leave almost nothing to rank from for a user with restrictions).
     const filters = { cuisine: "Filipino" };
     if (region) filters.region = region;
+    if (userAllergens.length > 0) filters.excludeAllergens = userAllergens;
+    if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
 
-    const matchedRecipes = await searchRecipesPinecone(pantryEmbedding, 30, filters);
+    let matchedRecipes = await searchRecipesPinecone(pantryEmbedding, 50, filters);
+
+    // A rare combination of restrictions can over-constrain the vector query
+    // and starve the pool — fall back to cuisine/region only. The JS-side
+    // safety filter below still runs as a second pass regardless (defense in
+    // depth, since 15 of 565 recipes have no vector_id / may have metadata
+    // that's drifted from the DB).
+    if (matchedRecipes.length < 5 && (filters.excludeAllergens || filters.requireDietaryTags)) {
+      const broadFilters = { cuisine: "Filipino" };
+      if (region) broadFilters.region = region;
+      matchedRecipes = await searchRecipesPinecone(pantryEmbedding, 50, broadFilters);
+    }
 
     console.log(`Pinecone returned ${matchedRecipes.length} Filipino recipes`);
 
@@ -437,7 +662,7 @@ router.post("/suggest", async (req, res) => {
       if (tagalogToEnglish[p]) pantryEnglishSet.add(tagalogToEnglish[p]);
       // If pantry item is English, add Tagalog keys that map to it
       for (const [tag, eng] of Object.entries(tagalogToEnglish)) {
-        if (p.includes(eng) || eng.includes(p)) pantryEnglishSet.add(tag);
+        if (hasWordOverlap(p, eng)) pantryEnglishSet.add(tag);
       }
     }
 
@@ -454,25 +679,35 @@ router.post("/suggest", async (req, res) => {
         return { name: String(ing), amount: 1, unit: "pc" };
       });
 
-      // Match: which pantry items appear in this recipe's English ingredient list
+      // Match: which pantry items appear in this recipe's English ingredient
+      // list — whole-word overlap, not substring, so "egg" doesn't match
+      // "eggplant" and "oil" doesn't match "boiled".
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
         const pEng = tagalogToEnglish[p] || p; // translate if Tagalog
 
         return recipeEnglishIngs.some((ri) =>
-          ri.includes(p) || p.includes(ri) ||
-          ri.includes(pEng) || pEng.includes(ri),
+          hasWordOverlap(ri, p) || hasWordOverlap(ri, pEng),
         );
       });
 
       // Missing: recipe English ingredients not covered by any pantry item
       const missing = recipeEnglishIngs.filter((ri) =>
-        !pantryEnglishSet.has(ri) &&
-        !Array.from(pantryEnglishSet).some((p) => ri.includes(p) || p.includes(ri)),
+        !Array.from(pantryEnglishSet).some((p) => hasWordOverlap(ri, p)),
       );
 
       const totalIngs = recipeEnglishIngs.length || 1;
       const matchPercent = parseFloat(((matched.length / totalIngs) * 100).toFixed(1));
+
+      // Weight matches by ingredient importance (protein > vegetable/staple >
+      // condiment) using the matched PANTRY item's own category — recipe-side
+      // ingredients are free text with no category link, so weighting has to
+      // come from the pantry side. Fixes low-value single matches (e.g. only
+      // "onion") outranking better recipes via the fallback tiers below.
+      const matchedWeight = matched.reduce((sum, name) => {
+        const category = ingredientCategoryByName.get(name.toLowerCase());
+        return sum + (CATEGORY_WEIGHT[category] || 1);
+      }, 0);
 
       return {
         recipe_id: r.recipe_id,
@@ -485,6 +720,7 @@ router.post("/suggest", async (req, res) => {
         region: r.region || "Filipino",
         match_count: matched.length,
         match_percent: matchPercent,
+        match_weight: matchedWeight,
         food_image: r.food_image || null,
         similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
         ingredients: structuredIngredients,
@@ -497,22 +733,15 @@ router.post("/suggest", async (req, res) => {
 
     // 5. Apply user preference filters
 
-    const dietaryTagMap = {
-      vegetarian: "Vegetarian",
-      vegan: "Vegan",
-      "low-carb": "Low-Carb",
-      "dairy-free": "Dairy-Free",
-      "soy-free": "Soy-Free",
-      "gluten-free": "Gluten-Free",
-      pescatarian: "Pescatarian",
-      halal: "Halal",
-    };
-
     let filtered = suggestions;
 
     // 5a. Filter out recipes that contain ANY disliked food or allergen.
-    //     Checks: recipe allergens + DB ingredient names + Pinecone English ingredient names.
+    //     Checks: recipe allergens + DB ingredient names + Pinecone English
+    //     ingredient names, using whole-word overlap (not substring) so
+    //     avoiding "nut" doesn't wrongly exclude "coconut"/"nutmeg".
     //     This runs REGARDLESS of whether the ingredient is in the user's pantry.
+    //     (Defense-in-depth — the Pinecone query already excludes allergens,
+    //     this re-checks the DB-verified rows in case metadata drifted.)
     if (userFoodsToAvoid.length > 0) {
       filtered = filtered.filter((s) => {
         const recipeAllergens = s._allergens.map((a) => a.toLowerCase());
@@ -520,45 +749,33 @@ router.post("/suggest", async (req, res) => {
         const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
         const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
         return !userFoodsToAvoid.some((avoid) =>
-          allTerms.some((term) => term.includes(avoid) || avoid.includes(term)),
+          allTerms.some((term) => hasWordOverlap(term, avoid)),
         );
       });
     }
 
-    // 5b. Filter by dietary restrictions
-    if (userDietaryRestrictions.length > 0) {
-      const requiredTags = userDietaryRestrictions
-        .map((r) => dietaryTagMap[r.toLowerCase()] || r)
-        .filter(Boolean);
-
-      if (requiredTags.length > 0) {
-        filtered = filtered.filter((s) => {
-          const recipeTags = s._dietaryTags.map((t) => t.toLowerCase());
-          return requiredTags.every((tag) =>
-            recipeTags.some((rt) => rt.includes(tag.toLowerCase()) || tag.toLowerCase().includes(rt)),
-          );
-        });
-      }
+    // 5b. Filter by dietary restrictions — exact tag equality (closed
+    // vocabulary from dietaryTagMap), not substring: a recipe tagged just
+    // "Dairy" must NOT satisfy a "Dairy-Free" requirement, which the old
+    // bidirectional .includes() check incorrectly allowed.
+    if (requiredDietaryTags.length > 0) {
+      filtered = filtered.filter((s) => {
+        const recipeTags = s._dietaryTags.map((t) => t.trim().toLowerCase());
+        return requiredDietaryTags.every((tag) => recipeTags.includes(tag.trim().toLowerCase()));
+      });
     }
 
-    // 6. If pantry has items, keep only recipes with at least 1 matched ingredient
-    const withMatches = ingredientNames.length > 0
-      ? filtered.filter((s) => s.match_count > 0)
-      : filtered;
-
-    // 7. Sort: if pantry has items → by match_percent then similarity; if empty → by similarity only
-    withMatches.sort((a, b) => {
-      if (ingredientNames.length > 0) {
-        if (b.match_percent !== a.match_percent) return b.match_percent - a.match_percent;
-      }
-      return (b.similarity_score || 0) - (a.similarity_score || 0);
-    });
+    // 6. If pantry has items, keep only recipes with at least 1 matched
+    // ingredient, then rank by ingredient-importance weight.
+    const withMatches = rankByRelevance(
+      ingredientNames.length > 0 ? filtered.filter((s) => s.match_count > 0) : filtered,
+      ingredientNames.length > 0,
+    );
 
     // Fall back to unfiltered if preferences filtered out too many results
-    const finalPool = withMatches.length >= 3 ? withMatches : (
-      ingredientNames.length > 0
-        ? suggestions.filter((s) => s.match_count > 0)
-        : suggestions
+    const finalPool = withMatches.length >= 3 ? withMatches : rankByRelevance(
+      ingredientNames.length > 0 ? suggestions.filter((s) => s.match_count > 0) : suggestions,
+      ingredientNames.length > 0,
     );
 
     // Prefer dishes not already shown this session (variety on refresh), but
@@ -570,12 +787,23 @@ router.post("/suggest", async (req, res) => {
 
     const finalSuggestions = uniqueSuggestionsByName(rankedPool).slice(0, 10);
 
-    // 7. Generate richer descriptions from recipe metadata (fast, no external call)
+    // 7. Generate descriptions — try grounded LLM generation first (a
+    // facts-only prompt built from DB-verified data), then fall back to the
+    // deterministic template on any failure so correctness never depends on
+    // the LLM call succeeding.
     for (const s of finalSuggestions) {
       const matchHint = s.match_count > 0
         ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
         : "";
       s.description = `A traditional ${s.region || "Filipino"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
+    }
+
+    const groundedDescriptions = await generateGroundedDescriptions(finalSuggestions);
+    if (groundedDescriptions) {
+      for (const s of finalSuggestions) {
+        const desc = groundedDescriptions.get(s.recipe_id);
+        if (desc) s.description = desc;
+      }
     }
 
     console.log(
@@ -594,7 +822,7 @@ router.post("/suggest", async (req, res) => {
     const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
       const allTerms = [...(_allergens.map((a) => a.toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
       const dislikedFound = userFoodsToAvoid.filter((avoid) =>
-        allTerms.some((term) => term.includes(avoid) || avoid.includes(term)),
+        allTerms.some((term) => hasWordOverlap(term, avoid)),
       );
       return {
         ...rest,
@@ -602,7 +830,7 @@ router.post("/suggest", async (req, res) => {
       };
     });
 
-    await persistMealSuggestions({
+    const persistResult = await persistMealSuggestions({
       userId: req.user.user_id,
       requestPayload: {
         region: region || null,
@@ -617,12 +845,21 @@ router.post("/suggest", async (req, res) => {
       responseTimeMs: Date.now() - startedAt,
     }).catch((persistErr) => {
       console.error("Failed to persist AI meal suggestions:", persistErr);
+      return null;
     });
+
+    // Attach suggestion_id so mobile can later record accept/cook feedback
+    // against this exact row — best-effort, left undefined if persistence failed.
+    if (persistResult?.suggestionIds) {
+      cleanSuggestions.forEach((s, i) => {
+        s.suggestion_id = persistResult.suggestionIds[i] || undefined;
+      });
+    }
 
     // Track usage before responding so getLimits immediately reflects the new count
     await trackUsage(req.user.user_id, "ai_suggestions").catch(() => {});
 
-    res.json({ suggestions: cleanSuggestions });
+    res.json({ suggestions: cleanSuggestions, request_id: persistResult?.requestId || null });
   } catch (err) {
     console.error("POST /meals/suggest error:", err);
     res.status(500).json({ error: "Failed to generate meal suggestions." });
@@ -969,7 +1206,7 @@ router.get("/youtube-video", async (req, res) => {
  */
 router.post("/start-cooking", async (req, res) => {
   try {
-    const { recipe_id, recipe_title } = req.body;
+    const { recipe_id, recipe_title, suggestion_id } = req.body;
     if (!recipe_id) {
       return res.status(400).json({ error: "recipe_id is required." });
     }
@@ -998,9 +1235,38 @@ router.post("/start-cooking", async (req, res) => {
       trackUsage(req.user.user_id, "cook_instruction", recipe_id).catch(() => {});
     }
 
+    // If this recipe came from an AI suggestion, record that the user
+    // actually cooked it — feedback signal for future ranking/evaluation.
+    if (suggestion_id) {
+      query(
+        `UPDATE ai_suggestions SET user_cooked = true WHERE suggestion_id = $1 AND user_id = $2`,
+        [suggestion_id, req.user.user_id],
+      ).catch((err) => console.error("Failed to record user_cooked:", err.message));
+    }
+
     return res.json({ allowed: true, recipe_id, recipe_title });
   } catch (err) {
     console.error("POST /meals/start-cooking error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+/**
+ * POST /meals/suggestions/:id/accept
+ * Called when a user opens a specific AI suggestion's detail view — records
+ * that the suggestion was accepted (vs. just shown), a feedback signal for
+ * future ranking/evaluation.
+ */
+router.post("/suggestions/:id/accept", async (req, res) => {
+  try {
+    const { id } = req.params;
+    await query(
+      `UPDATE ai_suggestions SET user_accepted = true WHERE suggestion_id = $1 AND user_id = $2`,
+      [id, req.user.user_id],
+    );
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("POST /meals/suggestions/:id/accept error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 });
