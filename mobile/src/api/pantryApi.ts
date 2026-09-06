@@ -29,6 +29,7 @@ export interface MealSuggestionIngredient {
 
 export interface MealSuggestion {
   recipe_id?: string;
+  suggestion_id?: string;
   name: string;
   description: string;
   matched_ingredients: string[];
@@ -38,11 +39,17 @@ export interface MealSuggestion {
   food_image?: string;
   region: string;
   similarity_score?: number;
+  match_count?: number;
   match_percent?: number;
-  difficulty?: string;
   ingredients: MealSuggestionIngredient[];
   instructions: string[];
   disliked_warning?: string[]; // disliked/allergen ingredients found in this meal
+}
+
+export interface GetMealSuggestionsOptions {
+  source?: "pantry" | "grocery";
+  /** Recipe names already shown this session — server excludes them so a refresh surfaces new dishes. */
+  excludeNames?: string[];
 }
 
 export const pantryApi = {
@@ -60,10 +67,11 @@ export const pantryApi = {
     await ApiCLient.delete(`/pantry/${pantryId}`);
   },
 
-  getMealSuggestions: async (source: "pantry" | "grocery" = "pantry"): Promise<MealSuggestion[]> => {
+  getMealSuggestions: async (options: GetMealSuggestionsOptions = {}): Promise<MealSuggestion[]> => {
+    const { source = "pantry", excludeNames } = options;
     const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
-      { source },
+      { source, excludeNames },
       { timeout: 45000 },
     );
     return response.data.suggestions;
@@ -77,6 +85,11 @@ export const pantryApi = {
       { timeout: 45000 },
     );
     return response.data.suggestions;
+  },
+
+  /** Records that the user opened a specific AI suggestion's detail view. */
+  acceptSuggestion: async (suggestionId: string): Promise<void> => {
+    await ApiCLient.post(`/meals/suggestions/${suggestionId}/accept`);
   },
 };
 

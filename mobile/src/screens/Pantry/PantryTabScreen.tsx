@@ -993,6 +993,7 @@ const PantryTabScreen = () => {
               onPress={() =>
                 navigation.navigate("SuggestionDetail", {
                   recipeId: meal.recipe_id,
+                  suggestionId: meal.suggestion_id,
                   name: meal.name,
                   description: meal.description,
                   food_image: meal.food_image,

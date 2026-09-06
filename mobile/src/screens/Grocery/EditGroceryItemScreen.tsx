@@ -480,7 +480,7 @@ export default function EditGroceryItemScreen() {
     setIsLoadingRecipeIdeas(true);
     const ingredientNames = Array.from(new Set(items.map((i) => i.name)));
     pantryApi
-      .getMealSuggestionsForIngredients(ingredientNames)
+      .suggestForIngredients(ingredientNames)
       .then((suggestions) => {
         if (!cancelled) setRecipeIdeas(suggestions.slice(0, 5));
       })
@@ -499,6 +499,7 @@ export default function EditGroceryItemScreen() {
   const openRecipeIdea = (suggestion: MealSuggestion) => {
     navigation.navigate("SuggestionDetail", {
       recipeId: suggestion.recipe_id,
+      suggestionId: suggestion.suggestion_id,
       name: suggestion.name,
       description: suggestion.description,
       food_image: suggestion.food_image,
@@ -604,6 +605,7 @@ export default function EditGroceryItemScreen() {
       const suggestion = best as MealSuggestion;
       navigation.navigate("SuggestionDetail", {
         recipeId: suggestion.recipe_id,
+        suggestionId: suggestion.suggestion_id,
         name: suggestion.name,
         description: suggestion.description,
         food_image: suggestion.food_image,
