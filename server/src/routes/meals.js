@@ -305,12 +305,15 @@ function hasWordOverlap(a, b) {
   return true;
 }
 
-// Rank suggestions by ingredient-importance weight first (a matched protein
-// should outrank a recipe whose only match is a low-value staple like
-// onion/salt), then match percent, then vector similarity as a tiebreaker.
+// Rank suggestions by how many pantry ingredients they use FIRST — a recipe
+// using 3 of your ingredients should always outrank one using 1, regardless
+// of category. Ties (same match_count) break by ingredient-importance weight
+// (a matched protein outranks a same-count match of low-value staples like
+// onion/salt), then match percent, then vector similarity as a final tiebreaker.
 function rankByRelevance(suggestions, hasPantryItems) {
   return [...suggestions].sort((a, b) => {
     if (hasPantryItems) {
+      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
       if (b.match_weight !== a.match_weight) return b.match_weight - a.match_weight;
       if (b.match_percent !== a.match_percent) return b.match_percent - a.match_percent;
     }
