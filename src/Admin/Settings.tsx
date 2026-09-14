@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Activity,
   ArrowLeft,
@@ -383,6 +384,13 @@ const StaticSettingsModule = ({
     </span>
   </div>
 );
+
+const PolicyReference = ({ legal }: { legal: boolean }) => {
+  const items = legal
+    ? ["Admin access is role-based; administrative actions may be recorded in audit logs.", "Use user data only for moderation, support, security, testing, or HAIN administration.", "Account deletion has a 30-day cancellation period; private data is then deleted or scrubbed."]
+    : ["Immediately remove serious safety, privacy, copyright, spam, fraud, or community-rule violations.", "Do not allow dangerous food instructions, harassment, private information, or unrelated advertising.", "Public recipe details and photos may support suggestions; deleted recipes must leave future suggestions and the dataset."];
+  return <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><h2 className="text-base font-bold text-slate-800">{legal ? "Current legal reference" : "Current moderation reference"}</h2><p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">Effective September 14, 2026. This reference is read-only; policy revisions require HAIN Techminds approval.</p></div>{legal ? <div className="flex gap-2"><Link to="/privacy" className="rounded-md border border-slate-200 px-3 py-2 text-sm font-bold text-primary hover:bg-primary/5">Privacy notice</Link><Link to="/terms" className="rounded-md border border-slate-200 px-3 py-2 text-sm font-bold text-primary hover:bg-primary/5">Admin terms</Link></div> : null}</div><ul className="mt-5 space-y-3">{items.map((item) => <li key={item} className="border-l-2 border-primary/30 pl-3 text-sm leading-6 text-slate-600">{item}</li>)}</ul><p className="mt-5 text-sm text-slate-500">Questions or data requests: <a className="font-bold text-primary hover:underline" href="mailto:hainadmin@gmail.com">hainadmin@gmail.com</a></p></div>;
+};
 
 interface SettingsToggle {
   key: string;
@@ -1733,12 +1741,7 @@ const Settings = () => {
                 description="Manage posting rules, recipe submission rules, and moderation policy copy."
                 onBack={() => setActiveModule("hub")}
               />
-              <MotionPanel delayMs={70}>
-                <StaticSettingsModule
-                  title="Content Guidelines"
-                  description="This module is reserved for public posting rules, recipe submission guidelines, moderation notes, and banned-content policy copy."
-                />
-              </MotionPanel>
+              <MotionPanel delayMs={70}><PolicyReference legal={false} /></MotionPanel>
             </>
           ) : null}
 
@@ -1765,12 +1768,7 @@ const Settings = () => {
                 description="Manage privacy policy, terms, account deletion notes, and data request copy."
                 onBack={() => setActiveModule("hub")}
               />
-              <MotionPanel delayMs={70}>
-                <StaticSettingsModule
-                  title="Privacy and Terms"
-                  description="This module is reserved for privacy policy, terms of use, account deletion notes, and data request support copy."
-                />
-              </MotionPanel>
+              <MotionPanel delayMs={70}><PolicyReference legal /></MotionPanel>
             </>
           ) : null}
 
