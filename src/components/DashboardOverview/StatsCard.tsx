@@ -21,7 +21,7 @@ interface ReportStats {
 export type DashboardNavigationTarget =
   | { view: "users" }
   | { view: "settings" }
-  | { view: "content"; type: "recipe" }
+  | { view: "content"; type: "recipe" | "standard" }
   | { view: "reports"; reportView: "posts" };
 
 const StatValue = ({

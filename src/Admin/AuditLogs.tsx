@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import hainLogo from "../assets/AppIcon.png";
+import hainLogo from "../assets/hain_logo.png";
 import Footer from "../components/Footer";
 import Pagination from "../components/Pagination";
 import ReportExportMonthModal from "../components/ReportExportMonthModal";

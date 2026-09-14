@@ -1,20 +1,21 @@
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
-import DashboardOverview from "../Admin/DashboardOverview";
-import MobileHealth from "../Admin/MobileHealth";
-import UserManagement from "../Admin/UserManagement";
-import ContentModeration from "../Admin/ContentModeration";
-import Reports from "../Admin/Reports";
-import Settings from "../Admin/Settings";
-import Notifications from "../Admin/Notifications";
-import AuditLogs from "../Admin/AuditLogs";
-import Recipes from "../Admin/Recipes";
-import AdminManagement from "../Admin/AdminManagement";
 import NotificationModal from "../components/notificationModal";
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
 import { useAuth } from "../context/AuthContext";
+
+const DashboardOverview = lazy(() => import("../Admin/DashboardOverview"));
+const MobileHealth = lazy(() => import("../Admin/MobileHealth"));
+const UserManagement = lazy(() => import("../Admin/UserManagement"));
+const ContentModeration = lazy(() => import("../Admin/ContentModeration"));
+const Reports = lazy(() => import("../Admin/Reports"));
+const Settings = lazy(() => import("../Admin/Settings"));
+const Notifications = lazy(() => import("../Admin/Notifications"));
+const AuditLogs = lazy(() => import("../Admin/AuditLogs"));
+const Recipes = lazy(() => import("../Admin/Recipes"));
+const AdminManagement = lazy(() => import("../Admin/AdminManagement"));
 
 type ActiveView =
   | "dashboard"
@@ -183,10 +184,19 @@ const Home = () => {
           onMenuClick={() => setSidebarOpen((prev) => !prev)}
         />
         <main className="flex-1 overflow-y-auto">
+          <Suspense
+            fallback={
+              <div className="grid min-h-full place-items-center p-8 text-sm font-medium text-secondary">
+                Loading workspace…
+              </div>
+            }
+          >
           {activeView === "dashboard" && (
             <DashboardOverview onNavigate={handleDashboardNavigate} />
           )}
-          {activeView === "mobileHealth" && <MobileHealth />}
+          {activeView === "mobileHealth" && (
+            <MobileHealth onNavigate={handleDashboardNavigate} />
+          )}
           {activeView === "users" && <UserManagement />}
           {activeView === "content" && (
             <ContentModeration initialType={contentInitialType} />
@@ -210,6 +220,7 @@ const Home = () => {
           )}
           {activeView === "audit" && <AuditLogs />}
           {activeView === "admins" && <AdminManagement />}
+          </Suspense>
         </main>
       </div>
 

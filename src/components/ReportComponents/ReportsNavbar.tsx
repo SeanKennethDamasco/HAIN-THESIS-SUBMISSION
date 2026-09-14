@@ -14,12 +14,15 @@ interface ReportsNavbarProps {
 
 const ReportsNavbar = ({ activeView, onViewChange }: ReportsNavbarProps) => {
   return (
-    <div className="flex border-b border-slate-200 mb-6 overflow-x-auto">
+    <div className="mb-6 flex overflow-x-auto border-b border-slate-200" role="tablist" aria-label="Report category">
       {tabs.map((tab) => (
         <button
           key={tab.view}
+          type="button"
+          role="tab"
+          aria-selected={activeView === tab.view}
           onClick={() => onViewChange(tab.view)}
-          className={`px-6 py-3 text-[14px] whitespace-nowrap transition-all duration-200 ${
+          className={`min-h-11 whitespace-nowrap px-5 py-3 text-sm transition-colors ${
             activeView === tab.view
               ? "font-bold border-b-2 border-primary text-primary"
               : "font-bold text-slate-500 hover:text-primary hover:bg-[#E1ECE7]"

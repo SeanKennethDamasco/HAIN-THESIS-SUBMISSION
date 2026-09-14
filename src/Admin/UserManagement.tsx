@@ -38,18 +38,16 @@ export default function UserManagement() {
   return (
     <section>
       <DashboardMotionStyles />
-      <main className="flex flex-col bg-[#EEF8F5] h-full overflow-hidden relative">
+      <main className="relative flex h-full flex-col overflow-hidden bg-[var(--hain-paper)]">
         <div className="flex-1 overflow-y-auto p-6 md:p-8">
           <div
-            className="flex justify-between items-end mb-8"
+            className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
             style={{ animation: "dashboardFadeUp 320ms ease-out both" }}
           >
             <div>
-              <h1 className="text-2xl font-bold text-primary">
-                User Management
-              </h1>
-              <p className="text-secondary mt-1">
-                Review, manage, and moderate platform users.
+              <h1 className="text-2xl font-bold text-primary">Users</h1>
+              <p className="mt-1 max-w-[65ch] text-secondary">
+                Find accounts, understand their current status, and apply moderation actions deliberately.
               </p>
             </div>
           </div>

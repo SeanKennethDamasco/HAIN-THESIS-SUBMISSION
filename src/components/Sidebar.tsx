@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import LogoutModal from "./LogoutModal";
 import { useAuth } from "../context/AuthContext";
-import appIcon from "../assets/AppIcon.png";
-import horizontalLogo from "../assets/HorizontalLogoLightMode.png";
+import appIcon from "../assets/hain_logo.png";
 
 type ActiveView =
   | "dashboard"
@@ -182,19 +181,20 @@ const Sidebar: React.FC<SidebarProps> = ({
           className={`h-16 flex items-center border-b border-white/10 flex-shrink-0 text-left transition-colors hover:bg-white/5 ${collapsed ? "justify-center px-2" : "justify-center px-6"}`}
         >
           {collapsed ? (
-            <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white/20 flex-shrink-0">
+            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-white/20 bg-white/90 p-0.5">
               <img
                 src={appIcon}
                 alt="HAIN Logo"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
             </div>
           ) : (
-            <img
-              src={horizontalLogo}
-              alt="HAIN Logo"
-              className="h-12 w-full min-w-0 -translate-x-1 object-contain object-center flex-shrink"
-            />
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 p-0.5">
+                <img src={appIcon} alt="HAIN Logo" className="h-full w-full object-contain" />
+              </span>
+              <span className="text-lg font-extrabold tracking-tight text-white">HAIN</span>
+            </div>
           )}
         </button>
 

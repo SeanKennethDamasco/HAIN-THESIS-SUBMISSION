@@ -16,6 +16,7 @@ import {
   SkeletonBlock,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
+import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
 
 interface TrendPoint {
   label: string;
@@ -155,6 +156,9 @@ interface MobileHealthResponse {
   };
 }
 
+type TrendMetric = "activeUsers" | "newUsers" | "postsCreated" | "reports" | "aiRequests";
+type EvidenceView = "reports" | "aiErrors";
+
 const API_URL = import.meta.env.VITE_API_URL;
 
 const toneStyles = {
@@ -182,16 +186,16 @@ const SignalTile = ({
   helper,
   icon,
   tone = "neutral",
-  progress,
   details,
+  action,
 }: {
   title: string;
   value: number | string;
   helper: string;
   icon: string;
   tone?: keyof typeof toneStyles;
-  progress?: number;
   details: Array<{ label: string; value: number | string }>;
+  action?: { label: string; onClick: () => void };
 }) => {
   const dotClassName =
     tone === "danger"
@@ -201,16 +205,6 @@ const SignalTile = ({
         : tone === "primary"
           ? "bg-emerald-400"
           : "bg-slate-300";
-  const progressColor =
-    tone === "danger"
-      ? "bg-red-500"
-      : tone === "warning"
-        ? "bg-amber-500"
-        : tone === "primary"
-          ? "bg-emerald-600"
-          : "bg-primary";
-  const safeProgress = Math.max(0, Math.min(progress ?? 0, 100));
-
   return (
     <div className={`rounded-lg border p-5 shadow-sm ${toneStyles[tone]}`}>
       <div className="flex items-start justify-between gap-4">
@@ -226,13 +220,6 @@ const SignalTile = ({
           <span className="material-icons">{icon}</span>
         </div>
       </div>
-      {progress !== undefined ? (
-        <div className="mt-4">
-          <div className="h-2 overflow-hidden rounded-full bg-slate-200">
-            <div className={`h-full rounded-full ${progressColor}`} style={{ width: `${safeProgress}%` }} />
-          </div>
-        </div>
-      ) : null}
       <div className="mt-4 grid grid-cols-2 gap-2">
         {details.map((detail) => (
           <div key={detail.label} className="rounded-md bg-white/70 px-3 py-2 ring-1 ring-black/5">
@@ -243,6 +230,16 @@ const SignalTile = ({
           </div>
         ))}
       </div>
+      {action ? (
+        <button
+          type="button"
+          onClick={action.onClick}
+          className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border border-current/20 bg-white/80 px-3 text-sm font-bold transition-[transform,background-color] duration-150 hover:bg-white active:translate-y-px"
+        >
+          {action.label}
+          <span className="material-icons text-base">arrow_forward</span>
+        </button>
+      ) : null}
     </div>
   );
 };
@@ -302,13 +299,15 @@ const MiniTable = ({
   emptyText,
   rows,
   columns,
+  embedded = false,
 }: {
   title: string;
   emptyText: string;
   rows: Array<Record<string, unknown>>;
   columns: Array<{ key: string; label: string; render?: (row: Record<string, unknown>) => string }>;
+  embedded?: boolean;
 }) => (
-  <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+  <div className={embedded ? "overflow-hidden bg-white" : "overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"}>
     <div className="border-b border-slate-100 px-5 py-4">
       <h2 className="text-base font-bold text-slate-900">{title}</h2>
     </div>
@@ -350,11 +349,26 @@ const MiniTable = ({
   </div>
 );
 
-const MobileHealth = () => {
+const MobileHealth = ({
+  onNavigate,
+}: {
+  onNavigate?: (target: DashboardNavigationTarget) => void;
+}) => {
   const { token } = useAuth();
   const [data, setData] = useState<MobileHealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedTrend, setSelectedTrend] = useState<TrendMetric>("activeUsers");
+  const [selectedEvidence, setSelectedEvidence] = useState<EvidenceView>("reports");
+
+  const trendOptions: Array<{ id: TrendMetric; label: string; title: string; metric: string; lines: Array<{ key: keyof TrendPoint; name: string; color: string }> }> = [
+    { id: "activeUsers", label: "Active users", title: "Daily Active Users", metric: "daily_active_users.unique_users", lines: [{ key: "value", name: "Active users", color: "#0F766E" }] },
+    { id: "newUsers", label: "New users", title: "New Users", metric: "users.created_at", lines: [{ key: "value", name: "New users", color: "#2563EB" }] },
+    { id: "postsCreated", label: "Posts", title: "Posts Created", metric: "posts.created_at", lines: [{ key: "value", name: "Posts", color: "#B45309" }] },
+    { id: "reports", label: "Reports", title: "Reports Flow", metric: "reports.created_at / reports.reviewed_at", lines: [{ key: "opened", name: "Opened", color: "#DC2626" }, { key: "resolved", name: "Resolved", color: "#16A34A" }] },
+    { id: "aiRequests", label: "AI requests", title: "AI Requests", metric: "ai_requests.created_at", lines: [{ key: "total", name: "Total", color: "#7C3AED" }, { key: "successful", name: "Successful", color: "#16A34A" }, { key: "failed", name: "Failed", color: "#DC2626" }] },
+  ];
+  const selectedTrendOption = trendOptions.find((option) => option.id === selectedTrend) ?? trendOptions[0];
 
   const loadHealth = async () => {
     if (!token) return;
@@ -433,7 +447,65 @@ const MobileHealth = () => {
             </div>
           ) : data ? (
             <div className="space-y-6">
-              <div className="space-y-4">
+              {data.warnings.length > 0 && (
+                <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900" aria-labelledby="mobile-health-attention">
+                  <div className="flex items-start gap-3">
+                    <span className="material-icons mt-0.5 text-xl" aria-hidden="true">warning</span>
+                    <div>
+                      <h2 id="mobile-health-attention" className="text-base font-bold">Needs attention</h2>
+                      <p className="mt-1 text-sm">Review these signals before moving to the wider activity trends.</p>
+                    </div>
+                  </div>
+                  <ul className="mt-4 grid gap-2 text-sm md:grid-cols-2">
+                    {data.warnings.map((warning) => (
+                      <li key={warning} className="rounded-md border border-amber-200/80 bg-white/60 px-3 py-2">{warning}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <section className="space-y-4" aria-labelledby="mobile-health-queues">
+                <div>
+                  <h2 id="mobile-health-queues" className="text-lg font-bold text-slate-900">Action queues</h2>
+                  <p className="mt-1 text-sm text-slate-500">Open work that may require an admin or moderator decision.</p>
+                </div>
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <MotionPanel delayMs={0}>
+                    <SignalTile
+                      title="Open reports"
+                      value={data.reports.openReports}
+                      helper={`${data.reports.staleReports.length} sampled report${data.reports.staleReports.length === 1 ? "" : "s"} older than 24h`}
+                      icon="flag"
+                      tone={data.reports.openReports > 0 ? "warning" : "primary"}
+                      details={[
+                        { label: "Stale", value: data.reports.staleReports.length },
+                        { label: "Missing action", value: data.reports.resolvedReportsMissingActions },
+                      ]}
+                      action={{ label: "Review reports", onClick: () => onNavigate?.({ view: "reports", reportView: "posts" }) }}
+                    />
+                  </MotionPanel>
+                  <MotionPanel delayMs={35}>
+                    <SignalTile
+                      title="Scanner queue"
+                      value={data.moderation.pendingFlags}
+                      helper={`${data.moderation.inconsistentFlags.length} inconsistent flag sample${data.moderation.inconsistentFlags.length === 1 ? "" : "s"}`}
+                      icon="policy"
+                      tone={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? "danger" : "primary"}
+                      details={[
+                        { label: "Inconsistent", value: data.moderation.inconsistentFlags.length },
+                        { label: "Suspended", value: data.moderation.suspendedUsers },
+                      ]}
+                      action={{ label: "Open moderation", onClick: () => onNavigate?.({ view: "content", type: "standard" }) }}
+                    />
+                  </MotionPanel>
+                </div>
+              </section>
+
+              <section className="space-y-4" aria-labelledby="mobile-health-snapshot">
+                <div>
+                  <h2 id="mobile-health-snapshot" className="text-lg font-bold text-slate-900">Service snapshot</h2>
+                  <p className="mt-1 text-sm text-slate-500">Current app, member, and published-content signals.</p>
+                </div>
                 <div className="grid gap-4 xl:grid-cols-3">
                   <MotionPanel delayMs={0}>
                     <SignalTile
@@ -442,7 +514,6 @@ const MobileHealth = () => {
                       helper={`${data.warnings.length} active warning${data.warnings.length === 1 ? "" : "s"}`}
                       icon="monitor_heart"
                       tone={data.health === "operational" ? "primary" : "warning"}
-                      progress={data.health === "operational" ? 100 : 66}
                       details={[
                         { label: "Warnings", value: data.warnings.length },
                         { label: "DB", value: `${data.system.dbResponseTimeMs}ms` },
@@ -456,7 +527,6 @@ const MobileHealth = () => {
                       value={data.mobile.activeUsers}
                       helper={`${data.mobile.activeUsers30d} active users in 30 days`}
                       icon="groups"
-                      progress={data.mobile.totalUsers > 0 ? (data.mobile.activeUsers / data.mobile.totalUsers) * 100 : 0}
                       details={[
                         { label: "New 7d", value: data.mobile.newUsers7d },
                         { label: "Deletion", value: data.mobile.pendingDeletionRequests },
@@ -471,7 +541,6 @@ const MobileHealth = () => {
                       helper={`${data.content.pending_review} waiting for moderation`}
                       icon="dynamic_feed"
                       tone={data.content.pending_review > 0 ? "warning" : "primary"}
-                      progress={data.content.pending_review > 0 ? 72 : 100}
                       details={[
                         { label: "Missing owner", value: data.content.missing_owner },
                         { label: "Recipe gaps", value: data.content.recipe_posts_without_recipe },
@@ -479,188 +548,95 @@ const MobileHealth = () => {
                     />
                   </MotionPanel>
                 </div>
+              </section>
 
-                <div className="grid gap-4 xl:grid-cols-2">
-                  <MotionPanel delayMs={105}>
-                    <SignalTile
-                      title="Open Reports"
-                      value={data.reports.openReports}
-                      helper={`${data.reports.staleReports.length} sample reports older than 24h`}
-                      icon="flag"
-                      tone={data.reports.openReports > 0 ? "warning" : "primary"}
-                      progress={data.reports.openReports > 0 ? 58 : 100}
-                      details={[
-                        { label: "Stale", value: data.reports.staleReports.length },
-                        { label: "No action", value: data.reports.resolvedReportsMissingActions },
-                      ]}
-                    />
-                  </MotionPanel>
-
-                  <MotionPanel delayMs={140}>
-                    <SignalTile
-                      title="Scanner Queue"
-                      value={data.moderation.pendingFlags}
-                      helper={`${data.moderation.inconsistentFlags.length} inconsistent flag samples`}
-                      icon="policy"
-                      tone={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? "danger" : "primary"}
-                      progress={data.moderation.pendingFlags > 0 || data.moderation.inconsistentFlags.length > 0 ? 35 : 100}
-                      details={[
-                        { label: "Inconsistent", value: data.moderation.inconsistentFlags.length },
-                        { label: "Suspended", value: data.moderation.suspendedUsers },
-                      ]}
-                    />
-                  </MotionPanel>
+              <section className="space-y-4" aria-labelledby="mobile-health-evidence">
+                <div>
+                  <h2 id="mobile-health-evidence" className="text-lg font-bold text-slate-900">Review desk</h2>
+                  <p className="mt-1 text-sm text-slate-500">Inspect one priority evidence stream at a time without splitting your attention across cards.</p>
                 </div>
-              </div>
-
-              <div className="grid gap-6 xl:grid-cols-3">
-                <TrendPanel
-                  title="Daily Active Users"
-                  metric="daily_active_users.unique_users"
-                  data={data.trends.activeUsers}
-                  lines={[{ key: "value", name: "Active users", color: "#0F766E" }]}
-                />
-                <TrendPanel
-                  title="New Users"
-                  metric="users.created_at"
-                  data={data.trends.newUsers}
-                  lines={[{ key: "value", name: "New users", color: "#2563EB" }]}
-                />
-                <TrendPanel
-                  title="Posts Created"
-                  metric="posts.created_at"
-                  data={data.trends.postsCreated}
-                  lines={[{ key: "value", name: "Posts", color: "#B45309" }]}
-                />
-              </div>
-
-              <div className="grid gap-6 xl:grid-cols-2">
-                <TrendPanel
-                  title="Reports Flow"
-                  metric="reports.created_at / reports.reviewed_at"
-                  data={data.trends.reports}
-                  lines={[
-                    { key: "opened", name: "Opened", color: "#DC2626" },
-                    { key: "resolved", name: "Resolved", color: "#16A34A" },
-                  ]}
-                />
-                <TrendPanel
-                  title="AI Requests"
-                  metric="ai_requests.created_at"
-                  data={data.trends.aiRequests}
-                  lines={[
-                    { key: "total", name: "Total", color: "#7C3AED" },
-                    { key: "successful", name: "Successful", color: "#16A34A" },
-                    { key: "failed", name: "Failed", color: "#DC2626" },
-                  ]}
-                />
-              </div>
-              {data.warnings.length > 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-amber-800">
-                  <h2 className="text-sm font-bold uppercase tracking-wide">Needs Attention</h2>
-                  <div className="mt-3 grid gap-2 md:grid-cols-2">
-                    {data.warnings.map((warning) => (
-                      <div key={warning} className="flex items-start gap-2 text-sm">
-                        <span className="material-icons mt-0.5 text-base">warning</span>
-                        <span>{warning}</span>
-                      </div>
-                    ))}
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex gap-2 overflow-x-auto border-b border-slate-100 p-3" role="tablist" aria-label="Review desk evidence">
+                    <button type="button" role="tab" aria-selected={selectedEvidence === "reports"} onClick={() => setSelectedEvidence("reports")} className={`min-h-11 shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-bold transition-colors ${selectedEvidence === "reports" ? "bg-primary text-white" : "text-slate-600 hover:bg-slate-50 hover:text-primary"}`}>
+                      Stale reports ({data.reports.staleReports.length})
+                    </button>
+                    <button type="button" role="tab" aria-selected={selectedEvidence === "aiErrors"} onClick={() => setSelectedEvidence("aiErrors")} className={`min-h-11 shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-bold transition-colors ${selectedEvidence === "aiErrors" ? "bg-primary text-white" : "text-slate-600 hover:bg-slate-50 hover:text-primary"}`}>
+                      AI errors ({data.ai.recentErrors.length})
+                    </button>
+                  </div>
+                  <div role="tabpanel" aria-label={selectedEvidence === "reports" ? "Stale reports" : "AI errors"}>
+                    {selectedEvidence === "reports" ? (
+                      <MiniTable embedded title="Open Reports Older Than 24h" emptyText="No stale open reports." rows={data.reports.staleReports} columns={[
+                        { key: "report_id", label: "Report ID" }, { key: "report_type", label: "Type" }, { key: "status", label: "Status" }, { key: "created_at", label: "Created", render: (row) => formatDateTime(row.created_at) },
+                      ]} />
+                    ) : (
+                      <MiniTable embedded title="Recent AI Errors" emptyText="No recent AI errors." rows={data.ai.recentErrors} columns={[
+                        { key: "request_type", label: "Type" }, { key: "model_version", label: "Model" }, { key: "response_time_ms", label: "Latency", render: (row) => `${row.response_time_ms ?? 0}ms` }, { key: "created_at", label: "Time", render: (row) => formatDateTime(row.created_at) },
+                      ]} />
+                    )}
                   </div>
                 </div>
-              )}
+              </section>
 
-              <div className="grid gap-6 xl:grid-cols-2">
-                <MiniTable
-                  title="Open Reports Older Than 24h"
-                  emptyText="No stale open reports."
-                  rows={data.reports.staleReports}
-                  columns={[
-                    { key: "report_id", label: "Report ID" },
-                    { key: "report_type", label: "Type" },
-                    { key: "status", label: "Status" },
-                    { key: "created_at", label: "Created", render: (row) => formatDateTime(row.created_at) },
-                  ]}
-                />
-                <MiniTable
-                  title="Recent AI Errors"
-                  emptyText="No recent AI errors."
-                  rows={data.ai.recentErrors}
-                  columns={[
-                    { key: "request_type", label: "Type" },
-                    { key: "model_version", label: "Model" },
-                    { key: "response_time_ms", label: "Latency", render: (row) => `${row.response_time_ms ?? 0}ms` },
-                    { key: "created_at", label: "Time", render: (row) => formatDateTime(row.created_at) },
-                  ]}
-                />
-              </div>
+              <section className="space-y-4" aria-labelledby="mobile-health-trends">
+                <div>
+                  <h2 id="mobile-health-trends" className="text-lg font-bold text-slate-900">Activity trends</h2>
+                  <p className="mt-1 text-sm text-slate-500">Use trends for context after urgent work is covered.</p>
+                </div>
+                <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Activity trend metric">
+                  {trendOptions.map((option) => {
+                    const isSelected = option.id === selectedTrend;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setSelectedTrend(option.id)}
+                        className={`min-h-11 shrink-0 whitespace-nowrap rounded-md border px-3 text-sm font-bold transition-colors ${isSelected ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div role="tabpanel" aria-label={selectedTrendOption.title}>
+                  <TrendPanel
+                    title={selectedTrendOption.title}
+                    metric={selectedTrendOption.metric}
+                    data={data.trends[selectedTrendOption.id]}
+                    lines={selectedTrendOption.lines}
+                  />
+                </div>
+              </section>
 
-              <div className="grid gap-6 xl:grid-cols-2">
-                <MiniTable
-                  title="AI Request Types"
-                  emptyText="No AI requests in the last 30 days."
-                  rows={data.ai.requestTypes}
-                  columns={[
-                    { key: "request_type", label: "Type" },
-                    { key: "total", label: "Total" },
-                    { key: "failed", label: "Failed" },
-                    { key: "avg_response_ms", label: "Avg Latency", render: (row) => `${row.avg_response_ms ?? 0}ms` },
-                  ]}
-                />
-                <MiniTable
-                  title="Recent Admin Activity"
-                  emptyText="No recent audit activity."
-                  rows={data.system.recentAudit}
-                  columns={[
-                    { key: "admin_email", label: "Admin" },
-                    { key: "module", label: "Module" },
-                    { key: "action", label: "Action" },
-                    { key: "created_at", label: "Time", render: (row) => formatDateTime(row.created_at) },
-                  ]}
-                />
-              </div>
-
-              <div className="grid gap-6 xl:grid-cols-3">
-                <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                  <h2 className="text-base font-bold text-slate-900">Mobile Users</h2>
-                  <div className="mt-4 space-y-3 text-sm">
-                    <p className="flex justify-between"><span className="text-slate-500">New 7d</span><strong>{data.mobile.newUsers7d}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">New 30d</span><strong>{data.mobile.newUsers30d}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Push token users</span><strong>{data.mobile.pushTokenUsers}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Pending deletion requests</span><strong>{data.mobile.pendingDeletionRequests}</strong></p>
+              <section className="grid gap-6 xl:grid-cols-3" aria-label="System pulse and operational history">
+                <div className="xl:col-span-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <div className="border-b border-slate-100 px-5 py-4">
+                    <h2 className="text-lg font-bold text-slate-900">System pulse</h2>
+                    <p className="mt-1 text-sm text-slate-500">A compact operational readout without repeating the same card pattern.</p>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    <div className="grid gap-4 px-5 py-4 md:grid-cols-[9rem_1fr]">
+                      <h3 className="font-bold text-slate-900">Mobile users</h3>
+                      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2"><div className="flex justify-between gap-3"><dt className="text-slate-500">New users, 7d</dt><dd className="font-bold">{data.mobile.newUsers7d}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">New users, 30d</dt><dd className="font-bold">{data.mobile.newUsers30d}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Push token users</dt><dd className="font-bold">{data.mobile.pushTokenUsers}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Deletion requests</dt><dd className="font-bold">{data.mobile.pendingDeletionRequests}</dd></div></dl>
+                    </div>
+                    <div className="grid gap-4 px-5 py-4 md:grid-cols-[9rem_1fr]">
+                      <h3 className="font-bold text-slate-900">Content safety</h3>
+                      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2"><div className="flex justify-between gap-3"><dt className="text-slate-500">Rejected</dt><dd className="font-bold">{data.content.rejected}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Revision</dt><dd className="font-bold">{data.content.revision}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Missing owner</dt><dd className="font-bold">{data.content.missing_owner}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Recipe sync gaps</dt><dd className="font-bold">{data.content.recipe_posts_without_recipe}</dd></div></dl>
+                    </div>
+                    <div className="grid gap-4 px-5 py-4 md:grid-cols-[9rem_1fr]">
+                      <h3 className="font-bold text-slate-900">AI health</h3>
+                      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2"><div className="flex justify-between gap-3"><dt className="text-slate-500">Tokens, 7d</dt><dd className="font-bold">{data.ai.tokens7d.toLocaleString()}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Average latency</dt><dd className="font-bold">{data.ai.total7d > 0 ? `${data.ai.avgResponseMs}ms` : "No logs"}</dd></div>{data.ai.requestTypes.map((requestType) => <div key={requestType.request_type} className="flex justify-between gap-3"><dt className="text-slate-500">{requestType.request_type}</dt><dd className="font-bold">{requestType.total} total · {requestType.failed} failed</dd></div>)}</dl>
+                    </div>
                   </div>
                 </div>
-
-                <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                  <h2 className="text-base font-bold text-slate-900">Content Safety</h2>
-                  <div className="mt-4 space-y-3 text-sm">
-                    <p className="flex justify-between"><span className="text-slate-500">Rejected</span><strong>{data.content.rejected}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Revision</span><strong>{data.content.revision}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Missing owner</span><strong>{data.content.missing_owner}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Recipe sync gaps</span><strong>{data.content.recipe_posts_without_recipe}</strong></p>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                  <h2 className="text-base font-bold text-slate-900">Engagement Signals</h2>
-                  <div className="mt-4 space-y-3 text-sm">
-                    <p className="flex justify-between"><span className="text-slate-500">Notifications 24h</span><strong>{data.engagement.notifications24h}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Unread notifications</span><strong>{data.engagement.unreadNotifications}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Feature events 7d</span><strong>{data.engagement.featureEvents7d}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Pending payments</span><strong>{data.engagement.pendingPayments}</strong></p>
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-                  <h2 className="text-base font-bold text-slate-900">AI Usage</h2>
-                  <div className="mt-4 space-y-3 text-sm">
-                    <p className="flex justify-between"><span className="text-slate-500">Request logs</span><strong>{data.ai.totalAllTime}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Latest request</span><strong>{formatDateTime(data.ai.latestRequestAt)}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Tokens 7d</span><strong>{data.ai.tokens7d.toLocaleString()}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Avg latency</span><strong>{data.ai.total7d > 0 ? `${data.ai.avgResponseMs}ms` : "No logs"}</strong></p>
-                    <p className="flex justify-between"><span className="text-slate-500">Suggestions accepted</span><strong>{data.ai.suggestionAcceptanceRate30d}%</strong></p>
-                  </div>
-                </div>
-              </div>
+                <aside className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h2 className="text-lg font-bold text-slate-900">Operational history</h2>
+                  <p className="mt-1 text-sm text-slate-500">Most recent admin activity.</p>
+                  {data.system.recentAudit.length === 0 ? <p className="mt-6 text-sm text-slate-500">No recent admin activity.</p> : <ol className="mt-5 space-y-4">{data.system.recentAudit.map((activity) => <li key={activity.id} className="border-l-2 border-slate-200 pl-3"><p className="text-sm font-bold text-slate-800">{activity.action} · {activity.module}</p><p className="mt-1 text-xs text-slate-500">{activity.admin_email ?? "Admin"} · {formatDateTime(activity.created_at)}</p><p className="mt-1 text-sm text-slate-600">{activity.description}</p></li>)}</ol>}
+                </aside>
+              </section>
 
               <p className="text-right text-xs text-slate-400">
                 Last generated {formatDateTime(data.generatedAt)}
