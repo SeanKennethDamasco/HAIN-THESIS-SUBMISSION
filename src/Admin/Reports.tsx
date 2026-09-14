@@ -46,7 +46,7 @@ const Reports = ({
 
   return (
     <section
-      className="flex flex-col bg-[#EEF8F5]"
+      className="flex flex-col bg-[var(--hain-paper)]"
       style={{ minHeight: "calc(100vh - 4rem)" }}
     >
       <DashboardMotionStyles />
@@ -60,15 +60,13 @@ const Reports = ({
       <main className="relative flex flex-1 flex-col">
         <div className="flex-1 p-6 md:p-8">
           <div
-            className="flex flex-row justify-between items-end mb-8"
+            className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
             style={fadeUpStyle(0)}
           >
             <div>
-              <h1 className="text-2xl font-bold text-primary">
-                System Reports
-              </h1>
-              <p className="text-secondary mt-1">
-                Manage and moderate user-reported content across the HAIN platform.
+              <h1 className="text-2xl font-bold text-primary">Reports</h1>
+              <p className="mt-1 max-w-[65ch] text-secondary">
+                Review user reports by target type and keep each case moving toward a documented outcome.
               </p>
             </div>
           </div>

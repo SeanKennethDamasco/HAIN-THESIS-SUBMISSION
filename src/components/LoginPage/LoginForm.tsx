@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import axios from "axios";
-import logo from "../../assets/PrimaryLogoHain.png";
+import logo from "../../assets/hain_logo.png";
 
 const LOGOUT_REASON_KEY = "auth_logout_reason";
 const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
@@ -143,7 +143,7 @@ const LoginForm = () => {
           <img
             src={logo}
             alt="HAIN Logo"
-            className="h-24 w-full max-w-sm object-contain sm:h-28"
+            className="h-28 w-28 object-contain sm:h-32 sm:w-32"
           />
         </div>
         <div className="flex flex-col lg:items-start">

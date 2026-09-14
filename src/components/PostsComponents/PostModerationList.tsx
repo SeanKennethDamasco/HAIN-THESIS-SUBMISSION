@@ -476,11 +476,9 @@ export default function PostModerationList({
             <div className="w-12 h-12 bg-slate-100 rounded-full flex items-center justify-center mb-4 text-primary">
               <Check size={24} />
             </div>
-            <h3 className="text-base font-bold text-slate-800">
-              Queue Cleared
-            </h3>
+            <h3 className="text-base font-bold text-slate-800">Queue cleared</h3>
             <p className="text-xs text-slate-500 mt-1">
-              There are no pending items to review at the moment.
+              There are no pending {activeType === "recipe" ? "recipe posts" : "standard posts"} to review right now.
             </p>
           </div>
         )}
@@ -506,7 +504,7 @@ export default function PostModerationList({
               <button
                 onClick={handleAutoReject}
                 disabled={isAutoRejecting || filtered.length === 0}
-                className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ShieldX size={16} />
                 {isAutoRejecting ? "Checking..." : "Auto-reject violations"}
@@ -516,7 +514,7 @@ export default function PostModerationList({
               <button
                 onClick={handleAutoApprove}
                 disabled={isAutoApproving || filtered.length === 0}
-                className="inline-flex h-9 items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <WandSparkles size={16} />
                 {isAutoApproving ? "Checking..." : "Auto-approve clean"}

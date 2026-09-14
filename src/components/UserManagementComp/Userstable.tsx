@@ -94,6 +94,7 @@ function ActionButtons({
       {isBanned ? (
         <button
           onClick={() => onAction("unban", user)}
+          aria-label={`Restore access for ${user.display_name}`}
           className="px-3 py-1.5 text-xs font-bold text-[#1FA76A] hover:bg-[#E7F7EF] border border-[#9AD8C3] rounded transition-colors"
         >
           Unban
@@ -102,12 +103,14 @@ function ActionButtons({
         <>
           <button
             onClick={() => onAction(isSuspended ? "unban" : "suspend", user)}
+            aria-label={`${isSuspended ? "Restore access for" : "Suspend"} ${user.display_name}`}
             className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors"
           >
             {isSuspended ? "Unsuspend" : "Suspend"}
           </button>
           <button
             onClick={() => onAction("ban", user)}
+            aria-label={`Ban ${user.display_name}`}
             className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 border border-red-200 rounded transition-colors"
           >
             Ban
@@ -376,7 +379,7 @@ export default function UsersTable({
                   colSpan={5}
                   className="px-6 py-32 text-center text-slate-400 text-sm"
                 >
-                  No users found.
+                  No users match these filters. Clear or adjust a filter to expand the results.
                 </td>
               </tr>
             )}

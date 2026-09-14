@@ -26,7 +26,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
   }, [search, status, tier, tierSort, dateFrom, dateTo, onFilterChange]);
 
   const Label = ({ children }: { children: React.ReactNode }) => (
-    <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 ml-0.5">
+    <span className="mb-1 ml-0.5 block text-xs font-bold text-slate-500">
       {children}
     </span>
   );
@@ -43,16 +43,9 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
   return (
     <MotionPanel
       delayMs={280}
-      className="w-full bg-white p-4 rounded-xl border border-slate-200 shadow-sm mb-6"
+      className="mb-6 w-full rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
     >
-      <div
-        className="grid items-end gap-3 overflow-x-auto hide-scrollbar"
-        style={{
-          gridTemplateColumns:
-            "minmax(180px,1fr) minmax(300px,1.25fr) minmax(120px,0.5fr) minmax(110px,0.45fr) minmax(135px,0.55fr) 40px",
-          minWidth: "980px",
-        }}
-      >
+      <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1.45fr)_minmax(7.5rem,0.6fr)_minmax(7.5rem,0.55fr)_minmax(8.5rem,0.65fr)_2.75rem]">
         <div className="min-w-0">
           <Label>Search</Label>
           <div className="relative group">
@@ -64,14 +57,14 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
               placeholder="Search for name or email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-10 w-full pl-10 pr-3 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm transition-all"
+            className="min-h-11 w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-10 pr-3 text-sm transition-colors focus:bg-white"
             />
           </div>
         </div>
 
         <div className="min-w-0">
           <Label>Joined Date</Label>
-          <div className="flex h-10 items-center gap-1.5 overflow-hidden bg-slate-50 border border-slate-200 rounded-lg px-2.5">
+          <div className="flex min-h-11 items-center gap-1.5 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 px-2.5">
             <span className="text-[10px] font-black text-slate-300">From</span>
             <input
               type="date"
@@ -95,7 +88,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="h-10 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm text-slate-600 cursor-pointer font-medium appearance-none"
+              className="min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-sm font-medium text-slate-600 transition-colors focus:bg-white"
             >
               <option value="">All Status</option>
               <option value="active">Active</option>
@@ -117,7 +110,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
             <select
               value={tier}
               onChange={(e) => setTier(e.target.value)}
-              className="h-10 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm text-slate-600 cursor-pointer font-medium appearance-none"
+              className="min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-sm font-medium text-slate-600 transition-colors focus:bg-white"
             >
               <option value="">All Tiers</option>
               <option value="free">Free</option>
@@ -136,7 +129,7 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
             <select
               value={tierSort}
               onChange={(e) => setTierSort(e.target.value)}
-              className="h-10 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:bg-white text-sm text-slate-600 cursor-pointer font-medium appearance-none"
+              className="min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-sm font-medium text-slate-600 transition-colors focus:bg-white"
             >
               <option value="">Newest First</option>
               <option value="asc">Free to Premium</option>
@@ -148,11 +141,11 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
           </div>
         </div>
 
-        <div className="flex items-end justify-end">
+        <div className="flex items-end justify-end md:col-span-2 xl:col-span-1">
           <button
             onClick={resetFilters}
-            className="flex h-10 w-10 items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-all duration-200 active:scale-95"
-            title="Clear Filters"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 active:translate-y-px"
+            aria-label="Clear user filters"
           >
             <span className="material-symbols-outlined text-[22px]">
               restart_alt

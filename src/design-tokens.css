@@ -1,0 +1,26 @@
+/* Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 */
+/* Hallmark · genre: modern-minimal · macrostructure: Workbench · design-system: design.md · designed-as-app · contrast: pass (40–41) */
+:root {
+  --hain-paper: oklch(97% 0.012 158);
+  --hain-surface: oklch(99% 0.006 158);
+  --hain-surface-muted: oklch(94% 0.016 158);
+  --hain-ink: oklch(27% 0.052 157);
+  --hain-ink-muted: oklch(45% 0.038 158);
+  --hain-rule: oklch(87% 0.02 158);
+  --hain-focus: oklch(48% 0.12 158);
+  --hain-accent-ink: oklch(99% 0.006 158);
+  --hain-success: oklch(47% 0.105 154);
+  --hain-warning: oklch(61% 0.14 75);
+  --hain-danger: oklch(55% 0.18 27);
+  --hain-space-1: 0.25rem;
+  --hain-space-2: 0.5rem;
+  --hain-space-3: 0.75rem;
+  --hain-space-4: 1rem;
+  --hain-space-5: 1.5rem;
+  --hain-space-6: 2rem;
+  --hain-radius-control: 0.625rem;
+  --hain-radius-card: 0.75rem;
+  --hain-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --hain-duration-micro: 120ms;
+  --hain-duration-short: 220ms;
+}

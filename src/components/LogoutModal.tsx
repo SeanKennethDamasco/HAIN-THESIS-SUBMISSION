@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import { useAuth } from "../context/AuthContext";
-import primaryLogo from "../assets/PrimaryLogoHain.png";
+import primaryLogo from "../assets/hain_logo.png";
 
 type AdminData = {
   id: number;
@@ -201,7 +201,7 @@ const LogoutModal: React.FC<LogoutModalProps> = ({ isOpen, onClose }) => {
             </button>
 
             <div
-              className="relative mx-auto mb-5 h-24 w-56"
+              className="relative mx-auto mb-5 h-24 w-24"
               style={{
                 animation: isLoggingOut
                   ? "logoutAvatarPulse 900ms ease-in-out infinite"
