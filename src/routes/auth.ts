@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import {
@@ -16,6 +17,29 @@ import {
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 
 const router = Router();
+
+const loginWindowMs = 15 * 60 * 1000;
+const loginIpLimit = rateLimit({
+  windowMs: loginWindowMs,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => `login-ip:${ipKeyGenerator(req.ip ?? "")}`,
+  message: { message: "Too many login attempts. Please try again later." },
+});
+
+const loginAccountLimit = rateLimit({
+  windowMs: loginWindowMs,
+  limit: 8,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    return email ? `login-account:${email}` : `login-account:${ipKeyGenerator(req.ip ?? "")}`;
+  },
+  message: { message: "Too many login attempts. Please try again later." },
+});
 
 type AdminRecord = {
   id: number;
@@ -46,7 +70,7 @@ const signAdminToken = (admin: AdminRecord, sessionId: string) =>
     expiresIn: "8h",
   });
 
-router.post("/login", async (req: Request, res: Response) => {
+router.post("/login", loginIpLimit, loginAccountLimit, async (req: Request, res: Response) => {
   const { email, password } = req.body;
   const client = await pool.connect();
 
