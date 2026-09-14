@@ -164,8 +164,8 @@ const toneStyles = {
   neutral: "border-slate-200 bg-white text-slate-700",
 };
 
-const formatDateTime = (value?: string | null) => {
-  if (!value) return "-";
+const formatDateTime = (value: unknown) => {
+  if (typeof value !== "string" || !value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("en-PH", {
@@ -305,8 +305,8 @@ const MiniTable = ({
 }: {
   title: string;
   emptyText: string;
-  rows: Array<Record<string, any>>;
-  columns: Array<{ key: string; label: string; render?: (row: Record<string, any>) => string }>;
+  rows: Array<Record<string, unknown>>;
+  columns: Array<{ key: string; label: string; render?: (row: Record<string, unknown>) => string }>;
 }) => (
   <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
     <div className="border-b border-slate-100 px-5 py-4">
