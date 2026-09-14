@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import helmet from "helmet";
 import authRoutes from "./routes/auth";
 import statsRoutes from "./routes/stats";
 import usersRoutes from "./routes/users";
@@ -65,6 +66,10 @@ const initDb = async () => {
   console.log("DB tables verified.");
 };
 
+// The deployed API sits behind a single reverse proxy. This keeps client IPs
+// accurate for login rate limiting without trusting arbitrary proxy chains.
+app.set("trust proxy", 1);
+app.use(helmet());
 app.use(
   cors({
     origin: Array.from(new Set(allowedOrigins)),
