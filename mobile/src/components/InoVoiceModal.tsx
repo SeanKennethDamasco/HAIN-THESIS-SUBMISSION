@@ -12,7 +12,16 @@ import Text from "./Text";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Audio } from "expo-av";
+import {
+  AudioModule,
+  RecordingPresets,
+  createAudioPlayer,
+  setAudioModeAsync,
+  requestRecordingPermissionsAsync,
+  IOSOutputFormat,
+  AudioQuality,
+} from "expo-audio";
+import type { AudioPlayer, AudioRecorder, AudioStatus, RecordingOptions } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import ApiClient from "../api/client";
 import * as Haptics from "expo-haptics";
@@ -25,22 +34,19 @@ const ORB_SIZE = Math.round(W * 0.72);
 type VoiceState = "idle" | "listening" | "processing" | "speaking";
 
 // Force MPEG4/AAC on both platforms — Scribe only accepts m4a/mp3/wav/webm, NOT 3gpp
-const RECORDING_OPTIONS: Audio.RecordingOptions = {
+const RECORDING_OPTIONS: RecordingOptions = {
+  ...RecordingPresets.HIGH_QUALITY,
+  extension: ".m4a",
+  numberOfChannels: 1,
   android: {
-    extension: ".m4a",
-    outputFormat: Audio.AndroidOutputFormat.MPEG_4,
-    audioEncoder: Audio.AndroidAudioEncoder.AAC,
-    sampleRate: 44100,
-    numberOfChannels: 1,
-    bitRate: 128000,
+    ...RecordingPresets.HIGH_QUALITY.android,
+    outputFormat: "mpeg4",
+    audioEncoder: "aac",
   },
   ios: {
-    extension: ".m4a",
-    outputFormat: Audio.IOSOutputFormat.MPEG4AAC,
-    audioQuality: Audio.IOSAudioQuality.HIGH,
-    sampleRate: 44100,
-    numberOfChannels: 1,
-    bitRate: 128000,
+    ...RecordingPresets.HIGH_QUALITY.ios,
+    outputFormat: IOSOutputFormat.MPEG4AAC,
+    audioQuality: AudioQuality.HIGH,
   },
   web: { mimeType: "audio/webm", bitsPerSecond: 128000 },
 };
@@ -214,16 +220,16 @@ const InoVoiceModal: React.FC<Props> = ({
   const [transcript,  setTranscript]  = useState("");
   const [lastReply,   setLastReply]   = useState("");
 
-  const recordingRef = useRef<Audio.Recording | null>(null);
-  const soundRef     = useRef<Audio.Sound | null>(null);
+  const recordingRef = useRef<AudioRecorder | null>(null);
+  const soundRef     = useRef<AudioPlayer | null>(null);
 
   // ── Set audio mode for playback on open ──────────────────────────────────
   useEffect(() => {
     if (visible) {
-      Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
+      setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
       }).catch(() => {});
     } else {
       stopAll();
@@ -233,14 +239,18 @@ const InoVoiceModal: React.FC<Props> = ({
   const stopAll = useCallback(async () => {
     Speech.stop();
     if (soundRef.current) {
-      try { await soundRef.current.stopAsync(); await soundRef.current.unloadAsync(); } catch {}
+      try { soundRef.current.pause(); soundRef.current.remove(); } catch {}
       soundRef.current = null;
     }
     if (recordingRef.current) {
-      try { await recordingRef.current.stopAndUnloadAsync(); } catch {}
+      try {
+        await recordingRef.current.stop();
+        // @ts-expect-error expo-audio's SharedObject.release() isn't resolved by TS in this workspace
+        recordingRef.current.release();
+      } catch {}
       recordingRef.current = null;
     }
-    await Audio.setAudioModeAsync({ allowsRecordingIOS: false }).catch(() => {});
+    await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
     setVoiceState("idle");
     setStatusText("Tap the orb to speak");
     setTranscript("");
@@ -253,15 +263,15 @@ const InoVoiceModal: React.FC<Props> = ({
     try {
       // Unload any previous sound
       if (soundRef.current) {
-        try { await soundRef.current.unloadAsync(); } catch {}
+        try { soundRef.current.remove(); } catch {}
         soundRef.current = null;
       }
 
       // Reset to playback mode
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
       });
 
       const res = await ApiClient.post<{ audio: string }>("/ino/speak", { text });
@@ -271,17 +281,17 @@ const InoVoiceModal: React.FC<Props> = ({
       const uri = `${FileSystem.cacheDirectory}ino_voice_${Date.now()}.mp3`;
       await FileSystem.writeAsStringAsync(uri, base64, { encoding: "base64" });
 
-      const { sound } = await Audio.Sound.createAsync(
-        { uri },
-        { shouldPlay: true, volume: 1.0 },
-        (status) => {
-          if (status.isLoaded && status.didJustFinish) {
-            setVoiceState("idle");
-            setStatusText("Tap the orb to speak");
-          }
+      const player = createAudioPlayer({ uri });
+      player.volume = 1.0;
+      // @ts-expect-error expo-audio's EventEmitter.addListener() isn't resolved by TS in this workspace
+      player.addListener("playbackStatusUpdate", (status: AudioStatus) => {
+        if (status.isLoaded && status.didJustFinish) {
+          setVoiceState("idle");
+          setStatusText("Tap the orb to speak");
         }
-      );
-      soundRef.current = sound;
+      });
+      player.play();
+      soundRef.current = player;
     } catch (e) {
       console.error("[Voice] playReply error:", e);
       setVoiceState("idle");
@@ -322,13 +332,15 @@ const InoVoiceModal: React.FC<Props> = ({
   // ── Start recording ───────────────────────────────────────────────────────
   const startRecording = useCallback(async () => {
     try {
-      const { granted } = await Audio.requestPermissionsAsync();
+      const { granted } = await requestRecordingPermissionsAsync();
       if (!granted) {
         setStatusText("Microphone permission denied");
         return;
       }
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true, staysActiveInBackground: false });
-      const { recording } = await Audio.Recording.createAsync(RECORDING_OPTIONS);
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: false });
+      const recording = new AudioModule.AudioRecorder(RECORDING_OPTIONS);
+      await recording.prepareToRecordAsync();
+      recording.record();
       recordingRef.current = recording;
       setVoiceState("listening");
       setStatusText("Listening… tap to stop");
@@ -347,10 +359,12 @@ const InoVoiceModal: React.FC<Props> = ({
       setVoiceState("processing");
       setStatusText("Transcribing…");
 
-      await recordingRef.current.stopAndUnloadAsync();
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+      await recordingRef.current.stop();
+      await setAudioModeAsync({ allowsRecording: false });
 
-      const uri = recordingRef.current.getURI();
+      const uri = recordingRef.current.uri;
+      // @ts-expect-error expo-audio's SharedObject.release() isn't resolved by TS in this workspace
+      recordingRef.current.release();
       recordingRef.current = null;
       if (!uri) throw new Error("No recording URI");
 
@@ -383,7 +397,10 @@ const InoVoiceModal: React.FC<Props> = ({
     } else if (voiceState === "idle") {
       startRecording();
     } else if (voiceState === "speaking") {
-      if (soundRef.current) { soundRef.current.stopAsync().catch(() => {}); }
+      if (soundRef.current) {
+        try { soundRef.current.pause(); soundRef.current.remove(); } catch {}
+        soundRef.current = null;
+      }
       Speech.stop();
       setVoiceState("idle");
       setStatusText("Tap the orb to speak");

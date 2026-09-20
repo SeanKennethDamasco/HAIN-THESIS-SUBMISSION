@@ -33,7 +33,8 @@ import { FeedPost, PostComment, feedApi } from "../api/feedApi";
 const { width: W, height: H } = Dimensions.get("window");
 const GREEN_DARK    = "#194132";
 const GREEN_ACCENT  = "#4ade80";
-const BG            = "#060d0b";
+const BG            = "#ffffff";
+const INK           = "#111827"; // primary text/icon color on the light background
 const RECIPE_PANEL   = Math.round(H * 0.56);
 const COMMENT_PANEL  = Math.round(H * 0.65);
 const PILL_H        = 60;          // approximate pill height
@@ -378,8 +379,8 @@ const MediaViewerModal: React.FC<Props> = ({
         <Animated.View style={[s.headerRow, { top: insets.top + 10 }, headerStyle]}>
           {/* Back button */}
           <TouchableOpacity onPress={onDismiss} activeOpacity={0.85} style={s.backHit}>
-            <BlurView intensity={22} tint="dark" style={s.backCircle}>
-              <Ionicons name="arrow-back" size={18} color="white" />
+            <BlurView intensity={22} tint="light" style={s.backCircle}>
+              <Ionicons name="arrow-back" size={18} color={INK} />
             </BlurView>
           </TouchableOpacity>
 
@@ -395,7 +396,7 @@ const MediaViewerModal: React.FC<Props> = ({
               <Text style={s.authorName} numberOfLines={1}>{post.user.name}</Text>
               {isRecipePost && (
                 <View style={s.recipeBadge}>
-                  <Ionicons name="restaurant-outline" size={9} color="rgba(255,255,255,0.6)" />
+                  <Ionicons name="restaurant-outline" size={9} color="rgba(17,24,39,0.6)" />
                   <Text style={s.recipeBadgeText}>Recipe</Text>
                 </View>
               )}
@@ -407,11 +408,11 @@ const MediaViewerModal: React.FC<Props> = ({
         {isRecipePost && (
           <Animated.View style={[s.peekTrigger, { top: H * 0.40 }, triggerStyle]}>
             <TouchableOpacity onPress={peekOpen ? closePeek : openPeek} activeOpacity={0.85}>
-              <BlurView intensity={28} tint="dark" style={s.peekTriggerBlur}>
+              <BlurView intensity={28} tint="light" style={s.peekTriggerBlur}>
                 <Ionicons
                   name={peekOpen ? "chevron-down" : "list-outline"}
                   size={18}
-                  color="white"
+                  color={INK}
                 />
                 {!peekOpen && (
                   <Text style={s.peekTriggerLabel}>Recipe{"\n"}Card</Text>
@@ -452,7 +453,7 @@ const MediaViewerModal: React.FC<Props> = ({
 
         {/* ══ FLOATING ENGAGEMENT PILL ════════════════════════════════════ */}
         <Animated.View style={[s.pillWrap, { bottom: bottomBase }, pillStyle]}>
-          <BlurView intensity={30} tint="dark" style={s.pill}>
+          <BlurView intensity={30} tint="light" style={s.pill}>
 
             {/* ── Heart ── */}
             <TouchableOpacity style={s.pillBtn} onPress={handleLike} activeOpacity={0.75}>
@@ -460,7 +461,7 @@ const MediaViewerModal: React.FC<Props> = ({
                 <Ionicons
                   name={post.isLiked ? "heart" : "heart-outline"}
                   size={22}
-                  color={post.isLiked ? "#f87171" : "white"}
+                  color={post.isLiked ? "#f87171" : INK}
                 />
               </Animated.View>
               <Text style={[s.pillCount, post.isLiked && s.likedCount]}>
@@ -472,7 +473,7 @@ const MediaViewerModal: React.FC<Props> = ({
 
             {/* ── Comment ── */}
             <TouchableOpacity style={s.pillBtn} onPress={openComment} activeOpacity={0.75}>
-              <Ionicons name="chatbubble-outline" size={21} color="white" />
+              <Ionicons name="chatbubble-outline" size={21} color={INK} />
               <Text style={s.pillCount}>{fmtCount(post.commentsCount)}</Text>
             </TouchableOpacity>
 
@@ -483,7 +484,7 @@ const MediaViewerModal: React.FC<Props> = ({
               <Ionicons
                 name={post.isBookmarked ? "bookmark" : "bookmark-outline"}
                 size={21}
-                color={post.isBookmarked ? "white" : "white"}
+                color={INK}
               />
             </TouchableOpacity>
 
@@ -491,7 +492,7 @@ const MediaViewerModal: React.FC<Props> = ({
 
             {/* ── Share ── */}
             <TouchableOpacity style={s.pillBtn} onPress={onShare} activeOpacity={0.75}>
-              <Ionicons name="share-outline" size={21} color="white" />
+              <Ionicons name="share-outline" size={21} color={INK} />
             </TouchableOpacity>
 
           </BlurView>
@@ -502,7 +503,7 @@ const MediaViewerModal: React.FC<Props> = ({
           style={[s.commentPanel, commentStyle]}
           pointerEvents={commentOpen ? "auto" : "none"}
         >
-          <BlurView intensity={90} tint="dark" style={s.commentBlur}>
+          <BlurView intensity={90} tint="light" style={s.commentBlur}>
             <View style={s.peekAccentLine} />
             <View style={s.peekDragHandle} />
 
@@ -515,8 +516,8 @@ const MediaViewerModal: React.FC<Props> = ({
                 Comments {comments.length > 0 ? `(${fmtCount(comments.length)})` : ""}
               </Text>
               <TouchableOpacity onPress={closeComment} style={s.peekCloseBtn} activeOpacity={0.7}>
-                <BlurView intensity={16} tint="dark" style={s.peekCloseBlur}>
-                  <Ionicons name="close" size={14} color="rgba(255,255,255,0.7)" />
+                <BlurView intensity={16} tint="light" style={s.peekCloseBlur}>
+                  <Ionicons name="close" size={14} color="rgba(17,24,39,0.6)" />
                 </BlurView>
               </TouchableOpacity>
             </View>
@@ -534,8 +535,8 @@ const MediaViewerModal: React.FC<Props> = ({
                 >
                   {comments.length === 0 ? (
                     <View style={{ alignItems: "center", paddingVertical: 32 }}>
-                      <Ionicons name="chatbubble-outline" size={40} color="rgba(255,255,255,0.15)" />
-                      <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 13, marginTop: 10 }}>
+                      <Ionicons name="chatbubble-outline" size={40} color="rgba(17,24,39,0.15)" />
+                      <Text style={{ color: "rgba(17,24,39,0.35)", fontSize: 13, marginTop: 10 }}>
                         No comments yet. Be the first!
                       </Text>
                     </View>
@@ -608,7 +609,7 @@ const MediaViewerModal: React.FC<Props> = ({
                 <TextInput
                   style={s.commentInput}
                   placeholder="Add a comment..."
-                  placeholderTextColor="rgba(255,255,255,0.3)"
+                  placeholderTextColor="rgba(17,24,39,0.35)"
                   value={commentText}
                   onChangeText={setCommentText}
                   multiline
@@ -635,7 +636,7 @@ const MediaViewerModal: React.FC<Props> = ({
             style={[s.peekPanel, peekStyle]}
             pointerEvents={peekOpen ? "auto" : "none"}
           >
-            <BlurView intensity={90} tint="dark" style={s.peekBlur}>
+            <BlurView intensity={90} tint="light" style={s.peekBlur}>
 
               {/* Top accent line */}
               <View style={s.peekAccentLine} />
@@ -652,8 +653,8 @@ const MediaViewerModal: React.FC<Props> = ({
                   {post.title ?? "Recipe"}
                 </Text>
                 <TouchableOpacity onPress={closePeek} style={s.peekCloseBtn} activeOpacity={0.7}>
-                  <BlurView intensity={16} tint="dark" style={s.peekCloseBlur}>
-                    <Ionicons name="close" size={14} color="rgba(255,255,255,0.7)" />
+                  <BlurView intensity={16} tint="light" style={s.peekCloseBlur}>
+                    <Ionicons name="close" size={14} color="rgba(17,24,39,0.6)" />
                   </BlurView>
                 </TouchableOpacity>
               </View>
@@ -814,17 +815,17 @@ const s = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(17,24,39,0.06)",
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 9,
     borderWidth: 1.5,
-    borderColor: "rgba(255,255,255,0.2)",
+    borderColor: "rgba(17,24,39,0.15)",
   },
   avatarImg: { width: "100%", height: "100%" },
   authorName: {
-    color: "white",
+    color: INK,
     fontSize: 13,
     fontWeight: "600",
     maxWidth: W * 0.45,
@@ -836,7 +837,7 @@ const s = StyleSheet.create({
     marginTop: 2,
   },
   recipeBadgeText: {
-    color: "rgba(255,255,255,0.6)",
+    color: "rgba(17,24,39,0.6)",
     fontSize: 9,
     fontWeight: "600",
     letterSpacing: 0.3,
@@ -859,10 +860,10 @@ const s = StyleSheet.create({
     borderLeftWidth: 1,
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(17,24,39,0.12)",
   },
   peekTriggerLabel: {
-    color: "rgba(255,255,255,0.75)",
+    color: "rgba(17,24,39,0.75)",
     fontSize: 9,
     fontWeight: "600",
     letterSpacing: 0.3,
@@ -877,24 +878,24 @@ const s = StyleSheet.create({
     right: 80,
   },
   titleText: {
-    color: "white",
+    color: INK,
     fontSize: 17,
     fontWeight: "700",
     lineHeight: 22,
-    textShadowColor: "rgba(0,0,0,0.5)",
+    textShadowColor: "rgba(255,255,255,0.6)",
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
   },
   tagChip: {
     paddingHorizontal: 10,
     paddingVertical: 3,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(17,24,39,0.06)",
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: "rgba(17,24,39,0.15)",
   },
   tagText: {
-    color: "rgba(255,255,255,0.8)",
+    color: "rgba(17,24,39,0.75)",
     fontSize: 10,
     fontWeight: "500",
   },
@@ -914,7 +915,7 @@ const s = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 4,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: "rgba(17,24,39,0.08)",
   },
   pillBtn: {
     alignItems: "center",
@@ -922,7 +923,7 @@ const s = StyleSheet.create({
     paddingVertical: 2,
   },
   pillCount: {
-    color: "rgba(255,255,255,0.7)",
+    color: "rgba(17,24,39,0.7)",
     fontSize: 10,
     fontWeight: "500",
     marginTop: 3,
@@ -931,7 +932,7 @@ const s = StyleSheet.create({
   pillDivider: {
     width: 1,
     height: 20,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(17,24,39,0.08)",
   },
 
   // ── Recipe peek panel ──────────────────────────────────────────────────────
@@ -948,20 +949,20 @@ const s = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     overflow: "hidden",
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: "rgba(255,255,255,0.7)",
   },
   peekAccentLine: {
     height: 1,
     marginHorizontal: 40,
     marginTop: 12,
     borderRadius: 1,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(17,24,39,0.1)",
   },
   peekDragHandle: {
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "rgba(255,255,255,0.18)",
+    backgroundColor: "rgba(17,24,39,0.15)",
     alignSelf: "center",
     marginTop: 10,
     marginBottom: 14,
@@ -983,7 +984,7 @@ const s = StyleSheet.create({
   },
   peekTitle: {
     flex: 1,
-    color: "white",
+    color: INK,
     fontSize: 15,
     fontWeight: "700",
   },
@@ -999,7 +1000,7 @@ const s = StyleSheet.create({
   peekScroll: { paddingHorizontal: 22 },
   peekSection: { marginBottom: 20 },
   peekSectionLabel: {
-    color: "rgba(255,255,255,0.5)",
+    color: "rgba(17,24,39,0.5)",
     fontSize: 10,
     fontWeight: "600",
     textTransform: "uppercase",
@@ -1023,12 +1024,12 @@ const s = StyleSheet.create({
   },
   ingName: {
     flex: 1,
-    color: "rgba(255,255,255,0.88)",
+    color: "rgba(17,24,39,0.88)",
     fontSize: 14,
     lineHeight: 19,
   },
   ingAmt: {
-    color: "rgba(255,255,255,0.42)",
+    color: "rgba(17,24,39,0.45)",
     fontSize: 13,
     marginLeft: 8,
   },
@@ -1053,7 +1054,7 @@ const s = StyleSheet.create({
   stepNum: { color: "white", fontSize: 11, fontWeight: "700" },
   stepText: {
     flex: 1,
-    color: "rgba(255,255,255,0.82)",
+    color: "rgba(17,24,39,0.82)",
     fontSize: 14,
     lineHeight: 21,
   },
@@ -1072,7 +1073,7 @@ const s = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     overflow: "hidden",
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: "rgba(255,255,255,0.7)",
   },
   commentRow: {
     flexDirection: "row",
@@ -1084,20 +1085,20 @@ const s = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: "rgba(255,255,255,0.1)",
+    backgroundColor: "rgba(17,24,39,0.06)",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
     overflow: "hidden",
   },
   commentAuthor: {
-    color: "rgba(255,255,255,0.85)",
+    color: "rgba(17,24,39,0.85)",
     fontSize: 12,
     fontWeight: "600",
     marginBottom: 3,
   },
   commentContent: {
-    color: "rgba(255,255,255,0.72)",
+    color: "rgba(17,24,39,0.72)",
     fontSize: 14,
     lineHeight: 20,
   },
@@ -1107,20 +1108,20 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.08)",
+    borderTopColor: "rgba(17,24,39,0.08)",
     gap: 10,
   },
   commentInput: {
     flex: 1,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: "rgba(17,24,39,0.05)",
     borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    color: "white",
+    color: INK,
     fontSize: 14,
     maxHeight: 80,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: "rgba(17,24,39,0.12)",
   },
   commentSendBtn: {
     width: 38,

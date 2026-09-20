@@ -23,6 +23,7 @@ interface AuthState {
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
   register: (data: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
   loadUser: () => Promise<void>;
@@ -65,6 +66,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (error: any) {
       set({
         error: getApiErrorMessage(error, "Login failed"),
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  loginWithGoogle: async (idToken) => {
+    set({ isLoading: true, error: null });
+    try {
+      const response = await authApi.googleSignIn(idToken);
+      set({
+        user: response.user,
+        isAuthenticated: true,
+        profileCompleted: response.user.profile_completed ?? false,
+        showOnboardingSuccess: false,
+        accountReactivated: response.accountReactivated ?? false,
+        isLoading: false,
+      });
+    } catch (error: any) {
+      set({
+        error: getApiErrorMessage(error, "Google sign-in failed"),
         isLoading: false,
       });
       throw error;

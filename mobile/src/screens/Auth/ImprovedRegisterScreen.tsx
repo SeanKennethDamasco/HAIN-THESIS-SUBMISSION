@@ -7,10 +7,12 @@ import {
   Platform,
   Alert,
   ScrollView,
-  Image } from "react-native";
+  Image,
+  ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { GoogleSignin, isErrorWithCode, statusCodes } from "@react-native-google-signin/google-signin";
 import { useAuthStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorMessage";
 import {
@@ -49,9 +51,13 @@ const PASSWORD_RULES: PasswordRule[] = [
   },
 ];
 
+GoogleSignin.configure({
+  webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+});
+
 const ImprovedRegisterScreen = () => {
   const navigation = useNavigation();
-  const { register, isLoading } = useAuthStore();
+  const { register, loginWithGoogle, isLoading } = useAuthStore();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -59,6 +65,7 @@ const ImprovedRegisterScreen = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const passwordTouched = password.length > 0;
   const confirmTouched = confirmPassword.length > 0;
   const passwordsMatch = password === confirmPassword && confirmTouched;
@@ -170,12 +177,28 @@ const ImprovedRegisterScreen = () => {
     }
   };
 
-  const handleGoogleSignUp = () => {
-    // Temporarily disabled while Google Cloud billing/setup is blocked.
-    Alert.alert(
-      "Google Sign-Up On Hold",
-      "Google sign-up is temporarily unavailable while the Google Cloud setup is on standby.",
-    );
+  const handleGoogleSignUp = async () => {
+    setIsGoogleLoading(true);
+    try {
+      await GoogleSignin.hasPlayServices();
+      const { data } = await GoogleSignin.signIn();
+      if (!data?.idToken) {
+        throw new Error("Google did not return an ID token.");
+      }
+      await loginWithGoogle(data.idToken);
+    } catch (error: any) {
+      const cancelled =
+        isErrorWithCode(error) &&
+        (error.code === statusCodes.SIGN_IN_CANCELLED || error.code === statusCodes.IN_PROGRESS);
+      if (!cancelled) {
+        Alert.alert(
+          "Google Sign-Up Failed",
+          getApiErrorMessage(error, "Couldn't sign up with Google. Please try again."),
+        );
+      }
+    } finally {
+      setIsGoogleLoading(false);
+    }
   };
 
   const handleFacebookSignUp = () => {
@@ -406,10 +429,15 @@ const ImprovedRegisterScreen = () => {
             {/* Social Sign Up Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
               <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm opacity-60"
+                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
                 onPress={handleGoogleSignUp}
+                disabled={isGoogleLoading}
               >
-                <Ionicons name="logo-google" size={24} color="#DB4437" />
+                {isGoogleLoading ? (
+                  <ActivityIndicator size="small" color="#DB4437" />
+                ) : (
+                  <Ionicons name="logo-google" size={24} color="#DB4437" />
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity

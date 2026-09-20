@@ -20,5 +20,23 @@ allprojects {
   }
 }
 
+// The NDK version expo-root-project defaults to (27.0.12077973) is only
+// partially installed on this machine (missing source.properties).
+// Pin to a fully-installed NDK r27 build instead. expo-root-project
+// eagerly evaluates subprojects as part of applying it below, so this
+// listener must be registered first to catch each subproject's android
+// plugin application during that eager pass.
+ext {
+  ndkVersion = "27.1.12297006"
+}
+
+subprojects { subproject ->
+  ["com.android.library", "com.android.application"].each { pluginId ->
+    subproject.plugins.withId(pluginId) {
+      subproject.android.ndkVersion = "27.1.12297006"
+    }
+  }
+}
+
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"

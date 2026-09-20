@@ -116,16 +116,13 @@ export const usePantryStore = create<PantryState>((set, get) => ({
         ? get().mealSuggestions.map((s) => s.name)
         : undefined;
       const suggestions = await pantryApi.getMealSuggestions({ source, excludeNames });
-      // Merge instead of replace — earlier recommendations stay visible/
-      // revisitable after a refresh instead of being wiped out. New results
-      // are shown first; anything already seen (by name) keeps its place.
-      set((state) => {
-        const seen = new Set(suggestions.map((s) => s.name));
-        const stillFresh = state.mealSuggestions.filter((s) => !seen.has(s.name));
-        return {
-          mealSuggestions: [...suggestions, ...stillFresh],
-          isLoadingSuggestions: false,
-        };
+      // Replace, don't merge — every suggestion here was just computed
+      // against the current pantry. Splicing in the previous batch would
+      // keep showing cards built from a pantry state that may no longer be
+      // accurate (e.g. a matched ingredient the user has since removed).
+      set({
+        mealSuggestions: suggestions,
+        isLoadingSuggestions: false,
       });
     } catch (error: any) {
       set({
