@@ -94,9 +94,12 @@ app.listen(PORT, "0.0.0.0", async () => {
   finalizeScheduledDeletions().catch((e) =>
     console.error("finalizeScheduledDeletions failed:", e.message),
   );
-  setInterval(() => {
-    finalizeScheduledDeletions().catch((e) =>
-      console.error("finalizeScheduledDeletions failed:", e.message),
-    );
-  }, 60 * 60 * 1000);
+  setInterval(
+    () => {
+      finalizeScheduledDeletions().catch((e) =>
+        console.error("finalizeScheduledDeletions failed:", e.message),
+      );
+    },
+    60 * 60 * 1000,
+  );
 });

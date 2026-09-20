@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
+import { OAuth2Client } from "google-auth-library";
 import pool, { query } from "../../db.js";
 import { NotificationType, createNotification, formatPhilippineTimestamp } from "../services/notificationService.js";
 import {
@@ -32,8 +33,10 @@ const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
 const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
 const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 5);
 const VERIFICATION_CODE_EXPIRES_IN_MINUTES = 15;
+const GOOGLE_WEB_CLIENT_ID = process.env.GOOGLE_WEB_CLIENT_ID;
 const rateLimitStore = new Map();
 const cooldownStore = new Map();
+const googleOAuthClient = new OAuth2Client();
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 
@@ -128,6 +131,8 @@ const cooldownStore = new Map();
   await run(`ALTER TABLE users ALTER COLUMN username DROP NOT NULL`);
   await run(`ALTER TABLE users ALTER COLUMN first_name DROP NOT NULL`);
   await run(`ALTER TABLE users ALTER COLUMN last_name DROP NOT NULL`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT`);
+  await run(`CREATE UNIQUE INDEX IF NOT EXISTS uq_users_google_id ON users (google_id) WHERE google_id IS NOT NULL`);
   await run(`
     CREATE TABLE IF NOT EXISTS pending_signups (
       email TEXT PRIMARY KEY,
@@ -827,6 +832,110 @@ export async function login(req, res) {
     });
   } catch (err) {
     console.error("Login error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+}
+
+/**
+ * POST /auth/google
+ * Verifies a Google ID token from the mobile client, then finds-or-links-or-
+ * creates a user and issues the exact same session shape as /auth/login.
+ * Google has already proven email ownership, so unlike password signup this
+ * is a single step — no pending_signups / verification-code detour.
+ */
+export async function googleSignIn(req, res) {
+  try {
+    const idToken = req.body.idToken;
+    if (!idToken) {
+      return res.status(400).json({ error: "idToken is required." });
+    }
+    if (!GOOGLE_WEB_CLIENT_ID) {
+      return res.status(500).json({ error: "Google sign-in is not configured yet." });
+    }
+
+    let payload;
+    try {
+      const ticket = await googleOAuthClient.verifyIdToken({
+        idToken,
+        audience: GOOGLE_WEB_CLIENT_ID,
+      });
+      payload = ticket.getPayload();
+    } catch (err) {
+      return res.status(401).json({ error: "Invalid Google sign-in token." });
+    }
+
+    if (!payload?.email || !payload?.sub) {
+      return res.status(401).json({ error: "Invalid Google sign-in token." });
+    }
+
+    const googleId = payload.sub;
+    const email = normalizeEmail(payload.email);
+
+    let result = await query(
+      `SELECT user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+       FROM users WHERE google_id = $1 AND deleted_at IS NULL LIMIT 1;`,
+      [googleId],
+    );
+
+    let user = result.rows[0];
+
+    if (!user) {
+      // No account linked to this Google identity yet — check for an
+      // existing password-based account with the same (Google-verified) email
+      // and link it instead of creating a duplicate.
+      result = await query(
+        `SELECT user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+         FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
+        [email],
+      );
+      user = result.rows[0];
+
+      if (user) {
+        const updated = await query(
+          `UPDATE users
+           SET google_id = $1, is_verified = TRUE, email_verified_at = COALESCE(email_verified_at, NOW())
+           WHERE user_id = $2
+           RETURNING user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at;`,
+          [googleId, user.user_id],
+        );
+        user = updated.rows[0];
+      }
+    }
+
+    if (!user) {
+      // Brand-new account. password_hash is NOT NULL with no default and
+      // there's no OAuth-only account pattern yet, so store an unusable
+      // random hash — nobody has (or needs) this password.
+      const unusablePassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
+      const inserted = await query(
+        `INSERT INTO users (email, password_hash, google_id, subscription_tier, is_verified, email_verified_at)
+         VALUES ($1, $2, $3, 'free', TRUE, NOW())
+         RETURNING user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at;`,
+        [email, unusablePassword, googleId],
+      );
+      user = inserted.rows[0];
+    }
+
+    if (user.is_active === false) {
+      return res.status(403).json({ error: "Account is deactivated." });
+    }
+
+    try {
+      await query("UPDATE users SET last_login_at = now() WHERE user_id = $1", [user.user_id]);
+    } catch (_) {
+      // Ignore — login should not fail because of this
+    }
+
+    const normalizedUser = mapAuthUser(user);
+    const { accessToken, refreshToken } = await issueSessionTokens(normalizedUser);
+
+    return res.json({
+      accessToken,
+      refreshToken,
+      user: normalizedUser,
+    });
+  } catch (err) {
+    console.error("Google sign-in error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 }

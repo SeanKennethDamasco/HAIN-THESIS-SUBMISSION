@@ -10,7 +10,10 @@
     "newArchEnabled": false,
     "ios": {
       "supportsTablet": true,
-      "buildNumber": "2"
+      "buildNumber": "2",
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "android": {
       "versionCode": 2,
@@ -27,8 +30,16 @@
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.POST_NOTIFICATIONS"
-      ]
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "runtimeVersion": "1.0.0"
     },
     "web": {
       "output": "static",
@@ -56,10 +67,8 @@
           }
         }
       ],
-      "expo-router",
       "expo-video",
       "expo-audio",
-      "expo-av",
       "expo-asset",
       [
         "expo-notifications",
@@ -67,12 +76,20 @@
           "icon": "./assets/images/hain_logov2.png",
           "color": "#194132"
         }
-      ]
+      ],
+      "@react-native-google-signin/google-signin",
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "extra": {
       "eas": {
         "projectId": "0ebc382e-002e-420a-a636-9511f360215b"
       }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/0ebc382e-002e-420a-a636-9511f360215b"
     }
   }
 }

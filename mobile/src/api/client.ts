@@ -40,7 +40,10 @@ function getExpoHostApiUrl(): string | null {
   }
 
   const host = hostUri.split(":")[0]?.trim();
-  if (!host) {
+  if (!host || host === "localhost" || host === "127.0.0.1") {
+    // Metro reached via adb reverse (emulators/USB devices) reports the
+    // dev-server host as localhost, which only forwards Metro's port, not
+    // the API port — so it can't be used to derive the API URL.
     return null;
   }
 

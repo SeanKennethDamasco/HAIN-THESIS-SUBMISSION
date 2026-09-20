@@ -99,6 +99,17 @@ export const authApi = {
   },
 
   /**
+   * Sign in (or sign up, transparently) with a verified Google ID token.
+   */
+  googleSignIn: async (idToken: string): Promise<AuthResponse> => {
+    const response = await ApiClient.post<AuthResponse>("/auth/google", { idToken });
+
+    await persistSession(response.data.accessToken, response.data.refreshToken, true);
+
+    return response.data;
+  },
+
+  /**
    * Register new user
    */
   register: async (data: RegisterData): Promise<PendingSignupResponse> => {

@@ -15,7 +15,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { StyleSheet } from "react-native";
 import ApiClient from "../../api/client";
-import { Audio } from "expo-av";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
+import type { AudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { usePantryStore } from "../../store/pantryStore";
 
@@ -73,7 +74,7 @@ const CookingAssistantScreen = () => {
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerDone, setTimerDone] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const alarmSoundRef = useRef<Audio.Sound | null>(null);
+  const alarmSoundRef = useRef<AudioPlayer | null>(null);
 
   // ── Play alarm when timer finishes ──────────────────────────────────────
   useEffect(() => {
@@ -81,13 +82,12 @@ const CookingAssistantScreen = () => {
     let cancelled = false;
     const playAlarm = async () => {
       try {
-        await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
-        const { sound } = await Audio.Sound.createAsync(
-          require("../../../assets/sounds/metallic_clink_notif_sound.mp3"),
-          { shouldPlay: true, isLooping: true },
-        );
-        if (cancelled) { sound.unloadAsync(); return; }
-        alarmSoundRef.current = sound;
+        await setAudioModeAsync({ playsInSilentMode: true });
+        const player = createAudioPlayer(require("../../../assets/sounds/metallic_clink_notif_sound.mp3"));
+        if (cancelled) { player.remove(); return; }
+        player.loop = true;
+        player.play();
+        alarmSoundRef.current = player;
       } catch {}
       // Haptic pulse
       for (let i = 0; i < 4; i++) {
@@ -99,7 +99,7 @@ const CookingAssistantScreen = () => {
     playAlarm();
     return () => {
       cancelled = true;
-      alarmSoundRef.current?.stopAsync().then(() => alarmSoundRef.current?.unloadAsync()).catch(() => {});
+      try { alarmSoundRef.current?.pause(); alarmSoundRef.current?.remove(); } catch {}
       alarmSoundRef.current = null;
     };
   }, [timerDone]);
@@ -179,7 +179,7 @@ const CookingAssistantScreen = () => {
   }, [timerRunning]);
 
   const resetTimer = () => {
-    alarmSoundRef.current?.stopAsync().then(() => alarmSoundRef.current?.unloadAsync()).catch(() => {});
+    try { alarmSoundRef.current?.pause(); alarmSoundRef.current?.remove(); } catch {}
     alarmSoundRef.current = null;
     setTimerRunning(false);
     setTimerDone(false);

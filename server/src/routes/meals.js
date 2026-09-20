@@ -180,10 +180,39 @@ async function callMistralAgent(message) {
   return data.choices?.[0]?.message?.content || "";
 }
 
+// Understands both raw DB values ("310 minutes", "310") and the hour-based
+// display format produced by formatCookingTimeDisplay ("5 hr 10 min"), so
+// reformatting cooking_time for display doesn't break the total-minutes
+// figure persisted to the DB.
 function parseMinutes(value) {
   if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
-  const match = String(value || "").match(/\d+/);
-  return match ? parseInt(match[0], 10) : null;
+  const str = String(value || "").toLowerCase();
+  if (!str) return null;
+
+  const hourMatch = str.match(/(\d+(?:\.\d+)?)\s*(?:hr|hour)/);
+  const minMatch = str.match(/(\d+)\s*min/);
+  if (hourMatch || minMatch) {
+    const hours = hourMatch ? parseFloat(hourMatch[1]) : 0;
+    const mins = minMatch ? parseInt(minMatch[1], 10) : 0;
+    return Math.round(hours * 60 + mins);
+  }
+
+  const plainMatch = str.match(/\d+/);
+  return plainMatch ? parseInt(plainMatch[0], 10) : null;
+}
+
+// "5 hr 10 min" / "1 hr" / "45 min" style, matching the mobile app's
+// formatDuration convention. Falls back to the raw value if it can't be
+// parsed as a duration at all (e.g. an already-odd DB value).
+function formatCookingTimeDisplay(rawCookingTime) {
+  const totalMinutes = parseMinutes(rawCookingTime);
+  if (totalMinutes == null || totalMinutes <= 0) return rawCookingTime;
+
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours === 0) return `${mins} min`;
+  if (mins === 0) return `${hours} hr`;
+  return `${hours} hr ${mins} min`;
 }
 
 function formatInstructions(instructions, fallback) {
@@ -216,26 +245,75 @@ function tokenize(str) {
   );
 }
 
-// True if every word of the shorter phrase appears as a whole word in the
-// longer phrase — e.g. "onion" vs "red onion" matches, "egg" vs "eggplant"
-// and "nut" vs "coconut" do not (word-boundary safe, unlike .includes()).
+// Standard edit-distance (insert/delete/substitute) between two lowercase
+// words. Used only as a fuzzy fallback for word matching — bounded to short
+// ingredient words, so the O(len*len) cost never matters in practice.
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const curr = [i];
+    for (let j = 1; j <= n; j++) {
+      curr[j] = a[i - 1] === b[j - 1]
+        ? prev[j - 1]
+        : 1 + Math.min(prev[j - 1], prev[j], curr[j - 1]);
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+// Fuzzy matching is a fallback for spelling variants of the SAME word (e.g.
+// "karot" vs "carrot" — a Filipino-accented spelling of an English loanword,
+// distance 2), not for translating unrelated words between languages (that's
+// what tagalogToEnglish is for — no edit-distance threshold would relate
+// "baka" to "beef"). Restricted to words of 5+ letters so short words never
+// fuzzy-match each other (e.g. "ham"/"yam", distance 1, would false-positive
+// at this length) — short ingredient names are cheap to just add to the
+// dictionary instead.
+const FUZZY_MIN_WORD_LENGTH = 5;
+function fuzzyMaxDistance(len) {
+  return len <= 8 ? 2 : 3;
+}
+
+function wordMatches(word, longerSet) {
+  if (longerSet.has(word)) return true;
+  if (word.length < FUZZY_MIN_WORD_LENGTH) return false;
+  for (const candidate of longerSet) {
+    if (candidate.length < FUZZY_MIN_WORD_LENGTH) continue;
+    if (levenshtein(word, candidate) <= fuzzyMaxDistance(Math.max(word.length, candidate.length))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// True if every word of the shorter phrase appears as a whole word (or a
+// close spelling variant, see wordMatches) in the longer phrase — e.g.
+// "onion" vs "red onion" matches, "egg" vs "eggplant" and "nut" vs "coconut"
+// do not (word-boundary safe, unlike .includes()).
 function hasWordOverlap(a, b) {
   const tokensA = tokenize(a);
   const tokensB = tokenize(b);
   if (tokensA.size === 0 || tokensB.size === 0) return false;
   const [shorter, longer] = tokensA.size <= tokensB.size ? [tokensA, tokensB] : [tokensB, tokensA];
   for (const word of shorter) {
-    if (!longer.has(word)) return false;
+    if (!wordMatches(word, longer)) return false;
   }
   return true;
 }
 
-// Rank suggestions by ingredient-importance weight first (a matched protein
-// should outrank a recipe whose only match is a low-value staple like
-// onion/salt), then match percent, then vector similarity as a tiebreaker.
+// Rank suggestions by how many pantry ingredients they use FIRST — a recipe
+// using 3 of your ingredients should always outrank one using 1, regardless
+// of category. Ties (same match_count) break by ingredient-importance weight
+// (a matched protein outranks a same-count match of low-value staples like
+// onion/salt), then match percent, then vector similarity as a final tiebreaker.
 function rankByRelevance(suggestions, hasPantryItems) {
   return [...suggestions].sort((a, b) => {
     if (hasPantryItems) {
+      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
       if (b.match_weight !== a.match_weight) return b.match_weight - a.match_weight;
       if (b.match_percent !== a.match_percent) return b.match_percent - a.match_percent;
     }
@@ -257,6 +335,26 @@ const CATEGORY_WEIGHT = {
   condiments: 1,
   other: 1,
 };
+
+// Cap the retrieval query to the pantry's most defining ingredients instead
+// of the full pantry — a long ingredient list dilutes the embedding vector's
+// semantic focus, making the vector search less precise. Below the cap,
+// just use everything available. Ties keep pantry order (Array.sort is
+// stable), so this only reorders when categories actually differ. This only
+// affects what's embedded/searched — matched_ingredients/missing_ingredients
+// on the result cards still check the user's full real pantry.
+const RETRIEVAL_INGREDIENT_CAP = 3;
+
+function pickTopIngredientsForQuery(names, categoryByName) {
+  if (names.length <= RETRIEVAL_INGREDIENT_CAP) return names;
+  return [...names]
+    .sort((a, b) => {
+      const weightA = CATEGORY_WEIGHT[categoryByName.get(a.toLowerCase())] || 1;
+      const weightB = CATEGORY_WEIGHT[categoryByName.get(b.toLowerCase())] || 1;
+      return weightB - weightA;
+    })
+    .slice(0, RETRIEVAL_INGREDIENT_CAP);
+}
 
 // ─── Embedding cache ───
 // No Redis/cache infra exists in this server — a plain in-memory Map is
@@ -564,13 +662,16 @@ router.post("/suggest", async (req, res) => {
     }
     // ─────────────────────────────────────────────────────────────────────
 
-    // 2. Embed the user's pantry ingredients (richer text = better vector match)
-    const pantryText = ingredientNames.length > 0
-      ? `Filipino recipe ingredients: ${ingredientNames.join(", ")}. Cook a traditional Filipino dish using these ingredients.`
+    // 2. Embed the pantry's most defining ingredients — at most
+    // RETRIEVAL_INGREDIENT_CAP (3), or all of them if the pantry has fewer
+    // than that (richer text = better vector match, but too many diffuses it).
+    const queryIngredientNames = pickTopIngredientsForQuery(ingredientNames, ingredientCategoryByName);
+    const pantryText = queryIngredientNames.length > 0
+      ? `Filipino recipe ingredients: ${queryIngredientNames.join(", ")}. Cook a traditional Filipino dish using these ingredients.`
       : "Popular traditional Filipino home-cooked cuisine recipes";
     const pantryEmbedding = await getCachedEmbedding(
       pantryText,
-      embeddingCacheKey(explicitIngredientNames ? "explicit" : "pantry", ingredientNames),
+      embeddingCacheKey(explicitIngredientNames ? "explicit" : "pantry", queryIngredientNames),
     );
 
     // 3. Vector search Pinecone — ONLY Filipino cuisine. Push allergen/dietary
@@ -604,7 +705,21 @@ router.post("/suggest", async (req, res) => {
       manok: "chicken",
       "manok (chicken)": "chicken",
       baboy: "pork",
+      baka: "beef",
       karne: "meat",
+      karot: "carrot",
+      kalabasa: "squash",
+      sili: "chili pepper",
+      keso: "cheese",
+      mantikilya: "butter",
+      harina: "flour",
+      niyog: "coconut",
+      gata: "coconut milk",
+      monggo: "mung beans",
+      sayote: "chayote",
+      singkamas: "turnip",
+      toge: "bean sprouts",
+      sardinas: "sardines",
       patatas: "potato",
       kamote: "sweet potato",
       hotdog: "hotdog",
@@ -715,7 +830,7 @@ router.post("/suggest", async (req, res) => {
         description: `A ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
         matched_ingredients: matched,
         missing_ingredients: missing,
-        cooking_time: r.cooking_time || "30-45 minutes",
+        cooking_time: formatCookingTimeDisplay(r.cooking_time || "30-45 minutes"),
         servings: parseInt(r.servings) || 4,
         region: r.region || "Filipino",
         match_count: matched.length,
