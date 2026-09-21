@@ -234,7 +234,7 @@ const ImprovedRegisterScreen = () => {
       >
         {/* White Card Container */}
         <View className="flex-1 bg-white rounded-t-[32px] pt-8 px-6">
-          <View className="flex-1">
+          <View className="flex-1 w-full max-w-[480px] self-center">
             <Text className="text-3xl font-montserrat-bold text-gray-800 mb-2">
               Create Account
             </Text>

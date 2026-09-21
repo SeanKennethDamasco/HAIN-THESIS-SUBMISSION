@@ -55,22 +55,35 @@ export async function persistSession(
 
   await AsyncStorage.removeItem(LEGACY_TOKEN_KEY);
 
-  // Always save tokens to AsyncStorage so they survive app restarts and Metro reloads
-  await AsyncStorage.multiSet([
-    [ACCESS_TOKEN_KEY, accessToken],
-    [REFRESH_TOKEN_KEY, refreshToken],
-    [REMEMBER_ME_KEY, rememberMe ? "true" : "false"],
-  ]);
+  if (rememberMe) {
+    // Only persist to disk when the user opted in, so the session survives
+    // app restarts. Otherwise tokens live only in memory for this run.
+    await AsyncStorage.multiSet([
+      [ACCESS_TOKEN_KEY, accessToken],
+      [REFRESH_TOKEN_KEY, refreshToken],
+      [REMEMBER_ME_KEY, "true"],
+    ]);
+  } else {
+    await AsyncStorage.multiRemove([
+      ACCESS_TOKEN_KEY,
+      REFRESH_TOKEN_KEY,
+      REMEMBER_ME_KEY,
+    ]);
+  }
 }
 
 export async function updateAccessToken(accessToken: string): Promise<void> {
   memoryAccessToken = accessToken;
-  await AsyncStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  if (memoryRememberMe) {
+    await AsyncStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+  }
 }
 
 export async function updateRefreshToken(refreshToken: string): Promise<void> {
   memoryRefreshToken = refreshToken;
-  await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  if (memoryRememberMe) {
+    await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
 }
 
 export async function clearSession(): Promise<void> {

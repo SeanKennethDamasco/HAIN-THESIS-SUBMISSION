@@ -454,9 +454,13 @@ function mapAuthUser(row) {
     return row;
   }
 
+  const { allergen_profile, ...rest } = row;
+
   return {
-    ...row,
+    ...rest,
     username: row.username ?? row.email?.split("@")[0] ?? null,
+    disliked_foods: row.disliked_foods ?? [],
+    allergens: allergen_profile ?? row.allergens ?? [],
   };
 }
 
@@ -744,7 +748,11 @@ export async function login(req, res) {
       return res.status(400).json({ error: "Enter a valid email address." });
     }
     const result = await query(
-      `SELECT user_id, email, password_hash, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+      `SELECT user_id, email, password_hash, username, first_name, last_name, display_name,
+              preferred_language, gender, address, interests, dietary_restrictions,
+              disliked_foods, allergen_profile, subscription_tier, is_active,
+              bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
+              is_verified, email_verified_at
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -871,8 +879,14 @@ export async function googleSignIn(req, res) {
     const googleId = payload.sub;
     const email = normalizeEmail(payload.email);
 
+    const AUTH_USER_COLUMNS = `user_id, email, username, first_name, last_name, display_name,
+              preferred_language, gender, address, interests, dietary_restrictions,
+              disliked_foods, allergen_profile, subscription_tier, is_active,
+              bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
+              is_verified, email_verified_at`;
+
     let result = await query(
-      `SELECT user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+      `SELECT ${AUTH_USER_COLUMNS}
        FROM users WHERE google_id = $1 AND deleted_at IS NULL LIMIT 1;`,
       [googleId],
     );
@@ -884,7 +898,7 @@ export async function googleSignIn(req, res) {
       // existing password-based account with the same (Google-verified) email
       // and link it instead of creating a duplicate.
       result = await query(
-        `SELECT user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at
+        `SELECT ${AUTH_USER_COLUMNS}
          FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
         [email],
       );
@@ -895,7 +909,7 @@ export async function googleSignIn(req, res) {
           `UPDATE users
            SET google_id = $1, is_verified = TRUE, email_verified_at = COALESCE(email_verified_at, NOW())
            WHERE user_id = $2
-           RETURNING user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at;`,
+           RETURNING ${AUTH_USER_COLUMNS};`,
           [googleId, user.user_id],
         );
         user = updated.rows[0];
@@ -910,7 +924,7 @@ export async function googleSignIn(req, res) {
       const inserted = await query(
         `INSERT INTO users (email, password_hash, google_id, subscription_tier, is_verified, email_verified_at)
          VALUES ($1, $2, $3, 'free', TRUE, NOW())
-         RETURNING user_id, email, subscription_tier, is_active, profile_completed, deletion_requested_at, is_verified, email_verified_at;`,
+         RETURNING ${AUTH_USER_COLUMNS};`,
         [email, unusablePassword, googleId],
       );
       user = inserted.rows[0];
@@ -1048,14 +1062,7 @@ export async function getMe(req, res) {
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
-    const u = result.rows[0];
-    return res.json({
-      user: {
-        ...mapAuthUser(u),
-        disliked_foods: u.disliked_foods ?? [],
-        allergens: u.allergen_profile ?? [],
-      },
-    });
+    return res.json({ user: mapAuthUser(result.rows[0]) });
   } catch (err) {
     return res.status(500).json({ error: "Internal server error." });
   }
