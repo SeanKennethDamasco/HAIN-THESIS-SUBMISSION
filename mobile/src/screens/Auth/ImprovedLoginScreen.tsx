@@ -21,7 +21,11 @@ import {
 } from "@expo-google-fonts/montserrat";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { GoogleSignin, isErrorWithCode, statusCodes } from "@react-native-google-signin/google-signin";
+import {
+  GoogleSignin,
+  isErrorWithCode,
+  statusCodes,
+} from "@react-native-google-signin/google-signin";
 import { useAuthStore } from "../../store/authStore";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
 import { getApiErrorMessage } from "../../api/errorMessage";
@@ -32,7 +36,8 @@ GoogleSignin.configure({
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
-  const { login, loginWithGoogle, isLoading, clearAccountReactivated } = useAuthStore();
+  const { login, loginWithGoogle, isLoading, clearAccountReactivated } =
+    useAuthStore();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -91,11 +96,15 @@ const ImprovedLoginScreen = () => {
     } catch (error: any) {
       const cancelled =
         isErrorWithCode(error) &&
-        (error.code === statusCodes.SIGN_IN_CANCELLED || error.code === statusCodes.IN_PROGRESS);
+        (error.code === statusCodes.SIGN_IN_CANCELLED ||
+          error.code === statusCodes.IN_PROGRESS);
       if (!cancelled) {
         Alert.alert(
           "Google Sign-In Failed",
-          getApiErrorMessage(error, "Couldn't sign in with Google. Please try again."),
+          getApiErrorMessage(
+            error,
+            "Couldn't sign in with Google. Please try again.",
+          ),
         );
       }
     } finally {
@@ -124,8 +133,7 @@ const ImprovedLoginScreen = () => {
             resizeMode="contain"
           />
           <Text className=" text-white font-montserrat-bold-italic">
-            Time to create something{" "}
-            <Text className="  text-[#CB6A36]">delicious</Text>!
+            Less preparation time, more family time!
           </Text>
           <Image
             source={require("../../../assets/images/hainBanner6.png")}
@@ -136,7 +144,7 @@ const ImprovedLoginScreen = () => {
 
         {/* White Card Container */}
         <View className="flex-1 bg-white rounded-t-[32px] pt-7 px-6">
-          <View className="flex-1">
+          <View className="flex-1 w-full max-w-[480px] self-center">
             <Text className="text-3xl font-montserrat-bold  text-gray-800 mb-2">
               Sign In
             </Text>

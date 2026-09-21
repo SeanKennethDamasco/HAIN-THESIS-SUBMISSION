@@ -6,7 +6,8 @@ import {
   FlatList,
   TouchableOpacity,
   NativeSyntheticEvent,
-  NativeScrollEvent } from "react-native";
+  NativeScrollEvent,
+} from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -39,7 +40,7 @@ const slides: OnboardingSlide[] = [
     id: "3",
     title: "Share your favorite recipes and discover new ones!",
     description:
-      "Post your own recipes, browse community favorites, save the ones you love, and get inspired by Filipino dishes from home cooks just like you. Cooking is better when we do it together!",
+      "Post your own recipes, browse community favorites, save the ones you love, and get inspired by Filipino dishes from home cooks just like you.\n\nCooking is better when we do it together!",
     image: require("../../../assets/images/entry_logo2.png"),
   },
   {
@@ -47,7 +48,7 @@ const slides: OnboardingSlide[] = [
     title: "Keep Track of Everything You Need",
     description:
       "From pantry to grocery list, we've got you covered!\n\nLog your pantry ingredients, get automatic grocery lists based on your meal plans, and never forget what you need to buy. Kitchen management made easy!",
-    image: require("../../../assets/images/entry_logo2.png"),
+    image: require("../../../assets/images/entry_logo3.png"),
   },
 ];
 
@@ -111,10 +112,12 @@ const OnboardingScreen = ({ onComplete }: OnboardingScreenProps) => {
       {/* FIXED HEADER */}
       <View className="flex-row justify-between items-center px-6 py-4">
         <View className="flex-row items-center gap-2">
-          <View className="w-9 h-9 rounded-lg bg-primary-500 justify-center items-center">
-            <Text className="text-white text-xl font-bold italic">H</Text>
-          </View>
-          <Text className="text-2xl font-bold text-gray-800 italic">HAIN</Text>
+          <Image
+            source={require("../../../assets/images/hain_logo.png")}
+            className=" w-20 h-20"
+            resizeMode="contain"
+          />
+          {/* <Text className="text-2xl font-bold text-gray-800 italic">HAIN</Text> */}
         </View>
         <TouchableOpacity onPress={handleSkip}>
           <Text className="text-base text-gray-500 font-medium">Skip</Text>

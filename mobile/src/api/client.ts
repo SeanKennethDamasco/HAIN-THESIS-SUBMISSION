@@ -115,10 +115,13 @@ async function refreshAccessToken(): Promise<string | null> {
           },
         );
 
+        // Hydrate the in-memory remember-me flag from storage first, since
+        // updateAccessToken/updateRefreshToken read it synchronously to
+        // decide whether the refreshed tokens should be written to disk.
+        await shouldRememberSession();
         await Promise.all([
           updateAccessToken(response.data.accessToken),
           updateRefreshToken(response.data.refreshToken),
-          shouldRememberSession(),
         ]);
 
         return response.data.accessToken;

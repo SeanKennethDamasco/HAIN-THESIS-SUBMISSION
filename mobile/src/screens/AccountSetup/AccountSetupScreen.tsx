@@ -650,7 +650,7 @@ const AccountSetupScreen = () => {
       >
         {/* FIXED HEADER - hidden on welcome step */}
         {step > 0 && (
-          <>
+          <View className="w-full max-w-[480px] self-center">
             <View className="px-5 pb-3">
               <TouchableOpacity
                 className="self-start flex-row items-center"
@@ -687,7 +687,7 @@ const AccountSetupScreen = () => {
                 />
               </View>
             </View>
-          </>
+          </View>
         )}
 
         {/* SCROLLABLE CONTENT */}
@@ -696,11 +696,13 @@ const AccountSetupScreen = () => {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {renderStepContent()}
+          <View className="flex-1 w-full max-w-[480px] self-center">
+            {renderStepContent()}
+          </View>
         </ScrollView>
 
         {/* FIXED FOOTER */}
-        <View className="px-5 pb-6 pt-3">
+        <View className="px-5 pb-6 pt-3 w-full max-w-[480px] self-center">
           <TouchableOpacity
             className={`rounded-xl py-4 items-center ${
               canProceed()
