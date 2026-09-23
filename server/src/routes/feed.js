@@ -18,6 +18,7 @@ import {
   reportPost,
   bookmarkRecipe,
   unbookmarkRecipe,
+  getBookmarkedRecipes,
   reportRecipe,
   getBookmarks,
   discoverPosts,
@@ -90,6 +91,7 @@ router.delete("/posts/:id/like", authMiddleware, unlikePost);
 router.post("/posts/:id/bookmark", authMiddleware, bookmarkPost);
 router.post("/posts/:id/report", authMiddleware, reportPost);
 router.delete("/posts/:id/bookmark", authMiddleware, unbookmarkPost);
+router.get("/recipes/bookmarked", authMiddleware, getBookmarkedRecipes);
 router.post("/recipes/:id/bookmark", authMiddleware, bookmarkRecipe);
 router.delete("/recipes/:id/bookmark", authMiddleware, unbookmarkRecipe);
 router.post("/recipes/:id/report", authMiddleware, reportRecipe);

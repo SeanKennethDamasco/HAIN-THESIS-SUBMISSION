@@ -118,6 +118,11 @@ export async function createNotification({
 
     if (existing.rowCount > 0) {
       const existingNotification = existing.rows[0];
+      // Re-alert as unread (and resend the push) without touching created_at
+      // — that must stay anchored to when the notification was first
+      // created, or grouping/relative-time ("Today" vs "Earlier", "32m")
+      // breaks for anything that gets re-triggered (e.g. tapping "Follow"
+      // again on an already-pending request).
       await query(
         `UPDATE notifications
          SET title = $2,
@@ -126,8 +131,7 @@ export async function createNotification({
              sender_id = $5,
              category = $6,
              is_read = FALSE,
-             read_at = NULL,
-             created_at = NOW()
+             read_at = NULL
          WHERE notification_id = $1`,
         [
           existingNotification.notification_id,
@@ -324,6 +328,8 @@ export async function createPostModerationNotification({
 
   if (existing.rowCount > 0) {
     const notificationId = existing.rows[0].notification_id;
+    // Same as above — leave created_at alone so re-triggering a status
+    // notification doesn't corrupt its place in the timeline.
     await query(
       `UPDATE notifications
        SET title = $2,
@@ -331,8 +337,7 @@ export async function createPostModerationNotification({
            category = $4,
            data = $5::jsonb,
            is_read = FALSE,
-           read_at = NULL,
-           created_at = NOW()
+           read_at = NULL
        WHERE notification_id = $1`,
       [
         notificationId,

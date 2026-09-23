@@ -960,6 +960,19 @@ const RecipeDetailScreen = () => {
             </Text>
           </TouchableOpacity>
 
+          {!isRecipePost && (
+            <TouchableOpacity
+              className="flex-row items-center mr-7"
+              onPress={openComments}
+              activeOpacity={0.6}
+            >
+              <Ionicons name="chatbubble-outline" size={24} color="#9ca3af" />
+              <Text className="text-sm ml-1.5 text-gray-400">
+                {formatCount(post.commentsCount)}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <View className="flex-1" />
 
           <TouchableOpacity className="mr-6" onPress={handleBookmark} activeOpacity={0.6}>

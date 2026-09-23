@@ -50,6 +50,10 @@ export interface AuthResponse {
   message?: string;
   verificationExpiresAt?: string;
   accountReactivated?: boolean;
+  /** Only meaningful on the /auth/google response — true when this call
+   * just created the account, false when it found (and logged into) one
+   * that already existed. */
+  isNewUser?: boolean;
 }
 
 export interface VerificationMessageResponse {
@@ -106,6 +110,16 @@ export const authApi = {
 
     await persistSession(response.data.accessToken, response.data.refreshToken, true);
 
+    return response.data;
+  },
+
+  /**
+   * Reports whether a Google ID token is already linked to a HAIN account —
+   * no session is created either way. Lets the Sign Up screen catch
+   * "already registered" before committing to a login.
+   */
+  checkGoogleAccount: async (idToken: string): Promise<{ exists: boolean }> => {
+    const response = await ApiClient.post<{ exists: boolean }>("/auth/google/check", { idToken });
     return response.data;
   },
 

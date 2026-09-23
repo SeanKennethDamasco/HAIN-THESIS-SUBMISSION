@@ -52,6 +52,26 @@ const UNIT_OPTIONS = [
 ] as const;
 type UnitType = (typeof UNIT_OPTIONS)[number];
 
+// Units counted in whole pieces — decimals don't make sense for these
+// ("0.2 pcs of garlic"), unlike weight/volume units where a fraction is a
+// perfectly normal quantity (0.2 kg, 1.5 L).
+const WHOLE_NUMBER_UNITS = new Set<UnitType>(["pcs"]);
+
+/** Returns an error message when `quantity` doesn't suit `unit`, or null when it's fine. */
+function validateQuantityForUnit(quantity: string, unit: UnitType): string | null {
+  const trimmed = quantity.trim();
+  if (!trimmed) return null; // quantity is optional — nothing to validate yet
+
+  const value = Number(trimmed);
+  if (Number.isNaN(value)) return "Enter a valid number.";
+  if (value < 0) return "Quantity can't be negative.";
+
+  if (WHOLE_NUMBER_UNITS.has(unit) && !Number.isInteger(value)) {
+    return `"${unit}" must be a whole number — no decimals.`;
+  }
+  return null;
+}
+
 // Pantry category picker uses PANTRY_CATEGORIES from groceryCategories constants.
 
 // ─── Grocery Types & Constants ───────────────────────────────────────────────
@@ -352,6 +372,8 @@ const PantryTabScreen = () => {
   const [bestBeforeDate, setBestBeforeDate] = useState(new Date());
   const [showBestBeforePicker, setShowBestBeforePicker] = useState(false);
 
+  const newItemQuantityError = validateQuantityForUnit(newItemQuantity, newItemUnit);
+
   // ─── Grocery state ───────────────────────────────────────────────────────
   const {
     folders: groceryFolders,
@@ -433,6 +455,11 @@ const PantryTabScreen = () => {
   const handleAddItem = async () => {
     if (!newItemName.trim()) {
       Alert.alert("Error", "Please enter an item name");
+      return;
+    }
+
+    if (newItemQuantityError) {
+      Alert.alert("Invalid Quantity", newItemQuantityError);
       return;
     }
 
@@ -1190,8 +1217,8 @@ const PantryTabScreen = () => {
           <Text style={{ fontSize: 26, fontWeight: "800", color: "#194132" }}>
             {TABS.find((t) => t.key === activeTab)?.label}
           </Text>
-          <TouchableOpacity onPress={() => navigation.navigate("Main" as any, { screen: "FeedTab", params: { screen: "Notifications" } })}>
-            <Ionicons name="notifications-outline" size={24} color={theme.textSecondary} />
+          <TouchableOpacity onPress={() => navigation.navigate("SavedRecipes")}>
+            <Ionicons name="star-outline" size={24} color={theme.textSecondary} />
           </TouchableOpacity>
         </View>
         <View className="flex-row items-center gap-3">
@@ -1677,7 +1704,7 @@ const PantryTabScreen = () => {
                           backgroundColor: theme.bgInput,
                           borderRadius: 14,
                           borderWidth: 1.5,
-                          borderColor: theme.border,
+                          borderColor: newItemQuantityError ? "#ef4444" : theme.border,
                           paddingHorizontal: 16,
                           height: 56,
                           fontSize: 16,
@@ -1687,7 +1714,7 @@ const PantryTabScreen = () => {
                         placeholderTextColor={theme.textFaint}
                         value={newItemQuantity}
                         onChangeText={setNewItemQuantity}
-                        keyboardType="numeric"
+                        keyboardType={WHOLE_NUMBER_UNITS.has(newItemUnit) ? "number-pad" : "decimal-pad"}
                       />
                       <TouchableOpacity
                         style={{
@@ -1750,6 +1777,15 @@ const PantryTabScreen = () => {
                             </Text>
                           </TouchableOpacity>
                         ))}
+                      </View>
+                    )}
+
+                    {newItemQuantityError && (
+                      <View className="flex-row items-center mt-2">
+                        <Ionicons name="alert-circle" size={14} color="#ef4444" style={{ marginRight: 5 }} />
+                        <Text style={{ fontSize: 13, color: "#ef4444", flex: 1 }}>
+                          {newItemQuantityError}
+                        </Text>
                       </View>
                     )}
                   </View>
@@ -1899,9 +1935,10 @@ const PantryTabScreen = () => {
                   flexDirection: "row",
                   justifyContent: "center",
                   gap: 8,
+                  opacity: activeTab !== "shoplist" && newItemQuantityError ? 0.5 : 1,
                 }}
                 onPress={handleAddItem}
-                disabled={isLoading}
+                disabled={isLoading || (activeTab !== "shoplist" && !!newItemQuantityError)}
               >
                 {isLoading ? (
                   <ActivityIndicator size="small" color="#fff" />

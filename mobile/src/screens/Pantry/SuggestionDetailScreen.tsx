@@ -151,7 +151,11 @@ const SuggestionDetailScreen = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestionId]);
 
-  const [servings, setServings] = useState(defaultServings || 4);
+  // `defaultServings` can arrive as a numeric string from route params —
+  // always coerce with Number() so the +/- stepper below does real
+  // arithmetic instead of string concatenation (e.g. "6" + 1 === "61").
+  const numericDefaultServings = Number(defaultServings) || 4;
+  const [servings, setServings] = useState(numericDefaultServings);
   const [addedIngredients, setAddedIngredients] = useState<Set<string>>(
     new Set(),
   );
@@ -187,7 +191,10 @@ const SuggestionDetailScreen = () => {
         await recipesApi.unbookmarkRecipe(recipeId);
         setIsBookmarked(false);
       } else {
-        await recipesApi.bookmarkRecipe(recipeId);
+        // suggestionId is only set when this screen was reached from an
+        // actual AI/Ino suggestion — other entry points (browsing, grocery,
+        // meal plan) land here for a plain DB recipe.
+        await recipesApi.bookmarkRecipe(recipeId, suggestionId ? "ai" : "official");
         setIsBookmarked(true);
       }
     } catch {
@@ -237,7 +244,7 @@ const SuggestionDetailScreen = () => {
     }
   };
 
-  const scale = servings / (defaultServings || 4);
+  const scale = Number(servings) / numericDefaultServings;
   const displayedIngredients = useMemo(
     () => (Array.isArray(resolvedIngredients) ? resolvedIngredients : []),
     [resolvedIngredients],
@@ -498,7 +505,7 @@ const SuggestionDetailScreen = () => {
               <ActivityIndicator size="small" color="#374151" />
             ) : (
               <Ionicons
-                name={isBookmarked ? "bookmark" : "bookmark-outline"}
+                name={isBookmarked ? "star" : "star-outline"}
                 size={20}
                 color={isBookmarked ? "#E8763A" : "#374151"}
               />
@@ -550,7 +557,7 @@ const SuggestionDetailScreen = () => {
             <View className="flex-row items-center gap-3">
               <Text className="text-sm text-gray-500">Servings</Text>
               <TouchableOpacity
-                onPress={() => setServings((s) => Math.max(1, s - 1))}
+                onPress={() => setServings((s) => Math.max(1, Number(s) - 1))}
                 className="w-8 h-8 rounded-full border border-gray-200 items-center justify-center"
               >
                 <Ionicons name="remove" size={16} color="#374151" />
@@ -559,7 +566,7 @@ const SuggestionDetailScreen = () => {
                 {servings}
               </Text>
               <TouchableOpacity
-                onPress={() => setServings((s) => s + 1)}
+                onPress={() => setServings((s) => Number(s) + 1)}
                 className="w-8 h-8 rounded-full border border-gray-200 items-center justify-center"
               >
                 <Ionicons name="add" size={16} color="#374151" />

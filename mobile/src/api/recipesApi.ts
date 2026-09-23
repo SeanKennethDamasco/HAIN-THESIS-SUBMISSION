@@ -1,5 +1,17 @@
 import ApiClient from "./client";
 
+export interface BookmarkedRecipe {
+  id: string;
+  title: string;
+  cuisine: string;
+  region: string;
+  image?: string;
+  cookingTime: string;
+  servings: string;
+  bookmarkedAt: string;
+  savedVia: "official" | "ai";
+}
+
 export interface Recipe {
   id: string;
   recipe_id?: string;
@@ -145,10 +157,12 @@ export const recipesApi = {
   },
 
   /**
-   * Bookmark an AI-suggested recipe
+   * Bookmark a recipe. `savedVia` records whether this was saved by
+   * browsing the Hain library directly or off an AI/Ino suggestion, so the
+   * Saved Recipes screen can split them into tabs.
    */
-  bookmarkRecipe: async (recipeId: string): Promise<void> => {
-    await ApiClient.post(`/feed/recipes/${recipeId}/bookmark`);
+  bookmarkRecipe: async (recipeId: string, savedVia: "official" | "ai" = "official"): Promise<void> => {
+    await ApiClient.post(`/feed/recipes/${recipeId}/bookmark`, { savedVia });
   },
 
   /**
@@ -156,6 +170,14 @@ export const recipesApi = {
    */
   unbookmarkRecipe: async (recipeId: string): Promise<void> => {
     await ApiClient.delete(`/feed/recipes/${recipeId}/bookmark`);
+  },
+
+  /**
+   * The current user's saved Hain library / AI-suggested recipes.
+   */
+  getBookmarkedRecipes: async (): Promise<BookmarkedRecipe[]> => {
+    const response = await ApiClient.get<BookmarkedRecipe[]>("/feed/recipes/bookmarked");
+    return response.data;
   },
 
   /**

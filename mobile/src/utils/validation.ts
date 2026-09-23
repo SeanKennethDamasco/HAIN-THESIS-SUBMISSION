@@ -22,6 +22,7 @@ export const PASSWORD_POLICY = {
   requiresNumber: true,
   requiresSpecial: true,
   disallowSpaces: true,
+  disallowEmoji: true,
 } as const;
 
 const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -70,6 +71,12 @@ export function containsEmoji(value: string): boolean {
   return EMOJI_REGEX.test(value);
 }
 
+/** Strips emoji as the user types — used to keep emoji out of fields (like
+ * passwords) that should never accept them in the first place. */
+export function stripEmoji(value: string): string {
+  return value.replace(new RegExp(EMOJI_REGEX, "gu"), "");
+}
+
 /** Strips emoji before handing text to TTS — some engines read them aloud. */
 export function stripEmojiForSpeech(value: string): string {
   return value.replace(new RegExp(EMOJI_REGEX, "gu"), "").replace(/\s{2,}/g, " ").trim();
@@ -85,6 +92,7 @@ export function isValidPassword(password: string): boolean {
   }
 
   if (PASSWORD_POLICY.disallowSpaces && /\s/.test(password)) return false;
+  if (PASSWORD_POLICY.disallowEmoji && EMOJI_REGEX.test(password)) return false;
   if (PASSWORD_POLICY.requiresUppercase && !/[A-Z]/.test(password)) return false;
   if (PASSWORD_POLICY.requiresLowercase && !/[a-z]/.test(password)) return false;
   if (PASSWORD_POLICY.requiresNumber && !/\d/.test(password)) return false;
@@ -101,6 +109,9 @@ export function getPasswordValidationErrors(password: string): string[] {
   }
   if (PASSWORD_POLICY.disallowSpaces && /\s/.test(password)) {
     errors.push("Password must not contain spaces.");
+  }
+  if (PASSWORD_POLICY.disallowEmoji && EMOJI_REGEX.test(password)) {
+    errors.push("Password must not contain emojis.");
   }
   if (PASSWORD_POLICY.requiresUppercase && !/[A-Z]/.test(password)) {
     errors.push("Password must include at least one uppercase letter.");

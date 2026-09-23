@@ -88,7 +88,7 @@ export async function getFeed(req, res) {
             )
           )
         )
-      ORDER BY p.created_at DESC
+      ORDER BY ${shouldRandomize ? "RANDOM()" : "p.created_at DESC"}
       LIMIT $2
       )
       SELECT * FROM latest_posts
@@ -842,10 +842,12 @@ export async function bookmarkRecipe(req, res) {
   try {
     const userId = req.user.user_id;
     const recipeId = req.params.id;
+    const savedVia = req.body?.savedVia === "ai" ? "ai" : "official";
 
     await query(
-      `INSERT INTO recipe_bookmarks (recipe_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-      [recipeId, userId]
+      `INSERT INTO recipe_bookmarks (recipe_id, user_id, saved_via) VALUES ($1, $2, $3)
+       ON CONFLICT (recipe_id, user_id) DO NOTHING`,
+      [recipeId, userId, savedVia]
     );
 
     return res.json({ message: "Recipe bookmarked." });
@@ -871,6 +873,56 @@ export async function unbookmarkRecipe(req, res) {
     return res.json({ message: "Recipe bookmark removed." });
   } catch (err) {
     console.error("Remove recipe bookmark error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+}
+
+/**
+ * GET /feed/recipes/bookmarked
+ * The current user's saved Hain library / AI-suggested recipes, most
+ * recently saved first. Both are just rows in `recipes` (official recipes,
+ * or ones surfaced via the AI assistant) — there's no separate storage for
+ * "AI recipes", so one query covers both.
+ */
+export async function getBookmarkedRecipes(req, res) {
+  try {
+    const userId = req.user.user_id;
+
+    const result = await query(
+      `
+      SELECT
+        r.recipe_id,
+        r.title,
+        COALESCE(r.cuisine, '') AS cuisine,
+        COALESCE(r.region, '') AS region,
+        r.food_image,
+        COALESCE(r.cooking_time, '') AS cooking_time,
+        COALESCE(r.servings, '') AS servings,
+        rb.created_at AS bookmarked_at,
+        rb.saved_via
+      FROM recipe_bookmarks rb
+      JOIN recipes r ON r.recipe_id = rb.recipe_id
+      WHERE rb.user_id = $1
+      ORDER BY rb.created_at DESC
+      `,
+      [userId]
+    );
+
+    const recipes = result.rows.map((row) => ({
+      id: row.recipe_id,
+      title: row.title,
+      cuisine: row.cuisine,
+      region: row.region,
+      image: row.food_image,
+      cookingTime: row.cooking_time,
+      servings: row.servings,
+      bookmarkedAt: row.bookmarked_at,
+      savedVia: row.saved_via === "ai" ? "ai" : "official",
+    }));
+
+    return res.json(recipes);
+  } catch (err) {
+    console.error("Get bookmarked recipes error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 }
@@ -1404,7 +1456,7 @@ export async function getProfilePosts(req, res) {
 export async function searchSuggestions(req, res) {
   try {
     const { q } = req.query;
-    if (!q || q.trim().length < 2) return res.json([]);
+    if (!q || q.trim().length < 1) return res.json([]);
 
     const term  = q.trim().toLowerCase();
     const like  = `%${term}%`;
@@ -1471,7 +1523,7 @@ export async function search(req, res) {
     const userId = req.user.user_id;
     const { q } = req.query;
 
-    if (!q || q.trim().length < 2) {
+    if (!q || q.trim().length < 1) {
       return res.json({ users: [], posts: [], officialRecipes: [], userScore: 0, postScore: 0, officialScore: 0 });
     }
 
@@ -1529,8 +1581,7 @@ export async function search(req, res) {
           WHEN LOWER(CONCAT(u.first_name, ' ', u.last_name)) = $2 THEN 10
           WHEN LOWER(u.first_name) = $2 OR LOWER(u.username) = $2 THEN 10
           WHEN LOWER(COALESCE(u.display_name, '')) = $2 THEN 10
-          WHEN LOWER(u.email) = $2 THEN 10
-          WHEN LOWER(u.first_name) LIKE $4 OR LOWER(CONCAT(u.first_name,' ',u.last_name)) LIKE $4 THEN 5
+          WHEN LOWER(u.username) LIKE $4 OR LOWER(u.first_name) LIKE $4 OR LOWER(CONCAT(u.first_name,' ',u.last_name)) LIKE $4 THEN 5
           WHEN LOWER(COALESCE(u.display_name, '')) LIKE $4 THEN 5
           ELSE 2
         END AS score
@@ -1538,13 +1589,16 @@ export async function search(req, res) {
       WHERE u.user_id != $1
         AND u.is_active = TRUE
         AND u.deleted_at IS NULL
+        -- Only match on identity fields the searcher can actually see in the
+        -- results (username, display name, first/last name) — matching on
+        -- email surfaced accounts with no visible connection to the query,
+        -- which looked like broken/unrelated results.
         AND (
           LOWER(u.first_name) LIKE $3
           OR LOWER(u.last_name) LIKE $3
           OR LOWER(u.username) LIKE $3
           OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $3
           OR LOWER(COALESCE(u.display_name, '')) LIKE $3
-          OR LOWER(u.email) LIKE $3
         )
       ORDER BY score DESC, u.first_name
       LIMIT 30
@@ -1582,25 +1636,19 @@ export async function search(req, res) {
         EXISTS(SELECT 1 FROM post_bookmarks pb WHERE pb.post_id = p.id AND pb.user_id = $1) AS is_bookmarked,
         (SELECT status FROM user_followers uf WHERE uf.follower_id = $1 AND uf.following_id = p.user_id) AS follow_status,
         (
-          -- User recipe posts score 2× higher base than official recipes
+          -- User recipe posts score 2× higher base than official recipes.
+          -- Only title and caption (description) count toward a match —
+          -- tags/ingredients used to also count, which surfaced posts whose
+          -- title had nothing visibly to do with the query (e.g. a post
+          -- only matched because some ingredient's name happened to contain
+          -- the search term), looking like broken/unrelated results.
           CASE
             WHEN LOWER(p.title) = $2 THEN 20
             WHEN LOWER(p.title) LIKE $4 THEN 12
             WHEN LOWER(p.title) LIKE $3 THEN 6
+            WHEN LOWER(p.description) LIKE $3 THEN 3
             ELSE 0
           END
-          -- Tag matches: +4 pts each
-          + (
-            SELECT COALESCE(COUNT(*), 0) * 4
-            FROM unnest(p.tags) t
-            WHERE LOWER(t) LIKE $3
-          )
-          -- Ingredient name matches: +3 pts each
-          + (
-            SELECT COALESCE(COUNT(*), 0) * 3
-            FROM jsonb_array_elements(COALESCE(p.ingredients, '[]'::jsonb)) ing
-            WHERE LOWER(ing->>'name') LIKE $3
-          )
         ) AS score
       FROM posts p
       JOIN users u ON p.user_id = u.user_id
@@ -1619,14 +1667,13 @@ export async function search(req, res) {
             )
           )
         )
-        -- Match on title, tags, ingredients, description, or fuzzy title similarity
+        -- Simple posts (no recipe — no title, no ingredients) are excluded:
+        -- a caption-only match on one of these renders as a blank/untitled
+        -- card, which reads as a broken result.
+        AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
+        -- Match on recipe title or caption only.
         AND (
           LOWER(p.title) LIKE $3
-          OR EXISTS(SELECT 1 FROM unnest(p.tags) t WHERE LOWER(t) LIKE $3)
-          OR EXISTS(
-            SELECT 1 FROM jsonb_array_elements(COALESCE(p.ingredients, '[]'::jsonb)) ing
-            WHERE LOWER(ing->>'name') LIKE $3
-          )
           OR LOWER(p.description) LIKE $3
         )
       -- 4. Popularity: sort by score DESC, then likes (trending) DESC, then recency
@@ -1764,7 +1811,7 @@ export async function searchUsers(req, res) {
     const userId = req.user.user_id;
     const { q } = req.query;
 
-    if (!q || q.trim().length < 2) {
+    if (!q || q.trim().length < 1) {
       return res.json([]);
     }
 

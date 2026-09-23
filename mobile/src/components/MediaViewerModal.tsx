@@ -37,7 +37,6 @@ const BG            = "#ffffff";
 const INK           = "#111827"; // primary text/icon color on the light background
 const RECIPE_PANEL   = Math.round(H * 0.56);
 const COMMENT_PANEL  = Math.round(H * 0.65);
-const PILL_H        = 60;          // approximate pill height
 const HIDE_DELAY_MS = 3200;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -71,9 +70,36 @@ const MediaViewerModal: React.FC<Props> = ({
 
   // ── Video player ─────────────────────────────────────────────────────────
   const [isMuted, setIsMuted] = useState(false);
-  const player = useVideoPlayer(post?.video ?? "", (p) => {
+  const player = useVideoPlayer("", (p) => {
     p.loop = false; p.muted = false;
   });
+  // The player above is created once (before any post is selected, its
+  // source is empty). Rather than rely on useVideoPlayer silently swapping
+  // the whole player when `post.video` changes — which on Android could
+  // race with the view's surface setup and leave it stuck showing nothing —
+  // explicitly (re)load the current post's video into the existing player
+  // whenever it changes.
+  useEffect(() => {
+    const sub = player.addListener("statusChange", (payload: any) => {
+      console.log("[MediaViewerModal] player statusChange:", payload?.status, payload?.error?.message ?? "");
+    });
+    return () => sub.remove();
+  }, [player]);
+
+  const lastLoadedVideoRef = useRef<string | null>(null);
+  useEffect(() => {
+    const uri = post?.video || null;
+    if (uri === lastLoadedVideoRef.current) return;
+    lastLoadedVideoRef.current = uri;
+    if (uri) {
+      console.log("[MediaViewerModal] loading video source:", uri);
+      player.replaceAsync(uri)
+        .then(() => console.log("[MediaViewerModal] replaceAsync resolved for:", uri))
+        .catch((e) => console.log("[MediaViewerModal] replaceAsync FAILED:", uri, e?.message ?? e));
+    } else {
+      player.replaceAsync(null).catch(() => {});
+    }
+  }, [post?.video, player]);
   const toggleMute = () => {
     const next = !isMuted;
     setIsMuted(next);
@@ -271,6 +297,7 @@ const MediaViewerModal: React.FC<Props> = ({
   if (!visible || !post) return null;
 
   // ── Post-type flags ──────────────────────────────────────────────────────
+  console.log("[MediaViewerModal] render check:", { image: post.image, video: post.video, W, H });
   const hasImage     = !!post.image;
   const hasVideo     = !!post.video && !post.image;
   const splitInstructionText = (text: string): string[] =>
@@ -298,7 +325,14 @@ const MediaViewerModal: React.FC<Props> = ({
     recipeSteps.length > 0
   );
   const progress   = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
-  const bottomBase = insets.bottom + 24;
+  // Flat, flush-to-bottom engagement bar (no floating pill) — this is the
+  // distance from the screen's bottom edge to the bar's top edge, used to
+  // stack the video progress row / post title above it without overlap.
+  // Extra breathing room above the device's home indicator / gesture area,
+  // and above any 3-button Android nav bar (insets.bottom already accounts
+  // for that bar's height — we just add more margin on top of it).
+  const barBottomPad  = insets.bottom + 28;
+  const barTopOffset  = barBottomPad + 12 /* paddingTop */ + 24 /* icon size */;
 
   return (
     <Modal
@@ -355,7 +389,7 @@ const MediaViewerModal: React.FC<Props> = ({
               </TouchableOpacity>
 
               {/* Progress row */}
-              <View style={[s.progressRow, { bottom: bottomBase + PILL_H + 50 }]}>
+              <View style={[s.progressRow, { bottom: barTopOffset + 50 }]}>
                 <Text style={s.timeText}>{fmtTime(currentTime)}</Text>
                 <View style={s.trackWrap}>
                   <View style={s.trackBg} />
@@ -432,7 +466,7 @@ const MediaViewerModal: React.FC<Props> = ({
         {/* ══ POST TITLE (above engagement pill) ══════════════════════════ */}
         {!!post.title && (
           <Animated.View
-            style={[s.titleWrap, { bottom: bottomBase + PILL_H + 12 }, headerStyle]}
+            style={[s.titleWrap, { bottom: barTopOffset + 12 }, headerStyle]}
           >
             <Text style={s.titleText} numberOfLines={2}>{post.title}</Text>
             {post.tags && post.tags.length > 0 && (
@@ -451,16 +485,16 @@ const MediaViewerModal: React.FC<Props> = ({
           </Animated.View>
         )}
 
-        {/* ══ FLOATING ENGAGEMENT PILL ════════════════════════════════════ */}
-        <Animated.View style={[s.pillWrap, { bottom: bottomBase }, pillStyle]}>
-          <BlurView intensity={30} tint="light" style={s.pill}>
+        {/* ══ ENGAGEMENT BAR — flat, flush to the bottom edge (no floating pill) ══ */}
+        <Animated.View style={[s.pillWrap, { paddingBottom: barBottomPad }, pillStyle]}>
+          <View style={s.pill}>
 
             {/* ── Heart ── */}
-            <TouchableOpacity style={s.pillBtn} onPress={handleLike} activeOpacity={0.75}>
+            <TouchableOpacity style={s.pillBtn} onPress={handleLike} activeOpacity={0.7}>
               <Animated.View style={heartStyle}>
                 <Ionicons
                   name={post.isLiked ? "heart" : "heart-outline"}
-                  size={22}
+                  size={24}
                   color={post.isLiked ? "#f87171" : INK}
                 />
               </Animated.View>
@@ -469,33 +503,29 @@ const MediaViewerModal: React.FC<Props> = ({
               </Text>
             </TouchableOpacity>
 
-            <View style={s.pillDivider} />
-
             {/* ── Comment ── */}
-            <TouchableOpacity style={s.pillBtn} onPress={openComment} activeOpacity={0.75}>
-              <Ionicons name="chatbubble-outline" size={21} color={INK} />
+            <TouchableOpacity style={s.pillBtn} onPress={openComment} activeOpacity={0.7}>
+              <Ionicons name="chatbubble-outline" size={24} color={INK} />
               <Text style={s.pillCount}>{fmtCount(post.commentsCount)}</Text>
             </TouchableOpacity>
 
-            <View style={s.pillDivider} />
+            <View style={{ flex: 1 }} />
 
             {/* ── Bookmark ── */}
-            <TouchableOpacity style={s.pillBtn} onPress={onBookmark} activeOpacity={0.75}>
+            <TouchableOpacity style={s.pillBtnIconOnly} onPress={onBookmark} activeOpacity={0.7}>
               <Ionicons
                 name={post.isBookmarked ? "bookmark" : "bookmark-outline"}
-                size={21}
+                size={24}
                 color={INK}
               />
             </TouchableOpacity>
 
-            <View style={s.pillDivider} />
-
             {/* ── Share ── */}
-            <TouchableOpacity style={s.pillBtn} onPress={onShare} activeOpacity={0.75}>
-              <Ionicons name="share-outline" size={21} color={INK} />
+            <TouchableOpacity style={s.pillBtnIconOnlyLast} onPress={onShare} activeOpacity={0.7}>
+              <Ionicons name="share-outline" size={24} color={INK} />
             </TouchableOpacity>
 
-          </BlurView>
+          </View>
         </Animated.View>
 
         {/* ══ COMMENTS PANEL ═══════════════════════════════════════════════ */}
@@ -503,7 +533,7 @@ const MediaViewerModal: React.FC<Props> = ({
           style={[s.commentPanel, commentStyle]}
           pointerEvents={commentOpen ? "auto" : "none"}
         >
-          <BlurView intensity={90} tint="light" style={s.commentBlur}>
+          <View style={s.commentBlur}>
             <View style={s.peekAccentLine} />
             <View style={s.peekDragHandle} />
 
@@ -627,7 +657,7 @@ const MediaViewerModal: React.FC<Props> = ({
                 </TouchableOpacity>
               </View>
             </View>
-          </BlurView>
+          </View>
         </Animated.View>
 
         {/* ══ RECIPE PEEK PANEL ════════════════════════════════════════════ */}
@@ -903,37 +933,39 @@ const s = StyleSheet.create({
   // ── Engagement pill ────────────────────────────────────────────────────────
   pillWrap: {
     position: "absolute",
-    left: 40,
-    right: 40,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-around",
-    borderRadius: 40,
-    overflow: "hidden",
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    borderWidth: 1,
-    borderColor: "rgba(17,24,39,0.08)",
+    backgroundColor: BG,
+    paddingTop: 12,
+    paddingHorizontal: 20,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(17,24,39,0.08)",
   },
   pillBtn: {
+    flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 2,
+    marginRight: 24,
+    paddingVertical: 4,
+  },
+  pillBtnIconOnly: {
+    marginRight: 20,
+    paddingVertical: 4,
+  },
+  pillBtnIconOnlyLast: {
+    paddingVertical: 4,
   },
   pillCount: {
     color: "rgba(17,24,39,0.7)",
-    fontSize: 10,
+    fontSize: 14,
     fontWeight: "500",
-    marginTop: 3,
+    marginLeft: 6,
   },
   likedCount: { color: "#f87171" },
-  pillDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: "rgba(17,24,39,0.08)",
-  },
 
   // ── Recipe peek panel ──────────────────────────────────────────────────────
   peekPanel: {
@@ -1073,7 +1105,7 @@ const s = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.7)",
+    backgroundColor: BG,
   },
   commentRow: {
     flexDirection: "row",

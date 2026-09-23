@@ -21,18 +21,10 @@ import {
 } from "@expo-google-fonts/montserrat";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  GoogleSignin,
-  isErrorWithCode,
-  statusCodes,
-} from "@react-native-google-signin/google-signin";
 import { useAuthStore } from "../../store/authStore";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
-import { getApiErrorMessage } from "../../api/errorMessage";
-
-GoogleSignin.configure({
-  webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-});
+import { googleSignin } from "../../utils/googleSignin";
+import { getApiErrorMessage, getGoogleSignInErrorMessage } from "../../api/errorMessage";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -85,6 +77,8 @@ const ImprovedLoginScreen = () => {
   };
 
   const handleGoogleSignIn = async () => {
+    if (!googleSignin) return;
+    const { GoogleSignin, isErrorWithCode, statusCodes } = googleSignin;
     setIsGoogleLoading(true);
     try {
       await GoogleSignin.hasPlayServices();
@@ -99,9 +93,10 @@ const ImprovedLoginScreen = () => {
         (error.code === statusCodes.SIGN_IN_CANCELLED ||
           error.code === statusCodes.IN_PROGRESS);
       if (!cancelled) {
+        console.log("[GoogleSignIn] error:", error?.code, error?.message, error);
         Alert.alert(
           "Google Sign-In Failed",
-          getApiErrorMessage(
+          getGoogleSignInErrorMessage(
             error,
             "Couldn't sign in with Google. Please try again.",
           ),
@@ -266,17 +261,19 @@ const ImprovedLoginScreen = () => {
 
             {/* Social Login Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
-              <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
-                onPress={handleGoogleSignIn}
-                disabled={isGoogleLoading}
-              >
-                {isGoogleLoading ? (
-                  <ActivityIndicator size="small" color="#DB4437" />
-                ) : (
-                  <Ionicons name="logo-google" size={24} color="#DB4437" />
-                )}
-              </TouchableOpacity>
+              {googleSignin && (
+                <TouchableOpacity
+                  className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
+                  onPress={handleGoogleSignIn}
+                  disabled={isGoogleLoading}
+                >
+                  {isGoogleLoading ? (
+                    <ActivityIndicator size="small" color="#DB4437" />
+                  ) : (
+                    <Ionicons name="logo-google" size={24} color="#DB4437" />
+                  )}
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"

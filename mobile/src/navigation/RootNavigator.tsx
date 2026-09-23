@@ -29,6 +29,7 @@ import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
 import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import InoAssistantScreen from "../screens/AI/InoAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
+import SavedRecipesScreen from "../screens/Pantry/SavedRecipesScreen";
 import CookTutorialScreen from "../screens/Recipes/CookTutorialScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
@@ -193,6 +194,11 @@ export const RootNavigator = () => {
               <Stack.Screen
                 name="SuggestionDetail"
                 component={SuggestionDetailScreen}
+                options={{ headerShown: false }}
+              />
+              <Stack.Screen
+                name="SavedRecipes"
+                component={SavedRecipesScreen}
                 options={{ headerShown: false }}
               />
               <Stack.Screen

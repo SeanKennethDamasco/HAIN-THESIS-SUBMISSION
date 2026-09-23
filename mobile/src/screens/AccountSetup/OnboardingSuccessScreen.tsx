@@ -107,7 +107,7 @@ export default function OnboardingSuccessScreen() {
     "Chef";
 
   return (
-    <SafeAreaView className="flex-1 bg-[#f3e0d2cf]">
+    <SafeAreaView className="flex-1 bg-[#EEF8F5]">
       <View className="flex-1 overflow-hidden">
         <Image
           source={require("../../../assets/images/confettiWelcome.gif")}
@@ -162,7 +162,7 @@ export default function OnboardingSuccessScreen() {
             </View>
 
             <TouchableOpacity
-              className=" relative bottom-[-10rem] mb-14 rounded-full bg-[#d15a06] py-4 items-center"
+              className="mt-10 mb-6 rounded-full bg-[#d15a06] py-4 items-center"
               onPress={clearOnboardingSuccess}
               activeOpacity={0.9}
             >

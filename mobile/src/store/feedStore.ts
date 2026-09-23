@@ -29,6 +29,7 @@ interface FeedState {
 
   // Actions
   fetchFeed: (refresh?: boolean, options?: { randomize?: boolean }) => Promise<void>;
+  pollFeed: () => Promise<void>;
   loadMorePosts: () => Promise<void>;
   fetchSuggestedUsers: () => Promise<void>;
   fetchFollowingUsers: () => Promise<void>;
@@ -102,6 +103,27 @@ export const useFeedStore = create<FeedState>((set, get) => ({
         isLoading: false,
         isRefreshing: false,
       });
+    }
+  },
+
+  // Background poll — fetches the newest page and prepends only posts the
+  // store doesn't already have. Deliberately doesn't touch isLoading/
+  // isRefreshing (no spinner), and never replaces `posts` wholesale like
+  // fetchFeed does, since that would truncate anything loadMorePosts had
+  // already appended further down. Failures are silent; there's always a
+  // next tick.
+  pollFeed: async () => {
+    const { isLoading, isRefreshing } = get();
+    if (isLoading || isRefreshing) return; // don't race a real load/refresh
+    try {
+      const posts = await feedApi.getFeed(PAGE_SIZE, null);
+      const current = get().posts;
+      const currentIds = new Set(current.map((p) => p.id));
+      const newPosts = posts.filter((p) => !currentIds.has(p.id));
+      if (newPosts.length === 0) return;
+      set({ posts: [...newPosts, ...current] });
+    } catch {
+      // Silent — background poll, just try again next tick.
     }
   },
 

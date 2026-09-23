@@ -16,6 +16,7 @@ import {
   Animated,
   Linking,
   Dimensions,
+  AppState,
   StyleSheet } from "react-native";
 import Text from "../../components/Text";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -30,6 +31,7 @@ import { useNotificationToast } from "../../context/NotificationToastContext";
 import { useFeedStore } from "../../store/feedStore";
 import { useAuthStore } from "../../store/authStore";
 import { useFabStore } from "../../store/fabStore";
+import { useFeedRefreshStore } from "../../store/feedRefreshStore";
 import { useUIStore } from "../../store/uiStore";
 import {
   FeedPost,
@@ -65,6 +67,7 @@ const FeedScreen = () => {
     isLoadingMore,
     hasMore,
     fetchFeed,
+    pollFeed,
     loadMorePosts,
     fetchSuggestedUsers,
     toggleLike,
@@ -77,6 +80,7 @@ const FeedScreen = () => {
   const { user: currentUser, loadUser } = useAuthStore();
   const fabTrigger = useFabStore((state) => state.trigger);
   const fabActiveTab = useFabStore((state) => state.activeTab);
+  const feedRefreshTrigger = useFeedRefreshStore((state) => state.trigger);
   const { showToast } = useUIStore();
 
   // Search state
@@ -104,6 +108,66 @@ const FeedScreen = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Reload every time the Feed tab icon is pressed (fired by CustomTabBar
+  // via feedRefreshStore) — covers both switching to Feed from another tab
+  // and re-tapping it while already on Feed, where nothing else would
+  // otherwise signal a reload since there's no navigation `focus` event in
+  // that second case. Skip the initial trigger value so this doesn't
+  // double-fetch alongside the mount effect above.
+  const isFirstFeedRefreshTrigger = useRef(true);
+  useEffect(() => {
+    if (isFirstFeedRefreshTrigger.current) {
+      isFirstFeedRefreshTrigger.current = false;
+      return;
+    }
+    // loadData(true) → isRefreshing (visible pull-to-refresh spinner) even
+    // when the list already has posts. loadData()/loadData(false) sets
+    // isLoading instead, which this screen only renders a spinner for when
+    // the list is empty — with posts already showing, that path reloads
+    // with zero visible feedback, which is why this looked like nothing
+    // was happening.
+    // randomize: true asks the backend for a fresh random order (same
+    // mechanism already used after creating a post) instead of always the
+    // same latest-first list, so re-tapping Feed actually surfaces
+    // different content, not just the identical top page again.
+    loadData(true, { randomize: true });
+  }, [feedRefreshTrigger]);
+
+  // Poll for new posts/likes/comments every 5s while Food Feed is the
+  // focused tab, so the feed feels live without a manual pull-to-refresh.
+  // Paused (not just skipped) while the app is backgrounded, and torn down
+  // on blur, so it never runs against a screen the user isn't looking at.
+  useFocusEffect(
+    useCallback(() => {
+      let intervalId: ReturnType<typeof setInterval> | null = null;
+
+      const start = () => {
+        if (intervalId) return;
+        intervalId = setInterval(() => {
+          pollFeed().catch(() => {});
+        }, 5000);
+      };
+      const stop = () => {
+        if (intervalId) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+      };
+
+      if (AppState.currentState === "active") start();
+
+      const appStateSub = AppState.addEventListener("change", (state) => {
+        if (state === "active") start();
+        else stop();
+      });
+
+      return () => {
+        stop();
+        appStateSub.remove();
+      };
+    }, [pollFeed]),
+  );
 
   // Enable toast only while Food Feed is focused; disable when user switches tabs
   useFocusEffect(
@@ -225,8 +289,8 @@ const FeedScreen = () => {
   const isFirstRender = useRef(true);
 
   const loadData = useCallback(
-    async (silent = false) => {
-      await Promise.all([fetchFeed(silent), fetchSuggestedUsers()]);
+    async (silent = false, options?: { randomize?: boolean }) => {
+      await Promise.all([fetchFeed(silent, options), fetchSuggestedUsers()]);
     },
     [fetchFeed, fetchSuggestedUsers],
   );

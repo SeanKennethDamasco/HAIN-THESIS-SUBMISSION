@@ -10,10 +10,7 @@ import {
   AppStateStatus,
   ScrollView,
   Platform,
-  Alert,
-  Animated,
-  PanResponder,
-  StyleSheet } from "react-native";
+  Alert } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -327,74 +324,6 @@ const createInitialPaginationState = (): NotificationPaginationState => ({
   meal: { hasMore: false, exhausted: false },
   account: { hasMore: false, exhausted: false },
 });
-
-// ─── Swipe-to-dismiss row ────────────────────────────────────────────────────
-// Same hand-rolled Animated + PanResponder pattern used for grocery folder
-// swipe actions (see GroceryListScreen's SwipeableFolderCard).
-const SWIPE_DELETE_THRESHOLD = 0.3;
-
-const SwipeableNotificationRow: React.FC<{
-  onDelete: () => void;
-  children: React.ReactNode;
-}> = ({ onDelete, children }) => {
-  const translateX = useRef(new Animated.Value(0)).current;
-  const rowWidth = useRef(0);
-
-  const snapBack = () => {
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 80,
-    }).start();
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, gs) =>
-        Math.abs(gs.dx) > 8 && Math.abs(gs.dx) > Math.abs(gs.dy),
-      onPanResponderMove: (_e, gs) => {
-        if (gs.dx < 0) {
-          translateX.setValue(Math.max(gs.dx, -rowWidth.current));
-        }
-      },
-      onPanResponderRelease: (_e, gs) => {
-        if (gs.dx < -(rowWidth.current * SWIPE_DELETE_THRESHOLD)) {
-          Animated.timing(translateX, {
-            toValue: -rowWidth.current,
-            duration: 180,
-            useNativeDriver: true,
-          }).start(onDelete);
-        } else {
-          snapBack();
-        }
-      },
-      onPanResponderTerminate: () => snapBack(),
-    }),
-  ).current;
-
-  return (
-    <View onLayout={(e) => { rowWidth.current = e.nativeEvent.layout.width; }}>
-      {/* Delete action revealed behind the row */}
-      <View
-        style={{
-          ...StyleSheet.absoluteFillObject,
-          flexDirection: "row",
-          alignItems: "stretch",
-          justifyContent: "flex-end",
-        }}
-      >
-        <View style={{ backgroundColor: "#ef4444", width: 88, alignItems: "center", justifyContent: "center" }}>
-          <Ionicons name="trash-outline" size={20} color="#ffffff" />
-        </View>
-      </View>
-
-      <Animated.View style={{ transform: [{ translateX }] }} {...panResponder.panHandlers}>
-        {children}
-      </Animated.View>
-    </View>
-  );
-};
 
 const NotificationsScreen = () => {
   const navigation = useNavigation();
@@ -1016,9 +945,21 @@ const NotificationsScreen = () => {
     const type = normalizeType(notif.type);
 
     if (type === "FOLLOW_REQUEST") {
+      // The backend persists current_follow_status onto the notification
+      // when it's accepted/declined (see acceptFollow/declineFollow), so a
+      // fresh load — after a reload, not just the in-session optimistic
+      // state — must check it. The old fallback only looked at
+      // follow_back_available, which is false whenever the two accounts
+      // already mutually follow each other, wrongly falling through to
+      // "pending" (showing Accept/Decline again) for a request that was
+      // genuinely already accepted.
       const followState =
         followRequestStates[notif.id] ??
-        (notif.data?.follow_back_available ? "follow_back" : "pending");
+        (notif.data?.current_follow_status === "accepted"
+          ? (notif.data?.follow_back_available ? "follow_back" : "following")
+          : notif.data?.follow_back_available
+            ? "follow_back"
+            : "pending");
 
       if (followState === "follow_back") {
         return (
@@ -1216,7 +1157,6 @@ const NotificationsScreen = () => {
         : {};
 
     return (
-      <SwipeableNotificationRow onDelete={() => removeNotification(item)}>
       <TouchableOpacity
         onPress={() => handleNotifPress(item)}
         activeOpacity={isTappable ? 0.7 : 1}
@@ -1277,7 +1217,6 @@ const NotificationsScreen = () => {
           )}
         </View>
       </TouchableOpacity>
-      </SwipeableNotificationRow>
     );
   };
 

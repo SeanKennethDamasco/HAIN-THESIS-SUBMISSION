@@ -16,6 +16,7 @@ import {
   resendSignupVerification,
   login,
   googleSignIn,
+  checkGoogleAccount,
   completeProfile,
   changePassword,
   getMe,
@@ -37,6 +38,7 @@ router.post("/verify-signup-email", verifySignupEmail);
 router.post("/resend-signup-verification", resendSignupVerification);
 router.post("/login", loginRateLimitByIp, loginRateLimitByEmail, login);
 router.post("/google", loginRateLimitByIp, googleSignIn);
+router.post("/google/check", loginRateLimitByIp, checkGoogleAccount);
 router.post("/complete-profile", authMiddleware, completeProfile);
 router.patch("/change-password", authMiddleware, changePassword);
 router.get("/me", authMiddleware, getMe);

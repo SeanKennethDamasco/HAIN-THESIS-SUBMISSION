@@ -1,4 +1,15 @@
-import pg from "pg";
+// Uses Neon's WebSocket-based driver instead of raw `pg` over TCP. Some
+// networks/routers silently drop Postgres's plaintext SSLRequest packet —
+// the very first thing the wire protocol sends, before TLS even starts —
+// even though a plain TLS handshake to the same host:port succeeds. That
+// made every DB connection hang and time out on those networks, with no
+// error, even though Neon itself was perfectly reachable. Routing over a
+// WebSocket (wss://, port 443) makes the traffic indistinguishable from
+// ordinary HTTPS, so it isn't affected by that filtering. The API below
+// (`pool.query`, `pool.connect()`, `client.release()`, `types`) is a
+// drop-in match for `pg`, so nothing else in the codebase needs to change.
+import { Pool, neonConfig, types } from "@neondatabase/serverless";
+import ws from "ws";
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -6,8 +17,10 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
 
+neonConfig.webSocketConstructor = ws;
+
 // Force TIMESTAMP WITHOUT TIME ZONE (OID 1114) to be parsed as UTC.
-pg.types.setTypeParser(1114, (str) => new Date(str + "Z"));
+types.setTypeParser(1114, (str) => new Date(str + "Z"));
 
 // Auto-parse JSON (114) and JSONB (3802) columns as JavaScript objects.
 // Without this, pg returns them as raw strings.
@@ -18,10 +31,8 @@ const parseJson = (val) => {
     return val;
   }
 };
-pg.types.setTypeParser(114, parseJson);
-pg.types.setTypeParser(3802, parseJson);
-
-const { Pool } = pg;
+types.setTypeParser(114, parseJson);
+types.setTypeParser(3802, parseJson);
 
 const pool = new Pool({
   connectionString: (() => {
@@ -38,8 +49,6 @@ const pool = new Pool({
   max: 10, // Maximum connections in pool
   idleTimeoutMillis: 30000, // Close idle connections after 30s
   connectionTimeoutMillis: 60000, // Neon cold start can take up to 30-40s after long inactivity
-  // SSL required for Neon
-  ssl: { rejectUnauthorized: false },
 });
 
 // Handle pool errors to prevent crashes

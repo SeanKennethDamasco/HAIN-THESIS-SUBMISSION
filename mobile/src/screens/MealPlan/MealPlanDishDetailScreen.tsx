@@ -5,6 +5,7 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
+  Modal,
   Image } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -151,6 +152,9 @@ export default function MealPlanDishDetailScreen({
 }: Props) {
   const [isAddingToGrocery, setIsAddingToGrocery] = React.useState(false);
   const [pantryIngredientNames, setPantryIngredientNames] = React.useState<string[]>([]);
+  const [showIngredientModal, setShowIngredientModal] = React.useState(false);
+  const [selectedIngredient, setSelectedIngredient] = React.useState("");
+  const [ingredientActionLoading, setIngredientActionLoading] = React.useState<"pantry" | "grocery" | null>(null);
   const totalTime = getTotalTime(recipe);
   const tags = getPrimaryTags(recipe).slice(0, 5);
   const servings = recipe.servings ? `${recipe.servings} servings` : "2 servings";
@@ -217,6 +221,40 @@ export default function MealPlanDishDetailScreen({
       Alert.alert("Error", "Could not add ingredients to Grocery List. Please try again.");
     } finally {
       setIsAddingToGrocery(false);
+    }
+  };
+
+  // Per-ingredient "Add to Pantry / Add to Grocery List" choice — same
+  // pattern used on the Hain recipe detail screens, for consistency.
+  const openIngredientModal = (name: string) => {
+    setSelectedIngredient(name);
+    setShowIngredientModal(true);
+  };
+
+  const handleAddIngredientToPantry = async () => {
+    try {
+      setIngredientActionLoading("pantry");
+      await pantryApi.createPantryItem({ name: selectedIngredient });
+      setPantryIngredientNames((prev) => [...prev, selectedIngredient]);
+      setShowIngredientModal(false);
+      Alert.alert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
+    } catch {
+      Alert.alert("Error", "Could not add to Pantry. Please try again.");
+    } finally {
+      setIngredientActionLoading(null);
+    }
+  };
+
+  const handleAddIngredientToGroceryList = async () => {
+    try {
+      setIngredientActionLoading("grocery");
+      await groceryApi.addGroceryItem({ name: selectedIngredient });
+      setShowIngredientModal(false);
+      Alert.alert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
+    } catch {
+      Alert.alert("Error", "Could not add to Grocery List. Please try again.");
+    } finally {
+      setIngredientActionLoading(null);
     }
   };
 
@@ -339,6 +377,15 @@ export default function MealPlanDishDetailScreen({
                         {inPantry ? "Already in your pantry" : "Not in your pantry yet"}
                       </Text>
                     </View>
+                    {!inPantry && ingredientName && (
+                      <TouchableOpacity
+                        onPress={() => openIngredientModal(ingredientName)}
+                        activeOpacity={0.75}
+                        className="w-7 h-7 rounded-full bg-[#194132] items-center justify-center ml-2"
+                      >
+                        <Ionicons name="add" size={16} color="#fff" />
+                      </TouchableOpacity>
+                    )}
                   </View>
                 );
               })
@@ -437,6 +484,78 @@ export default function MealPlanDishDetailScreen({
         </TouchableOpacity>
         </View>
       </View>
+
+      {/* Per-ingredient add-to-pantry/grocery modal */}
+      <Modal
+        visible={showIngredientModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowIngredientModal(false)}
+      >
+        <TouchableOpacity
+          className="flex-1 items-center justify-center px-8"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          activeOpacity={1}
+          onPress={() => { if (!ingredientActionLoading) setShowIngredientModal(false); }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            className="w-full bg-white rounded-3xl px-6 py-7 items-center"
+            style={{ shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 20, elevation: 12 }}
+          >
+            <View className="w-14 h-14 rounded-full bg-[#FEF0E7] items-center justify-center mb-3.5">
+              <Ionicons name="leaf-outline" size={28} color="#E8763A" />
+            </View>
+            <Text className="text-[17px] font-bold text-gray-900 text-center mb-1" numberOfLines={2}>
+              {selectedIngredient}
+            </Text>
+            <Text className="text-[13px] text-gray-400 text-center mb-5">
+              What would you like to do?
+            </Text>
+
+            <TouchableOpacity
+              onPress={handleAddIngredientToPantry}
+              disabled={ingredientActionLoading !== null}
+              activeOpacity={0.85}
+              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#194132]"
+            >
+              {ingredientActionLoading === "pantry" ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="leaf-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
+                  <Text className="text-white text-[15px] font-bold">Add to Pantry</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleAddIngredientToGroceryList}
+              disabled={ingredientActionLoading !== null}
+              activeOpacity={0.85}
+              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#E8763A]"
+            >
+              {ingredientActionLoading === "grocery" ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="cart-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
+                  <Text className="text-white text-[15px] font-bold">Add to Grocery List</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setShowIngredientModal(false)}
+              disabled={ingredientActionLoading !== null}
+              className="py-2.5 mt-0.5"
+              activeOpacity={0.7}
+            >
+              <Text className="text-sm text-gray-400 font-medium">Cancel</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }

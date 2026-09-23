@@ -164,7 +164,7 @@ const SearchScreen = () => {
   // ── Run full search → API ─────────────────────────────────────────────────
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
-    if (trimmed.length < 2) {
+    if (trimmed.length < 1) {
       setResults(null);
       setDiscoveredUsers([]);
       setHasSearched(false);
@@ -239,7 +239,7 @@ const SearchScreen = () => {
   const handleChangeText = useCallback((text: string) => {
     setQuery(text);
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    if (text.trim().length < 2) {
+    if (text.trim().length < 1) {
       setResults(null);
       setHasSearched(false);
       return;

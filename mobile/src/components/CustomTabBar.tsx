@@ -14,6 +14,7 @@ import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../store/authStore";
 import { useFabStore } from "../store/fabStore";
+import { useFeedRefreshStore } from "../store/feedRefreshStore";
 import { rootNavigationRef } from "../navigation/RootNavigator";
 
 const { width } = Dimensions.get("window");
@@ -135,7 +136,12 @@ const CustomTabBar = ({
     return (
       <TouchableOpacity
         key={route.key}
-        onPress={() => navigation.navigate(route.name)}
+        onPress={() => {
+          if (route.name === "FeedTab") {
+            useFeedRefreshStore.getState().fire();
+          }
+          navigation.navigate(route.name);
+        }}
         style={{
           flex: 1,
           alignItems: "center",

@@ -61,6 +61,21 @@ function normalizeCategory(raw) {
   return "other";
 }
 
+// Units counted in whole pieces — mirrors WHOLE_NUMBER_UNITS in the mobile
+// app's PantryTabScreen. Kept here too since the client-side check alone
+// can be bypassed (a direct API call, a future client, etc.).
+const WHOLE_NUMBER_UNITS = new Set(["pcs"]);
+function validateQuantityForUnit(quantity, unit) {
+  if (quantity === undefined || quantity === null || quantity === "") return null;
+  const value = Number(quantity);
+  if (Number.isNaN(value)) return "Enter a valid number for quantity.";
+  if (value < 0) return "Quantity can't be negative.";
+  if (unit && WHOLE_NUMBER_UNITS.has(unit) && !Number.isInteger(value)) {
+    return `"${unit}" must be a whole number — no decimals.`;
+  }
+  return null;
+}
+
 // POST /pantry — add or update a pantry item
 router.post("/", async (req, res) => {
   try {
@@ -68,6 +83,11 @@ router.post("/", async (req, res) => {
 
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Ingredient name is required." });
+    }
+
+    const quantityError = validateQuantityForUnit(quantity, unit);
+    if (quantityError) {
+      return res.status(400).json({ error: quantityError });
     }
 
     // ── Subscription limit: pantry item count ──────────────────────────────

@@ -33,14 +33,35 @@ import { DIET_OPTIONS } from "../../constants/dietaryOptions";
 
 const TOTAL_STEPS = 6;
 
-const INTERESTS = [
-  "International Dishes",
-  "Filipino Cuisine",
-  "Healthy Eating",
-  "Baking & Desserts",
-  "Quick & Easy Meals",
-  "Advanced Cooking",
-  "Meal Preparation",
+// Matches the app's stated scope (see TermsAndPrivacyScreen): international
+// cuisine covers American, Italian, Japanese, Korean, and Chinese; Filipino
+// cuisine is broken out by region.
+const INTEREST_GROUPS: { label: string; items: string[] }[] = [
+  {
+    label: "International Cuisine",
+    items: ["American", "Italian", "Japanese", "Korean", "Chinese"],
+  },
+  {
+    label: "Filipino Cuisine",
+    items: [
+      "Tagalog",
+      "Ilocano",
+      "Kapampangan",
+      "Bicolano",
+      "Visayan",
+      "Mindanaoan",
+    ],
+  },
+  {
+    label: "Other",
+    items: [
+      "Healthy Eating",
+      "Baking & Desserts",
+      "Quick & Easy Meals",
+      "Advanced Cooking",
+      "Meal Preparation",
+    ],
+  },
 ];
 
 const Allergens = [
@@ -444,35 +465,42 @@ const AccountSetupScreen = () => {
         Select topics you&apos;re interested in so we can recommend great
         recipes.
       </Text>
-      {INTERESTS.map((item) => {
-        const isSelected = selectedInterests.includes(item);
-        return (
-          <TouchableOpacity
-            key={item}
-            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-              isSelected
-                ? "border-primary-500 bg-primary-50"
-                : "border-gray-200 bg-gray-50"
-            }`}
-            onPress={() => toggleItem(setSelectedInterests, item)}
-          >
-            <View
-              className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
-                isSelected
-                  ? "bg-primary-500 border-primary-500"
-                  : "border-gray-300"
-              }`}
-            >
-              {isSelected && (
-                <Ionicons name="checkmark" size={16} color="#fff" />
-              )}
-            </View>
-            <Text className="text-base font-montserrat-medium text-gray-800">
-              {item}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
+      {INTEREST_GROUPS.map((group) => (
+        <View key={group.label} className="mb-2">
+          <Text className="text-xs font-montserrat-semibold text-gray-400 uppercase tracking-wide mb-2">
+            {group.label}
+          </Text>
+          {group.items.map((item) => {
+            const isSelected = selectedInterests.includes(item);
+            return (
+              <TouchableOpacity
+                key={item}
+                className={`flex-row items-center p-4 rounded-xl border mb-3 ${
+                  isSelected
+                    ? "border-primary-500 bg-primary-50"
+                    : "border-gray-200 bg-gray-50"
+                }`}
+                onPress={() => toggleItem(setSelectedInterests, item)}
+              >
+                <View
+                  className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+                    isSelected
+                      ? "bg-primary-500 border-primary-500"
+                      : "border-gray-300"
+                  }`}
+                >
+                  {isSelected && (
+                    <Ionicons name="checkmark" size={16} color="#fff" />
+                  )}
+                </View>
+                <Text className="text-base font-montserrat-medium text-gray-800">
+                  {item}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ))}
     </View>
   );
 

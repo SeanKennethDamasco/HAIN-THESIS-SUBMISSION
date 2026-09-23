@@ -12,6 +12,7 @@
     "seed:all": "npm run seed:neon && npm run seed:pinecone"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.1.0",
     "@pinecone-database/pinecone": "^4.0.0",
     "bcryptjs": "^3.0.3",
     "boxen": "^8.0.1",
@@ -29,6 +30,7 @@
     "nodemailer": "^6.10.1",
     "pg": "^8.17.2",
     "resend": "^6.12.3",
+    "ws": "^8.21.3",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

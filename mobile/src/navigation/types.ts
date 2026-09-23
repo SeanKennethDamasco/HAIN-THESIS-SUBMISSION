@@ -8,6 +8,9 @@ export type AuthStackParamList = {
   ForgotPassword: undefined;
   ResetPassword: { email: string };
   VerifyEmail: undefined;
+  OnBoarding: undefined;
+  TermsOfServiceScreen: undefined;
+  PrivacyPolicyScreen: undefined;
 };
 
 export type VerificationStackParamList = {
@@ -182,6 +185,7 @@ export type RootStackParamList = {
     folderCategory: string;
   };
   GenerateMealPlan: undefined;
+  SavedRecipes: undefined;
   SuggestionDetail: SuggestionDetailParams;
   CookingAssistant: {
     name: string;

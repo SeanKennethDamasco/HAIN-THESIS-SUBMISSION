@@ -7,6 +7,7 @@ import {
   Platform,
   Alert,
   ScrollView,
+  Image,
   ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
@@ -60,9 +61,23 @@ export default function ForgotPasswordScreen() {
     >
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
         <View className="pt-16 pb-8 px-6 items-center">
-          <Text className="text-5xl font-bold text-white tracking-widest mb-2">HAIN</Text>
-          <Text className="text-sm text-primary-100 italic">
-            Reset your password
+          <Image
+            source={require("../../../assets/images/hain_logov2.png")}
+            className="w-16 h-16 rounded-2xl mb-2"
+            resizeMode="contain"
+          />
+          <Text
+            className="text-5xl font-bold text-white tracking-widest mb-2"
+            style={{
+              textShadowColor: "rgba(0,0,0,0.35)",
+              textShadowOffset: { width: 0, height: 2 },
+              textShadowRadius: 8,
+            }}
+          >
+            HAIN
+          </Text>
+          <Text className="text-sm text-primary-100 italic text-center px-6">
+            Reset your password to get back into your account
           </Text>
         </View>
 
