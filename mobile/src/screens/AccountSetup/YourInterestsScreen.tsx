@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { View, TouchableOpacity, ScrollView, Image } from "react-native";
+import { View, TouchableOpacity, ScrollView } from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";

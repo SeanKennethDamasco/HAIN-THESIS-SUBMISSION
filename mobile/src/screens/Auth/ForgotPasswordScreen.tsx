@@ -5,10 +5,10 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
-  Image,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -16,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { authApi } from "../../api/authApi";
 import { AuthStackParamList } from "../../navigation/types";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 type ForgotPasswordNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -31,21 +32,21 @@ export default function ForgotPasswordScreen() {
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !isValidEmail(normalizedEmail)) {
-      Alert.alert("Invalid Email", "Enter a valid email address.");
+      hainAlert("Invalid Email", "Enter a valid email address.");
       return;
     }
 
     setIsLoading(true);
     try {
       const response = await authApi.forgotPassword(normalizedEmail);
-      Alert.alert("Check Your Email", response.message, [
+      hainAlert("Check Your Email", response.message, [
         {
           text: "Continue",
           onPress: () => navigation.navigate("ResetPassword", { email: normalizedEmail }),
         },
       ]);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to send password reset code.",
       );

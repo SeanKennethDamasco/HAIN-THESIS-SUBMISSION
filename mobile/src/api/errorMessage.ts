@@ -5,12 +5,13 @@ export function getApiErrorMessage(error: any, fallback: string) {
     return error.response.data.error;
   }
 
-  if (error.code === "ECONNABORTED") {
-    return "Server request timed out. Check if the API is running.";
+  if (error.code === "ECONNABORTED" || /timeout/i.test(error.message ?? "")) {
+    return "Your connection is slow and the request timed out. Please try again.";
   }
 
-  if (error.message === "Network Error") {
-    return `Cannot reach the API server at ${API_BASE_URL}. Verify the backend is running and the device can access that address.`;
+  if (error.message === "Network Error" || (!error.response && error.request)) {
+    if (__DEV__) console.warn(`[api] Cannot reach ${API_BASE_URL}`);
+    return "Can't connect right now. Check your internet connection and try again.";
   }
 
   return fallback;

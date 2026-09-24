@@ -1,4 +1,16 @@
 import ApiClient from "./client";
+import { cached } from "../utils/apiCache";
+
+/**
+ * GET /meals/:id, cached on the device for 6 hours (recipes rarely change).
+ * Shared by the Cook Now and Hain recipe screens, so opening a recipe you've
+ * seen before is instant — even offline.
+ */
+export const getRecipeDetailCached = (id: string) =>
+  cached(`recipes:detail:${id}`, async () => (await ApiClient.get<any>(`/meals/${id}`)).data, {
+    ttlMs: 6 * 60 * 60 * 1000,
+    persist: true,
+  });
 
 export interface BookmarkedRecipe {
   id: string;
@@ -79,18 +91,26 @@ export const recipesApi = {
    * Get all recipes with optional filters
    */
   getRecipes: async (filters?: RecipeFilters): Promise<Recipe[]> => {
-    const response = await ApiClient.get<Recipe[]>("/meals/browse", {
-      params: filters,
-    });
-    return response.data;
+    // The recipe dataset is shared and rarely changes: cache results.
+    // Searches stay in memory briefly; full browse lists also persist.
+    const key = `recipes:list:${JSON.stringify(
+      Object.entries(filters ?? {})
+        .filter(([, v]) => v !== undefined && v !== "")
+        .sort(([a], [b]) => a.localeCompare(b)),
+    )}`;
+    const isSearch = !!filters?.search?.trim();
+    return cached(
+      key,
+      async () => (await ApiClient.get<Recipe[]>("/meals/browse", { params: filters })).data,
+      { ttlMs: isSearch ? 5 * 60 * 1000 : 30 * 60 * 1000, persist: !isSearch },
+    );
   },
 
   /**
    * Get a single recipe by ID
    */
   getRecipeById: async (id: string): Promise<Recipe> => {
-    const response = await ApiClient.get<any>(`/meals/${id}`);
-    const d = response.data;
+    const d = await getRecipeDetailCached(id);
     // Server now returns ingredients from recipe_ingredients table with {name, amount, unit, preparation}
     return {
       ...d,

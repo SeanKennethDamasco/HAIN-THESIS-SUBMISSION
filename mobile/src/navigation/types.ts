@@ -186,6 +186,7 @@ export type RootStackParamList = {
   };
   GenerateMealPlan: undefined;
   SavedRecipes: undefined;
+  MediaViewer: undefined;
   SuggestionDetail: SuggestionDetailParams;
   CookingAssistant: {
     name: string;

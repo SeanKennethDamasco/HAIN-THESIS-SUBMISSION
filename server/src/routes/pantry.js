@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { idempotent } from "../utils/idempotency.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 
 const router = Router();
@@ -77,7 +78,7 @@ function validateQuantityForUnit(quantity, unit) {
 }
 
 // POST /pantry — add or update a pantry item
-router.post("/", async (req, res) => {
+router.post("/", idempotent("pantry"), async (req, res) => {
   try {
     const { name, category, quantity, unit, expiryDate, notes } = req.body;
 
@@ -186,6 +187,77 @@ router.post("/", async (req, res) => {
   } catch (err) {
     console.error("POST /pantry error:", err);
     res.status(500).json({ error: "Failed to add pantry item." });
+  }
+});
+
+// PUT /pantry/:pantryId — edit a pantry item's quantity, unit, best before
+// date, or category in place (instead of deleting and re-adding it).
+router.put("/:pantryId", async (req, res) => {
+  try {
+    const { pantryId } = req.params;
+    const { category, quantity, unit, expiryDate, notes } = req.body;
+
+    const quantityError = validateQuantityForUnit(quantity, unit);
+    if (quantityError) {
+      return res.status(400).json({ error: quantityError });
+    }
+
+    const existing = await query(
+      `SELECT up.ingredient_id, i.category
+       FROM user_pantry up
+       JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+       WHERE up.pantry_id = $1 AND up.user_id = $2`,
+      [pantryId, req.user.user_id]
+    );
+    if (existing.rows.length === 0) {
+      return res.status(404).json({ error: "Pantry item not found." });
+    }
+
+    // Same rule as POST: an explicitly picked category replaces the
+    // (unreliable) seeded one.
+    const normalized = normalizeCategory(category);
+    if (category && normalized !== existing.rows[0].category) {
+      await query(
+        `UPDATE ingredients SET category = $1 WHERE ingredient_id = $2`,
+        [normalized, existing.rows[0].ingredient_id]
+      );
+    }
+
+    await query(
+      `UPDATE user_pantry
+       SET quantity = $1, unit = $2, expiry_date = $3, notes = COALESCE($4, notes)
+       WHERE pantry_id = $5 AND user_id = $6`,
+      [
+        quantity || null,
+        quantity ? unit || null : null,
+        expiryDate || null,
+        notes ?? null,
+        pantryId,
+        req.user.user_id,
+      ]
+    );
+
+    const joined = await query(
+      `SELECT
+        up.pantry_id,
+        i.name_en AS ingredient_name,
+        i.category,
+        up.quantity,
+        up.unit,
+        up.expiry_date,
+        up.purchase_date,
+        up.notes,
+        up.created_at
+      FROM user_pantry up
+      JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+      WHERE up.pantry_id = $1`,
+      [pantryId]
+    );
+
+    res.json(joined.rows[0]);
+  } catch (err) {
+    console.error("PUT /pantry error:", err);
+    res.status(500).json({ error: "Failed to update pantry item." });
   }
 });
 

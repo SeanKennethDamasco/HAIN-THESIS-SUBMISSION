@@ -4,6 +4,7 @@ const ACCESS_TOKEN_KEY = "authAccessToken";
 const REFRESH_TOKEN_KEY = "authRefreshToken";
 const REMEMBER_ME_KEY = "authRememberMe";
 const LEGACY_TOKEN_KEY = "authToken";
+const CACHED_USER_KEY = "authCachedUser";
 
 let memoryAccessToken: string | null = null;
 let memoryRefreshToken: string | null = null;
@@ -95,5 +96,27 @@ export async function clearSession(): Promise<void> {
     ACCESS_TOKEN_KEY,
     REFRESH_TOKEN_KEY,
     REMEMBER_ME_KEY,
+    CACHED_USER_KEY,
   ]);
+}
+
+/**
+ * Last known user profile, kept only for remembered sessions. Lets the app
+ * reopen straight to Home when the network is down at launch, instead of
+ * bouncing a still-valid session back to Login.
+ */
+export async function cacheUserSnapshot(user: unknown): Promise<void> {
+  if (!(await shouldRememberSession())) return;
+  try {
+    await AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
+  } catch {}
+}
+
+export async function getCachedUserSnapshot<T>(): Promise<T | null> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHED_USER_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
 }

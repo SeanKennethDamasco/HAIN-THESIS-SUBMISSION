@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   TextInput,
@@ -6,11 +6,10 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
-  Image,
   Modal,
   ActivityIndicator,
 } from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -21,6 +20,12 @@ import DateTimePicker, {
 } from "@react-native-community/datetimepicker";
 import { useProfileSetupStore } from "../../store/profileSetupStore";
 import { useAuthStore } from "../../store/authStore";
+import {
+  AGE_LIMIT_MESSAGE,
+  formatBirthdate,
+  isOldEnough,
+  parseISODate,
+} from "../../utils/age";
 import { uploadApi } from "../../api/uploadApi";
 import {
   GENDER_OPTIONS,
@@ -30,6 +35,7 @@ import {
   sanitizeProfileBioInput,
 } from "../../utils/validation";
 import { DIET_OPTIONS } from "../../constants/dietaryOptions";
+import { hainAlert } from "../../components/hainAlert";
 
 const TOTAL_STEPS = 6;
 
@@ -90,10 +96,27 @@ const AccountSetupScreen = () => {
   const [step, setStep] = useState(0);
 
   // Step 1 - About You
-  const [birthdate, setBirthdate] = useState("");
-  const [birthdateObj, setBirthdateObj] = useState<Date | null>(null);
+  // The birthdate was already collected (and age-checked) at Create Account,
+  // so it's pre-filled and locked here. Google sign-ups have none yet and
+  // pick it in this step instead.
+  const signupBirthdate = parseISODate(useAuthStore((s) => s.user?.date_of_birth));
+  const birthdateLocked = !!signupBirthdate;
+  const [birthdate, setBirthdate] = useState(() =>
+    signupBirthdate ? formatBirthdate(signupBirthdate) : "",
+  );
+  const [birthdateObj, setBirthdateObj] = useState<Date | null>(signupBirthdate);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [gender, setGender] = useState("");
+  const isUnderAge = !!birthdateObj && !isOldEnough(birthdateObj);
+
+  // The user can arrive before their profile (with the birthdate) is loaded.
+  useEffect(() => {
+    if (signupBirthdate && !birthdate) {
+      setBirthdate(formatBirthdate(signupBirthdate));
+      setBirthdateObj(signupBirthdate);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signupBirthdate?.getTime()]);
 
   // Step 3 - Interests
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
@@ -139,7 +162,7 @@ const AccountSetupScreen = () => {
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert(
+      hainAlert(
         "Permission required",
         "Please allow access to your photo library to add a profile picture.",
       );
@@ -164,7 +187,7 @@ const AccountSetupScreen = () => {
       setUploadedImageUrl(uploaded.url);
     } catch (err) {
       console.error("[ProfileUpload] failed:", err);
-      Alert.alert(
+      hainAlert(
         "Upload failed",
         "Could not upload profile image. Please try again.",
       );
@@ -191,7 +214,7 @@ const AccountSetupScreen = () => {
       setUploadedImageUrl(uploaded.url);
     } catch (err) {
       console.error("[ProfileUpload] rotate failed:", err);
-      Alert.alert("Rotate failed", "Could not rotate the photo. Please try again.");
+      hainAlert("Rotate failed", "Could not rotate the photo. Please try again.");
     } finally {
       setIsUploadingImage(false);
     }
@@ -202,7 +225,7 @@ const AccountSetupScreen = () => {
       case 0:
         return true;
       case 1:
-        return birthdate.length > 0 && gender.length > 0;
+        return birthdate.length > 0 && !isUnderAge && gender.length > 0;
       case 2:
         return selectedInterests.length > 0;
       case 3:
@@ -244,7 +267,7 @@ const AccountSetupScreen = () => {
         getDisplayNameValidationError(sanitizedDisplayName);
 
       if (displayNameError) {
-        Alert.alert("Error", displayNameError);
+        hainAlert("Error", displayNameError);
         return;
       }
 
@@ -267,7 +290,7 @@ const AccountSetupScreen = () => {
         });
         profileStore.reset();
       } catch (error: any) {
-        Alert.alert(
+        hainAlert(
           "Error",
           error.response?.data?.error ||
             error.message ||
@@ -337,8 +360,15 @@ const AccountSetupScreen = () => {
           Birthdate <Text className="text-red-500">*</Text>
         </Text>
         <TouchableOpacity
-          className="flex-row items-center bg-gray-50 rounded-xl border border-gray-200 px-4 h-14"
+          className={`flex-row items-center rounded-xl border px-4 h-14 ${
+            birthdateLocked
+              ? "bg-gray-100 border-gray-200"
+              : isUnderAge
+                ? "bg-gray-50 border-red-400"
+                : "bg-gray-50 border-gray-200"
+          }`}
           onPress={() => setShowDatePicker(true)}
+          disabled={birthdateLocked}
           activeOpacity={0.7}
         >
           <Ionicons
@@ -354,7 +384,23 @@ const AccountSetupScreen = () => {
           >
             {birthdate || "MM/DD/YYYY"}
           </Text>
+          {birthdateLocked && (
+            <Ionicons name="lock-closed-outline" size={16} color="#9ca3af" />
+          )}
         </TouchableOpacity>
+        {birthdateLocked && (
+          <Text className="text-xs font-montserrat text-gray-400 mt-1.5">
+            From your account sign-up.
+          </Text>
+        )}
+        {isUnderAge && !birthdateLocked && (
+          <View className="flex-row items-start mt-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+            <Ionicons name="alert-circle" size={18} color="#dc2626" style={{ marginRight: 8, marginTop: 1 }} />
+            <Text className="flex-1 text-sm font-montserrat-medium text-red-600">
+              {AGE_LIMIT_MESSAGE}
+            </Text>
+          </View>
+        )}
         {showDatePicker && Platform.OS === "android" && (
           <DateTimePicker
             value={birthdateObj || new Date(2000, 0, 1)}

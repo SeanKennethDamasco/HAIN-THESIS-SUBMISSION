@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
   AppState } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -15,6 +14,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { ProfileStackParamList } from "../../navigation/types";
 import ApiClient from "../../api/client";
 import { useAuthStore } from "../../store/authStore";
+import { hainAlert } from "../../components/hainAlert";
 
 type Nav = NativeStackNavigationProp<ProfileStackParamList>;
 type Route = RouteProp<ProfileStackParamList, "GCashPayment">;
@@ -98,7 +98,7 @@ export default function GCashPaymentScreen() {
     } catch (err: any) {
       setCreating(false);
       const msg = err?.response?.data?.error || "Could not start GCash payment. Try again.";
-      Alert.alert("Error", msg);
+      hainAlert("Error", msg);
     }
   };
 

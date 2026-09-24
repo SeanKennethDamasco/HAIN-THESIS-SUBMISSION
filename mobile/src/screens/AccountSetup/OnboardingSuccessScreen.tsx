@@ -4,7 +4,8 @@ import {
   Easing,
   TouchableOpacity,
   View,
-  Image } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import {
   useFonts,

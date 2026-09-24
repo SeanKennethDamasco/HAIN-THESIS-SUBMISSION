@@ -4,7 +4,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +12,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { sanitizeFoodNameInput } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Common food items ────────────────────────────────────────────────────────
 
@@ -188,7 +188,7 @@ export default function DislikedFoodsScreen() {
     const trimmed = item.trim();
     if (!trimmed) return;
     if (DIETARY_LABELS.has(trimmed.toLowerCase())) {
-      Alert.alert("Invalid Entry", "Please enter a specific food or ingredient only.");
+      hainAlert("Invalid Entry", "Please enter a specific food or ingredient only.");
       return;
     }
     if (!selected.map((s) => s.toLowerCase()).includes(trimmed.toLowerCase())) {
@@ -206,9 +206,9 @@ export default function DislikedFoodsScreen() {
     setIsSaving(true);
     try {
       await updateProfile({ dislikedFoods: selected });
-      Alert.alert("Saved", "Your disliked foods have been updated.");
+      hainAlert("Saved", "Your disliked foods have been updated.");
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to save preferences.",
       );

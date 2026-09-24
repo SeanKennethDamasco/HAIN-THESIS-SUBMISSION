@@ -16,6 +16,8 @@ export interface LoginCredentials {
 export interface RegisterData {
   email: string;
   password: string;
+  /** YYYY-MM-DD — required by the server; must be 18+. */
+  dateOfBirth?: string;
 }
 
 export interface User {
@@ -28,6 +30,8 @@ export interface User {
   display_name: string | null;
   preferred_language: string | null;
   gender: string | null;
+  /** YYYY-MM-DD, collected at Create Account (null for Google sign-ups until setup). */
+  date_of_birth?: string | null;
   address: string | null;
   interests: string[] | null;
   disliked_foods: string[];

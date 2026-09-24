@@ -2,13 +2,12 @@ import React, { useCallback, useMemo, useState } from "react";
 import {
   View,
   TouchableOpacity,
-  Image,
   FlatList,
   ActivityIndicator,
   RefreshControl,
   TextInput,
-  Alert,
 } from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect, NavigationProp } from "@react-navigation/native";
@@ -16,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../hooks/useTheme";
 import { RootStackParamList } from "../../navigation/types";
 import { recipesApi, BookmarkedRecipe } from "../../api/recipesApi";
+import { hainAlert } from "../../components/hainAlert";
 
 const BRAND = "#1B4332";
 const ORANGE = "#E8763A";
@@ -89,7 +89,7 @@ const SavedRecipesScreen = () => {
       await recipesApi.unbookmarkRecipe(recipe.id);
     } catch {
       setRecipes(previous);
-      Alert.alert("Error", "Could not remove this recipe. Try again.");
+      hainAlert("Error", "Could not remove this recipe. Try again.");
     } finally {
       setUnsavingId(null);
     }
@@ -175,7 +175,7 @@ const SavedRecipesScreen = () => {
         </View>
       ) : visibleRecipes.length === 0 ? (
         <View className="flex-1 items-center justify-center px-8">
-          <Ionicons name="star-outline" size={44} color={theme.textFaint} />
+          <Ionicons name="bookmark-outline" size={44} color={theme.textFaint} />
           <Text style={{ color: theme.text, fontSize: 17, fontWeight: "700", marginTop: 14 }}>
             {query
               ? "No matching saved recipes"
@@ -186,7 +186,7 @@ const SavedRecipesScreen = () => {
           <Text style={{ color: theme.textMuted, fontSize: 14, textAlign: "center", marginTop: 6, lineHeight: 20 }}>
             {query
               ? "Try a different search term."
-              : "Tap the star on any recipe to save it here."}
+              : "Tap the save icon on any recipe to keep it here."}
           </Text>
         </View>
       ) : (
@@ -254,7 +254,7 @@ const SavedRecipesScreen = () => {
                     <ActivityIndicator size="small" color={ORANGE} />
                   ) : (
                     <>
-                      <Ionicons name="star" size={15} color={ORANGE} style={{ marginRight: 6 }} />
+                      <Ionicons name="bookmark" size={15} color={ORANGE} style={{ marginRight: 6 }} />
                       <Text style={{ color: ORANGE, fontSize: 13, fontWeight: "700" }}>Unsave</Text>
                     </>
                   )}

@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -12,6 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { DIET_OPTIONS } from "../../constants/dietaryOptions";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -82,9 +82,9 @@ export default function DietaryChoicesScreen() {
       // API call payload updated to dietaryRestrictions
       await updateProfile({ dietaryRestrictions: selected });
       
-      Alert.alert("Saved", "Your dietary preferences have been updated.");
+      hainAlert("Saved", "Your dietary preferences have been updated.");
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to save preferences.",
       );

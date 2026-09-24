@@ -3,14 +3,14 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
   RefreshControl,
   Modal,
-  Alert,
   TextInput,
   Share,
-  Animated } from "react-native";
+  Animated,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
@@ -25,6 +25,7 @@ import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
+import { hainAlert } from "../../components/hainAlert";
 
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
@@ -55,6 +56,9 @@ const UserProfileScreen = () => {
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  // Set when the profile couldn't be loaded at all — shown instead of an
+  // empty "U / 0 followers" profile that looks like a real account.
+  const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
 
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
 
@@ -108,6 +112,7 @@ const UserProfileScreen = () => {
         feedApi.getUserPosts(userId),
       ]);
       setGuestProfile(profile);
+      setLoadError(null);
       setStats({
         followersCount: userStats.followersCount,
         followingCount: userStats.followingCount,
@@ -117,13 +122,37 @@ const UserProfileScreen = () => {
       setFollowsYou(userStats.followsYou ?? false);
       setIsMuted(userStats.isMuted ?? false);
       setPosts(userPosts);
-    } catch (err) {
+    } catch (err: any) {
       console.error("UserProfileScreen fetch error:", err);
+      const status = err?.response?.status;
+      if (status === 404 || status === 410) {
+        setGuestProfile(null);
+        setLoadError({
+          title: "Profile not available",
+          message: "This account may have been deleted or is no longer available.",
+        });
+      } else if (!err?.response) {
+        setLoadError({
+          title: "No connection",
+          message: "We couldn't load this profile. Check your internet connection and try again.",
+        });
+      } else {
+        setLoadError({
+          title: "Couldn't load profile",
+          message: "Something went wrong while loading this profile. Please try again.",
+        });
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
   }, [userId]);
+
+  const retryLoad = () => {
+    setIsLoading(true);
+    setLoadError(null);
+    fetchData();
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -223,7 +252,7 @@ const UserProfileScreen = () => {
     } catch {
       setFollowsYou(prevFollowsYou);
       setStats((s) => ({ ...s, followersCount: prevFollowersCount }));
-      Alert.alert("Error", "Could not remove follower.");
+      hainAlert("Error", "Could not remove follower.");
     } finally {
       setIsRemovingFollower(false);
     }
@@ -243,10 +272,10 @@ const UserProfileScreen = () => {
       setShowReportModal(false);
       setReportReason("");
       setOtherReasonText("");
-      Alert.alert("Report Submitted", "Thank you for your report. We will review it shortly.");
+      hainAlert("Report Submitted", "Thank you for your report. We will review it shortly.");
     } catch (err: any) {
       const msg = err?.response?.data?.error || "Failed to submit report. Please try again.";
-      Alert.alert("Error", msg);
+      hainAlert("Error", msg);
     } finally {
       setSubmittingReport(false);
     }
@@ -259,10 +288,10 @@ const UserProfileScreen = () => {
     try {
       await feedApi.blockUser(userId);
       setShowBlockConfirm(false);
-      Alert.alert("User Blocked", `${guestProfile?.name} has been blocked.`);
+      hainAlert("User Blocked", `${guestProfile?.name} has been blocked.`);
       navigation.goBack();
     } catch {
-      Alert.alert("Error", "Failed to block user. Please try again.");
+      hainAlert("Error", "Failed to block user. Please try again.");
     } finally {
       setBlockingUser(false);
     }
@@ -280,7 +309,7 @@ const UserProfileScreen = () => {
       else await feedApi.muteUser(userId);
     } catch {
       setIsMuted(wasMuted);
-      Alert.alert("Error", "Failed to update mute status. Please try again.");
+      hainAlert("Error", "Failed to update mute status. Please try again.");
     } finally {
       setTogglingMute(false);
     }
@@ -370,7 +399,7 @@ const UserProfileScreen = () => {
       setShowPostDeleteConfirm(false);
       setPostOptions(null);
     } catch {
-      Alert.alert("Error", "Could not delete post.");
+      hainAlert("Error", "Could not delete post.");
     } finally {
       setDeletingPost(false);
     }
@@ -384,7 +413,7 @@ const UserProfileScreen = () => {
       updatePost(postOptions.id, (p) => ({ ...p, visibility: v }));
       setShowPrivacyPicker(false);
     } catch {
-      Alert.alert("Error", "Could not update privacy.");
+      hainAlert("Error", "Could not update privacy.");
     } finally {
       setUpdatingPrivacy(false);
     }
@@ -400,7 +429,7 @@ const UserProfileScreen = () => {
     } catch {
       setFollowStatus("accepted");
       setStats((s) => ({ ...s, followersCount: prevCount }));
-      Alert.alert("Error", "Could not unfollow.");
+      hainAlert("Error", "Could not unfollow.");
     }
   }, [userId, stats.followersCount]);
 
@@ -408,10 +437,10 @@ const UserProfileScreen = () => {
     setPostOptions(null);
     try {
       await feedApi.blockUser(userId);
-      Alert.alert("User Blocked", `${guestProfile?.name} has been blocked.`);
+      hainAlert("User Blocked", `${guestProfile?.name} has been blocked.`);
       navigation.goBack();
     } catch {
-      Alert.alert("Error", "Could not block user.");
+      hainAlert("Error", "Could not block user.");
     }
   }, [userId, guestProfile, navigation]);
 
@@ -429,9 +458,9 @@ const UserProfileScreen = () => {
       setPostReportReason("");
       setPostOtherReasonText("");
       setPostOptions(null);
-      Alert.alert("Report Submitted", "Thank you. We will review it shortly.");
+      hainAlert("Report Submitted", "Thank you. We will review it shortly.");
     } catch {
-      Alert.alert("Error", "Failed to submit report.");
+      hainAlert("Error", "Failed to submit report.");
     } finally {
       setSubmittingPostReport(false);
     }
@@ -653,6 +682,39 @@ const UserProfileScreen = () => {
     return (
       <SafeAreaView className="flex-1 bg-white justify-center items-center">
         <ActivityIndicator size="large" color="#194132" />
+        <Text style={{ marginTop: 12, fontSize: 13, color: "#9ca3af" }}>Loading profile...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  // ── Error (nothing loaded) ────────────────────────────────────────────────
+  if (loadError && !guestProfile) {
+    return (
+      <SafeAreaView className="flex-1 bg-white">
+        <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+          <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.7} style={{ padding: 4, alignSelf: "flex-start" }}>
+            <Ionicons name="chevron-back" size={26} color="#194132" />
+          </TouchableOpacity>
+        </View>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 }}>
+          <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
+            <Ionicons name="person-remove-outline" size={32} color="#9ca3af" />
+          </View>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827", textAlign: "center" }}>
+            {loadError.title}
+          </Text>
+          <Text style={{ fontSize: 14, color: "#6b7280", textAlign: "center", marginTop: 6, lineHeight: 20 }}>
+            {loadError.message}
+          </Text>
+          <TouchableOpacity
+            onPress={retryLoad}
+            activeOpacity={0.85}
+            style={{ marginTop: 20, backgroundColor: "#194132", borderRadius: 14, paddingVertical: 12, paddingHorizontal: 32, flexDirection: "row", alignItems: "center", gap: 6 }}
+          >
+            <Ionicons name="refresh" size={18} color="#fff" />
+            <Text style={{ color: "#fff", fontSize: 15, fontWeight: "700" }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     );
   }

@@ -3,8 +3,8 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
-  Switch } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -13,12 +13,13 @@ import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { useTheme } from "../../hooks/useTheme";
 import FryingPan from "../../../assets/images/frying_pan.png";
+import { confirmLogout } from "../../utils/confirmLogout";
 
 
 const AccountProfileSettings = () => {
   const navigation = useNavigation();
   const { user, logout } = useAuthStore();
-  const { isDarkMode, toggleDarkMode } = useUIStore();
+  const { isDarkMode } = useUIStore();
   const theme = useTheme();
 
   useLayoutEffect(() => {
@@ -218,30 +219,8 @@ const AccountProfileSettings = () => {
           </Text>
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
             {preferences.map((item, index) =>
-              renderMenuItem(item, index, false),
+              renderMenuItem(item, index, index === preferences.length - 1),
             )}
-            {/* Dark Mode Toggle */}
-            <View style={{
-              flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-              paddingVertical: 16,
-            }}>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <View style={{
-                  width: 40, height: 40, borderRadius: 20,
-                  backgroundColor: theme.bgSubtle,
-                  justifyContent: "center", alignItems: "center", marginRight: 12,
-                }}>
-                  <Ionicons name="moon-outline" size={20} color={theme.textMuted} />
-                </View>
-                <Text style={{ fontSize: 16, color: theme.text }}>Dark Mode</Text>
-              </View>
-              <Switch
-                value={isDarkMode}
-                onValueChange={toggleDarkMode}
-                trackColor={{ false: "#d1d5db", true: "#4d856d" }}
-                thumbColor={isDarkMode ? "#194132" : "#f3f4f6"}
-              />
-            </View>
           </View>
         </View>
 
@@ -265,7 +244,7 @@ const AccountProfileSettings = () => {
               flexDirection: "row", alignItems: "center", justifyContent: "center",
               borderWidth: 1, borderColor: isDarkMode ? "#3a1a1a" : "#fecaca",
             }}
-            onPress={logout}
+            onPress={() => confirmLogout(logout)}
           >
             <Ionicons name="log-out-outline" size={24} color="#ef4444" />
             <Text style={{ fontSize: 16, fontWeight: "600", color: "#ef4444", marginLeft: 8 }}>

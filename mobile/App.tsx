@@ -12,6 +12,12 @@ import { useAuthStore } from "./src/store/authStore";
 import { useUIStore } from "./src/store/uiStore";
 import { feedApi } from "./src/api/feedApi";
 import NotificationService from "./src/services/notifications/expoNotifications";
+import ConnectionBanner from "./src/components/ConnectionBanner";
+import HainAlertHost from "./src/components/HainAlertHost";
+import SavedLocallyToast from "./src/components/SavedLocallyToast";
+import { initOfflineSync, onOfflineSynced } from "./src/utils/offlineSync";
+import { usePantryStore } from "./src/store/pantryStore";
+import { useGroceryStore } from "./src/store/groceryStore";
 import {
   NotificationToastProvider,
   useNotificationToast,
@@ -175,6 +181,16 @@ export default function App() {
   useEffect(() => {
     loadUser();
     initDarkMode();
+    // Offline pantry/grocery changes: sync on reconnect/foreground/sign-in,
+    // then refresh the lists that screens read from the stores.
+    initOfflineSync();
+    const stopListening = onOfflineSynced(() => {
+      usePantryStore.getState().loadItems();
+      useGroceryStore.getState().syncFolderCounts();
+    });
+    return () => {
+      stopListening();
+    };
   }, []);
 
   useEffect(() => {
@@ -275,6 +291,11 @@ export default function App() {
         <NotificationToastProvider>
           <AppNotificationBridge />
           <RootNavigator />
+          {/* HAIN-themed replacement for native Alert.alert (see hainAlert) */}
+          <HainAlertHost />
+          {/* "Saved on this phone" when a pantry/grocery change is made offline */}
+          <SavedLocallyToast />
+          <ConnectionBanner />
           <StatusBar style="auto" animated />
         </NotificationToastProvider>
       </SafeAreaProvider>

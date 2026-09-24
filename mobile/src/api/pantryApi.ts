@@ -1,4 +1,5 @@
 import ApiCLient from "./client";
+import { offlineRead, offlineWrite } from "../utils/offlineSync";
 
 export interface PantryItem {
   pantry_id: string;
@@ -38,6 +39,9 @@ export interface MealSuggestion {
   servings: number;
   food_image?: string;
   region: string;
+  cuisine?: string | null;
+  /** e.g. ["Breakfast", "Lunch"] — used by the Meals tab filter. */
+  meal_type?: string[];
   similarity_score?: number;
   match_count?: number;
   match_percent?: number;
@@ -53,18 +57,42 @@ export interface GetMealSuggestionsOptions {
 }
 
 export const pantryApi = {
-  getPantryItems: async (): Promise<PantryItem[]> => {
-    const response = await ApiCLient.get<PantryItem[]>("/pantry");
-    return response.data;
-  },
+  // Reads and writes below work offline too (see utils/offlineSync).
+  getPantryItems: async (): Promise<PantryItem[]> =>
+    offlineRead("pantry", async () => (await ApiCLient.get<PantryItem[]>("/pantry")).data),
 
-  createPantryItem: async (data: CreatePantryItemData): Promise<PantryItem> => {
-    const response = await ApiCLient.post<PantryItem>("/pantry", data);
-    return response.data;
-  },
+  createPantryItem: async (data: CreatePantryItemData): Promise<PantryItem> =>
+    offlineWrite({
+      entity: "pantry",
+      kind: "create",
+      body: data as Record<string, any>,
+      online: async (clientKey) =>
+        (await ApiCLient.post<PantryItem>("/pantry", data, {
+          headers: clientKey ? { "Idempotency-Key": clientKey } : undefined,
+        })).data,
+    }),
+
+  updatePantryItem: async (
+    pantryId: string,
+    data: Omit<CreatePantryItemData, "name">,
+  ): Promise<PantryItem> =>
+    offlineWrite({
+      entity: "pantry",
+      kind: "update",
+      targetId: pantryId,
+      body: data as Record<string, any>,
+      online: async () => (await ApiCLient.put<PantryItem>(`/pantry/${pantryId}`, data)).data,
+    }),
 
   deletePantryItem: async (pantryId: string): Promise<void> => {
-    await ApiCLient.delete(`/pantry/${pantryId}`);
+    await offlineWrite({
+      entity: "pantry",
+      kind: "delete",
+      targetId: pantryId,
+      online: async () => {
+        await ApiCLient.delete(`/pantry/${pantryId}`);
+      },
+    });
   },
 
   getMealSuggestions: async (options: GetMealSuggestionsOptions = {}): Promise<MealSuggestion[]> => {

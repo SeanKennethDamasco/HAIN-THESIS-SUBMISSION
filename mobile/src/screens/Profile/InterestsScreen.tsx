@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -11,6 +10,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
+import { hainAlert } from "../../components/hainAlert";
 
 const INTEREST_OPTIONS = [
   "Filipino Cuisine",
@@ -62,9 +62,9 @@ export default function InterestsScreen() {
     setIsSaving(true);
     try {
       await updateProfile({ interests: selected });
-      Alert.alert("Saved", "Your interests have been updated.");
+      hainAlert("Saved", "Your interests have been updated.");
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to save interests.",
       );

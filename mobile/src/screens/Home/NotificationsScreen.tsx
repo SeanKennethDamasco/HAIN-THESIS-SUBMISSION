@@ -5,12 +5,12 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
-  Image,
   AppState,
   AppStateStatus,
   ScrollView,
   Platform,
-  Alert } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -21,6 +21,8 @@ import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
 import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
+import { navigateToProfile } from "../../utils/navigateToProfile";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
 
@@ -516,7 +518,6 @@ const NotificationsScreen = () => {
     feedApi.markNotificationRead(id).catch(() => {});
   }, []);
 
-  // Swipe is itself the confirmation gesture — delete immediately, no dialog.
   const removeNotification = useCallback((notif: AppNotification) => {
     setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
     setFollowRequestStates((prev) => {
@@ -530,10 +531,9 @@ const NotificationsScreen = () => {
     });
   }, [loadNotifications]);
 
-  // Tap-through-menu delete keeps a confirmation dialog, since it's a less
-  // deliberate action than a full swipe.
+  // Delete from the three-dot menu, with a confirmation dialog.
   const deleteNotification = useCallback((notif: AppNotification) => {
-    Alert.alert(
+    hainAlert(
       "Delete Notification",
       "Remove this notification?",
       [
@@ -806,7 +806,7 @@ const NotificationsScreen = () => {
       }
 
       if ((type === "FOLLOW_REQUEST" || type === "FOLLOW_NEW" || type === "FOLLOW_SUCCESS") && (data.follower_id || data.sender_id || notif.senderId)) {
-        (navigation as any).navigate("UserProfile", { userId: data.follower_id || data.sender_id || notif.senderId });
+        navigateToProfile(navigation, data.follower_id || data.sender_id || notif.senderId, useAuthStore.getState().user?.user_id);
         return;
       }
 
@@ -1192,7 +1192,7 @@ const NotificationsScreen = () => {
             <TouchableOpacity
               onPress={(event) => {
                 event.stopPropagation();
-                Alert.alert("Notification", "", [
+                hainAlert("Notification", "", [
                   { text: item.isRead ? "Already read" : "Mark as read", onPress: () => !item.isRead && markRead(item.id) },
                   { text: "Delete", style: "destructive", onPress: () => deleteNotification(item) },
                   { text: "Cancel", style: "cancel" },

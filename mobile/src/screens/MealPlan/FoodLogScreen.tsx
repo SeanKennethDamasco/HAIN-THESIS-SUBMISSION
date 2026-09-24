@@ -5,7 +5,6 @@ import {
   ScrollView,
   TextInput,
   Modal,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform } from "react-native";
@@ -32,6 +31,7 @@ import {
   persistFoodLogData,
   sanitizeFoodLogDay,
 } from "../../utils/foodLogStorage";
+import { hainAlert } from "../../components/hainAlert";
 
 type RouteProps = RouteProp<MealPlanStackParamList, "FoodLog">;
 
@@ -181,7 +181,7 @@ const FoodLogScreen = () => {
   };
 
   const handleDeleteEntry = (labelId: string, id: string) => {
-    Alert.alert("Delete entry?", "This cannot be undone.", [
+    hainAlert("Delete entry?", "This cannot be undone.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete",
@@ -266,41 +266,48 @@ const FoodLogScreen = () => {
           contentContainerStyle={{ paddingBottom: 110 }}
           showsVerticalScrollIndicator={false}
         >
-          <View className="mx-5 mt-4 rounded-3xl border border-[#d4ece5] bg-[#EEF8F5] px-4 py-4">
-            <View className="flex-row items-center">
+          <View className="mx-5 mt-4 rounded-3xl border border-gray-100 bg-[#F6F8F7] px-5 py-4">
+            <View className="flex-row items-start">
               <View className="flex-1">
-                <Text className="text-lg font-bold text-[#194132]">
+                <Text className="text-lg font-bold text-gray-900">
                   {format(selectedDate, "EEEE")}
                 </Text>
-                <Text className="mt-1 text-sm text-[#5f7f73]">
+                <Text className="mt-0.5 text-sm text-gray-500">
                   {format(selectedDate, "MMMM d, yyyy")}
                 </Text>
-                <Text className="mt-2 text-xs text-[#5f7f73]">
-                  {totalEntries > 0
-                    ? `${totalEntries} food item${totalEntries !== 1 ? "s" : ""} in ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
-                    : "Start building your food record for this day."}
-                </Text>
               </View>
+              <TouchableOpacity
+                onPress={() => navigation.navigate("FoodLogRecord", { dateKey })}
+                className="rounded-xl border border-gray-200 bg-white px-3 py-1.5"
+              >
+                <Text className="text-xs font-semibold text-gray-800">Open Day</Text>
+              </TouchableOpacity>
             </View>
-
+            <Text className="mt-2 text-sm text-gray-500">
+              {totalEntries > 0
+                ? `${totalEntries} food item${totalEntries !== 1 ? "s" : ""} in ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
+                : "Start building your food record for this day."}
+            </Text>
           </View>
 
           {todayLog.labels.length === 0 ? (
-            <View className="mx-5 mt-4 rounded-3xl border border-dashed border-gray-200 bg-gray-50 px-5 py-8 items-center">
-              <View className="w-14 h-14 rounded-full bg-white items-center justify-center mb-4">
-                <Ionicons name="receipt-outline" size={24} color="#194132" />
+            // Empty state owns the only "Add Food Label" button on screen.
+            <View className="mx-5 mt-4 rounded-3xl border border-gray-100 bg-white px-6 py-8 items-center">
+              <View className="w-16 h-16 rounded-2xl bg-[#F1F5F3] items-center justify-center mb-4">
+                <Ionicons name="receipt-outline" size={26} color="#194132" />
               </View>
-              <Text className="text-base font-bold text-[#194132] mb-1">
+              <Text className="text-lg font-bold text-gray-900 mb-1">
                 No food logged yet
               </Text>
-              <Text className="text-sm text-gray-400 text-center mb-4">
+              <Text className="text-sm text-gray-500 text-center mb-5 leading-5">
                 Create a label first, then list the food you ate under that label.
               </Text>
               <TouchableOpacity
                 onPress={() => openCreateLabel(true)}
-                className="rounded-2xl bg-[#194132] px-5 py-3"
+                className="self-stretch flex-row items-center justify-center rounded-2xl bg-[#194132] py-3.5"
               >
-                <Text className="text-sm font-bold text-white">Create first label</Text>
+                <Ionicons name="add" size={18} color="#fff" />
+                <Text className="ml-2 text-sm font-bold text-white">Add Food Label</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -375,22 +382,27 @@ const FoodLogScreen = () => {
             })
           )}
 
-          <View className="mx-5 mt-4">
-            <TouchableOpacity
-              onPress={() => openCreateLabel(true)}
-              className="flex-row items-center justify-center rounded-2xl bg-[#194132] py-3.5"
-            >
-              <Ionicons name="add" size={16} color="#fff" />
-              <Text className="ml-2 text-sm font-bold text-white">Add Food Label</Text>
-            </TouchableOpacity>
-          </View>
+          {todayLog.labels.length > 0 && (
+            <View className="mx-5 mt-4">
+              <TouchableOpacity
+                onPress={() => openCreateLabel(true)}
+                className="flex-row items-center justify-center rounded-2xl bg-[#194132] py-3.5"
+              >
+                <Ionicons name="add" size={16} color="#fff" />
+                <Text className="ml-2 text-sm font-bold text-white">Add Food Label</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
-          <View className="mx-5 mt-6 bg-[#EEF8F5] rounded-2xl p-4">
-            <Text className="text-base font-bold text-[#194132] mb-1">
-              {isToday(selectedDate) ? "Today's Summary" : "Day Summary"}
-            </Text>
+          <View className="mx-5 mt-4 bg-[#F6F8F7] border border-gray-100 rounded-3xl p-5">
+            <View className="flex-row items-center mb-2">
+              <View className={`w-2.5 h-2.5 rounded-full mr-2 ${totalEntries > 0 ? "bg-[#1D9E75]" : "bg-gray-300"}`} />
+              <Text className="text-xs font-bold tracking-widest text-gray-800">
+                {isToday(selectedDate) ? "TODAY'S SUMMARY" : "DAY SUMMARY"}
+              </Text>
+            </View>
             {totalEntries === 0 ? (
-              <Text className="text-sm text-gray-500">
+              <Text className="text-sm text-gray-600">
                 No food logged yet for {isToday(selectedDate) ? "today" : "this day"}.
               </Text>
             ) : (
@@ -399,7 +411,7 @@ const FoodLogScreen = () => {
                 {todayLog.labels.length} label{todayLog.labels.length !== 1 ? "s" : ""}.
               </Text>
             )}
-            <Text className="mt-2 text-xs text-[#5f7f73]">
+            <Text className="mt-2 text-xs text-gray-400 leading-4">
               Every saved entry is automatically recorded under this date and will appear in history.
             </Text>
           </View>

@@ -21,7 +21,6 @@ import OnboardingSuccessScreen from "../screens/AccountSetup/OnboardingSuccessSc
 import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
 // Import modal screens
-import AppModal from "../components/AppModal";
 import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
 import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
 import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
@@ -30,6 +29,7 @@ import CookingAssistantScreen from "../screens/AI/CookingAssistantScreen";
 import InoAssistantScreen from "../screens/AI/InoAssistantScreen";
 import SuggestionDetailScreen from "../screens/Pantry/SuggestionDetailScreen";
 import SavedRecipesScreen from "../screens/Pantry/SavedRecipesScreen";
+import { MediaViewerScreen } from "../components/MediaViewerModal";
 import CookTutorialScreen from "../screens/Recipes/CookTutorialScreen";
 
 const ONBOARDING_KEY = "@hain_has_seen_onboarding";
@@ -216,12 +216,17 @@ export const RootNavigator = () => {
                 component={CookTutorialScreen}
                 options={{ headerShown: false }}
               />
+              {/* Android full-screen photo/video viewer (see MediaViewerModal) */}
+              <Stack.Screen
+                name="MediaViewer"
+                component={MediaViewerScreen}
+                options={{ headerShown: false, animation: "fade" }}
+              />
             </Stack.Group>
           </>
         )}
       </Stack.Navigator>
     </NavigationContainer>
-    <AppModal />
     </>
   );
 };

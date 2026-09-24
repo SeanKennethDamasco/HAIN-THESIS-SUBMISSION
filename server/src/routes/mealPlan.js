@@ -7,6 +7,7 @@ import {
   checkMonthlyLimit,
   trackUsage,
 } from "../utils/subscriptionLimits.js";
+import { normalizeIngredients } from "../utils/recipeIngredients.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -154,18 +155,9 @@ function recipeSupportsMealType(recipe, requestedMealType) {
 }
 
 function getRecipeIngredients(recipe) {
-  if (!Array.isArray(recipe.ingredients)) return [];
-
-  return recipe.ingredients
-    .map((ingredient) => {
-      if (typeof ingredient === "string") return ingredient;
-      if (ingredient && typeof ingredient === "object") {
-        return ingredient.name || ingredient.ingredient || "";
-      }
-      return "";
-    })
-    .map((name) => String(name || "").trim())
-    .filter(Boolean);
+  // Normalized — the ingredients column holds several shapes (arrays, JSON
+  // text, grouped sections), and this list feeds the allergen/dislike check.
+  return normalizeIngredients(recipe.ingredients).map((ingredient) => ingredient.name);
 }
 
 function getRecipeTotalMinutes(recipe) {

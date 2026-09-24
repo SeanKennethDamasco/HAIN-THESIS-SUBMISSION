@@ -11,6 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { addDays, format } from "date-fns";
 import { sanitizeDisplayNameInput } from "../../utils/validation";
+import { containsBlockedWord, BLOCKED_WORD_MESSAGE } from "../../constants/blockedWords";
 
 type Props = {
   editingPlanId: string | null;
@@ -79,6 +80,15 @@ export default function MealPlanPlannerScreen(props: Props) {
     isSubmitting = false,
   } = props;
 
+  // Real-time validation — Next stays disabled until these are clean.
+  const titleHasBlockedWord = containsBlockedWord(planTitle);
+  const mealTypeInputHasBlockedWord = containsBlockedWord(newMealTypeInput);
+  const customMealTypeHasBlockedWord = allMealTypes.some(
+    (t) => !defaultMealTypes.includes(t) && containsBlockedWord(t),
+  );
+  const canProceed =
+    !isSubmitting && !titleHasBlockedWord && !customMealTypeHasBlockedWord;
+
   return (
     <View className="flex-1">
       <ScrollView
@@ -107,7 +117,9 @@ export default function MealPlanPlannerScreen(props: Props) {
         <Text className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">
           Plan Title <Text className="text-red-400">*</Text>
         </Text>
-        <View className="bg-gray-50 border border-gray-200 rounded-2xl px-4 mb-6">
+        <View
+          className={`bg-gray-50 border rounded-2xl px-4 ${titleHasBlockedWord ? "border-red-400 mb-1.5" : "border-gray-200 mb-6"}`}
+        >
           <TextInput
             className="py-4 text-md font-semibold text-gray-800"
             placeholder="e.g. Gym Week, Dorm Diet, Normal Week..."
@@ -117,6 +129,12 @@ export default function MealPlanPlannerScreen(props: Props) {
             returnKeyType="done"
           />
         </View>
+        {titleHasBlockedWord && (
+          <View className="flex-row items-center mb-6">
+            <Ionicons name="alert-circle" size={14} color="#ef4444" style={{ marginRight: 5 }} />
+            <Text className="text-xs text-red-500">{BLOCKED_WORD_MESSAGE}</Text>
+          </View>
+        )}
 
         <Text className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">
           Date Range
@@ -266,8 +284,14 @@ export default function MealPlanPlannerScreen(props: Props) {
             </View>
 
             {showAddMealType ? (
-              <View className="flex-row items-center mt-2 mb-6" style={{ gap: 8 }}>
-                <View className="flex-1 flex-row items-center bg-gray-50 border border-gray-200 rounded-xl px-3">
+              <>
+              <View
+                className={`flex-row items-center mt-2 ${mealTypeInputHasBlockedWord ? "mb-1.5" : "mb-6"}`}
+                style={{ gap: 8 }}
+              >
+                <View
+                  className={`flex-1 flex-row items-center bg-gray-50 border rounded-xl px-3 ${mealTypeInputHasBlockedWord ? "border-red-400" : "border-gray-200"}`}
+                >
                   <TextInput
                     className="flex-1 py-3 text-base text-gray-800"
                     placeholder="e.g. Afternoon Snack, Pre-workout..."
@@ -275,10 +299,17 @@ export default function MealPlanPlannerScreen(props: Props) {
                     value={newMealTypeInput}
                     onChangeText={(text) => setNewMealTypeInput(sanitizeDisplayNameInput(text))}
                     autoFocus
-                    onSubmitEditing={addCustomMealType}
+                    onSubmitEditing={() => {
+                      if (!mealTypeInputHasBlockedWord) addCustomMealType();
+                    }}
                   />
                 </View>
-                <TouchableOpacity className="bg-primary-700 rounded-xl px-4 py-3" onPress={addCustomMealType}>
+                <TouchableOpacity
+                  className="bg-primary-700 rounded-xl px-4 py-3"
+                  style={{ opacity: mealTypeInputHasBlockedWord ? 0.5 : 1 }}
+                  onPress={addCustomMealType}
+                  disabled={mealTypeInputHasBlockedWord}
+                >
                   <Text className="text-white text-sm font-semibold">Add</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -291,6 +322,13 @@ export default function MealPlanPlannerScreen(props: Props) {
                   <Ionicons name="close" size={20} color="#9ca3af" />
                 </TouchableOpacity>
               </View>
+              {mealTypeInputHasBlockedWord && (
+                <View className="flex-row items-center mb-6">
+                  <Ionicons name="alert-circle" size={14} color="#ef4444" style={{ marginRight: 5 }} />
+                  <Text className="text-xs text-red-500">{BLOCKED_WORD_MESSAGE}</Text>
+                </View>
+              )}
+              </>
             ) : (
               <TouchableOpacity
                 className="flex-row items-center mb-6 mt-2"
@@ -374,9 +412,9 @@ export default function MealPlanPlannerScreen(props: Props) {
 
       <View className="px-6 pt-3 pb-6 bg-white border-t border-gray-100">
         <TouchableOpacity
-          className={`rounded-2xl py-4 items-center ${isSubmitting ? "bg-amber-300" : "bg-amber-500"}`}
+          className={`rounded-2xl py-4 items-center ${canProceed ? "bg-amber-500" : "bg-amber-300"}`}
           onPress={handleNext}
-          disabled={isSubmitting}
+          disabled={!canProceed}
         >
           {isSubmitting ? (
             <ActivityIndicator color="#fff" />

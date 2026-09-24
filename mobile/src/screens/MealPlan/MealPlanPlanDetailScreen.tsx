@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   ScrollView,
-  Alert,
   Modal,
   Platform } from "react-native";
 import Text from "../../components/Text";
@@ -21,6 +20,7 @@ import { MealPlan } from "../../api/mealPlanApi";
 import { Recipe } from "../../api/recipesApi";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlanStackParamList } from "../../navigation/types";
+import { hainAlert } from "../../components/hainAlert";
 
 type RouteProps = RouteProp<MealPlanStackParamList, "MealPlanPlanDetail">;
 
@@ -117,7 +117,7 @@ const MealPlanPlanDetailScreen = () => {
       setReuseModalVisible(false);
       navigation.navigate("MealPlanHome");
     } catch {
-      Alert.alert("Error", "Failed to reuse meal plan. Please try again.");
+      hainAlert("Error", "Failed to reuse meal plan. Please try again.");
     } finally {
       setIsReusing(false);
     }
@@ -125,7 +125,7 @@ const MealPlanPlanDetailScreen = () => {
 
   const handleDelete = () => {
     if (!plan) return;
-    Alert.alert(
+    hainAlert(
       "Delete Meal Plan",
       `Delete "${plan.title || "this plan"}"? This cannot be undone.`,
       [

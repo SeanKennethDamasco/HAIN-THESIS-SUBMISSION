@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
-  Image,
   TouchableOpacity,
   Modal,
   StatusBar,
@@ -12,7 +11,9 @@ import {
   TextInput,
   Keyboard,
   Platform,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
+import Image from "./CachedImage";
 import Text from "./Text";
 import Animated, {
   useSharedValue,
@@ -28,6 +29,37 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeedPost, PostComment, feedApi } from "../api/feedApi";
+import { useMediaViewerStore } from "../store/mediaViewerStore";
+import { rootNavigationRef } from "../navigation/RootNavigator";
+
+/**
+ * On Android a VideoView inside a React Native <Modal> (separate dialog
+ * window) plays audio without a picture, and an overlay can't reliably sit
+ * above react-native-screens' native views. So on Android the viewer opens
+ * as its own full-screen route ("MediaViewer" in the root stack) and this
+ * container is just a full-size view; the route handles the back button.
+ * iOS keeps the Modal.
+ */
+const ViewerContainer: React.FC<{ onRequestClose: () => void; children: React.ReactNode }> = ({
+  onRequestClose,
+  children,
+}) => {
+  if (Platform.OS === "android") {
+    return <View style={{ flex: 1, backgroundColor: "#ffffff" }}>{children}</View>;
+  }
+
+  return (
+    <Modal
+      visible
+      animationType="fade"
+      onRequestClose={onRequestClose}
+      statusBarTranslucent
+      hardwareAccelerated
+    >
+      {children}
+    </Modal>
+  );
+};
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 const { width: W, height: H } = Dimensions.get("window");
@@ -63,16 +95,21 @@ interface Props {
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
-const MediaViewerModal: React.FC<Props> = ({
+const MediaViewerContent: React.FC<Props> = ({
   visible, post, onDismiss, onLike, onComment, onBookmark, onShare,
 }) => {
   const insets = useSafeAreaInsets();
 
   // ── Video player ─────────────────────────────────────────────────────────
   const [isMuted, setIsMuted] = useState(false);
-  const player = useVideoPlayer("", (p) => {
+  const player = useVideoPlayer(null, (p) => {
     p.loop = false; p.muted = false;
   });
+  // Drives the loading spinner / error + Retry overlay on the video.
+  const [videoStatus, setVideoStatus] = useState<"idle" | "loading" | "readyToPlay" | "error">("idle");
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   // The player above is created once (before any post is selected, its
   // source is empty). Rather than rely on useVideoPlayer silently swapping
   // the whole player when `post.video` changes — which on Android could
@@ -82,8 +119,25 @@ const MediaViewerModal: React.FC<Props> = ({
   useEffect(() => {
     const sub = player.addListener("statusChange", (payload: any) => {
       console.log("[MediaViewerModal] player statusChange:", payload?.status, payload?.error?.message ?? "");
+      setVideoStatus(payload?.status ?? "idle");
+      setVideoError(payload?.status === "error" ? payload?.error?.message ?? "Unknown error" : null);
     });
     return () => sub.remove();
+  }, [player]);
+
+  const loadVideo = useCallback((uri: string) => {
+    setVideoStatus("loading");
+    setVideoError(null);
+    player.replaceAsync(uri)
+      .then(() => {
+        // Start playing as soon as it's loaded, if the viewer is still open.
+        if (visibleRef.current) player.play();
+      })
+      .catch((e) => {
+        console.log("[MediaViewerModal] replaceAsync FAILED:", uri, e?.message ?? e);
+        setVideoStatus("error");
+        setVideoError(e?.message ?? String(e));
+      });
   }, [player]);
 
   const lastLoadedVideoRef = useRef<string | null>(null);
@@ -92,14 +146,19 @@ const MediaViewerModal: React.FC<Props> = ({
     if (uri === lastLoadedVideoRef.current) return;
     lastLoadedVideoRef.current = uri;
     if (uri) {
-      console.log("[MediaViewerModal] loading video source:", uri);
-      player.replaceAsync(uri)
-        .then(() => console.log("[MediaViewerModal] replaceAsync resolved for:", uri))
-        .catch((e) => console.log("[MediaViewerModal] replaceAsync FAILED:", uri, e?.message ?? e));
+      loadVideo(uri);
     } else {
+      setVideoStatus("idle");
       player.replaceAsync(null).catch(() => {});
     }
-  }, [post?.video, player]);
+  }, [post?.video, player, loadVideo]);
+
+  // Reopening the same video: start again from the top.
+  useEffect(() => {
+    if (visible && post?.video && lastLoadedVideoRef.current === post.video && videoStatus === "readyToPlay") {
+      try { player.currentTime = 0; player.play(); } catch {}
+    }
+  }, [visible]); // eslint-disable-line
   const toggleMute = () => {
     const next = !isMuted;
     setIsMuted(next);
@@ -297,7 +356,6 @@ const MediaViewerModal: React.FC<Props> = ({
   if (!visible || !post) return null;
 
   // ── Post-type flags ──────────────────────────────────────────────────────
-  console.log("[MediaViewerModal] render check:", { image: post.image, video: post.video, W, H });
   const hasImage     = !!post.image;
   const hasVideo     = !!post.video && !post.image;
   const splitInstructionText = (text: string): string[] =>
@@ -335,13 +393,7 @@ const MediaViewerModal: React.FC<Props> = ({
   const barTopOffset  = barBottomPad + 12 /* paddingTop */ + 24 /* icon size */;
 
   return (
-    <Modal
-      visible={visible}
-      animationType="fade"
-      onRequestClose={onDismiss}
-      statusBarTranslucent
-      hardwareAccelerated
-    >
+    <ViewerContainer onRequestClose={onDismiss}>
       <StatusBar hidden translucent backgroundColor="transparent" />
 
       <View style={s.root}>
@@ -355,16 +407,44 @@ const MediaViewerModal: React.FC<Props> = ({
           <View style={s.media}>
             <VideoView
               player={player}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
               nativeControls={false}
               contentFit="contain"
               allowsFullscreen={false}
               allowsPictureInPicture={false}
+              // Android's default SurfaceView often renders black inside a
+              // React Native <Modal>; TextureView composes correctly there.
+              surfaceType="textureView"
             />
-            <Pressable style={StyleSheet.absoluteFillObject} onPress={revealControls} />
+            <Pressable style={StyleSheet.absoluteFill} onPress={revealControls} />
+
+            {videoStatus === "loading" && (
+              <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]} pointerEvents="none">
+                <ActivityIndicator size="large" color={INK} />
+              </View>
+            )}
+
+            {videoStatus === "error" && (
+              <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", paddingHorizontal: 32, zIndex: 5 }]}>
+                <Ionicons name="alert-circle-outline" size={36} color={INK} />
+                <Text style={{ marginTop: 8, fontSize: 15, fontWeight: "700", color: INK, textAlign: "center" }}>
+                  Couldn't play this video
+                </Text>
+                <Text style={{ marginTop: 4, fontSize: 12, color: "#6b7280", textAlign: "center" }} numberOfLines={3}>
+                  {videoError ?? "Check your connection and try again."}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => post.video && loadVideo(post.video)}
+                  activeOpacity={0.85}
+                  style={{ marginTop: 14, backgroundColor: "#194132", borderRadius: 999, paddingHorizontal: 22, paddingVertical: 10 }}
+                >
+                  <Text style={{ color: "#fff", fontWeight: "700" }}>Retry</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Fading video controls */}
-            <Animated.View style={[StyleSheet.absoluteFillObject, ctrlStyle]} pointerEvents="box-none">
+            <Animated.View style={[StyleSheet.absoluteFill, ctrlStyle]} pointerEvents="box-none">
               {/* Play / Pause */}
               <TouchableOpacity style={s.playWrap} onPress={togglePlay} activeOpacity={0.8}>
                 <BlurView intensity={26} tint="dark" style={s.playCircle}>
@@ -728,7 +808,7 @@ const MediaViewerModal: React.FC<Props> = ({
         )}
 
       </View>
-    </Modal>
+    </ViewerContainer>
   );
 };
 
@@ -743,7 +823,7 @@ const s = StyleSheet.create({
 
   // ── Video controls ─────────────────────────────────────────────────────────
   playWrap: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1164,5 +1244,70 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
 });
+
+const isMediaViewerRouteActive = () =>
+  rootNavigationRef.isReady() && rootNavigationRef.getCurrentRoute()?.name === "MediaViewer";
+
+/**
+ * What screens render. On iOS it's the viewer itself. On Android it opens
+ * the "MediaViewer" route (see MediaViewerScreen) with its props and renders
+ * nothing in place — see ViewerContainer for why.
+ */
+const MediaViewerModal: React.FC<Props> = (props) => {
+  const ownerRef = useRef<symbol>(Symbol("media-viewer"));
+  const openedRef = useRef(false);
+
+  // Runs every render: keeps the route's props fresh (likes, bookmarks,
+  // callbacks) while open, and opens/closes the route as `visible` changes.
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const owner = ownerRef.current;
+    const store = useMediaViewerStore.getState();
+    if (props.visible && props.post) {
+      store.show(owner, props);
+      if (!openedRef.current && rootNavigationRef.isReady()) {
+        openedRef.current = true;
+        rootNavigationRef.navigate("MediaViewer" as never);
+      }
+    } else if (openedRef.current) {
+      openedRef.current = false;
+      // Closed from inside the viewer (back arrow, comment, share): pop the
+      // route. If the user already popped it (hardware back), it's gone.
+      if (store.owner === owner && isMediaViewerRouteActive()) rootNavigationRef.goBack();
+      store.release(owner);
+    }
+  });
+  useEffect(() => {
+    const owner = ownerRef.current;
+    return () => {
+      if (useMediaViewerStore.getState().owner === owner && isMediaViewerRouteActive()) {
+        rootNavigationRef.goBack();
+      }
+      useMediaViewerStore.getState().release(owner);
+    };
+  }, []);
+
+  if (Platform.OS === "android") return null;
+  return <MediaViewerContent {...props} />;
+};
+
+/**
+ * Android: the "MediaViewer" route. Renders the viewer that a screen's
+ * <MediaViewerModal> opened; leaving the route (hardware back / gesture)
+ * tells that screen the viewer was dismissed.
+ */
+export const MediaViewerScreen: React.FC = () => {
+  const props = useMediaViewerStore((s) => s.props) as Props | null;
+
+  useEffect(() => {
+    return () => {
+      // Route popped while the owning screen still thinks it's open.
+      useMediaViewerStore.getState().props?.onDismiss?.();
+    };
+  }, []);
+
+  if (!props) return <View style={{ flex: 1, backgroundColor: "#ffffff" }} />;
+  return <MediaViewerContent {...props} visible />;
+};
 
 export default MediaViewerModal;

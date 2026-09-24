@@ -6,14 +6,14 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  Alert } from "react-native";
+  ActivityIndicator} from "react-native";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorMessage";
+import { hainAlert } from "../../components/hainAlert";
 
 type LoginScreenNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -29,7 +29,7 @@ const LoginScreen = () => {
 
   const handleLogin = async () => {
     if (!email || !password) {
-      Alert.alert("Error", "Please fill in all fields");
+      hainAlert("Error", "Please fill in all fields");
       return;
     }
 
@@ -37,13 +37,13 @@ const LoginScreen = () => {
       await login({ email, password });
       if (useAuthStore.getState().accountReactivated) {
         clearAccountReactivated();
-        Alert.alert(
+        hainAlert(
           "Welcome back!",
           "You logged in before your scheduled account deletion, so your account has been reactivated and your data is safe.",
         );
       }
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Login Failed",
         getApiErrorMessage(error, "Invalid credentials"),
       );

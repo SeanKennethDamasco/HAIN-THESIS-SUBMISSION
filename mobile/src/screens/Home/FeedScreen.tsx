@@ -3,7 +3,6 @@ import {
   View,
   FlatList,
   TouchableOpacity,
-  Image,
   RefreshControl,
   ScrollView,
   TextInput,
@@ -12,12 +11,13 @@ import {
   Platform,
   ActivityIndicator,
   Keyboard,
-  Alert,
   Animated,
   Linking,
   Dimensions,
   AppState,
-  StyleSheet } from "react-native";
+  StyleSheet,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -56,6 +56,8 @@ import {
 } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
+import { navigateToProfile } from "../../utils/navigateToProfile";
+import { hainAlert } from "../../components/hainAlert";
 
 const FeedScreen = () => {
   const insets = useSafeAreaInsets();
@@ -68,6 +70,7 @@ const FeedScreen = () => {
     hasMore,
     fetchFeed,
     pollFeed,
+    refreshFeed,
     loadMorePosts,
     fetchSuggestedUsers,
     toggleLike,
@@ -133,6 +136,24 @@ const FeedScreen = () => {
     // different content, not just the identical top page again.
     loadData(true, { randomize: true });
   }, [feedRefreshTrigger]);
+
+  // Coming back to the app after 2+ minutes away loads new posts on top
+  // (existing posts stay). Shorter trips don't reload.
+  const backgroundedAt = useRef<number | null>(null);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        const awayMs = backgroundedAt.current ? Date.now() - backgroundedAt.current : 0;
+        backgroundedAt.current = null;
+        if (awayMs > 2 * 60 * 1000) {
+          refreshFeed({ silent: true }).catch(() => {});
+        }
+      } else if (backgroundedAt.current === null) {
+        backgroundedAt.current = Date.now();
+      }
+    });
+    return () => sub.remove();
+  }, [refreshFeed]);
 
   // Poll for new posts/likes/comments every 5s while Food Feed is the
   // focused tab, so the feed feels live without a manual pull-to-refresh.
@@ -342,8 +363,9 @@ const FeedScreen = () => {
       duration: 200,
       useNativeDriver: false,
     }).start();
-    await fetchFeed(true, { randomize: true });
-  }, [fetchFeed, createPostAnim]);
+    // New posts go on top; posts already loaded stay below as you scroll.
+    await Promise.all([refreshFeed(), fetchSuggestedUsers()]);
+  }, [refreshFeed, fetchSuggestedUsers, createPostAnim]);
 
   const saveRecentSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
@@ -488,7 +510,7 @@ const FeedScreen = () => {
         );
       }
       setShowReportModal(false);
-      Alert.alert(
+      hainAlert(
         "Report Submitted",
         "Thank you for your report. We will review it shortly.",
       );
@@ -496,7 +518,7 @@ const FeedScreen = () => {
       const msg =
         err?.response?.data?.error ||
         "Failed to submit report. Please try again.";
-      Alert.alert("Error", msg);
+      hainAlert("Error", msg);
     } finally {
       setSubmittingReport(false);
     }
@@ -617,7 +639,7 @@ const FeedScreen = () => {
       }));
       setShowEditModal(false);
     } catch {
-      Alert.alert("Error", "Failed to save changes. Please try again.");
+      hainAlert("Error", "Failed to save changes. Please try again.");
     } finally {
       setSavingEdit(false);
     }
@@ -635,7 +657,7 @@ const FeedScreen = () => {
       }));
       setShowDeleteConfirm(false);
     } catch {
-      Alert.alert("Error", "Failed to delete post. Please try again.");
+      hainAlert("Error", "Failed to delete post. Please try again.");
     } finally {
       setDeletingPost(false);
     }
@@ -658,7 +680,7 @@ const FeedScreen = () => {
       setShowPrivacyPicker(false);
       setActiveDropdown(null);
     } catch {
-      Alert.alert("Error", "Failed to update privacy. Please try again.");
+      hainAlert("Error", "Failed to update privacy. Please try again.");
     } finally {
       setUpdatingPrivacy(false);
     }
@@ -677,7 +699,7 @@ const FeedScreen = () => {
       }));
       setShowBlockConfirm(false);
     } catch {
-      Alert.alert("Error", "Failed to block user. Please try again.");
+      hainAlert("Error", "Failed to block user. Please try again.");
     } finally {
       setBlockingUser(false);
     }
@@ -732,7 +754,7 @@ const FeedScreen = () => {
             : u,
         ),
       }));
-      Alert.alert("Error", "Failed to unfollow. Please try again.");
+      hainAlert("Error", "Failed to unfollow. Please try again.");
     }
   };
 
@@ -893,11 +915,7 @@ const FeedScreen = () => {
           className="flex-row items-center flex-1"
           activeOpacity={0.7}
           onPress={() => {
-            if (isOwnPost(item.user.id)) {
-              (navigation as any).navigate("ProfileTab");
-            } else {
-              navigation.navigate("UserProfile", { userId: item.user.id });
-            }
+            navigateToProfile(navigation, item.user.id, useAuthStore.getState().user?.user_id);
           }}
         >
           <View className="w-12 h-12 rounded-full bg-gray-100 dark:bg-[#2c2c2e] items-center justify-center overflow-hidden">
@@ -1312,11 +1330,7 @@ const FeedScreen = () => {
         setSearchData(null);
         setSearchQuery("");
         setHasSubmittedSearch(false);
-        if (isOwnPost(item.id)) {
-          (navigation as any).navigate("ProfileTab");
-        } else {
-          navigation.navigate("UserProfile", { userId: item.id });
-        }
+        navigateToProfile(navigation, item.id, useAuthStore.getState().user?.user_id);
       }}
     >
       {/* User avatar */}

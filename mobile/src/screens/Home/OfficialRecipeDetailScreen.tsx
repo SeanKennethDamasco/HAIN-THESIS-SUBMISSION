@@ -3,12 +3,12 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
-  Alert,
   Modal,
   StyleSheet,
-  Platform } from "react-native";
+  Platform,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,6 +19,7 @@ import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
 import { groceryApi } from "../../api/groceryApi";
 import { recipesApi } from "../../api/recipesApi";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type RouteP  = RouteProp<FeedStackParamList, "OfficialRecipeDetail">;
@@ -109,7 +110,7 @@ const OfficialRecipeDetailScreen = () => {
 
       setIngredients(mapped);
     } catch {
-      Alert.alert("Error", "Could not load recipe details.");
+      hainAlert("Error", "Could not load recipe details.");
     } finally {
       setIsLoading(false);
     }
@@ -135,7 +136,7 @@ const OfficialRecipeDetailScreen = () => {
         setIsBookmarked(true);
       }
     } catch {
-      Alert.alert("Error", "Could not save this recipe. Try again.");
+      hainAlert("Error", "Could not save this recipe. Try again.");
     } finally {
       setIsBookmarking(false);
     }
@@ -155,9 +156,9 @@ const OfficialRecipeDetailScreen = () => {
         prev.map((i) => i.name === selectedIngredient ? { ...i, inPantry: true } : i)
       );
       setShowModal(false);
-      Alert.alert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
+      hainAlert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
     } catch {
-      Alert.alert("Error", "Could not add to Pantry. Please try again.");
+      hainAlert("Error", "Could not add to Pantry. Please try again.");
     } finally {
       setActionLoading(null);
     }
@@ -168,9 +169,9 @@ const OfficialRecipeDetailScreen = () => {
       setActionLoading("grocery");
       await groceryApi.addGroceryItem({ name: selectedIngredient });
       setShowModal(false);
-      Alert.alert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
+      hainAlert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
     } catch {
-      Alert.alert("Error", "Could not add to Grocery List. Please try again.");
+      hainAlert("Error", "Could not add to Grocery List. Please try again.");
     } finally {
       setActionLoading(null);
     }
@@ -234,8 +235,7 @@ const OfficialRecipeDetailScreen = () => {
           <Ionicons name="chevron-back" size={20} color="#374151" />
         </TouchableOpacity>
 
-        {/* Floating save button — star (not bookmark) to visually
-            distinguish saving a Hain/AI recipe from saving a food post */}
+        {/* Floating save (bookmark) button — saves to Pantry → Saved Recipes */}
         <TouchableOpacity
           onPress={handleToggleBookmark}
           disabled={isBookmarking}
@@ -243,7 +243,7 @@ const OfficialRecipeDetailScreen = () => {
           activeOpacity={0.85}
         >
           <Ionicons
-            name={isBookmarked ? "star" : "star-outline"}
+            name={isBookmarked ? "bookmark" : "bookmark-outline"}
             size={20}
             color={isBookmarked ? "#E8763A" : "#374151"}
           />

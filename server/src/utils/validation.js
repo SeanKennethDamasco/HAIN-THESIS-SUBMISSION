@@ -141,3 +141,37 @@ export function isAllowedGender(value) {
   const sanitized = sanitizeText(value).toLowerCase();
   return ALLOWED_GENDERS.has(sanitized);
 }
+
+// HAIN accounts are 18+ only (Terms of Service / Privacy Policy).
+export const MIN_ACCOUNT_AGE = 18;
+
+/**
+ * Validates a YYYY-MM-DD birthdate. Returns an error message, or null when
+ * it's a real past date for someone at least MIN_ACCOUNT_AGE years old.
+ */
+export function getBirthdateValidationError(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? "").trim());
+  if (!match) return "Enter a valid date of birth.";
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const birth = new Date(Date.UTC(year, month - 1, day));
+  if (
+    birth.getUTCFullYear() !== year ||
+    birth.getUTCMonth() !== month - 1 ||
+    birth.getUTCDate() !== day
+  ) {
+    return "Enter a valid date of birth.";
+  }
+
+  // Compare calendar dates in Philippine time, where the app is used.
+  const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const [ty, tm, td] = [now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate()];
+  let age = ty - year;
+  if (tm < month || (tm === month && td < day)) age -= 1;
+
+  if (age < 0) return "Date of birth can't be in the future.";
+  if (age > 120) return "Enter a valid date of birth.";
+  if (age < MIN_ACCOUNT_AGE) {
+    return `You must be at least ${MIN_ACCOUNT_AGE} years old to create an account.`;
+  }
+  return null;
+}

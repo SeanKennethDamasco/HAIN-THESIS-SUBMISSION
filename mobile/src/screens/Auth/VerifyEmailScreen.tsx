@@ -5,17 +5,18 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
   ActivityIndicator,
-  Image,
-  ImageBackground } from "react-native";
+  ImageBackground,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorMessage";
+import { hainAlert } from "../../components/hainAlert";
 
 function formatCountdown(targetIso: string | null) {
   if (!targetIso) {
@@ -67,7 +68,7 @@ export default function VerifyEmailScreen() {
 
   const handleVerify = async () => {
     if (!/^\d{6}$/.test(code.trim())) {
-      Alert.alert(
+      hainAlert(
         "Invalid Code",
         "Enter the 6-digit verification code sent to your email.",
       );
@@ -76,9 +77,9 @@ export default function VerifyEmailScreen() {
 
     try {
       const message = await verifyEmail(code.trim());
-      Alert.alert("Success", message);
+      hainAlert("Success", message);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Verification Failed",
         getApiErrorMessage(error, "Failed to verify email."),
       );
@@ -90,9 +91,9 @@ export default function VerifyEmailScreen() {
     try {
       const message = await resendVerification();
       setCode("");
-      Alert.alert("Verification Sent", message);
+      hainAlert("Verification Sent", message);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         getApiErrorMessage(error, "Failed to resend verification code."),
       );
@@ -136,12 +137,15 @@ export default function VerifyEmailScreen() {
               <Text className="text-3xl font-bold mt-5 text-gray-800 mb-2">
                 OTP Verification
               </Text>
-              <Text className="text-sm text-gray-500 text-center leading-6">
-                We've sent a 6-digit verification code to{" "}
-                <Text className="font-semibold text-gray-700">
-                  {pendingVerificationEmail || user?.email}
-                </Text>
-                .
+              <Text className="text-sm text-gray-500 text-center leading-6 self-stretch">
+                We've sent a 6-digit verification code to
+              </Text>
+              <Text
+                className="text-sm font-semibold text-gray-700 text-center leading-6 self-stretch"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {pendingVerificationEmail || user?.email}
               </Text>
               <View className="mt-4 w-full rounded-2xl  px-4 py-3">
                 <Text className="mt-1 text-center text-xs text-black-700">

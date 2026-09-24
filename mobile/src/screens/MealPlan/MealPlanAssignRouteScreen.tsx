@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import {
-  Alert,
   Modal,
   TextInput,
   TouchableOpacity,
@@ -16,6 +15,7 @@ import { useMealPlanStore } from "../../store/mealPlanStore";
 import { Ionicons } from "@expo/vector-icons";
 import { mealPlanApi } from "../../api/mealPlanApi";
 import { MealPlanStackParamList } from "../../navigation/types";
+import { hainAlert } from "../../components/hainAlert";
 
 export default function MealPlanAssignRouteScreen() {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
@@ -215,7 +215,7 @@ export default function MealPlanAssignRouteScreen() {
 
       setMealAssignments(next);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Generation Failed",
         error?.response?.data?.error ||
           error?.message ||
@@ -237,7 +237,7 @@ export default function MealPlanAssignRouteScreen() {
 
   const handleSavePress = async () => {
     if (!planTitle.trim()) {
-      Alert.alert("Title Required", "Please enter a name for your meal plan.");
+      hainAlert("Title Required", "Please enter a name for your meal plan.");
       return;
     }
 
@@ -245,7 +245,7 @@ export default function MealPlanAssignRouteScreen() {
       ([, slots]) => !slots.some((slot) => slot.recipeId !== null),
     );
     if (incompleteDays.length > 0) {
-      Alert.alert(
+      hainAlert(
         "Incomplete Plan",
         "Each day must have at least one meal assigned before saving.",
       );
@@ -285,7 +285,7 @@ export default function MealPlanAssignRouteScreen() {
         routes: [{ name: "MealPlanHome" }],
       });
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error?.response?.data?.error ||
           error?.message ||

@@ -14,7 +14,19 @@ export type GroceryFolder = {
   icon: string; // matches MaterialCommunityIcons name string
   imageUrl?: string; // optional meal image URL
   recipeId?: string; // optional recipe ID for meal folders
+  /** How the folder was made — drives the Grocery tab's folder-type filter. */
+  source?: "recipe" | "manual";
 };
+
+/**
+ * True when the folder was generated from a recipe/meal ("Add All to
+ * Grocery"). Folders saved before `source` existed fall back to the recipe
+ * link / "Meals & Recipe" category those flows always set.
+ */
+export const isRecipeFolder = (folder: GroceryFolder): boolean =>
+  folder.source
+    ? folder.source === "recipe"
+    : !!folder.recipeId || folder.category === "Meals & Recipe";
 
 export type GroceryMeta = {
   folderId: string;

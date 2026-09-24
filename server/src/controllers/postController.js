@@ -1448,6 +1448,16 @@ export async function getProfilePosts(req, res) {
   }
 }
 
+/** Escapes LIKE wildcards so a typed "%" or "_" is matched literally. */
+function escapeLike(text) {
+  return text.replace(/[\\%_]/g, "\\$&");
+}
+
+/** Escapes regex metacharacters for a Postgres `~` match. */
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * GET /feed/search/suggestions
  * Lightweight keyword suggestions while user is typing.
@@ -1459,8 +1469,8 @@ export async function searchSuggestions(req, res) {
     if (!q || q.trim().length < 1) return res.json([]);
 
     const term  = q.trim().toLowerCase();
-    const like  = `%${term}%`;
-    const starts = `${term}%`;
+    const like  = `%${escapeLike(term)}%`;
+    const starts = `${escapeLike(term)}%`;
 
     // Tags + ingredient names from public recipe posts + official recipe titles
     const [tagResult, ingredientResult, recipeResult] = await Promise.all([
@@ -1528,8 +1538,12 @@ export async function search(req, res) {
     }
 
     const term   = q.trim().toLowerCase();
-    const like   = `%${term}%`;
-    const starts = `${term}%`;
+    // Matching pattern (Postgres regex, case-folded via LOWER()). Very short
+    // queries only match at the start of a word — a plain substring match on
+    // "a" hits nearly every row and reads as unrelated results.
+    const escapedRe = escapeRegex(term);
+    const match  = term.length < 3 ? `(^|[^a-z0-9])${escapedRe}` : escapedRe;
+    const starts = `${escapeLike(term)}%`;
 
     // ── Users (with latest recipe post preview) ───────────────────────────
     const userResult = await query(
@@ -1594,16 +1608,16 @@ export async function search(req, res) {
         -- email surfaced accounts with no visible connection to the query,
         -- which looked like broken/unrelated results.
         AND (
-          LOWER(u.first_name) LIKE $3
-          OR LOWER(u.last_name) LIKE $3
-          OR LOWER(u.username) LIKE $3
-          OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $3
-          OR LOWER(COALESCE(u.display_name, '')) LIKE $3
+          LOWER(u.first_name) ~ $3
+          OR LOWER(u.last_name) ~ $3
+          OR LOWER(u.username) ~ $3
+          OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) ~ $3
+          OR LOWER(COALESCE(u.display_name, '')) ~ $3
         )
       ORDER BY score DESC, u.first_name
       LIMIT 30
       `,
-      [userId, term, like, starts]
+      [userId, term, match, starts]
     );
 
     // ── Recipe Posts only (privacy-filtered, simple posts excluded) ────────
@@ -1645,8 +1659,8 @@ export async function search(req, res) {
           CASE
             WHEN LOWER(p.title) = $2 THEN 20
             WHEN LOWER(p.title) LIKE $4 THEN 12
-            WHEN LOWER(p.title) LIKE $3 THEN 6
-            WHEN LOWER(p.description) LIKE $3 THEN 3
+            WHEN LOWER(p.title) ~ $3 THEN 6
+            WHEN LOWER(p.description) ~ $3 THEN 3
             ELSE 0
           END
         ) AS score
@@ -1673,14 +1687,14 @@ export async function search(req, res) {
         AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
         -- Match on recipe title or caption only.
         AND (
-          LOWER(p.title) LIKE $3
-          OR LOWER(p.description) LIKE $3
+          LOWER(p.title) ~ $3
+          OR LOWER(p.description) ~ $3
         )
       -- 4. Popularity: sort by score DESC, then likes (trending) DESC, then recency
       ORDER BY score DESC, p.likes_count DESC, p.created_at DESC
       LIMIT 30
       `,
-      [userId, term, like, starts]
+      [userId, term, match, starts]
     );
 
     // ── Official Recipes from recipes table ───────────────────────────────
@@ -1700,30 +1714,33 @@ export async function search(req, res) {
         CASE
           WHEN LOWER(title) = $1 THEN 10
           WHEN LOWER(title) LIKE $3 THEN 6
-          WHEN LOWER(title) LIKE $2 THEN 3
+          WHEN LOWER(title) ~ $2 THEN 3
           ELSE 1
         END AS score
       FROM recipes
       WHERE source = 'official'
         AND (
-          LOWER(title) LIKE $2
-          OR LOWER(title) LIKE $3
-          OR EXISTS (
-            SELECT 1
-            FROM jsonb_array_elements_text(COALESCE(dietary_tags, '[]'::jsonb)) t
-            WHERE LOWER(t) LIKE $2
-          )
-          OR LOWER(COALESCE(cuisine, '')) LIKE $2
-          OR EXISTS (
-            SELECT 1
-            FROM jsonb_array_elements_text(COALESCE(meal_type, '[]'::jsonb)) t
-            WHERE LOWER(t) LIKE $2
-          )
+          LOWER(title) ~ $2
+          -- Tag / cuisine / meal-type matches ("korean", "breakfast") only for
+          -- full words — for 1-2 letters they'd pull in unrelated recipes.
+          OR ($4::boolean AND (
+            EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(COALESCE(dietary_tags, '[]'::jsonb)) t
+              WHERE LOWER(t) ~ $2
+            )
+            OR LOWER(COALESCE(cuisine, '')) ~ $2
+            OR EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements_text(COALESCE(meal_type, '[]'::jsonb)) t
+              WHERE LOWER(t) ~ $2
+            )
+          ))
         )
       ORDER BY score DESC, title
       LIMIT 8
       `,
-      [term, like, starts]
+      [term, match, starts, term.length >= 3]
     );
 
     const users = userResult.rows.map((row) => ({
@@ -1815,7 +1832,7 @@ export async function searchUsers(req, res) {
       return res.json([]);
     }
 
-    const searchTerm = `%${q.trim().toLowerCase()}%`;
+    const searchTerm = `%${escapeLike(q.trim().toLowerCase())}%`;
 
     const result = await query(
       `
@@ -1838,6 +1855,7 @@ export async function searchUsers(req, res) {
           OR LOWER(u.last_name) LIKE $2
           OR LOWER(u.username) LIKE $2
           OR LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE $2
+          OR LOWER(COALESCE(u.display_name, '')) LIKE $2
         )
       ORDER BY
         CASE WHEN LOWER(u.first_name) LIKE $2 THEN 0 ELSE 1 END,

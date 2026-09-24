@@ -1,18 +1,19 @@
 import React from "react";
 import {
-  Alert,
   ActivityIndicator,
   View,
   ScrollView,
   TouchableOpacity,
   Modal,
-  Image } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import groceryApi from "../../api/groceryApi";
 import pantryApi from "../../api/pantryApi";
 import { Recipe } from "../../api/recipesApi";
+import { hainAlert } from "../../components/hainAlert";
 
 type Props = {
   recipe: Recipe;
@@ -206,19 +207,19 @@ export default function MealPlanDishDetailScreen({
       .filter(Boolean) as string[];
 
     if (validIngredients.length === 0) {
-      Alert.alert("No Ingredients", "This dish does not have ingredients to add.");
+      hainAlert("No Ingredients", "This dish does not have ingredients to add.");
       return;
     }
 
     try {
       setIsAddingToGrocery(true);
       await Promise.all(validIngredients.map((name) => groceryApi.addGroceryItem({ name })));
-      Alert.alert(
+      hainAlert(
         "Added to Grocery List",
         `${validIngredients.length} ingredient${validIngredients.length === 1 ? "" : "s"} added.`,
       );
     } catch {
-      Alert.alert("Error", "Could not add ingredients to Grocery List. Please try again.");
+      hainAlert("Error", "Could not add ingredients to Grocery List. Please try again.");
     } finally {
       setIsAddingToGrocery(false);
     }
@@ -237,9 +238,9 @@ export default function MealPlanDishDetailScreen({
       await pantryApi.createPantryItem({ name: selectedIngredient });
       setPantryIngredientNames((prev) => [...prev, selectedIngredient]);
       setShowIngredientModal(false);
-      Alert.alert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
+      hainAlert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
     } catch {
-      Alert.alert("Error", "Could not add to Pantry. Please try again.");
+      hainAlert("Error", "Could not add to Pantry. Please try again.");
     } finally {
       setIngredientActionLoading(null);
     }
@@ -250,9 +251,9 @@ export default function MealPlanDishDetailScreen({
       setIngredientActionLoading("grocery");
       await groceryApi.addGroceryItem({ name: selectedIngredient });
       setShowIngredientModal(false);
-      Alert.alert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
+      hainAlert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
     } catch {
-      Alert.alert("Error", "Could not add to Grocery List. Please try again.");
+      hainAlert("Error", "Could not add to Grocery List. Please try again.");
     } finally {
       setIngredientActionLoading(null);
     }

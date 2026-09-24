@@ -5,11 +5,10 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
-  Image,
   ActivityIndicator,
 } from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import {
   useFonts,
@@ -25,6 +24,8 @@ import { useAuthStore } from "../../store/authStore";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
 import { googleSignin } from "../../utils/googleSignin";
 import { getApiErrorMessage, getGoogleSignInErrorMessage } from "../../api/errorMessage";
+import { isNetworkError } from "../../api/client";
+import { hainAlert } from "../../components/hainAlert";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -50,12 +51,12 @@ const ImprovedLoginScreen = () => {
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !password) {
-      Alert.alert("Error", "Please fill in all fields");
+      hainAlert("Error", "Please fill in all fields");
       return;
     }
 
     if (!isValidEmail(normalizedEmail)) {
-      Alert.alert("Error", "Enter a valid email address");
+      hainAlert("Error", "Enter a valid email address");
       return;
     }
 
@@ -63,13 +64,25 @@ const ImprovedLoginScreen = () => {
       await login({ email: normalizedEmail, password, rememberMe });
       if (useAuthStore.getState().accountReactivated) {
         clearAccountReactivated();
-        Alert.alert(
+        hainAlert(
           "Welcome back!",
           "You logged in before your scheduled account deletion, so your account has been reactivated and your data is safe.",
         );
       }
     } catch (error: any) {
-      Alert.alert(
+      if (isNetworkError(error)) {
+        // Weak/no connection — not a credentials problem, so don't say so.
+        hainAlert(
+          "Connection Problem",
+          `${getApiErrorMessage(error, "Can't connect right now.")}\n\nYour email and password were not rejected.`,
+          [
+            { text: "Cancel", style: "cancel" },
+            { text: "Retry Logging In", onPress: () => handleLogin() },
+          ],
+        );
+        return;
+      }
+      hainAlert(
         "Login Failed",
         getApiErrorMessage(error, "Invalid credentials"),
       );
@@ -94,7 +107,7 @@ const ImprovedLoginScreen = () => {
           error.code === statusCodes.IN_PROGRESS);
       if (!cancelled) {
         console.log("[GoogleSignIn] error:", error?.code, error?.message, error);
-        Alert.alert(
+        hainAlert(
           "Google Sign-In Failed",
           getGoogleSignInErrorMessage(
             error,
@@ -108,7 +121,7 @@ const ImprovedLoginScreen = () => {
   };
 
   const handleFacebookSignIn = () => {
-    Alert.alert("Coming Soon", "Facebook sign-in will be available soon!");
+    hainAlert("Coming Soon", "Facebook sign-in will be available soon!");
   };
 
   return (

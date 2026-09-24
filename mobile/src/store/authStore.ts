@@ -6,7 +6,10 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient from "../api/client";
+import ApiClient, { isNetworkError } from "../api/client";
+import { cacheUserSnapshot, getCachedUserSnapshot } from "../api/tokenStorage";
+import { useFeedStore } from "./feedStore";
+import { useUIStore } from "./uiStore";
 import { getApiErrorMessage } from "../api/errorMessage";
 
 interface AuthState {
@@ -27,6 +30,8 @@ interface AuthState {
   register: (data: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
   loadUser: () => Promise<void>;
+  /** Re-fetch the current user (e.g. after the connection comes back). */
+  refreshUser: () => Promise<void>;
   completeProfile: (data: CompleteProfileData) => Promise<void>;
   updateProfile: (data: CompleteProfileData) => Promise<void>;
   verifyEmail: (code: string) => Promise<string>;
@@ -37,6 +42,18 @@ interface AuthState {
   clearOnboardingSuccess: () => void;
   clearAccountReactivated: () => void;
 }
+
+// After a login, fetch the full profile right away so things like the
+// profile picture show in the Food Feed immediately — without waiting for
+// the Profile tab to be opened. Failures are ignored; the login user stays.
+const refreshUserInBackground = (set: (partial: Partial<AuthState>) => void) => {
+  authApi
+    .me()
+    .then((data) => {
+      if (data?.user) set({ user: data.user });
+    })
+    .catch(() => {});
+};
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
@@ -63,6 +80,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountReactivated: response.accountReactivated ?? false,
         isLoading: false,
       });
+      refreshUserInBackground(set);
     } catch (error: any) {
       set({
         error: getApiErrorMessage(error, "Login failed"),
@@ -84,6 +102,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accountReactivated: response.accountReactivated ?? false,
         isLoading: false,
       });
+      refreshUserInBackground(set);
       return { isNewUser: response.isNewUser ?? false };
     } catch (error: any) {
       set({
@@ -119,6 +138,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     set({ isLoading: true });
+    // Drop the previous session's feed so logging back in (as anyone) loads
+    // fresh posts instead of showing the old list.
+    useFeedStore.getState().resetFeed();
     try {
       await authApi.logout();
       set({
@@ -175,7 +197,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         pendingVerificationEmail: null,
         isLoading: false,
       });
-    } catch {
+    } catch (error: any) {
+      // Weak/no connection at launch: a remembered session is still valid,
+      // so open Home with the last known profile (and show the connection
+      // banner) instead of dropping the user back to Login.
+      if (isNetworkError(error)) {
+        const cachedUser = await getCachedUserSnapshot<User>();
+        if (cachedUser) {
+          set({
+            user: cachedUser,
+            isAuthenticated: true,
+            profileCompleted: cachedUser.profile_completed ?? false,
+            showOnboardingSuccess: false,
+            verificationExpiresAt: null,
+            pendingSignupToken: null,
+            pendingVerificationEmail: null,
+            isLoading: false,
+          });
+          useUIStore.getState().setConnectionIssue("unreachable");
+          return;
+        }
+      }
       set({
         user: null,
         isAuthenticated: false,
@@ -187,6 +229,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isLoading: false,
       });
     }
+  },
+
+  refreshUser: async () => {
+    if (!get().isAuthenticated) return;
+    try {
+      const data = await authApi.me();
+      if (data?.user) {
+        set({ user: data.user, profileCompleted: data.user.profile_completed ?? false });
+      }
+    } catch {}
   },
 
   completeProfile: async (data) => {
@@ -327,3 +379,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   clearOnboardingSuccess: () => set({ showOnboardingSuccess: false }),
   clearAccountReactivated: () => set({ accountReactivated: false }),
 }));
+
+// Keep a copy of the signed-in profile for remembered sessions, so a launch
+// without internet can still open Home (see loadUser).
+useAuthStore.subscribe((state, prev) => {
+  if (state.user && state.user !== prev.user) {
+    cacheUserSnapshot(state.user).catch(() => {});
+  }
+});

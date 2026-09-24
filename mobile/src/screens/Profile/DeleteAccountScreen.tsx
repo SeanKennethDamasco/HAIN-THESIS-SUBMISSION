@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   ScrollView,
-  Alert,
   TextInput,
   KeyboardAvoidingView,
   Platform,
@@ -15,6 +14,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useUIStore } from "../../store/uiStore";
 import { useAuthStore } from "../../store/authStore";
+import { hainAlert } from "../../components/hainAlert";
 
 const REASONS = [
   "I don't use it anymore",
@@ -51,7 +51,7 @@ export default function DeleteAccountScreen() {
     : null;
 
   const handleDeleteRequest = () => {
-    Alert.alert(
+    hainAlert(
       "Delete Account",
       "Are you sure you want to delete your account? You will have 30 days to cancel before your data is permanently removed.",
       [
@@ -87,7 +87,7 @@ export default function DeleteAccountScreen() {
         setPasswordError("Incorrect password.");
       } else {
         setShowPasswordModal(false);
-        Alert.alert(
+        hainAlert(
           "Error",
           error.response?.data?.error || "Failed to submit deletion request. Please try again.",
         );
@@ -96,7 +96,7 @@ export default function DeleteAccountScreen() {
   };
 
   const handleCancelDeletion = () => {
-    Alert.alert(
+    hainAlert(
       "Cancel Deletion",
       "Do you want to cancel your account deletion request and restore your account?",
       [
@@ -106,11 +106,11 @@ export default function DeleteAccountScreen() {
           onPress: async () => {
             try {
               await cancelDeletion();
-              Alert.alert("Account Restored", "Your account deletion has been cancelled. Welcome back!", [
+              hainAlert("Account Restored", "Your account deletion has been cancelled. Welcome back!", [
                 { text: "OK", onPress: () => navigation.goBack() },
               ]);
             } catch (error: any) {
-              Alert.alert(
+              hainAlert(
                 "Error",
                 error.response?.data?.error || "Failed to cancel deletion. Please try again.",
               );

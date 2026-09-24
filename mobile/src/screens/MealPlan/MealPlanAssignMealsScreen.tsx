@@ -3,8 +3,9 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { format, isToday } from "date-fns";

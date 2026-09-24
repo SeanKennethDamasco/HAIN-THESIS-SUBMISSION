@@ -4,16 +4,16 @@ import {
   FlatList,
   ScrollView,
   TouchableOpacity,
-  Image,
   Modal,
   KeyboardAvoidingView,
   Platform,
   TextInput,
   ActivityIndicator,
-  Alert,
   StyleSheet,
   Keyboard,
-  Animated } from "react-native";
+  Animated,
+} from "react-native";
+import Image from "./CachedImage";
 import Text from "./Text";
 import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../api/uploadApi";
@@ -25,6 +25,9 @@ import { useFeedStore } from "../store/feedStore";
 import UserBadge from "./UserBadge";
 import { USER_REPORT_REASONS } from "../constants/reportReasons";
 import { formatTimeAgo } from "../utils/date";
+import { navigateToProfile } from "../utils/navigateToProfile";
+import { useAuthStore } from "../store/authStore";
+import { hainAlert } from "./hainAlert";
 
 const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
   { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
@@ -139,7 +142,7 @@ export default function CommentModal({
       <Text style={styles.commentText}>
         <Text
           style={styles.leadingMention}
-          onPress={targetUserId ? () => navigation.navigate("UserProfile", { userId: targetUserId }) : undefined}
+          onPress={targetUserId ? () => navigateToProfile(navigation, targetUserId, useAuthStore.getState().user?.user_id) : undefined}
         >
           {displayMention}
         </Text>
@@ -327,7 +330,7 @@ export default function CommentModal({
         setTimeout(() => scrollToComment(pendingScrollTargetRef.current), 50);
       }
     } catch {
-      Alert.alert("Error", "Could not load replies.");
+      hainAlert("Error", "Could not load replies.");
     } finally {
       setLoadingReplies((prev) => ({ ...prev, [commentId]: false }));
     }
@@ -349,7 +352,7 @@ export default function CommentModal({
   const pickCommentMedia = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permission required", "Please allow media access to attach images.");
+      hainAlert("Permission required", "Please allow media access to attach images.");
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -471,7 +474,7 @@ export default function CommentModal({
       const msg = isNetworkError
         ? "The server is starting up. Please wait a moment and try again."
         : (err?.response?.data?.error || "Could not submit comment. Please try again.");
-      Alert.alert(
+      hainAlert(
         isNetworkError ? "Server Starting Up" : "Error",
         msg,
         isNetworkError
@@ -507,7 +510,7 @@ export default function CommentModal({
       }
       setEditingComment(null);
     } catch {
-      Alert.alert("Error", "Could not save edit.");
+      hainAlert("Error", "Could not save edit.");
     } finally {
       setSavingEdit(false);
     }
@@ -515,7 +518,7 @@ export default function CommentModal({
 
   const handleDeleteComment = async (comment: PostComment) => {
     if (!post) return;
-    Alert.alert(
+    hainAlert(
       "Delete Comment",
       "Are you sure you want to delete this comment?",
       [
@@ -543,7 +546,7 @@ export default function CommentModal({
                 onCommentsCountChange?.(post.id, result.commentsCount);
               }
             } catch {
-              Alert.alert("Error", "Could not delete comment.");
+              hainAlert("Error", "Could not delete comment.");
             }
           },
         },
@@ -617,12 +620,12 @@ export default function CommentModal({
       } else {
         await feedApi.reportUser(targetUser, reason, extraText);
       }
-      Alert.alert("Reported", "Thank you for your report.");
+      hainAlert("Reported", "Thank you for your report.");
     } catch (err: any) {
       const msg: string = err?.response?.data?.error ?? "";
       // 409 = already reported — silently accept, UI already reflects it
       if (!msg.toLowerCase().includes("already reported")) {
-        Alert.alert("Error", msg || "Could not submit report.");
+        hainAlert("Error", msg || "Could not submit report.");
       }
     }
   };
@@ -668,7 +671,7 @@ export default function CommentModal({
         {isReply ? (
           <View style={{ flexDirection: "row", flex: 1, minWidth: 0 }}>
             <View style={styles.avatarColumn}>
-              <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.user.id })} activeOpacity={0.8}>
+              <TouchableOpacity onPress={() => navigateToProfile(navigation, item.user.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.8}>
                 <View style={[styles.avatar, styles.replyAvatar]}>
                   {item.user.avatar ? (
                     <Image source={{ uri: item.user.avatar }} style={[styles.avatarImage, styles.replyAvatarImage]} />
@@ -686,7 +689,7 @@ export default function CommentModal({
           <>
             {/* Avatar column */}
             <View style={styles.avatarColumn}>
-              <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.user.id })} activeOpacity={0.8}>
+              <TouchableOpacity onPress={() => navigateToProfile(navigation, item.user.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.8}>
                 <View style={styles.avatar}>
                   {item.user.avatar ? (
                     <Image source={{ uri: item.user.avatar }} style={styles.avatarImage} />
@@ -712,7 +715,7 @@ export default function CommentModal({
           {/* Name row: name + verified | heart + count + dots */}
           <View style={styles.nameRow}>
             <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-              <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.user.id })} activeOpacity={0.7}>
+              <TouchableOpacity onPress={() => navigateToProfile(navigation, item.user.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.7}>
                 <Text style={styles.nameText}>{item.user.name}</Text>
               </TouchableOpacity>
               <UserBadge subscriptionTier={item.user.subscription_tier} />
@@ -893,7 +896,7 @@ export default function CommentModal({
           <View style={{ flex: 1, justifyContent: "flex-end" }}>
             {/* Backdrop */}
             <TouchableOpacity
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
               activeOpacity={1}
               onPress={onClose}
             />

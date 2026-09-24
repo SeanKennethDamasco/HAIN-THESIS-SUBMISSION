@@ -22,6 +22,8 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 
+
+
 # macOS
 .DS_Store
 
@@ -60,3 +62,6 @@ local.properties
 # Server (for later)
 /server/node_modules/
 
+
+# Local docs
+Improvements by Calo.docx

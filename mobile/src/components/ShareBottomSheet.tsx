@@ -6,7 +6,8 @@ import {
   Animated,
   TouchableWithoutFeedback,
   Linking,
-  Image } from "react-native";
+} from "react-native";
+import Image from "./CachedImage";
 import Text from "./Text";
 import * as Clipboard from "expo-clipboard";
 import { FeedPost } from "../api/feedApi";

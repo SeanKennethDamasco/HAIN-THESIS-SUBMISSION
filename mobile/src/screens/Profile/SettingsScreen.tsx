@@ -3,18 +3,19 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Switch,
-  Alert } from "react-native";
+  Switch} from "react-native";
 import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
+import { hainAlert } from "../../components/hainAlert";
+import { confirmLogout } from "../../utils/confirmLogout";
 
 const SettingsScreen = () => {
   const navigation = useNavigation();
   const { logout } = useAuthStore();
-  const { isDarkMode, toggleDarkMode } = useUIStore();
+  const { isDarkMode } = useUIStore();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [emailNotifications, setEmailNotifications] = useState(true);
@@ -27,18 +28,8 @@ const SettingsScreen = () => {
   const borderColor = isDarkMode ? "#2c2c2e" : "#f3f4f6";
   const iconColor = isDarkMode ? "#8e8e93" : "#6b7280";
 
-  const handleLogout = () => {
-    Alert.alert("Logout", "Are you sure you want to logout?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Logout",
-        style: "destructive",
-        onPress: async () => {
-          await logout();
-        },
-      },
-    ]);
-  };
+  // Warns about unsynced offline pantry/grocery changes before logging out.
+  const handleLogout = () => confirmLogout(logout);
 
   const settingsSections = [
     {
@@ -50,13 +41,6 @@ const SettingsScreen = () => {
           type: "switch" as const,
           value: notificationsEnabled,
           onToggle: setNotificationsEnabled,
-        },
-        {
-          icon: "moon-outline" as const,
-          title: "Dark Mode",
-          type: "switch" as const,
-          value: isDarkMode,
-          onToggle: toggleDarkMode,
         },
         {
           icon: "mail-outline" as const,

@@ -3,14 +3,14 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   TextInput,
   Dimensions,
-  KeyboardAvoidingView } from "react-native";
+  KeyboardAvoidingView,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import * as ImagePicker from "expo-image-picker";
 import { uploadApi } from "../../api/uploadApi";
@@ -27,6 +27,8 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
+import { navigateToProfile } from "../../utils/navigateToProfile";
+import { hainAlert } from "../../components/hainAlert";
 
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -186,7 +188,7 @@ const RecipeDetailScreen = () => {
         ),
       }));
     } catch {
-      Alert.alert("Error", "Could not load recipe.");
+      hainAlert("Error", "Could not load recipe.");
       navigation.goBack();
     } finally {
       setIsLoading(false);
@@ -450,7 +452,7 @@ const RecipeDetailScreen = () => {
       setShowDeleteConfirm(false);
       navigation.goBack();
     } catch {
-      Alert.alert("Error", "Could not delete post.");
+      hainAlert("Error", "Could not delete post.");
     } finally {
       setDeletingPost(false);
     }
@@ -468,7 +470,7 @@ const RecipeDetailScreen = () => {
       }));
       setShowPrivacyPicker(false);
     } catch {
-      Alert.alert("Error", "Could not update privacy.");
+      hainAlert("Error", "Could not update privacy.");
     } finally {
       setUpdatingPrivacy(false);
     }
@@ -491,7 +493,7 @@ const RecipeDetailScreen = () => {
     try {
       await feedApi.unfollowUser(post.user.id);
     } catch {
-      Alert.alert("Error", "Could not unfollow user.");
+      hainAlert("Error", "Could not unfollow user.");
     }
   };
 
@@ -503,7 +505,7 @@ const RecipeDetailScreen = () => {
       await feedApi.blockUser(post.user.id);
       navigation.goBack();
     } catch {
-      Alert.alert("Error", "Could not block user.");
+      hainAlert("Error", "Could not block user.");
     }
   };
 
@@ -522,9 +524,9 @@ const RecipeDetailScreen = () => {
       setShowReportSheet(false);
       setSelectedReason("");
       setOtherReasonText("");
-      Alert.alert("Report Submitted", "Thank you. We will review it shortly.");
+      hainAlert("Report Submitted", "Thank you. We will review it shortly.");
     } catch {
-      Alert.alert("Error", "Failed to submit report.");
+      hainAlert("Error", "Failed to submit report.");
     } finally {
       setSubmittingReport(false);
     }
@@ -612,7 +614,7 @@ const RecipeDetailScreen = () => {
       }));
       setShowEditModal(false);
     } catch {
-      Alert.alert("Error", "Failed to save changes. Please try again.");
+      hainAlert("Error", "Failed to save changes. Please try again.");
     } finally {
       setSavingEdit(false);
     }
@@ -697,11 +699,7 @@ const RecipeDetailScreen = () => {
             className="flex-row items-center flex-1"
             activeOpacity={0.7}
             onPress={() => {
-              if (isOwnPost) {
-                (navigation as any).navigate("ProfileTab");
-              } else {
-                navigation.navigate("UserProfile", { userId: post.user.id });
-              }
+              navigateToProfile(navigation, post.user.id, useAuthStore.getState().user?.user_id);
             }}
           >
             <View className="w-11 h-11 rounded-full bg-gray-100 items-center justify-center overflow-hidden">

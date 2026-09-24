@@ -3,9 +3,10 @@ import {
   View,
   TouchableOpacity,
   FlatList,
-  Image,
   ActivityIndicator,
-  StyleSheet } from "react-native";
+  StyleSheet,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";

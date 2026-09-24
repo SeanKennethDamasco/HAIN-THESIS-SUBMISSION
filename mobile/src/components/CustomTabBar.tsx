@@ -4,9 +4,10 @@ import {
   TouchableOpacity,
   Dimensions,
   Platform,
-  Image,
   Modal,
-  Pressable } from "react-native";
+  Pressable,
+} from "react-native";
+import Image from "./CachedImage";
 import Text from "./Text";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -15,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../store/authStore";
 import { useFabStore } from "../store/fabStore";
 import { useFeedRefreshStore } from "../store/feedRefreshStore";
+import { useUIStore } from "../store/uiStore";
 import { rootNavigationRef } from "../navigation/RootNavigator";
 
 const { width } = Dimensions.get("window");
@@ -97,12 +99,15 @@ const CustomTabBar = ({
   const isNotificationsScreen =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "Notifications";
+  // Set by full-screen overlays (e.g. the Android media viewer) and a few
+  // screens that need the whole height.
+  const isTabBarHidden = useUIStore((s) => s.isTabBarHidden);
   const hideForNotificationDetail =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "PostFeed" &&
     Boolean((activeNestedRoute?.params as any)?.hideTabBar || (activeNestedRoute?.params as any)?.fromNotification);
 
-  if (isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || HIDE_NESTED_ROUTES.has(activeNestedRouteName ?? "") || hideForNotificationDetail) return null;
+  if (isTabBarHidden || isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || HIDE_NESTED_ROUTES.has(activeNestedRouteName ?? "") || hideForNotificationDetail) return null;
 
   const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
 

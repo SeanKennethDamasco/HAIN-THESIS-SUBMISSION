@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
-  Image,
   TouchableOpacity,
   TextInput,
   FlatList,
@@ -10,7 +9,8 @@ import {
   StatusBar,
   ScrollView,
   Animated,
-  Alert } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
@@ -23,34 +23,8 @@ import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
 import InoVoiceModal from "../../components/InoVoiceModal";
-
-// Exact words/phrases checked against the normalized text
-const FOUL_WORDS = [
-  // Filipino — single words
-  "putangina","putang ina","puta","gago","gaga","bobo","boba","tanga","ulol","pakyu","punyeta","inutil",
-  "leche","letse","pisti","lintik","hindot","kantot","jakol","tite","puke","bilat","pepe",
-  "tarantado","hunghang","hayop","bwisit","putcha","pota","yawa","bogo","tang ina","tangina",
-  "tang ina mo","putang ina mo","gago ka","tanga ka","ulol ka","bobo ka",
-  // English
-  "fuck","shit","asshole","bitch","bastard","cunt","dick","pussy","cock",
-  "motherfucker","nigger","faggot","retard",
-];
-
-function containsFoulWord(text: string): boolean {
-  // Normalize: lowercase, collapse whitespace
-  const lower = text.toLowerCase().trim().replace(/\s+/g, " ");
-  // Also check with all spaces removed (catches "t a n g i n a", "Tang ina" → "tangina")
-  const noSpaces = lower.replace(/\s/g, "");
-
-  return FOUL_WORDS.some((word) => {
-    // Phrase match in normal text
-    if (lower.includes(word)) return true;
-    // Match the space-stripped word against space-stripped input
-    const wordNoSpaces = word.replace(/\s/g, "");
-    if (noSpaces.includes(wordNoSpaces)) return true;
-    return false;
-  });
-}
+import { containsBlockedSubstring as containsFoulWord } from "../../constants/blockedWords";
+import { hainAlert } from "../../components/hainAlert";
 
 const BRAND_GREEN = "#194132";
 const SOFT_BG = "#f0f7f4";
@@ -207,7 +181,7 @@ const InoAssistantScreen = () => {
     if (!text || isLoading) return;
 
     if (containsFoulWord(text)) {
-      Alert.alert("Inappropriate Language", "Please keep the conversation respectful.");
+      hainAlert("Inappropriate Language", "Please keep the conversation respectful.");
       return;
     }
 
