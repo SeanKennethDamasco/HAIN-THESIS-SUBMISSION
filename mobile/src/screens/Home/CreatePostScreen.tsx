@@ -4,13 +4,13 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Image,
-  Alert,
   ActivityIndicator,
   Platform,
   KeyboardAvoidingView,
   Modal,
-  FlatList } from "react-native";
+  FlatList,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,6 +20,7 @@ import { feedApi, Ingredient, RecipeOptions, FeedPost } from "../../api/feedApi"
 import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Static Option Lists (fallback defaults) ──────────────────────────────────
 
@@ -196,7 +197,7 @@ const CreatePostScreen = () => {
   const pickMedia = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permission needed", "Please allow access to your media library.");
+      hainAlert("Permission needed", "Please allow access to your media library.");
       return;
     }
 
@@ -211,7 +212,7 @@ const CreatePostScreen = () => {
         const asset = result.assets[0];
         const isVideo = asset.type === "video";
         if (isVideo && asset.duration && asset.duration > 300000) {
-          Alert.alert("Video too long", "Please select a video 5 minutes or shorter.");
+          hainAlert("Video too long", "Please select a video 5 minutes or shorter.");
           return;
         }
         setMediaIsCropped(allowsEditing);
@@ -219,7 +220,7 @@ const CreatePostScreen = () => {
       }
     };
 
-    Alert.alert(
+    hainAlert(
       "Select Media",
       "Do you want to crop your image after selecting?",
       [
@@ -291,7 +292,7 @@ const CreatePostScreen = () => {
   const pickStepImage = async (idx: number) => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permission needed", "Please allow access to your media library.");
+      hainAlert("Permission needed", "Please allow access to your media library.");
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -328,9 +329,9 @@ const CreatePostScreen = () => {
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
         if (validSteps.length < 2) missing.push("at least 2 cooking steps");
-        Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
+        hainAlert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
-        Alert.alert("Almost There!", "Please write a caption before posting.");
+        hainAlert("Almost There!", "Please write a caption before posting.");
       }
       return;
     }
@@ -392,7 +393,7 @@ const CreatePostScreen = () => {
       navigation.goBack();
     } catch (error) {
       console.error("Error creating post:", error);
-      Alert.alert("Error", "Failed to create post. Please try again.");
+      hainAlert("Error", "Failed to create post. Please try again.");
     } finally {
       setCreatingPost(false);
     }
@@ -409,9 +410,9 @@ const CreatePostScreen = () => {
         if (!hasMedia) missing.push("a photo or video");
         if (validIngredients.length === 0) missing.push("at least one ingredient");
         if (validSteps.length < 2) missing.push("at least 2 cooking steps");
-        Alert.alert("Almost There!", `Please add: ${missing.join(", ")}.`);
+        hainAlert("Almost There!", `Please add: ${missing.join(", ")}.`);
       } else {
-        Alert.alert("Almost There!", "Please write a caption before posting.");
+        hainAlert("Almost There!", "Please write a caption before posting.");
       }
       return;
     }
@@ -471,7 +472,7 @@ const CreatePostScreen = () => {
       navigation.goBack();
     } catch (error) {
       console.error("Error resubmitting post:", error);
-      Alert.alert("Error", "Failed to resubmit post. Please try again.");
+      hainAlert("Error", "Failed to resubmit post. Please try again.");
     } finally {
       setCreatingPost(false);
     }

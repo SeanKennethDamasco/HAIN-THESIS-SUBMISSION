@@ -22,6 +22,7 @@ import {
   normalizeEmail,
   sanitizeProfilePayload,
   sanitizeText,
+  getBirthdateValidationError,
 } from "../utils/validation.js";
 import { generateVerificationCode, hashVerificationCode } from "../utils/emailVerification.js";
 import { sendPasswordResetEmail, sendVerificationEmail } from "../services/emailService.js";
@@ -513,6 +514,14 @@ export async function signup(req, res) {
     if (!isValidPassword(password)) {
       return res.status(400).json({ error: getPasswordValidationErrors(password)[0] });
     }
+    // Age gate at the earliest point — HAIN is 18+ only.
+    if (!dateOfBirth) {
+      return res.status(400).json({ error: "Date of birth is required." });
+    }
+    const birthdateError = getBirthdateValidationError(dateOfBirth);
+    if (birthdateError) {
+      return res.status(400).json({ error: birthdateError });
+    }
 
     await client.query("BEGIN");
 
@@ -630,7 +639,7 @@ export async function verifySignupEmail(req, res) {
     const result = await client.query(
       `INSERT INTO users (email, password_hash, date_of_birth, subscription_tier, is_verified, email_verified_at)
        VALUES ($1, $2, $3, 'free', TRUE, NOW())
-       RETURNING user_id, email, username, first_name, last_name, subscription_tier, profile_completed, created_at, is_verified, email_verified_at;`,
+       RETURNING user_id, email, username, first_name, last_name, subscription_tier, profile_completed, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth;`,
       [email, pending.password_hash, pending.date_of_birth],
     );
 
@@ -752,7 +761,7 @@ export async function login(req, res) {
               preferred_language, gender, address, interests, dietary_restrictions,
               disliked_foods, allergen_profile, subscription_tier, is_active,
               bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
-              is_verified, email_verified_at
+              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -845,6 +854,63 @@ export async function login(req, res) {
 }
 
 /**
+ * Verifies a Google ID token and returns its identity claims. Shared by
+ * googleSignIn and checkGoogleAccount so both agree on what "valid" means.
+ * Throws a { status, error } shaped object on failure.
+ */
+async function verifyGoogleIdToken(idToken) {
+  if (!idToken) {
+    throw { status: 400, error: "idToken is required." };
+  }
+  if (!GOOGLE_WEB_CLIENT_ID) {
+    throw { status: 500, error: "Google sign-in is not configured yet." };
+  }
+
+  let payload;
+  try {
+    const ticket = await googleOAuthClient.verifyIdToken({
+      idToken,
+      audience: GOOGLE_WEB_CLIENT_ID,
+    });
+    payload = ticket.getPayload();
+  } catch (err) {
+    throw { status: 401, error: "Invalid Google sign-in token." };
+  }
+
+  if (!payload?.email || !payload?.sub) {
+    throw { status: 401, error: "Invalid Google sign-in token." };
+  }
+
+  return { googleId: payload.sub, email: normalizeEmail(payload.email) };
+}
+
+/**
+ * POST /auth/google/check
+ * Verifies a Google ID token and reports whether it's already linked to a
+ * HAIN account — without creating a session or a new account either way.
+ * Lets the Sign Up screen tell "already registered" apart from "new account"
+ * up front, so it never has to log a user in and then immediately back out.
+ */
+export async function checkGoogleAccount(req, res) {
+  try {
+    const { googleId, email } = await verifyGoogleIdToken(req.body.idToken);
+
+    const result = await query(
+      `SELECT 1 FROM users
+       WHERE deleted_at IS NULL AND (google_id = $1 OR email = $2)
+       LIMIT 1;`,
+      [googleId, email],
+    );
+
+    return res.json({ exists: result.rowCount > 0 });
+  } catch (err) {
+    if (err?.status) return res.status(err.status).json({ error: err.error });
+    console.error("Check Google account error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+}
+
+/**
  * POST /auth/google
  * Verifies a Google ID token from the mobile client, then finds-or-links-or-
  * creates a user and issues the exact same session shape as /auth/login.
@@ -853,37 +919,13 @@ export async function login(req, res) {
  */
 export async function googleSignIn(req, res) {
   try {
-    const idToken = req.body.idToken;
-    if (!idToken) {
-      return res.status(400).json({ error: "idToken is required." });
-    }
-    if (!GOOGLE_WEB_CLIENT_ID) {
-      return res.status(500).json({ error: "Google sign-in is not configured yet." });
-    }
-
-    let payload;
-    try {
-      const ticket = await googleOAuthClient.verifyIdToken({
-        idToken,
-        audience: GOOGLE_WEB_CLIENT_ID,
-      });
-      payload = ticket.getPayload();
-    } catch (err) {
-      return res.status(401).json({ error: "Invalid Google sign-in token." });
-    }
-
-    if (!payload?.email || !payload?.sub) {
-      return res.status(401).json({ error: "Invalid Google sign-in token." });
-    }
-
-    const googleId = payload.sub;
-    const email = normalizeEmail(payload.email);
+    const { googleId, email } = await verifyGoogleIdToken(req.body.idToken);
 
     const AUTH_USER_COLUMNS = `user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions,
               disliked_foods, allergen_profile, subscription_tier, is_active,
               bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
-              is_verified, email_verified_at`;
+              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth`;
 
     let result = await query(
       `SELECT ${AUTH_USER_COLUMNS}
@@ -892,6 +934,7 @@ export async function googleSignIn(req, res) {
     );
 
     let user = result.rows[0];
+    let isNewUser = false;
 
     if (!user) {
       // No account linked to this Google identity yet — check for an
@@ -920,6 +963,7 @@ export async function googleSignIn(req, res) {
       // Brand-new account. password_hash is NOT NULL with no default and
       // there's no OAuth-only account pattern yet, so store an unusable
       // random hash — nobody has (or needs) this password.
+      isNewUser = true;
       const unusablePassword = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
       const inserted = await query(
         `INSERT INTO users (email, password_hash, google_id, subscription_tier, is_verified, email_verified_at)
@@ -947,8 +991,10 @@ export async function googleSignIn(req, res) {
       accessToken,
       refreshToken,
       user: normalizedUser,
+      isNewUser,
     });
   } catch (err) {
+    if (err?.status) return res.status(err.status).json({ error: err.error });
     console.error("Google sign-in error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
@@ -974,6 +1020,13 @@ export async function completeProfile(req, res) {
     }
     if (gender && !isAllowedGender(gender)) {
       return res.status(400).json({ error: "Select a valid gender option." });
+    }
+    // Accounts that signed up without a birthdate (e.g. Google) give it here.
+    if (dateOfBirth) {
+      const birthdateError = getBirthdateValidationError(dateOfBirth);
+      if (birthdateError) {
+        return res.status(400).json({ error: birthdateError });
+      }
     }
 
     // Support both dislikedFoods (new) and foodPreferences (account setup screens)
@@ -1058,7 +1111,7 @@ export async function getMe(req, res) {
               preferred_language, gender, address, interests, dietary_restrictions,
               disliked_foods, allergen_profile, subscription_tier,
               bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
-              is_verified, email_verified_at
+              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
@@ -1274,7 +1327,7 @@ export async function verifyEmail(req, res) {
       const me = await client.query(
         `SELECT user_id, email, username, first_name, last_name, display_name,
                 preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-                bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+                bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
          FROM users WHERE user_id = $1`,
         [req.user.user_id],
       );
@@ -1326,7 +1379,7 @@ export async function verifyEmail(req, res) {
     const me = await client.query(
       `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at
+              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE user_id = $1`,
       [req.user.user_id],
     );

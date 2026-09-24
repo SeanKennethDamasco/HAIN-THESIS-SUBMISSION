@@ -117,6 +117,14 @@ export async function runFeedMigrations() {
       PRIMARY KEY (recipe_id, user_id)
     )
   `);
+  // Tracks which screen the save happened from ('official' = browsed
+  // directly from the Hain library, 'ai' = saved off an AI/Ino suggestion)
+  // so the Saved Recipes screen can split them into tabs — the recipe
+  // itself doesn't carry this, since AI suggestions are just recommended
+  // rows from the same `recipes` table, not a separate content type.
+  await run(
+    `ALTER TABLE recipe_bookmarks ADD COLUMN IF NOT EXISTS saved_via VARCHAR(20) NOT NULL DEFAULT 'official'`,
+  );
 
   // --- posts columns ---
   await run(

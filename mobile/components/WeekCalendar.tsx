@@ -52,9 +52,16 @@ const WeekCalendar = ({
     <View
       onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
     >
-      <Text style={styles.monthLabel}>
-        {format(selectedDate, "MMMM yyyy")}
-      </Text>
+      <View style={styles.monthHeader}>
+        <Text style={styles.monthLabel}>
+          {format(selectedDate, "MMMM yyyy")}
+        </Text>
+        <View style={styles.weekPill}>
+          <Text style={styles.weekPillText}>
+            Week {Math.ceil((selectedDate.getDate() + startOfMonth(selectedDate).getDay()) / 7)}
+          </Text>
+        </View>
+      </View>
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -114,12 +121,30 @@ const WeekCalendar = ({
 };
 
 const styles = StyleSheet.create({
-  monthLabel: {
-    fontSize: 18,
-    fontWeight: "600",
-    textAlign: "center",
+  monthHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  monthLabel: {
+    fontSize: 20,
+    fontWeight: "700",
     color: "#1a1a1a",
+  },
+  weekPill: {
+    backgroundColor: "#EEF8F5",
+    borderWidth: 1,
+    borderColor: "#d4ece5",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  weekPillText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#194132",
   },
   monthRow: {
     flexDirection: "row",

@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Dimensions,
-  Image,
   Modal,
   StatusBar,
   StyleSheet,
   TouchableOpacity,
-  View } from "react-native";
+  View,
+} from "react-native";
+import Image from "./CachedImage";
 import Text from "./Text";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
@@ -125,7 +126,7 @@ const Orb: React.FC<{ state: VoiceState }> = ({ state }) => {
       {/* Outer glow ring */}
       <Animated.View
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           { borderRadius: ORB_SIZE / 2, opacity: glowOpacity },
         ]}
       >
@@ -157,7 +158,7 @@ const Orb: React.FC<{ state: VoiceState }> = ({ state }) => {
       {/* Inner highlight (white sheen) */}
       <Animated.View
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           {
             borderRadius: ORB_SIZE / 2,
             overflow: "hidden",
@@ -175,7 +176,7 @@ const Orb: React.FC<{ state: VoiceState }> = ({ state }) => {
       </Animated.View>
 
       {/* Ino logo centered on orb */}
-      <View style={[StyleSheet.absoluteFillObject, { alignItems: "center", justifyContent: "center" }]}>
+      <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
         <Image
           source={require("../../assets/images/ino.png")}
           style={{ width: ORB_SIZE * 0.32, height: ORB_SIZE * 0.32 }}

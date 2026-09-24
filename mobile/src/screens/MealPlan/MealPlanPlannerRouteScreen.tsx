@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform } from "react-native";
+import { KeyboardAvoidingView, Platform } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { addDays, eachDayOfInterval, format } from "date-fns";
@@ -7,6 +7,8 @@ import MealPlanPlannerScreen from "./MealPlanPlannerScreen";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import { Ionicons } from "@expo/vector-icons";
 import { mealPlanApi } from "../../api/mealPlanApi";
+import { containsBlockedWord, BLOCKED_WORD_MESSAGE } from "../../constants/blockedWords";
+import { hainAlert } from "../../components/hainAlert";
 
 export default function MealPlanPlannerRouteScreen() {
   const navigation = useNavigation<any>();
@@ -60,7 +62,7 @@ export default function MealPlanPlannerRouteScreen() {
   };
   const addCustomMealType = () => {
     const trimmed = newMealTypeInput.trim();
-    if (!trimmed) return;
+    if (!trimmed || containsBlockedWord(trimmed)) return;
     const allTypes = [...DEFAULT_MEAL_TYPES, ...customMealTypes].map((t) => t.toLowerCase());
     if (allTypes.includes(trimmed.toLowerCase())) return;
     setCustomMealTypes([...customMealTypes, trimmed]);
@@ -149,12 +151,17 @@ export default function MealPlanPlannerRouteScreen() {
     const trimmedTitle = planTitle.trim();
 
     if (!trimmedTitle) {
-      Alert.alert("Title Required", "Please enter a name for your meal plan.");
+      hainAlert("Title Required", "Please enter a name for your meal plan.");
+      return;
+    }
+
+    if (containsBlockedWord(trimmedTitle) || customMealTypes.some(containsBlockedWord)) {
+      hainAlert("Inappropriate Language", BLOCKED_WORD_MESSAGE);
       return;
     }
 
     if (selectedMealTypes.length === 0) {
-      Alert.alert("Meal Types Required", "Select at least one meal type.");
+      hainAlert("Meal Types Required", "Select at least one meal type.");
       return;
     }
 
@@ -191,7 +198,7 @@ export default function MealPlanPlannerRouteScreen() {
       setMealAssignments(assignments);
       navigation.navigate("MealPlanAssign");
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Generation Failed",
         error?.response?.data?.error ||
           error?.message ||

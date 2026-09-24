@@ -3,7 +3,6 @@ import {
   View,
   TextInput,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -14,6 +13,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { authApi } from "../../api/authApi";
 import { isValidPassword } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 interface Rule {
   label: string;
@@ -57,11 +57,11 @@ export default function ChangePasswordScreen() {
     setIsLoading(true);
     try {
       await authApi.changePassword(currentPassword, newPassword);
-      Alert.alert("Success", "Your password has been changed successfully.", [
+      hainAlert("Success", "Your password has been changed successfully.", [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to change password. Please try again.",
       );

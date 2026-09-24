@@ -4,7 +4,8 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
-  Image } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -112,72 +113,88 @@ const getMealsForDay = (
 const MealGroupBlock = ({
   type,
   recipes,
+  isLast,
 }: {
   type: string;
   recipes: Recipe[];
+  isLast?: boolean;
 }) => {
   const navigation = useNavigation<any>();
 
   return (
-  <View className="mb-3">
-    <View className="flex-row items-center mb-2 gap-2">
-      <View className="w-7 h-7 rounded-full bg-[#EEF8F5] items-center justify-center">
-        <Ionicons name={getMealIcon(type)} size={14} color="#194132" />
-      </View>
-      <Text className="text-sm font-bold text-[#194132] flex-1">{type}</Text>
-      <View className="bg-[#194132] rounded-full w-5 h-5 items-center justify-center">
-        <Text className="text-[9px] font-bold text-white">{recipes.length}</Text>
-      </View>
-    </View>
-    {recipes.map((r, i) => (
-      <TouchableOpacity
-        key={r.id ?? `${type}-${i}`}
-        activeOpacity={0.85}
-        onPress={() => openRecipeDetail(navigation, r)}
-        className="flex-row items-center bg-white rounded-xl px-3 py-2.5 mb-1.5 border border-gray-100"
-      >
-        <View className="w-12 h-12 rounded-xl overflow-hidden bg-gray-100 mr-3">
-          {r.food_image ? (
-            <Image
-              source={{ uri: r.food_image }}
-              className="w-full h-full"
-              resizeMode="cover"
-            />
-          ) : (
-            <View className="w-full h-full items-center justify-center">
-              <Ionicons name="restaurant-outline" size={18} color="#cbd5e1" />
-            </View>
-          )}
+    <View className={isLast ? "" : "mb-4"}>
+      <View className="flex-row items-center mb-3">
+        <View className="w-10 h-10 rounded-full bg-[#EEF8F5] items-center justify-center mr-3">
+          <Ionicons name={getMealIcon(type)} size={18} color="#194132" />
         </View>
-        <View className="flex-1">
-          <Text className="text-sm text-gray-700 font-medium" numberOfLines={1}>
-            {r.title}
-          </Text>
-          <Text className="text-[11px] text-gray-400 mt-0.5" numberOfLines={1}>
-            {type}
-          </Text>
+        <Text className="text-base font-bold text-gray-900 flex-1">{type}</Text>
+        <View className="bg-[#194132] rounded-full min-w-[26px] h-[26px] px-1.5 items-center justify-center">
+          <Text className="text-xs font-bold text-white">{recipes.length}</Text>
         </View>
-        {!!r.cooking_time && (
-          <View className="flex-row items-center ml-2">
-            <Ionicons name="time-outline" size={11} color="#9ca3af" />
-            <Text className="text-[11px] text-gray-400 ml-1">
-              {r.cooking_time} min
+      </View>
+      {recipes.map((r, i) => (
+        <TouchableOpacity
+          key={r.id ?? `${type}-${i}`}
+          activeOpacity={0.7}
+          onPress={() => openRecipeDetail(navigation, r)}
+          className="flex-row items-center py-2"
+        >
+          <View className="w-16 h-16 rounded-2xl overflow-hidden bg-gray-100 mr-3">
+            {r.food_image ? (
+              <Image
+                source={{ uri: r.food_image }}
+                className="w-full h-full"
+                resizeMode="cover"
+              />
+            ) : (
+              <View className="w-full h-full items-center justify-center">
+                <Ionicons name="restaurant-outline" size={20} color="#cbd5e1" />
+              </View>
+            )}
+          </View>
+          <View className="flex-1">
+            <Text className="text-[15px] text-gray-900 font-semibold" numberOfLines={2}>
+              {r.title}
+            </Text>
+            <Text className="text-xs text-gray-400 mt-0.5" numberOfLines={1}>
+              {type}
             </Text>
           </View>
-        )}
-      </TouchableOpacity>
-    ))}
-  </View>
+          <Ionicons name="chevron-forward" size={18} color="#cbd5e1" />
+        </TouchableOpacity>
+      ))}
+    </View>
   );
 };
 
 const EmptyDay = ({ message = "No meals planned for this day." }: { message?: string }) => (
-  <View className="bg-gray-50 rounded-2xl p-6 items-center">
-    <Ionicons name="restaurant-outline" size={28} color="#d1d5db" />
+  <View className="py-6 items-center">
+    <View className="w-12 h-12 rounded-full bg-gray-50 items-center justify-center">
+      <Ionicons name="restaurant-outline" size={22} color="#cbd5e1" />
+    </View>
     <Text className="text-sm text-gray-400 mt-2 text-center">{message}</Text>
   </View>
 );
 
+/** Meal groups for one day, without any card chrome around them. */
+const DayMeals = ({
+  groups,
+  emptyMessage,
+}: {
+  groups: { type: string; recipes: Recipe[] }[];
+  emptyMessage?: string;
+}) =>
+  groups.length > 0 ? (
+    <>
+      {groups.map((g, i) => (
+        <MealGroupBlock key={g.type} type={g.type} recipes={g.recipes} isLast={i === groups.length - 1} />
+      ))}
+    </>
+  ) : (
+    <EmptyDay message={emptyMessage} />
+  );
+
+/** One clean card: dark header (title + count) over the day's meals. */
 const DayDetailCard = ({
   title,
   subtitle,
@@ -189,24 +206,27 @@ const DayDetailCard = ({
   groups: { type: string; recipes: Recipe[] }[];
   emptyMessage?: string;
 }) => (
-  <View className="rounded-2xl overflow-hidden border border-gray-100 bg-white">
-    <View className="px-4 py-3 bg-gray-50 border-b border-gray-100">
-      <Text className="text-sm font-bold text-[#194132]">{title}</Text>
+  <View
+    className="rounded-3xl overflow-hidden bg-white border border-gray-100"
+    style={{ shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+  >
+    <View className="px-5 py-4 bg-[#194132]">
+      <Text className="text-base font-bold text-white">{title}</Text>
       {!!subtitle && (
-        <Text className="text-xs text-gray-400 mt-0.5">{subtitle}</Text>
+        <Text className="text-xs text-green-100 mt-0.5">{subtitle}</Text>
       )}
     </View>
-    <View className="px-4 pt-3 pb-2">
-      {groups.length > 0 ? (
-        groups.map((g) => (
-          <MealGroupBlock key={g.type} type={g.type} recipes={g.recipes} />
-        ))
-      ) : (
-        <EmptyDay message={emptyMessage} />
-      )}
+    <View className="px-5 pt-4 pb-3">
+      <DayMeals groups={groups} emptyMessage={emptyMessage} />
     </View>
   </View>
 );
+
+const countDishes = (groups: { recipes: Recipe[] }[]) =>
+  groups.reduce((sum, g) => sum + g.recipes.length, 0);
+
+const plural = (n: number, word: string, pluralWord = `${word}s`) =>
+  `${n} ${n === 1 ? word : pluralWord}`;
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -293,11 +313,11 @@ const MealPlanCalendarScreen = () => {
       </View>
 
       {/* View mode tabs */}
-      <View className="mx-6 mt-3 flex-row bg-gray-200 rounded-xl p-1">
+      <View className="mx-6 mt-3 flex-row bg-gray-100 rounded-2xl p-1">
         {VIEW_TABS.map((tab) => (
           <TouchableOpacity
             key={tab.key}
-            className={`flex-1 py-2.5 rounded-xl items-center ${
+            className={`flex-1 py-3 rounded-xl items-center ${
               viewMode === tab.key ? "bg-[#194132]" : ""
             }`}
             onPress={() => setViewMode(tab.key)}
@@ -356,8 +376,8 @@ const MealPlanCalendarScreen = () => {
                     {format(selectedDate, "MMMM yyyy")}
                   </Text>
                   {isToday(selectedDate) && (
-                    <View className="mt-2 bg-[#194132] px-3 py-0.5 rounded-full">
-                      <Text className="text-white text-xs font-semibold">Today</Text>
+                    <View className="mt-3 bg-[#194132] px-4 py-1 rounded-full">
+                      <Text className="text-white text-xs font-bold tracking-widest">TODAY</Text>
                     </View>
                   )}
                 </View>
@@ -372,7 +392,7 @@ const MealPlanCalendarScreen = () => {
 
               <DayDetailCard
                 title={`${format(selectedDate, "EEEE")} meal list`}
-                subtitle={`${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0)} dish${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0) === 1 ? "" : "es"} planned`}
+                subtitle={`${plural(countDishes(selectedDayGroups), "dish", "dishes")} planned`}
                 groups={selectedDayGroups}
                 emptyMessage="No meals planned for this day."
               />
@@ -380,26 +400,26 @@ const MealPlanCalendarScreen = () => {
           )}
 
           {/* ── Weekly View ── */}
-          {viewMode === "weekly" && (
-            <View className="mt-6 px-4">
-              {/* Week navigator */}
-              <View className="flex-row items-center justify-between mb-4 px-2">
-                <TouchableOpacity
-                  onPress={handlePrevWeek}
-                  className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
-                >
-                  <Ionicons name="chevron-back" size={20} color="#194132" />
+          {viewMode === "weekly" && (() => {
+            const weekTotal = weekDays.reduce(
+              (sum, day) => sum + countDishes(getMealsForDay(currentMealPlan, day)),
+              0,
+            );
+            return (
+            <View className="mt-5 px-6">
+              {/* Week summary + navigator */}
+              <View className="flex-row items-center mb-3">
+                <TouchableOpacity onPress={handlePrevWeek} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="chevron-back" size={18} color="#94a3b8" />
                 </TouchableOpacity>
-                <Text className="text-base font-semibold text-[#194132]">
-                  {format(startOfWeek(selectedDate, { weekStartsOn: 0 }), "MMM d")}
-                  {" – "}
-                  {format(endOfWeek(selectedDate, { weekStartsOn: 0 }), "MMM d, yyyy")}
+                <Text className="text-xs font-bold text-gray-400 tracking-widest mx-2 flex-1" numberOfLines={1}>
+                  WEEK OF {format(weekDays[0], "MMM d").toUpperCase()} – {format(weekDays[weekDays.length - 1], "MMM d").toUpperCase()}
                 </Text>
-                <TouchableOpacity
-                  onPress={handleNextWeek}
-                  className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
-                >
-                  <Ionicons name="chevron-forward" size={20} color="#194132" />
+                <Text className="text-xs font-bold text-gray-800 tracking-widest mr-2">
+                  {plural(weekTotal, "MEAL", "MEALS")} PLANNED
+                </Text>
+                <TouchableOpacity onPress={handleNextWeek} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                  <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
                 </TouchableOpacity>
               </View>
 
@@ -407,154 +427,112 @@ const MealPlanCalendarScreen = () => {
                 const dayGroups = getMealsForDay(currentMealPlan, day);
                 const isExpanded = !!expandedWeeklyDay && isSameDay(day, expandedWeeklyDay);
                 const isTodayDay = isToday(day);
-                const totalMeals = dayGroups.reduce(
-                  (s, g) => s + g.recipes.length,
-                  0
-                );
+                const totalMeals = countDishes(dayGroups);
 
                 return (
-                  <TouchableOpacity
+                  <View
                     key={day.toISOString()}
-                    onPress={() => {
-                      setSelectedDate(day);
-                      setExpandedWeeklyDay((prev) =>
-                        prev && isSameDay(day, prev) ? null : day
-                      );
-                    }}
-                    activeOpacity={0.85}
-                    className={`rounded-2xl mb-2 overflow-hidden border ${
+                    className={`rounded-3xl mb-3 overflow-hidden border bg-white ${
                       isExpanded ? "border-[#194132]" : "border-gray-100"
                     }`}
                   >
-                    {/* Day row header */}
-                    <View
-                      className={`flex-row items-center px-4 py-3 ${
-                        isExpanded
-                          ? "bg-[#194132]"
-                          : isTodayDay
-                          ? "bg-[#EEF8F5]"
-                          : "bg-gray-50"
-                      }`}
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        setSelectedDate(day);
+                        setExpandedWeeklyDay((prev) =>
+                          prev && isSameDay(day, prev) ? null : day
+                        );
+                      }}
+                      className={`flex-row items-center px-5 py-4 ${isExpanded ? "bg-[#194132]" : "bg-white"}`}
                     >
                       <View className="flex-1">
-                        <Text
-                          className={`font-bold text-sm ${
-                            isExpanded ? "text-white" : "text-gray-800"
-                          }`}
-                        >
+                        <Text className={`font-bold text-base ${isExpanded ? "text-white" : "text-gray-900"}`}>
                           {format(day, "EEEE")}
                         </Text>
-                        <Text
-                          className={`text-xs mt-0.5 ${
-                            isExpanded ? "text-green-200" : "text-gray-400"
-                          }`}
-                        >
-                          {format(day, "MMM d")}
-                          {isTodayDay ? "  · Today" : ""}
-                        </Text>
+                        <View className="flex-row items-center mt-0.5">
+                          <Text className={`text-sm ${isExpanded ? "text-green-100" : "text-gray-400"}`}>
+                            {format(day, "MMM d")}
+                          </Text>
+                          {isTodayDay && (
+                            <View className={`ml-2 rounded-full px-2.5 py-0.5 ${isExpanded ? "bg-white/20" : "bg-[#EEF8F5]"}`}>
+                              <Text className={`text-[11px] font-semibold ${isExpanded ? "text-white" : "text-[#194132]"}`}>
+                                Today
+                              </Text>
+                            </View>
+                          )}
+                        </View>
                       </View>
 
                       {totalMeals > 0 && (
-                        <View
-                          className={`rounded-full px-2.5 py-0.5 mr-2 ${
-                            isExpanded ? "bg-white/20" : "bg-[#194132]"
-                          }`}
-                        >
-                          <Text className="text-[10px] font-bold text-white">
-                            {totalMeals} meal{totalMeals !== 1 ? "s" : ""}
+                        <View className={`rounded-full px-3 py-1 mr-2 ${isExpanded ? "bg-white/20" : "bg-[#EEF8F5]"}`}>
+                          <Text className={`text-xs font-bold ${isExpanded ? "text-white" : "text-[#194132]"}`}>
+                            {plural(totalMeals, "meal")}
                           </Text>
                         </View>
                       )}
 
-                      <Ionicons
-                        name={isExpanded ? "chevron-up" : "chevron-down"}
-                        size={16}
-                        color={isExpanded ? "#fff" : "#9ca3af"}
-                      />
-                    </View>
-
-                    {/* Expanded meal list */}
-                    {isExpanded && (
-                      <View className="bg-white px-4 pt-3 pb-3">
-                        <DayDetailCard
-                          title={`${format(day, "EEEE")} meal list`}
-                          subtitle={`${totalMeals} dish${totalMeals === 1 ? "" : "es"} planned`}
-                          groups={dayGroups}
-                          emptyMessage="No meals planned."
+                      <View className={`w-8 h-8 rounded-full items-center justify-center ${isExpanded ? "bg-white/15" : ""}`}>
+                        <Ionicons
+                          name={isExpanded ? "chevron-up" : "chevron-down"}
+                          size={18}
+                          color={isExpanded ? "#fff" : "#9ca3af"}
                         />
                       </View>
+                    </TouchableOpacity>
+
+                    {isExpanded && (
+                      <View className="px-5 pt-4 pb-3">
+                        <DayMeals groups={dayGroups} emptyMessage="No meals planned." />
+                      </View>
                     )}
-                  </TouchableOpacity>
+                  </View>
                 );
               })}
             </View>
-          )}
+            );
+          })()}
 
           {/* ── Monthly View ── */}
           {viewMode === "monthly" && (
-            <View className="mt-4 px-2">
-              <Calendar
-                current={format(selectedDate, "yyyy-MM-dd")}
-                onDayPress={(day: { dateString: string }) =>
-                  setSelectedDate(new Date(day.dateString + "T00:00:00"))
-                }
-                markedDates={markedDates}
-                theme={{
-                  backgroundColor: "#ffffff",
-                  calendarBackground: "#ffffff",
-                  textSectionTitleColor: "#6b7280",
-                  selectedDayBackgroundColor: "#194132",
-                  selectedDayTextColor: "#ffffff",
-                  todayTextColor: "#194132",
-                  dayTextColor: "#374151",
-                  textDisabledColor: "#d1d5db",
-                  arrowColor: "#194132",
-                  monthTextColor: "#194132",
-                  dotColor: "#1D9E75",
-                  selectedDotColor: "#fff",
-                  textDayFontWeight: "500",
-                  textMonthFontWeight: "700",
-                  textDayHeaderFontWeight: "600",
-                  textDayFontSize: 14,
-                  textMonthFontSize: 16,
-                  textDayHeaderFontSize: 12,
-                }}
-              />
+            <View className="mt-4 px-6">
+              <View className="rounded-3xl border border-gray-100 bg-white overflow-hidden px-1 pb-2">
+                <Calendar
+                  current={format(selectedDate, "yyyy-MM-dd")}
+                  onDayPress={(day: { dateString: string }) =>
+                    setSelectedDate(new Date(day.dateString + "T00:00:00"))
+                  }
+                  markedDates={markedDates}
+                  theme={{
+                    backgroundColor: "#ffffff",
+                    calendarBackground: "#ffffff",
+                    textSectionTitleColor: "#6b7280",
+                    selectedDayBackgroundColor: "#194132",
+                    selectedDayTextColor: "#ffffff",
+                    todayTextColor: "#194132",
+                    dayTextColor: "#374151",
+                    textDisabledColor: "#d1d5db",
+                    arrowColor: "#194132",
+                    monthTextColor: "#194132",
+                    dotColor: "#1D9E75",
+                    selectedDotColor: "#fff",
+                    textDayFontWeight: "500",
+                    textMonthFontWeight: "700",
+                    textDayHeaderFontWeight: "600",
+                    textDayFontSize: 14,
+                    textMonthFontSize: 16,
+                    textDayHeaderFontSize: 12,
+                  }}
+                />
+              </View>
 
-              {/* Selected date detail panel */}
-              <View className="mx-4 mt-4 rounded-2xl overflow-hidden border border-gray-100">
-                <View
-                  className={`px-4 py-3 ${
-                    isToday(selectedDate) ? "bg-[#194132]" : "bg-gray-50"
-                  }`}
-                >
-                  <Text
-                    className={`text-sm font-semibold ${
-                      isToday(selectedDate) ? "text-white" : "text-[#194132]"
-                    }`}
-                  >
-                    {isToday(selectedDate) ? "Today · " : ""}
-                    {format(selectedDate, "EEEE, MMMM d, yyyy")}
-                  </Text>
-                  {selectedDayGroups.length > 0 && (
-                    <Text
-                      className={`text-xs mt-0.5 ${
-                        isToday(selectedDate) ? "text-green-200" : "text-gray-400"
-                      }`}
-                    >
-                      {selectedDayGroups.reduce((s, g) => s + g.recipes.length, 0)} meal
-                      {selectedDayGroups.reduce((s, g) => s + g.recipes.length, 0) !== 1 ? "s" : ""} planned
-                    </Text>
-                  )}
-                </View>
-                <View className="bg-white px-4 pt-3 pb-2">
-                  <DayDetailCard
-                    title="Selected day meals"
-                    subtitle={`${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0)} dish${selectedDayGroups.reduce((sum, group) => sum + group.recipes.length, 0) === 1 ? "" : "es"} planned`}
-                    groups={selectedDayGroups}
-                    emptyMessage="No meals planned for this day."
-                  />
-                </View>
+              <View className="mt-4">
+                <DayDetailCard
+                  title={`${isToday(selectedDate) ? "Today · " : ""}${format(selectedDate, "EEEE, MMMM d, yyyy")}`}
+                  subtitle={`${plural(countDishes(selectedDayGroups), "meal")} planned`}
+                  groups={selectedDayGroups}
+                  emptyMessage="No meals planned for this day."
+                />
               </View>
             </View>
           )}

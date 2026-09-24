@@ -6,9 +6,8 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
-  Image,
 } from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,6 +18,7 @@ import {
   sanitizeDisplayNameInput,
   sanitizeProfileBioInput,
 } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 const TOTAL_STEPS = 6;
 const CURRENT_STEP = 6;
@@ -49,7 +49,7 @@ const CompleteProfileScreen = () => {
       getDisplayNameValidationError(sanitizedDisplayName);
 
     if (displayNameError) {
-      Alert.alert("Error", displayNameError);
+      hainAlert("Error", displayNameError);
       return;
     }
 
@@ -72,7 +72,7 @@ const CompleteProfileScreen = () => {
       });
       profileStore.reset();
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.message || "Failed to complete profile. Please try again.",
       );

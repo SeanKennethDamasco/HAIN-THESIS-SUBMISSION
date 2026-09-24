@@ -10,10 +10,10 @@ import {
   TouchableOpacity,
   View,
   Text,
-  Image,
   StyleSheet,
   PanResponder,
 } from "react-native";
+import Image from "../components/CachedImage";
 import { Ionicons } from "@expo/vector-icons";
 import { createAudioPlayer, setIsAudioActiveAsync } from "expo-audio";
 import { rootNavigationRef } from "../navigation/RootNavigator";

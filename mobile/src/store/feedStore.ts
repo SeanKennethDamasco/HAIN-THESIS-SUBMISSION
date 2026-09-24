@@ -29,6 +29,15 @@ interface FeedState {
 
   // Actions
   fetchFeed: (refresh?: boolean, options?: { randomize?: boolean }) => Promise<void>;
+  pollFeed: () => Promise<void>;
+  /**
+   * Pull-to-refresh / return-to-app refresh: puts new posts on top and
+   * updates the ones already loaded, without dropping older posts further
+   * down. `silent` skips the pull-to-refresh spinner.
+   */
+  refreshFeed: (options?: { silent?: boolean }) => Promise<void>;
+  /** Clears everything — called on logout so the next account starts fresh. */
+  resetFeed: () => void;
   loadMorePosts: () => Promise<void>;
   fetchSuggestedUsers: () => Promise<void>;
   fetchFollowingUsers: () => Promise<void>;
@@ -104,6 +113,75 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       });
     }
   },
+
+  // Background poll — fetches the newest page and prepends only posts the
+  // store doesn't already have. Deliberately doesn't touch isLoading/
+  // isRefreshing (no spinner), and never replaces `posts` wholesale like
+  // fetchFeed does, since that would truncate anything loadMorePosts had
+  // already appended further down. Failures are silent; there's always a
+  // next tick.
+  pollFeed: async () => {
+    const { isLoading, isRefreshing } = get();
+    if (isLoading || isRefreshing) return; // don't race a real load/refresh
+    try {
+      const posts = await feedApi.getFeed(PAGE_SIZE, null);
+      const current = get().posts;
+      const currentIds = new Set(current.map((p) => p.id));
+      const newPosts = posts.filter((p) => !currentIds.has(p.id));
+      if (newPosts.length === 0) return;
+      set({ posts: [...newPosts, ...current] });
+    } catch {
+      // Silent — background poll, just try again next tick.
+    }
+  },
+
+  refreshFeed: async (options) => {
+    const silent = options?.silent ?? false;
+    const { isLoading, isRefreshing } = get();
+    if (isLoading || isRefreshing) return;
+    if (!silent) set({ isRefreshing: true, error: null });
+    try {
+      const fresh = await feedApi.getFeed(PAGE_SIZE, null);
+      set((state) => {
+        const liveById = new Map(state.posts.map((p) => [p.id, p]));
+        // Fresh copies (latest like/comment counts) keep the user's own
+        // in-flight like/bookmark state, same as fetchFeed.
+        const top = fresh.map((p) => {
+          const live = liveById.get(p.id);
+          return live ? { ...p, isLiked: live.isLiked, isBookmarked: live.isBookmarked } : p;
+        });
+        const topIds = new Set(top.map((p) => p.id));
+        const rest = state.posts.filter((p) => !topIds.has(p.id));
+        const posts = [...top, ...rest];
+        return {
+          posts,
+          // Keep paging from where the user already scrolled to.
+          feedCursor: rest.length > 0 ? state.feedCursor : getOldestCreatedAt(posts),
+          hasMore: rest.length > 0 ? state.hasMore : fresh.length === PAGE_SIZE,
+          isRefreshing: false,
+        };
+      });
+    } catch (error: any) {
+      set({
+        isRefreshing: false,
+        ...(silent ? {} : { error: error.response?.data?.message || "Failed to refresh feed" }),
+      });
+    }
+  },
+
+  resetFeed: () =>
+    set({
+      posts: [],
+      suggestedUsers: [],
+      followingUsers: [],
+      isLoading: false,
+      isRefreshing: false,
+      isLoadingMore: false,
+      hasMore: true,
+      feedCursor: null,
+      error: null,
+      postJustSubmitted: false,
+    }),
 
   loadMorePosts: async () => {
     const { isLoading, isRefreshing, isLoadingMore, hasMore, feedCursor } = get();

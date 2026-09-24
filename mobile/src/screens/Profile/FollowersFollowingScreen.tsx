@@ -1,13 +1,22 @@
 import React, { useCallback, useRef, useState } from "react";
 import {
-  View, FlatList, Image, TextInput, TouchableOpacity,
-  ActivityIndicator, Modal, Animated } from "react-native";
+  View,
+  FlatList,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Modal,
+  Animated,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi } from "../../api/feedApi";
 import { ProfileStackParamList } from "../../navigation/types";
+import { navigateToProfile } from "../../utils/navigateToProfile";
+import { useAuthStore } from "../../store/authStore";
 
 type Follower = {
   id: string; name: string; username: string; avatar?: string;
@@ -176,10 +185,10 @@ export default function FollowersFollowingScreen() {
     const loadingFB = loadingFollowBack.has(item.id);
     return (
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
-        <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.id })} activeOpacity={0.8}>
+        <TouchableOpacity onPress={() => navigateToProfile(navigation, item.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.8}>
           <Avatar uri={item.avatar} />
         </TouchableOpacity>
-        <TouchableOpacity style={{ flex: 1, marginLeft: 12 }} onPress={() => navigation.navigate("UserProfile", { userId: item.id })} activeOpacity={0.8}>
+        <TouchableOpacity style={{ flex: 1, marginLeft: 12 }} onPress={() => navigateToProfile(navigation, item.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.8}>
           <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }} numberOfLines={1}>{item.name}</Text>
           {item.username ? (
             <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }} numberOfLines={1}>@{item.username}</Text>
@@ -217,10 +226,10 @@ export default function FollowersFollowingScreen() {
 
   const renderFollowingItem = ({ item }: { item: Following }) => (
     <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
-      <TouchableOpacity onPress={() => navigation.navigate("UserProfile", { userId: item.id })} activeOpacity={0.8}>
+      <TouchableOpacity onPress={() => navigateToProfile(navigation, item.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.8}>
         <Avatar uri={item.avatar} />
       </TouchableOpacity>
-      <TouchableOpacity style={{ flex: 1, marginLeft: 12 }} onPress={() => navigation.navigate("UserProfile", { userId: item.id })} activeOpacity={0.8}>
+      <TouchableOpacity style={{ flex: 1, marginLeft: 12 }} onPress={() => navigateToProfile(navigation, item.id, useAuthStore.getState().user?.user_id)} activeOpacity={0.8}>
         <View style={{ flexDirection: "row", alignItems: "center" }}>
           <Text style={{ fontSize: 15, fontWeight: "600", color: "#111827" }} numberOfLines={1}>{item.name}</Text>
           {!isReadOnly && item.isMuted && (

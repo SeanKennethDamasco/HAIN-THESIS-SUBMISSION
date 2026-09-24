@@ -3,9 +3,9 @@ import {
   View,
   FlatList,
   TouchableOpacity,
-  Image,
   ScrollView,
-  Alert } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,6 +20,8 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
+import { navigateToProfile } from "../../utils/navigateToProfile";
+import { hainAlert } from "../../components/hainAlert";
 
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
@@ -81,7 +83,7 @@ const PostFeedScreen = () => {
         setRelatedPosts(singlePostOnly ? [] : result.relatedPosts);
       }
     } catch {
-      Alert.alert("Error", "Could not load post.");
+      hainAlert("Error", "Could not load post.");
       navigation.goBack();
     } finally {
       setIsLoading(false);
@@ -431,11 +433,7 @@ const PostFeedScreen = () => {
           className="flex-row items-center flex-1"
           activeOpacity={0.7}
           onPress={() => {
-            if (isOwnPost(item.user.id)) {
-              (navigation as any).navigate("ProfileTab");
-            } else {
-              navigation.navigate("UserProfile", { userId: item.user.id });
-            }
+            navigateToProfile(navigation, item.user.id, useAuthStore.getState().user?.user_id);
           }}
         >
           <View className="w-12 h-12 rounded-full bg-gray-100 items-center justify-center overflow-hidden">

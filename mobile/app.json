@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/hain_logov2.png",
     "scheme": "mobile",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "newArchEnabled": false,
     "ios": {
       "supportsTablet": true,
@@ -42,7 +42,7 @@
       "runtimeVersion": "1.0.0"
     },
     "web": {
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/hain_logov2.png"
     },
     "plugins": [

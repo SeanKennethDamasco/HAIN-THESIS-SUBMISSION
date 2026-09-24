@@ -3,16 +3,16 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
   FlatList,
   ActivityIndicator,
   RefreshControl,
   Modal,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   TextInput,
-  Animated } from "react-native";
+  Animated,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -29,6 +29,7 @@ import UserBadge from "../../components/UserBadge";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
+import { hainAlert } from "../../components/hainAlert";
 
 const ProfileScreen = () => {
   const navigation = useNavigation();
@@ -78,7 +79,9 @@ const ProfileScreen = () => {
   const insets = useSafeAreaInsets();
   const scrollY = useRef(new Animated.Value(0)).current;
   const flatListRef = useRef<any>(null);
-  const PROFILE_INFO_HEIGHT = 210; // avatar + name + bio + stats
+  // avatar + name + bio + stats — measured on layout so a long name or bio
+  // never pushes the stats row past the header and clips "Following".
+  const [PROFILE_INFO_HEIGHT, setProfileInfoHeight] = useState(210);
   const TABS_HEIGHT = 44;
 
   // Report modal
@@ -344,9 +347,9 @@ const ProfileScreen = () => {
       if (reportType === "post") await feedApi.reportPost(target.id, selectedReason as ReportReason, extraText);
       else if (reportType === "user") await feedApi.reportUser(target.user.id, selectedReason as ReportReason, extraText);
       setShowReportModal(false);
-      Alert.alert("Report Submitted", "Thank you for your report. We will review it shortly.");
+      hainAlert("Report Submitted", "Thank you for your report. We will review it shortly.");
     } catch {
-      Alert.alert("Error", "Failed to submit report. Please try again.");
+      hainAlert("Error", "Failed to submit report. Please try again.");
     } finally {
       setSubmittingReport(false);
     }
@@ -428,7 +431,7 @@ const ProfileScreen = () => {
       );
       setShowEditModal(false);
     } catch {
-      Alert.alert("Error", "Failed to save changes. Please try again.");
+      hainAlert("Error", "Failed to save changes. Please try again.");
     } finally {
       setSavingEdit(false);
     }
@@ -447,7 +450,7 @@ const ProfileScreen = () => {
       setShowDeleteConfirm(false);
       setActiveDropdown(null);
     } catch {
-      Alert.alert("Error", "Failed to delete post. Please try again.");
+      hainAlert("Error", "Failed to delete post. Please try again.");
     } finally {
       setDeletingPost(false);
     }
@@ -466,7 +469,7 @@ const ProfileScreen = () => {
       setShowPrivacyPicker(false);
       setActiveDropdown(null);
     } catch {
-      Alert.alert("Error", "Failed to update privacy. Please try again.");
+      hainAlert("Error", "Failed to update privacy. Please try again.");
     } finally {
       setUpdatingPrivacy(false);
     }
@@ -482,7 +485,7 @@ const ProfileScreen = () => {
       updateBothLists((prev) => prev.filter((p) => p.user.id !== target.user.id));
       setShowBlockConfirm(false);
     } catch {
-      Alert.alert("Error", "Failed to block user. Please try again.");
+      hainAlert("Error", "Failed to block user. Please try again.");
     } finally {
       setBlockingUser(false);
     }
@@ -496,7 +499,7 @@ const ProfileScreen = () => {
     try {
       await feedApi.unfollowUser(target.user.id);
     } catch {
-      Alert.alert("Error", "Failed to unfollow. Please try again.");
+      hainAlert("Error", "Failed to unfollow. Please try again.");
     }
   };
 
@@ -878,7 +881,7 @@ const ProfileScreen = () => {
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: theme.bgCard }}>
       <Text style={{ fontSize: 30, fontWeight: "700", color: "#194132" }}>Profile</Text>
       <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
-        <Image source={require("../../../assets/images/settings.png")} style={{ width: 24, height: 24 }} />
+        <Ionicons name="settings-sharp" size={26} color="#194132" />
       </TouchableOpacity>
     </View>
   );
@@ -914,7 +917,7 @@ const ProfileScreen = () => {
         style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "saved" ? "#E8763A" : "transparent" }}
         onPress={() => setActiveTab("saved")}
       >
-        <Text style={{ fontSize: 14, fontWeight: activeTab === "saved" ? "700" : "500", color: activeTab === "saved" ? "#E8763A" : theme.textFaint }}>Saved Recipes</Text>
+        <Text style={{ fontSize: 14, fontWeight: activeTab === "saved" ? "700" : "500", color: activeTab === "saved" ? "#E8763A" : theme.textFaint }}>Saved Posts</Text>
       </TouchableOpacity>
     </View>
   );
@@ -947,6 +950,13 @@ const ProfileScreen = () => {
             opacity: headerOpacity,
           }}
         >
+          <View
+            style={{ paddingBottom: 14 }}
+            onLayout={(e) => {
+              const h = Math.ceil(e.nativeEvent.layout.height);
+              if (h > 0 && h !== PROFILE_INFO_HEIGHT) setProfileInfoHeight(h);
+            }}
+          >
           {/* profile pic with pencil */}
           <View style={{ alignItems: "center", marginTop: 4 }}>
             <TouchableOpacity
@@ -972,29 +982,30 @@ const ProfileScreen = () => {
             </View>
             {user?.bio ? <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{user.bio}</Text> : null}
           </View>
-          {/* Stats row */}
-          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 32 }}>
+          {/* Stats row — equal-width cells so labels never get clipped */}
+          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 12 }}>
             <TouchableOpacity
-              style={{ alignItems: "center" }}
+              style={{ alignItems: "center", minWidth: 84, paddingVertical: 4 }}
               onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers" })}
             >
               <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.followersCount)}</Text>
-              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Followers</Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: theme.textFaint, marginTop: 2 }}>Followers</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={{ alignItems: "center" }}
+              style={{ alignItems: "center", minWidth: 84, paddingVertical: 4 }}
               onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "following" })}
             >
               <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.followingCount)}</Text>
-              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Following</Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: theme.textFaint, marginTop: 2 }}>Following</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={{ alignItems: "center" }}
+              style={{ alignItems: "center", minWidth: 84, paddingVertical: 4 }}
               onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
             >
               <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.postsCount)}</Text>
-              <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 2 }}>Posts</Text>
+              <Text style={{ fontSize: 12, lineHeight: 16, color: theme.textFaint, marginTop: 2 }}>Posts</Text>
             </TouchableOpacity>
+          </View>
           </View>
         </Animated.View>
 
@@ -1040,7 +1051,7 @@ const ProfileScreen = () => {
                 color="#d1d5db"
               />
               <Text className="text-lg font-semibold text-gray-400 dark:text-[#8e8e93] mt-4 text-center">
-                {activeTab === "posts" ? "No posts yet" : "No saved recipes yet"}
+                {activeTab === "posts" ? "No posts yet" : "No saved posts yet"}
               </Text>
               <Text className="text-sm text-gray-300 dark:text-[#636366] mt-2 text-center">
                 {activeTab === "posts"

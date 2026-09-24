@@ -8,6 +8,17 @@ import {
   updateAccessToken,
   updateRefreshToken,
 } from "./tokenStorage";
+import { useUIStore } from "../store/uiStore";
+
+/** True for failures where the server never answered (offline, DNS, timeout). */
+export function isNetworkError(error: any): boolean {
+  return !!error && !error.response && (error.code === "ECONNABORTED" || error.message === "Network Error" || error.name === "AbortError" || error.code === "ERR_NETWORK" || error.code === "ETIMEDOUT" || /network|timeout/i.test(error.message ?? ""));
+}
+
+// A request still pending after this long shows the "slow connection" banner.
+const SLOW_REQUEST_MS = 10000;
+// AI generation endpoints routinely take longer than that — never "slow".
+const LONG_RUNNING_URLS = [/^\/ino\//, /^\/ai\//, /^\/meal-plan\/generate/, /^\/meals\/suggest/];
 
 const PRODUCTION_URL = "https://hain.onrender.com";
 const DEV_PORT = "4000";
@@ -126,7 +137,12 @@ async function refreshAccessToken(): Promise<string | null> {
 
         return response.data.accessToken;
       } catch (error) {
-        await clearSession();
+        // Only a real rejection from the server ends the session. A dropped
+        // or slow connection must not sign the user out — the refresh token
+        // is still valid and will work once the network is back.
+        if (!isNetworkError(error)) {
+          await clearSession();
+        }
         throw error;
       } finally {
         refreshPromise = null;
@@ -137,11 +153,40 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+function trackSlowRequest(config: any) {
+  if (config._slowTimer) return;
+  // Uploads and calls that set their own (longer) timeout — AI meal
+  // suggestions, etc. — are expected to take a while; don't call those slow.
+  if (typeof FormData !== "undefined" && config.data instanceof FormData) return;
+  if (config.timeout !== undefined && config.timeout !== apiClient.defaults.timeout) return;
+  if (LONG_RUNNING_URLS.some((re) => re.test(config.url ?? ""))) return;
+  config._slowTimer = setTimeout(() => {
+    useUIStore.getState().setConnectionIssue("slow");
+  }, SLOW_REQUEST_MS);
+}
+
+/** Clears the slow-request timer; `reachedServer` hides a stale banner. */
+function settleRequest(config: any, reachedServer: boolean) {
+  if (config?._slowTimer) {
+    clearTimeout(config._slowTimer);
+    config._slowTimer = null;
+  }
+  const ui = useUIStore.getState();
+  if (reachedServer) {
+    if (ui.connectionIssue === "slow" || ui.connectionIssue === "unreachable") {
+      ui.setConnectionIssue(null);
+    }
+  } else {
+    ui.setConnectionIssue("unreachable");
+  }
+}
+
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   async (config) => {
     const skipAuth = config.headers?.["x-skip-auth"] === "true";
     if (skipAuth) {
+      trackSlowRequest(config);
       return config;
     }
 
@@ -149,6 +194,7 @@ apiClient.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    trackSlowRequest(config);
     return config;
   },
   (error) => {
@@ -158,9 +204,13 @@ apiClient.interceptors.request.use(
 
 // Response interceptor for error handling
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    settleRequest(response.config, true);
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
+    settleRequest(originalRequest, !isNetworkError(error));
     const status = error.response?.status;
     const skipAuth = originalRequest?.headers?.["x-skip-auth"] === "true";
     const isRefreshCall = originalRequest?.url?.includes("/auth/refresh");
@@ -179,6 +229,10 @@ apiClient.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
         return apiClient(originalRequest);
       } catch (refreshError) {
+        if (isNetworkError(refreshError)) {
+          // Couldn't reach the server to refresh — keep the session.
+          return Promise.reject(refreshError);
+        }
         await clearSession();
         onSessionExpiredCallback?.();
         return Promise.reject(refreshError);

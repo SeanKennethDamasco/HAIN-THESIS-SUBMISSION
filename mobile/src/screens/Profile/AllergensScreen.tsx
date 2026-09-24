@@ -4,7 +4,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
   ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +12,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { sanitizeFoodNameInput } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Common allergens ─────────────────────────────────────────────────────────
 
@@ -184,7 +184,7 @@ export default function AllergensScreen() {
     const trimmed = item.trim();
     if (!trimmed) return;
     if (DIETARY_LABELS.has(trimmed.toLowerCase())) {
-      Alert.alert("Invalid Entry", "Please enter a specific food or ingredient only.");
+      hainAlert("Invalid Entry", "Please enter a specific food or ingredient only.");
       return;
     }
     if (!selected.map((s) => s.toLowerCase()).includes(trimmed.toLowerCase())) {
@@ -202,9 +202,9 @@ export default function AllergensScreen() {
     setIsSaving(true);
     try {
       await updateProfile({ allergens: selected });
-      Alert.alert("Saved", "Your allergens have been updated.");
+      hainAlert("Saved", "Your allergens have been updated.");
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to save allergens.",
       );

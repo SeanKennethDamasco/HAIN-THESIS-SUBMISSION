@@ -12,7 +12,7 @@
  */
 
 import React from "react";
-import { Image } from "react-native";
+import Image from "../components/CachedImage";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 type MCIconName = React.ComponentProps<typeof MaterialCommunityIcons>["name"];
@@ -122,14 +122,57 @@ export const getGroceryCategoryDef = (label: string): GroceryCategoryDef => {
   );
 };
 
-export const getPantryCategoryDef = (label: string): GroceryCategoryDef => {
+/** Like getPantryCategoryDef, but null (instead of Meat) when the label is unknown. */
+export const findPantryCategoryDef = (label: string): GroceryCategoryDef | null => {
   const lower    = (label ?? "").toLowerCase();
-  const resolved = PANTRY_ALIASES[lower] ?? label;
+  const resolved = PANTRY_ALIASES[lower] ?? label ?? "";
   return (
     PANTRY_CATEGORIES.find(
       (c) => c.label.toLowerCase() === resolved.toLowerCase(),
-    ) ?? PANTRY_CATEGORIES[0]  // default to Meat
+    ) ?? null
   );
+};
+
+export const getPantryCategoryDef = (label: string): GroceryCategoryDef =>
+  findPantryCategoryDef(label) ?? PANTRY_CATEGORIES[0]; // default to Meat
+
+// ─── Ingredient name → pantry category suggestion ────────────────────────────
+// Used by the Add/Edit Pantry form to auto-pick a category from what the user
+// types (Chicken → Poultry) and to warn when they choose a different one.
+// Includes common Filipino names. The longest matching keyword wins; on a
+// tie, the category listed first wins.
+
+const CATEGORY_KEYWORDS: { label: string; keywords: string[] }[] = [
+  { label: "Poultry", keywords: ["chicken", "manok", "turkey", "duck", "itik", "quail", "pugo", "egg", "itlog", "wings", "drumstick", "thigh"] },
+  { label: "Seafoods", keywords: ["fish", "isda", "bangus", "tilapia", "galunggong", "tuna", "salmon", "shrimp", "hipon", "prawn", "crab", "alimango", "alimasag", "squid", "pusit", "clam", "halaan", "tahong", "mussel", "oyster", "talaba", "dilis", "tuyo", "daing", "sardine", "lapu", "maya-maya", "shellfish", "seaweed"] },
+  { label: "Meat", keywords: ["pork", "baboy", "beef", "baka", "liempo", "kasim", "pigue", "goat", "kambing", "lamb", "ham", "bacon", "sausage", "longganisa", "chorizo", "tapa", "tocino", "ground meat", "giniling", "ribs", "steak", "hotdog", "corned", "carabeef", "veal"] },
+  { label: "Pasta", keywords: ["pasta", "spaghetti", "macaroni", "penne", "fettuccine", "linguine", "lasagna", "noodle", "pancit", "bihon", "canton", "sotanghon", "miki", "misua", "ramen", "udon", "vermicelli"] },
+  { label: "Dairy", keywords: ["milk", "gatas", "cheese", "keso", "butter", "mantikilya", "cream", "yogurt", "evaporated", "condensed", "kesong puti"] },
+  { label: "Bread & Grains", keywords: ["rice", "bigas", "kanin", "bread", "tinapay", "pandesal", "flour", "harina", "oat", "corn", "mais", "cereal", "tortilla", "malagkit", "glutinous", "breadcrumbs", "wheat", "barley"] },
+  { label: "Condiments and Sauces", keywords: ["sauce", "soy", "toyo", "vinegar", "suka", "patis", "fish sauce", "bagoong", "ketchup", "catsup", "mayo", "mustard", "oyster sauce", "salt", "asin", "pepper", "paminta", "sugar", "asukal", "oil", "mantika", "seasoning", "bouillon", "cube", "msg", "vetsin", "gravy", "dressing", "paste", "honey", "syrup"] },
+  { label: "Fruits", keywords: ["apple", "mansanas", "banana", "saging", "mango", "mangga", "orange", "dalandan", "calamansi", "kalamansi", "lemon", "lime", "pineapple", "pinya", "papaya", "grape", "ubas", "watermelon", "pakwan", "melon", "strawberry", "avocado", "coconut", "niyog", "buko", "guava", "bayabas", "jackfruit", "langka", "tamarind", "sampalok", "rambutan", "lanzones", "durian", "atis", "chico", "santol", "pomelo", "suha"] },
+  { label: "Vegetables", keywords: ["onion", "sibuyas", "garlic", "bawang", "tomato", "kamatis", "potato", "patatas", "carrot", "cabbage", "repolyo", "pechay", "bok choy", "kangkong", "spinach", "lettuce", "eggplant", "talong", "ampalaya", "bitter gourd", "squash", "kalabasa", "sitaw", "string bean", "okra", "malunggay", "moringa", "ginger", "luya", "sayote", "chayote", "radish", "labanos", "cucumber", "pipino", "bell pepper", "chili", "sili", "mushroom", "kabute", "gabi", "taro", "kamote", "sweet potato", "upo", "patola", "bean sprout", "togue", "celery", "leek", "scallion", "spring onion", "dahon", "broccoli", "cauliflower", "corn on the cob", "lemongrass", "tanglad", "basil", "bamboo", "labong", "puso ng saging", "banana heart", "jicama", "singkamas"] },
+];
+
+/**
+ * Suggests a PANTRY_CATEGORIES label for an ingredient name, or null when
+ * nothing matches. Matches whole words so "pineapple" doesn't hit "apple",
+ * and prefers the longest keyword so "fish sauce" is a condiment, not fish.
+ */
+export const suggestPantryCategory = (name: string): string | null => {
+  const lower = (name ?? "").toLowerCase().trim();
+  if (!lower) return null;
+  let best: { label: string; length: number } | null = null;
+  for (const { label, keywords } of CATEGORY_KEYWORDS) {
+    for (const kw of keywords) {
+      if (best && kw.length <= best.length) continue;
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (new RegExp(`(^|[^a-z])${escaped}(s|es)?($|[^a-z])`).test(lower)) {
+        best = { label, length: kw.length };
+      }
+    }
+  }
+  return best?.label ?? null;
 };
 
 /** @deprecated Use getGroceryCategoryDef instead. */

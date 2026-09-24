@@ -5,11 +5,10 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
-  Image,
   ActivityIndicator,
 } from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import {
   useFonts,
@@ -21,18 +20,12 @@ import {
 } from "@expo-google-fonts/montserrat";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  GoogleSignin,
-  isErrorWithCode,
-  statusCodes,
-} from "@react-native-google-signin/google-signin";
 import { useAuthStore } from "../../store/authStore";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
-import { getApiErrorMessage } from "../../api/errorMessage";
-
-GoogleSignin.configure({
-  webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-});
+import { googleSignin } from "../../utils/googleSignin";
+import { getApiErrorMessage, getGoogleSignInErrorMessage } from "../../api/errorMessage";
+import { isNetworkError } from "../../api/client";
+import { hainAlert } from "../../components/hainAlert";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -58,12 +51,12 @@ const ImprovedLoginScreen = () => {
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !password) {
-      Alert.alert("Error", "Please fill in all fields");
+      hainAlert("Error", "Please fill in all fields");
       return;
     }
 
     if (!isValidEmail(normalizedEmail)) {
-      Alert.alert("Error", "Enter a valid email address");
+      hainAlert("Error", "Enter a valid email address");
       return;
     }
 
@@ -71,13 +64,25 @@ const ImprovedLoginScreen = () => {
       await login({ email: normalizedEmail, password, rememberMe });
       if (useAuthStore.getState().accountReactivated) {
         clearAccountReactivated();
-        Alert.alert(
+        hainAlert(
           "Welcome back!",
           "You logged in before your scheduled account deletion, so your account has been reactivated and your data is safe.",
         );
       }
     } catch (error: any) {
-      Alert.alert(
+      if (isNetworkError(error)) {
+        // Weak/no connection — not a credentials problem, so don't say so.
+        hainAlert(
+          "Connection Problem",
+          `${getApiErrorMessage(error, "Can't connect right now.")}\n\nYour email and password were not rejected.`,
+          [
+            { text: "Cancel", style: "cancel" },
+            { text: "Retry Logging In", onPress: () => handleLogin() },
+          ],
+        );
+        return;
+      }
+      hainAlert(
         "Login Failed",
         getApiErrorMessage(error, "Invalid credentials"),
       );
@@ -85,6 +90,8 @@ const ImprovedLoginScreen = () => {
   };
 
   const handleGoogleSignIn = async () => {
+    if (!googleSignin) return;
+    const { GoogleSignin, isErrorWithCode, statusCodes } = googleSignin;
     setIsGoogleLoading(true);
     try {
       await GoogleSignin.hasPlayServices();
@@ -99,9 +106,10 @@ const ImprovedLoginScreen = () => {
         (error.code === statusCodes.SIGN_IN_CANCELLED ||
           error.code === statusCodes.IN_PROGRESS);
       if (!cancelled) {
-        Alert.alert(
+        console.log("[GoogleSignIn] error:", error?.code, error?.message, error);
+        hainAlert(
           "Google Sign-In Failed",
-          getApiErrorMessage(
+          getGoogleSignInErrorMessage(
             error,
             "Couldn't sign in with Google. Please try again.",
           ),
@@ -113,7 +121,7 @@ const ImprovedLoginScreen = () => {
   };
 
   const handleFacebookSignIn = () => {
-    Alert.alert("Coming Soon", "Facebook sign-in will be available soon!");
+    hainAlert("Coming Soon", "Facebook sign-in will be available soon!");
   };
 
   return (
@@ -266,17 +274,19 @@ const ImprovedLoginScreen = () => {
 
             {/* Social Login Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
-              <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
-                onPress={handleGoogleSignIn}
-                disabled={isGoogleLoading}
-              >
-                {isGoogleLoading ? (
-                  <ActivityIndicator size="small" color="#DB4437" />
-                ) : (
-                  <Ionicons name="logo-google" size={24} color="#DB4437" />
-                )}
-              </TouchableOpacity>
+              {googleSignin && (
+                <TouchableOpacity
+                  className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
+                  onPress={handleGoogleSignIn}
+                  disabled={isGoogleLoading}
+                >
+                  {isGoogleLoading ? (
+                    <ActivityIndicator size="small" color="#DB4437" />
+                  ) : (
+                    <Ionicons name="logo-google" size={24} color="#DB4437" />
+                  )}
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"

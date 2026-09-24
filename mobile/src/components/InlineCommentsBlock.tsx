@@ -3,12 +3,12 @@ import {
   View,
   TextInput,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
-  Alert,
   Animated,
   Modal,
-  ScrollView } from "react-native";
+  ScrollView,
+} from "react-native";
+import Image from "./CachedImage";
 import Text from "./Text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -17,6 +17,9 @@ import { feedApi, FeedPost, PostComment, ReportReason } from "../api/feedApi";
 import { useFeedStore } from "../store/feedStore";
 import { USER_REPORT_REASONS } from "../constants/reportReasons";
 import { formatTimeAgo } from "../utils/date";
+import { navigateToProfile } from "../utils/navigateToProfile";
+import { useAuthStore } from "../store/authStore";
+import { hainAlert } from "./hainAlert";
 
 type Props = {
   post: FeedPost | null;
@@ -263,7 +266,7 @@ export default function InlineCommentsBlock({
         ]).start(() => setHighlightedCommentId(null));
       }
     } catch {
-      Alert.alert("Error", "Could not load replies.");
+      hainAlert("Error", "Could not load replies.");
     } finally {
       setLoadingReplies((prev) => ({ ...prev, [commentId]: false }));
     }
@@ -384,7 +387,7 @@ export default function InlineCommentsBlock({
         setComments((prev) => prev.filter((comment) => comment.id !== tempId));
       }
       setNewComment(content);
-      Alert.alert("Error", error?.response?.data?.error || "Could not submit comment.");
+      hainAlert("Error", error?.response?.data?.error || "Could not submit comment.");
     } finally {
       setSubmitting(false);
     }
@@ -414,11 +417,11 @@ export default function InlineCommentsBlock({
       } else {
         await feedApi.reportUser(targetUser, reason, extraText);
       }
-      Alert.alert("Reported", "Thank you for your report.");
+      hainAlert("Reported", "Thank you for your report.");
     } catch (err: any) {
       const msg: string = err?.response?.data?.error ?? "";
       if (!msg.toLowerCase().includes("already reported")) {
-        Alert.alert("Error", msg || "Could not submit report.");
+        hainAlert("Error", msg || "Could not submit report.");
       }
     }
   };
@@ -455,7 +458,7 @@ export default function InlineCommentsBlock({
       setEditingCommentId(null);
       setEditText("");
     } catch (err: any) {
-      Alert.alert("Error", err?.response?.data?.error || "Could not save edit.");
+      hainAlert("Error", err?.response?.data?.error || "Could not save edit.");
     } finally {
       setSavingEdit(false);
     }
@@ -463,7 +466,7 @@ export default function InlineCommentsBlock({
 
   const handleDeleteComment = (comment: PostComment) => {
     if (!post) return;
-    Alert.alert(
+    hainAlert(
       "Delete Comment",
       "Are you sure you want to delete this comment?",
       [
@@ -501,7 +504,7 @@ export default function InlineCommentsBlock({
                 onCommentsCountChange?.(post.id, result.commentsCount);
               }
             } catch (err: any) {
-              Alert.alert("Error", err?.response?.data?.error || "Could not delete comment.");
+              hainAlert("Error", err?.response?.data?.error || "Could not delete comment.");
             } finally {
               setDeletingCommentId(null);
             }
@@ -730,7 +733,7 @@ export default function InlineCommentsBlock({
         <Text style={{ fontSize: isReply ? 13.5 : 14, color: "#374151", lineHeight: isReply ? 18 : 20 }}>
           <Text
             style={{ color: "#194132", fontWeight: "700" }}
-            onPress={targetUserId ? () => navigation.navigate("UserProfile", { userId: targetUserId }) : undefined}
+            onPress={targetUserId ? () => navigateToProfile(navigation, targetUserId, useAuthStore.getState().user?.user_id) : undefined}
           >
             {displayMention}
           </Text>

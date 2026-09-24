@@ -20,9 +20,26 @@ interface PantryState {
   addItem: (data: CreatePantryItemData) => Promise<void>;
   /** Add multiple items with a single server refresh at the end. */
   addItemsBatch: (dataList: CreatePantryItemData[]) => Promise<void>;
+  updateItem: (pantryId: string, data: Omit<CreatePantryItemData, "name">) => Promise<void>;
   removeItem: (pantryId: string) => Promise<void>;
   fetchMealSuggestions: (options?: { refresh?: boolean; source?: "pantry" | "grocery" }) => Promise<void>;
   clearError: () => void;
+}
+
+/**
+ * After a successful save, reload the list. If the reload can't reach the
+ * server (offline), the save still happened — it's queued on this phone — so
+ * show it locally instead of reporting the save as failed.
+ */
+async function reloadAfterWrite(
+  current: PantryItem[],
+  applyLocally: (items: PantryItem[]) => PantryItem[],
+): Promise<PantryItem[]> {
+  try {
+    return await pantryApi.getPantryItems();
+  } catch {
+    return applyLocally(current);
+  }
 }
 
 export const usePantryStore = create<PantryState>((set, get) => ({
@@ -50,8 +67,12 @@ export const usePantryStore = create<PantryState>((set, get) => ({
   addItem: async (data) => {
     set({ isLoading: true, error: null });
     try {
-      await pantryApi.createPantryItem(data);
-      const items = await pantryApi.getPantryItems();
+      // Saved on the server, or on this phone when offline (see offlineSync).
+      const created = await pantryApi.createPantryItem(data);
+      const items = await reloadAfterWrite(get().items, (current) => [
+        created,
+        ...current.filter((i) => i.pantry_id !== created.pantry_id),
+      ]);
       set({ items, isLoading: false });
     } catch (error: any) {
       set({
@@ -72,14 +93,37 @@ export const usePantryStore = create<PantryState>((set, get) => ({
     if (dataList.length === 0) return;
     set({ isLoading: true, error: null });
     try {
+      const created: PantryItem[] = [];
       for (const data of dataList) {
-        await pantryApi.createPantryItem(data);
+        created.push(await pantryApi.createPantryItem(data));
       }
-      const items = await pantryApi.getPantryItems();
+      const items = await reloadAfterWrite(get().items, (current) => [
+        ...created,
+        ...current.filter((i) => !created.some((c) => c.pantry_id === i.pantry_id)),
+      ]);
       set({ items, isLoading: false });
     } catch (error: any) {
       set({
         error: error.response?.data?.error || "Failed to add items",
+        isLoading: false,
+      });
+      throw error;
+    }
+  },
+
+  updateItem: async (pantryId, data) => {
+    set({ isLoading: true, error: null });
+    try {
+      const updated = await pantryApi.updatePantryItem(pantryId, data);
+      // Full refresh: a category change updates the shared ingredient row,
+      // which can affect other pantry items with the same ingredient.
+      const items = await reloadAfterWrite(get().items, (current) =>
+        current.map((i) => (i.pantry_id === pantryId ? { ...i, ...updated } : i)),
+      );
+      set({ items, isLoading: false });
+    } catch (error: any) {
+      set({
+        error: error.response?.data?.error || "Failed to update item",
         isLoading: false,
       });
       throw error;

@@ -1,4 +1,28 @@
 import ApiClient from "./client";
+import { cached } from "../utils/apiCache";
+
+/**
+ * GET /meals/:id, cached on the device for 6 hours (recipes rarely change).
+ * Shared by the Cook Now and Hain recipe screens, so opening a recipe you've
+ * seen before is instant — even offline.
+ */
+export const getRecipeDetailCached = (id: string) =>
+  cached(`recipes:detail:${id}`, async () => (await ApiClient.get<any>(`/meals/${id}`)).data, {
+    ttlMs: 6 * 60 * 60 * 1000,
+    persist: true,
+  });
+
+export interface BookmarkedRecipe {
+  id: string;
+  title: string;
+  cuisine: string;
+  region: string;
+  image?: string;
+  cookingTime: string;
+  servings: string;
+  bookmarkedAt: string;
+  savedVia: "official" | "ai";
+}
 
 export interface Recipe {
   id: string;
@@ -67,18 +91,26 @@ export const recipesApi = {
    * Get all recipes with optional filters
    */
   getRecipes: async (filters?: RecipeFilters): Promise<Recipe[]> => {
-    const response = await ApiClient.get<Recipe[]>("/meals/browse", {
-      params: filters,
-    });
-    return response.data;
+    // The recipe dataset is shared and rarely changes: cache results.
+    // Searches stay in memory briefly; full browse lists also persist.
+    const key = `recipes:list:${JSON.stringify(
+      Object.entries(filters ?? {})
+        .filter(([, v]) => v !== undefined && v !== "")
+        .sort(([a], [b]) => a.localeCompare(b)),
+    )}`;
+    const isSearch = !!filters?.search?.trim();
+    return cached(
+      key,
+      async () => (await ApiClient.get<Recipe[]>("/meals/browse", { params: filters })).data,
+      { ttlMs: isSearch ? 5 * 60 * 1000 : 30 * 60 * 1000, persist: !isSearch },
+    );
   },
 
   /**
    * Get a single recipe by ID
    */
   getRecipeById: async (id: string): Promise<Recipe> => {
-    const response = await ApiClient.get<any>(`/meals/${id}`);
-    const d = response.data;
+    const d = await getRecipeDetailCached(id);
     // Server now returns ingredients from recipe_ingredients table with {name, amount, unit, preparation}
     return {
       ...d,
@@ -145,10 +177,12 @@ export const recipesApi = {
   },
 
   /**
-   * Bookmark an AI-suggested recipe
+   * Bookmark a recipe. `savedVia` records whether this was saved by
+   * browsing the Hain library directly or off an AI/Ino suggestion, so the
+   * Saved Recipes screen can split them into tabs.
    */
-  bookmarkRecipe: async (recipeId: string): Promise<void> => {
-    await ApiClient.post(`/feed/recipes/${recipeId}/bookmark`);
+  bookmarkRecipe: async (recipeId: string, savedVia: "official" | "ai" = "official"): Promise<void> => {
+    await ApiClient.post(`/feed/recipes/${recipeId}/bookmark`, { savedVia });
   },
 
   /**
@@ -156,6 +190,14 @@ export const recipesApi = {
    */
   unbookmarkRecipe: async (recipeId: string): Promise<void> => {
     await ApiClient.delete(`/feed/recipes/${recipeId}/bookmark`);
+  },
+
+  /**
+   * The current user's saved Hain library / AI-suggested recipes.
+   */
+  getBookmarkedRecipes: async (): Promise<BookmarkedRecipe[]> => {
+    const response = await ApiClient.get<BookmarkedRecipe[]>("/feed/recipes/bookmarked");
+    return response.data;
   },
 
   /**

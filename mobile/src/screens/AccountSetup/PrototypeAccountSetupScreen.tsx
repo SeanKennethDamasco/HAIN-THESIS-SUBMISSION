@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from "react";
 import {
-  Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
   TextInput,
   TouchableOpacity,
-  View } from "react-native";
+  View,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,6 +25,7 @@ import {
   sanitizeText,
 } from "../../utils/validation";
 import { setProfileCompletionBypass } from "../../utils/profileCompletionBypass";
+import { hainAlert } from "../../components/hainAlert";
 
 const TOTAL_STEPS = 8;
 
@@ -446,7 +447,7 @@ export default function PrototypeAccountSetupScreen() {
   const openImagePicker = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (permission.status !== "granted") {
-      Alert.alert(
+      hainAlert(
         "Permission required",
         "Please allow access to your photo library to select a profile photo.",
       );
@@ -471,7 +472,7 @@ export default function PrototypeAccountSetupScreen() {
         sanitizedDisplayName &&
         (containsEmoji(sanitizedDisplayName) || !isSafeStrictText(sanitizedDisplayName))
       ) {
-        Alert.alert(
+        hainAlert(
           "Invalid Display Name",
           "Display name contains unsupported characters.",
         );
@@ -490,7 +491,7 @@ export default function PrototypeAccountSetupScreen() {
       await setProfileCompletionBypass(user?.user_id);
       useAuthStore.setState({ profileCompleted: true });
     } catch {
-      Alert.alert("Error", "Could not continue to the app. Please try again.");
+      hainAlert("Error", "Could not continue to the app. Please try again.");
     } finally {
       setIsEnteringApp(false);
     }

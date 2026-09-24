@@ -6,9 +6,9 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
-  Image,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -22,6 +22,7 @@ import {
   sanitizeDisplayNameInput,
   sanitizeProfileBioInput,
 } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 export default function UpdateProfileScreen() {
   const navigation = useNavigation();
@@ -60,7 +61,7 @@ export default function UpdateProfileScreen() {
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert(
+      hainAlert(
         "Permission required",
         "Please allow access to your photo library to change your profile picture.",
       );
@@ -85,7 +86,7 @@ export default function UpdateProfileScreen() {
       const uploaded = await uploadApi.uploadProfileImage(uri);
       setUploadedImageUrl(uploaded.url);
     } catch {
-      Alert.alert("Upload failed", "Could not upload profile image. Please try again.");
+      hainAlert("Upload failed", "Could not upload profile image. Please try again.");
       setProfileImageUri(user?.profile_image_url ?? null);
     } finally {
       setIsUploadingImage(false);
@@ -98,7 +99,7 @@ export default function UpdateProfileScreen() {
     const displayNameError = getDisplayNameValidationError(sanitizedDisplayName);
 
     if (displayNameError) {
-      Alert.alert("Validation", displayNameError);
+      hainAlert("Validation", displayNameError);
       return;
     }
 
@@ -109,9 +110,9 @@ export default function UpdateProfileScreen() {
         gender: gender || undefined,
         profileImageUrl: uploadedImageUrl ?? undefined,
       });
-      Alert.alert("Success", "Profile updated successfully.");
+      hainAlert("Success", "Profile updated successfully.");
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to update profile. Please try again.",
       );

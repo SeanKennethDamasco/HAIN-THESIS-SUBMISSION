@@ -4,8 +4,9 @@ import {
   Animated,
   InteractionManager,
   ScrollView,
-  Image,
-  TouchableOpacity } from "react-native";
+  TouchableOpacity,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -151,18 +152,33 @@ const BrowseRecipeScreen = () => {
     ingredients: Recipe["ingredients"];
     servings?: number;
   }) => {
+    // Open the same Cook Now screen used everywhere else (servings,
+    // add-to-pantry/grocery, Add All to Grocery, Cook) instead of jumping
+    // straight into the cooking assistant.
+    const recipe = detailRecipe;
     setDetailRecipe(null);
     setShowSelectedRecipes(false);
     InteractionManager.runAfterInteractions(() => {
-      (navigation as any).getParent()?.navigate("CookingAssistant", {
+      navigation.navigate("SuggestionDetail" as any, {
+        recipeId: recipe?.id || recipe?.recipe_id || undefined,
         name: payload.name,
-        instructions: payload.instructions,
+        description: recipe?.description ?? "",
         food_image: payload.food_image ?? undefined,
+        cooking_time: String(
+          recipe?.cooking_time ??
+            ((recipe?.prepTime || 0) + (recipe?.cookTime || 0) || 45),
+        ),
+        servings: payload.servings ?? recipe?.servings ?? 2,
+        region: recipe?.region ?? "",
         matched_ingredients: payload.matched_ingredients,
         missing_ingredients: payload.missing_ingredients,
-        ingredients: payload.ingredients,
-        servings: payload.servings,
-      });
+        ingredients: (payload.ingredients ?? []).map((i) => ({
+          name: i.name,
+          amount: i.amount,
+          unit: i.unit,
+        })),
+        instructions: payload.instructions,
+      } as any);
     });
   };
 

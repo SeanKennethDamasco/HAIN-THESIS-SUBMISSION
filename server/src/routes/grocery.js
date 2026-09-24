@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { idempotent } from "../utils/idempotency.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -39,7 +40,7 @@ router.get("/", async (req, res) => {
 // Each addition always creates a new row with a unique grocery_item_id.
 // Duplicate ingredient names are fully supported — two "Soy" entries get
 // two distinct grocery_item_ids so React keys and checkbox state stay independent.
-router.post("/", async (req, res) => {
+router.post("/", idempotent("grocery"), async (req, res) => {
   try {
     const { name, quantity, unit, estimated_cost, notes, priority } = req.body;
 

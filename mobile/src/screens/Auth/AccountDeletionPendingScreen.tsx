@@ -1,9 +1,10 @@
 import React from "react";
-import { View, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
+import { View, TouchableOpacity, ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
+import { hainAlert } from "../../components/hainAlert";
 
 export default function AccountDeletionPendingScreen() {
   const { user, cancelDeletion, logout, isLoading } = useAuthStore();
@@ -15,7 +16,7 @@ export default function AccountDeletionPendingScreen() {
     : null;
 
   const handleCancelDeletion = () => {
-    Alert.alert(
+    hainAlert(
       "Cancel Deletion",
       "Do you want to cancel your account deletion request and restore your account?",
       [
@@ -25,9 +26,9 @@ export default function AccountDeletionPendingScreen() {
           onPress: async () => {
             try {
               await cancelDeletion();
-              Alert.alert("Account Restored", "Your account deletion has been cancelled. Welcome back!");
+              hainAlert("Account Restored", "Your account deletion has been cancelled. Welcome back!");
             } catch (error: any) {
-              Alert.alert(
+              hainAlert(
                 "Error",
                 error.response?.data?.error || "Failed to cancel deletion. Please try again.",
               );

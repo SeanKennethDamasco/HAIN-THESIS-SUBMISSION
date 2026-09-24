@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
-  Image,
   ScrollView,
   TouchableOpacity,
-  Alert,
   ActivityIndicator,
-  Modal } from "react-native";
+  Modal,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -22,6 +22,7 @@ import { useGroceryStore } from "../../store/groceryStore";
 import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
 import { pantryApi } from "../../api/pantryApi";
+import { hainAlert } from "../../components/hainAlert";
 
 const SUBSTITUTIONS: Record<string, string[]> = {
   // vinegars
@@ -151,7 +152,11 @@ const SuggestionDetailScreen = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestionId]);
 
-  const [servings, setServings] = useState(defaultServings || 4);
+  // `defaultServings` can arrive as a numeric string from route params —
+  // always coerce with Number() so the +/- stepper below does real
+  // arithmetic instead of string concatenation (e.g. "6" + 1 === "61").
+  const numericDefaultServings = Number(defaultServings) || 4;
+  const [servings, setServings] = useState(numericDefaultServings);
   const [addedIngredients, setAddedIngredients] = useState<Set<string>>(
     new Set(),
   );
@@ -174,6 +179,12 @@ const SuggestionDetailScreen = () => {
   const [selectedReason, setSelectedReason] = useState("");
   const [isReporting, setIsReporting] = useState(false);
   const [isAddingToGrocery, setIsAddingToGrocery] = useState(false);
+  // Per-ingredient "Add to Pantry / Add to Grocery List" choice. Only a
+  // pantry add turns the + into a check; grocery adds keep the +.
+  const [ingredientChoice, setIngredientChoice] = useState<string | null>(null);
+  const [groceryAddedIngredients, setGroceryAddedIngredients] = useState<Set<string>>(
+    new Set(),
+  );
   const [expandedSubs, setExpandedSubs] = useState<Set<number>>(new Set());
 
   const { addItem } = usePantryStore();
@@ -187,11 +198,14 @@ const SuggestionDetailScreen = () => {
         await recipesApi.unbookmarkRecipe(recipeId);
         setIsBookmarked(false);
       } else {
-        await recipesApi.bookmarkRecipe(recipeId);
+        // suggestionId is only set when this screen was reached from an
+        // actual AI/Ino suggestion — other entry points (browsing, grocery,
+        // meal plan) land here for a plain DB recipe.
+        await recipesApi.bookmarkRecipe(recipeId, suggestionId ? "ai" : "official");
         setIsBookmarked(true);
       }
     } catch {
-      Alert.alert("Error", "Could not update bookmark. Try again.");
+      hainAlert("Error", "Could not update bookmark. Try again.");
     } finally {
       setIsBookmarking(false);
     }
@@ -199,14 +213,14 @@ const SuggestionDetailScreen = () => {
 
   const handleReport = async () => {
     if (!selectedReason) {
-      Alert.alert(
+      hainAlert(
         "Select a reason",
         "Please select a reason before submitting.",
       );
       return;
     }
     if (!recipeId) {
-      Alert.alert("Error", "Cannot report this recipe.");
+      hainAlert("Error", "Cannot report this recipe.");
       return;
     }
     setIsReporting(true);
@@ -219,25 +233,25 @@ const SuggestionDetailScreen = () => {
       );
       setShowReportModal(false);
       setSelectedReason("");
-      Alert.alert(
+      hainAlert(
         "Report Submitted",
         "Thank you. Our team will review this recipe.",
       );
     } catch (err: any) {
       if (err?.response?.status === 409) {
-        Alert.alert(
+        hainAlert(
           "Already Reported",
           "You have already reported this recipe.",
         );
       } else {
-        Alert.alert("Error", "Could not submit report. Try again.");
+        hainAlert("Error", "Could not submit report. Try again.");
       }
     } finally {
       setIsReporting(false);
     }
   };
 
-  const scale = servings / (defaultServings || 4);
+  const scale = Number(servings) / numericDefaultServings;
   const displayedIngredients = useMemo(
     () => (Array.isArray(resolvedIngredients) ? resolvedIngredients : []),
     [resolvedIngredients],
@@ -383,15 +397,30 @@ const SuggestionDetailScreen = () => {
     );
   };
 
-  const handleAddIngredient = async (ingName: string) => {
+  const handleAddIngredient = (ingName: string) => {
     if (addedIngredients.has(ingName) || loadingIngredients.has(ingName))
       return;
+    setIngredientChoice(ingName);
+  };
+
+  const handleAddIngredientTo = async (target: "pantry" | "grocery") => {
+    const ingName = ingredientChoice;
+    if (!ingName) return;
+    setIngredientChoice(null);
     setLoadingIngredients((prev) => new Set(prev).add(ingName));
     try {
-      await addItem({ name: ingName });
-      setAddedIngredients((prev) => new Set(prev).add(ingName));
+      if (target === "pantry") {
+        await addItem({ name: ingName });
+        setAddedIngredients((prev) => new Set(prev).add(ingName));
+      } else {
+        await groceryApi.addGroceryItem({ name: ingName });
+        setGroceryAddedIngredients((prev) => new Set(prev).add(ingName));
+      }
     } catch {
-      Alert.alert("Error", `Could not add ${ingName} to your pantry.`);
+      hainAlert(
+        "Error",
+        `Could not add ${ingName} to your ${target === "pantry" ? "pantry" : "grocery list"}.`,
+      );
     } finally {
       setLoadingIngredients((prev) => {
         const next = new Set(prev);
@@ -414,6 +443,7 @@ const SuggestionDetailScreen = () => {
         icon: "Meals & Recipe",
         imageUrl: resolvedImage ?? undefined,
         recipeId: recipeId ?? undefined,
+        source: "recipe",
       });
       const results = await Promise.allSettled(
         displayedIngredients
@@ -438,13 +468,13 @@ const SuggestionDetailScreen = () => {
           results.filter((r) => r.status === "rejected"),
         );
       }
-      Alert.alert(
+      hainAlert(
         "Added to Grocery List",
         `"${folderName}" created with ${added} ingredient${added !== 1 ? "s" : ""}${failed > 0 ? ` (${failed} failed)` : ""}.`,
       );
     } catch (err) {
       console.error("handleAddAllToGrocery error:", err);
-      Alert.alert("Error", "Could not create grocery folder. Try again.");
+      hainAlert("Error", "Could not create grocery folder. Try again.");
     } finally {
       setIsAddingToGrocery(false);
     }
@@ -550,7 +580,7 @@ const SuggestionDetailScreen = () => {
             <View className="flex-row items-center gap-3">
               <Text className="text-sm text-gray-500">Servings</Text>
               <TouchableOpacity
-                onPress={() => setServings((s) => Math.max(1, s - 1))}
+                onPress={() => setServings((s) => Math.max(1, Number(s) - 1))}
                 className="w-8 h-8 rounded-full border border-gray-200 items-center justify-center"
               >
                 <Ionicons name="remove" size={16} color="#374151" />
@@ -559,7 +589,7 @@ const SuggestionDetailScreen = () => {
                 {servings}
               </Text>
               <TouchableOpacity
-                onPress={() => setServings((s) => s + 1)}
+                onPress={() => setServings((s) => Number(s) + 1)}
                 className="w-8 h-8 rounded-full border border-gray-200 items-center justify-center"
               >
                 <Ionicons name="add" size={16} color="#374151" />
@@ -600,7 +630,9 @@ const SuggestionDetailScreen = () => {
                         {missing && !addedIngredients.has(ing.name) && (
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
                             <Text className="text-xs text-[#E8763A]">
-                              Missing ingredient
+                              {groceryAddedIngredients.has(ing.name)
+                                ? "Added to grocery list"
+                                : "Missing ingredient"}
                             </Text>
                             {subs.length > 0 && (
                               <TouchableOpacity
@@ -726,7 +758,9 @@ const SuggestionDetailScreen = () => {
                     <Text className="text-sm text-gray-800">{ing}</Text>
                     {!addedIngredients.has(ing) && (
                       <Text className="text-xs text-[#E8763A]">
-                        Missing ingredient
+                        {groceryAddedIngredients.has(ing)
+                          ? "Added to grocery list"
+                          : "Missing ingredient"}
                       </Text>
                     )}
                   </View>
@@ -761,16 +795,14 @@ const SuggestionDetailScreen = () => {
         <TouchableOpacity
           onPress={handleAddAllToGrocery}
           disabled={isAddingToGrocery}
-          className="border border-[#100804] rounded-full py-3 items-center mb-3 flex-row justify-center"
+          className="border border-[#100804] rounded-full py-3 items-center mb-3 justify-center"
         >
           {isAddingToGrocery ? (
             <ActivityIndicator size="small" color="#E8763A" />
           ) : (
-            <>
-              <Text className="text-[#100804] text-base font-bold">
-                Add to Grocery List
-              </Text>
-            </>
+            <Text className="text-[#100804] text-base font-bold text-center self-stretch">
+              Add All to Grocery
+            </Text>
           )}
         </TouchableOpacity>
         <TouchableOpacity
@@ -922,6 +954,63 @@ const SuggestionDetailScreen = () => {
             </TouchableOpacity>
           </View>
         </View>
+      </Modal>
+
+      {/* Per-ingredient add-to-pantry/grocery modal */}
+      <Modal
+        visible={ingredientChoice !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIngredientChoice(null)}
+      >
+        <TouchableOpacity
+          className="flex-1 items-center justify-center px-8"
+          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          activeOpacity={1}
+          onPress={() => setIngredientChoice(null)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            className="w-full bg-white rounded-3xl px-6 py-7 items-center"
+            style={{ shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 20, elevation: 12 }}
+          >
+            <View className="w-14 h-14 rounded-full bg-[#FEF0E7] items-center justify-center mb-3.5">
+              <Ionicons name="leaf-outline" size={28} color="#E8763A" />
+            </View>
+            <Text className="text-[17px] font-bold text-gray-900 text-center mb-1" numberOfLines={2}>
+              {ingredientChoice}
+            </Text>
+            <Text className="text-[13px] text-gray-400 text-center mb-5">
+              What would you like to do?
+            </Text>
+
+            <TouchableOpacity
+              onPress={() => handleAddIngredientTo("pantry")}
+              activeOpacity={0.85}
+              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#194132]"
+            >
+              <Ionicons name="leaf-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
+              <Text className="text-white text-[15px] font-bold">Add to Pantry</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => handleAddIngredientTo("grocery")}
+              activeOpacity={0.85}
+              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#E8763A]"
+            >
+              <Ionicons name="cart-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
+              <Text className="text-white text-[15px] font-bold">Add to Grocery List</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => setIngredientChoice(null)}
+              className="py-2.5 mt-0.5"
+              activeOpacity={0.7}
+            >
+              <Text className="text-sm text-gray-400 font-medium">Cancel</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );

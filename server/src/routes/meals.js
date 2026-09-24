@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { normalizeIngredients } from "../utils/recipeIngredients.js";
+import { createTtlCache } from "../utils/ttlCache.js";
 import { Pinecone } from "@pinecone-database/pinecone";
 import {
   getUserTier,
@@ -785,14 +787,9 @@ router.post("/suggest", async (req, res) => {
       // Use Pinecone's English ingredient_names for matching (accurate, no Tagalog confusion)
       const recipeEnglishIngs = r.pinecone_ingredient_names.map((n) => n.toLowerCase());
 
-      // Also parse DB ingredients for display purposes
-      const dbIngredients = Array.isArray(r.ingredients) ? r.ingredients : [];
-      const structuredIngredients = dbIngredients.map((ing) => {
-        if (typeof ing === "object" && ing !== null) {
-          return { name: ing.name || String(ing), amount: ing.quantity || ing.amount || 1, unit: ing.unit || "pc" };
-        }
-        return { name: String(ing), amount: 1, unit: "pc" };
-      });
+      // Also parse DB ingredients for display (and the allergen/dislike
+      // check below) — normalized, since the column holds several shapes.
+      const structuredIngredients = normalizeIngredients(r.ingredients).map(({ name, amount, unit }) => ({ name, amount, unit }));
 
       // Match: which pantry items appear in this recipe's English ingredient
       // list — whole-word overlap, not substring, so "egg" doesn't match
@@ -833,6 +830,8 @@ router.post("/suggest", async (req, res) => {
         cooking_time: formatCookingTimeDisplay(r.cooking_time || "30-45 minutes"),
         servings: parseInt(r.servings) || 4,
         region: r.region || "Filipino",
+        cuisine: r.cuisine || null,
+        meal_type: Array.isArray(r.meal_type) ? r.meal_type : [],
         match_count: matched.length,
         match_percent: matchPercent,
         match_weight: matchedWeight,
@@ -1188,9 +1187,23 @@ router.get("/filters", async (req, res) => {
   }
 });
 
+// The recipe dataset is the same for every user and changes rarely (seeding,
+// or a new recipe post synced in), so browse/search results and recipe
+// details are cached briefly in memory to skip repeat database round-trips.
+const recipeListCache = createTtlCache({ ttlMs: 5 * 60 * 1000, maxEntries: 300 });
+const recipeDetailCache = createTtlCache({ ttlMs: 15 * 60 * 1000, maxEntries: 1000 });
+
 // GET /meals/browse — Browse all recipes from DB (for meal plan selection)
 router.get("/browse", async (req, res) => {
   try {
+    const cacheKey = JSON.stringify(
+      ["search", "cuisine", "region", "meal_type", "limit", "offset"].map((k) =>
+        String(req.query[k] ?? "").trim().toLowerCase(),
+      ),
+    );
+    const cached = recipeListCache.get(cacheKey);
+    if (cached) return res.json(cached);
+
     const {
       search,
       cuisine,
@@ -1210,10 +1223,24 @@ router.get("/browse", async (req, res) => {
     const params = [];
     let paramIndex = 1;
 
-    if (search) {
-      sql += ` AND LOWER(title) LIKE $${paramIndex}`;
-      params.push(`%${search.toLowerCase()}%`);
-      paramIndex++;
+    // Search ranks by relevance (exact → starts with → word starts with →
+    // contains). 1–2 letter queries only match at the start of a word, so
+    // "a" doesn't return nearly every recipe.
+    let orderBy = "cuisine, title ASC";
+    const term = String(search ?? "").trim().toLowerCase();
+    if (term) {
+      const escapedRe = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const escapedLike = term.replace(/[\\%_]/g, "\\$&");
+      sql += ` AND LOWER(title) ~ $${paramIndex}`;
+      params.push(term.length < 3 ? `(^|[^a-z0-9])${escapedRe}` : escapedRe);
+      orderBy = `CASE
+          WHEN LOWER(title) = $${paramIndex + 1} THEN 0
+          WHEN LOWER(title) LIKE $${paramIndex + 2} THEN 1
+          WHEN LOWER(title) ~ $${paramIndex + 3} THEN 2
+          ELSE 3
+        END, title ASC`;
+      params.push(term, `${escapedLike}%`, `(^|[^a-z0-9])${escapedRe}`);
+      paramIndex += 4;
     }
 
     if (cuisine) {
@@ -1234,14 +1261,13 @@ router.get("/browse", async (req, res) => {
       paramIndex++;
     }
 
-    sql += ` ORDER BY cuisine, title ASC LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
+    sql += ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
     params.push(parseInt(limit), parseInt(offset));
 
     const result = await query(sql, params);
 
     // Transform to a consistent shape for the mobile app
     const recipes = result.rows.map((r) => {
-      const ingList = Array.isArray(r.ingredients) ? r.ingredients : [];
       const timeMatch = r.cooking_time?.match(/(\d+)/);
       const totalMinutes = timeMatch ? parseInt(timeMatch[1]) : 30;
 
@@ -1250,15 +1276,7 @@ router.get("/browse", async (req, res) => {
         recipeNo: r.recipe_no,
         title: r.title,
         description: `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
-        ingredients: ingList.map((ing) =>
-          typeof ing === "object"
-            ? {
-                name: ing.name || ing,
-                amount: ing.quantity || 1,
-                unit: ing.unit || "pc",
-              }
-            : { name: ing, amount: 1, unit: "pc" },
-        ),
+        ingredients: normalizeIngredients(r.ingredients).map(({ name, amount, unit }) => ({ name, amount, unit })),
         instructions: Array.isArray(r.instructions) ? r.instructions : [],
         prepTime: Math.floor(totalMinutes * 0.3),
         cookTime: Math.floor(totalMinutes * 0.7),
@@ -1275,6 +1293,7 @@ router.get("/browse", async (req, res) => {
       };
     });
 
+    recipeListCache.set(cacheKey, recipes);
     res.json(recipes);
   } catch (err) {
     console.error("GET /meals/browse error:", err);
@@ -1394,21 +1413,17 @@ router.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
     res.setHeader("Cache-Control", "no-store");
+
+    const cached = recipeDetailCache.get(id);
+    if (cached) return res.json(cached);
+
+    // Ingredients are read raw and normalized in JS — the column holds
+    // several shapes, and parsing them in SQL errored (→ "Recipe not found").
     const result = await query(
       `SELECT recipe_id, title, cuisine, region, food_image, cooking_time, servings,
+              dietary_tags, ingredients,
               COALESCE(to_jsonb(instructions), '[]'::jsonb) AS instructions,
-              COALESCE(source, 'official') AS source,
-              COALESCE(
-                (SELECT json_agg(json_build_object(
-                  'name', elem->>'name',
-                  'quantity', (elem->>'quantity')::numeric,
-                  'unit', elem->>'unit',
-                  'preparation', elem->>'preparation'
-                ))
-                FROM jsonb_array_elements(COALESCE(ingredients, '[]'::jsonb)) elem
-                WHERE elem->>'name' IS NOT NULL AND elem->>'name' != ''),
-                '[]'::json
-              ) AS ingredients
+              COALESCE(source, 'official') AS source
        FROM recipes
        WHERE recipe_id = $1`,
       [id]
@@ -1419,15 +1434,7 @@ router.get("/:id", async (req, res) => {
     }
 
     const row = result.rows[0];
-    const rawIngredients = Array.isArray(row.ingredients) ? row.ingredients : [];
-    const ingredients = rawIngredients.map((ing) => ({
-      name: ing.name || "",
-      amount: ing.quantity ?? 1,
-      unit: ing.unit || "pc",
-      preparation: ing.preparation || undefined,
-    }));
-
-    return res.json({
+    const recipe = {
       id:           row.recipe_id,
       title:        row.title,
       cuisine:      row.cuisine || "",
@@ -1436,10 +1443,13 @@ router.get("/:id", async (req, res) => {
       cookingTime:  row.cooking_time || "",
       servings:     row.servings || 0,
       tags:         row.dietary_tags || [],
-      ingredients,
+      ingredients:  normalizeIngredients(row.ingredients),
       instructions: row.instructions || [],
       source:       row.source,
-    });
+    };
+
+    recipeDetailCache.set(id, recipe);
+    return res.json(recipe);
   } catch (err) {
     console.error("GET /meals/:id error:", err);
     return res.status(500).json({ error: "Internal server error." });

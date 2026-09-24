@@ -4,9 +4,7 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Image,
   Modal,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Animated,
@@ -16,7 +14,9 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
-  Keyboard } from "react-native";
+  Keyboard,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,19 +26,24 @@ import { useNavigation, NavigationProp } from "@react-navigation/native";
 import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
-import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
+import { useGroceryStore, GroceryFolder, isRecipeFolder } from "../../store/groceryStore";
 import {
   GROCERY_CATEGORIES,
   PANTRY_CATEGORIES,
   GroceryCategoryDef,
   CategoryIcon,
   getPantryCategoryDef,
+  findPantryCategoryDef,
+  suggestPantryCategory,
 } from "../../constants/groceryCategories";
 import type { PantryItem } from "../../api/pantryApi";
-import { feedApi, OfficialRecipe } from "../../api/feedApi";
+import { OfficialRecipe } from "../../api/feedApi";
+import { recipesApi } from "../../api/recipesApi";
 import authApi from "../../api/authApi";
 import { useAuthStore } from "../../store/authStore";
 import { useTheme } from "../../hooks/useTheme";
+import { hainAlert } from "../../components/hainAlert";
+import PendingSyncBadge from "../../components/PendingSyncBadge";
 
 if (
   Platform.OS === "android" &&
@@ -51,6 +56,26 @@ const UNIT_OPTIONS = [
   "kg", "g", "ml", "L", "pcs", "cups", "tbsp", "tsp", "oz", "lbs",
 ] as const;
 type UnitType = (typeof UNIT_OPTIONS)[number];
+
+// Units counted in whole pieces — decimals don't make sense for these
+// ("0.2 pcs of garlic"), unlike weight/volume units where a fraction is a
+// perfectly normal quantity (0.2 kg, 1.5 L).
+const WHOLE_NUMBER_UNITS = new Set<UnitType>(["pcs"]);
+
+/** Returns an error message when `quantity` doesn't suit `unit`, or null when it's fine. */
+function validateQuantityForUnit(quantity: string, unit: UnitType): string | null {
+  const trimmed = quantity.trim();
+  if (!trimmed) return null; // quantity is optional — nothing to validate yet
+
+  const value = Number(trimmed);
+  if (Number.isNaN(value)) return "Enter a valid number.";
+  if (value < 0) return "Quantity can't be negative.";
+
+  if (WHOLE_NUMBER_UNITS.has(unit) && !Number.isInteger(value)) {
+    return `"${unit}" must be a whole number — no decimals.`;
+  }
+  return null;
+}
 
 // Pantry category picker uses PANTRY_CATEGORIES from groceryCategories constants.
 
@@ -128,7 +153,7 @@ const SwipeableFolderCard: React.FC<{
         {/* Edit + delete zone — behind the card, revealed on swipe */}
         <View
           style={{
-            ...StyleSheet.absoluteFillObject,
+            ...StyleSheet.absoluteFill,
             flexDirection: "row",
             alignItems: "stretch",
             justifyContent: "flex-end",
@@ -223,6 +248,38 @@ const formatDate = (dateStr: string | null) => {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
 
+// Meals tab filters on dishes, not ingredients.
+const MEAL_TYPE_FILTERS = ["All", "Breakfast", "Lunch", "Dinner", "Snack"] as const;
+const CUISINE_FILTERS = ["All", "Filipino", "American", "Italian", "Japanese", "Korean", "Chinese"] as const;
+// Grocery tab filters on how the folder was made, not pantry categories.
+const FOLDER_TYPE_FILTERS = ["All", "Meals & Recipe", "Manually Added"] as const;
+
+const matchesMealType = (mealTypes: string[] | undefined, filter: string) => {
+  if (filter === "All") return true;
+  const wanted = filter.toLowerCase();
+  return (mealTypes ?? []).some((t) => {
+    const lower = (t ?? "").toLowerCase();
+    // Recipes tag snacks as "Snack", "Snacks" or "Merienda".
+    return lower.startsWith(wanted) || (wanted === "snack" && lower.includes("merienda"));
+  });
+};
+
+const matchesCuisine = (cuisine: string | null | undefined, filter: string) => {
+  if (filter === "All") return true;
+  const lower = (cuisine ?? "").toLowerCase();
+  // Recipes without a cuisine are the Filipino regional library.
+  if (filter === "Filipino") return !lower || lower.includes("filipino");
+  return lower.includes(filter.toLowerCase());
+};
+
+// The category a pantry item filters under: its assigned category, or — for
+// seeded values outside the pantry list (e.g. "other", "spices") — the one
+// suggested from its name.
+const pantryItemCategoryLabel = (item: PantryItem) =>
+  findPantryCategoryDef(item.category ?? "")?.label ??
+  suggestPantryCategory(item.ingredient_name) ??
+  getPantryCategoryDef(item.category ?? "").label;
+
 const PantryTabScreen = () => {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { user } = useAuthStore();
@@ -234,8 +291,15 @@ const PantryTabScreen = () => {
   const [filterCategory, setFilterCategory] = useState<string>("All");
   const [filterExpiringSoon, setFilterExpiringSoon] = useState(false);
   const [excludeAllergens, setExcludeAllergens] = useState(false);
+  const [filterMealType, setFilterMealType] = useState<string>("All");
+  const [filterCuisine, setFilterCuisine] = useState<string>("All");
+  const [filterFolderType, setFilterFolderType] = useState<string>("All");
   const filterActive =
-    sortBy !== "date_desc" || filterCategory !== "All" || filterExpiringSoon;
+    activeTab === "meals"
+      ? sortBy !== "date_desc" || filterMealType !== "All" || filterCuisine !== "All"
+      : activeTab === "shoplist"
+        ? sortBy !== "date_desc" || filterFolderType !== "All"
+        : sortBy !== "date_desc" || filterCategory !== "All" || filterExpiringSoon;
   const [searchQuery, setSearchQuery] = useState("");
   const [recipeSearchResults, setRecipeSearchResults] = useState<OfficialRecipe[]>([]);
   const [isSearchingRecipes, setIsSearchingRecipes] = useState(false);
@@ -251,6 +315,7 @@ const PantryTabScreen = () => {
     isLoadingSuggestions,
     loadItems,
     addItem,
+    updateItem,
     removeItem,
     fetchMealSuggestions,
     viewPreviousMealSuggestions,
@@ -313,21 +378,31 @@ const PantryTabScreen = () => {
 
   useEffect(() => {
     if (searchDebounce.current) clearTimeout(searchDebounce.current);
-    if (activeTab !== "meals" || searchQuery.trim().length < 2) {
+    if (activeTab !== "meals" || !searchQuery.trim()) {
       setRecipeSearchResults([]);
+      setIsSearchingRecipes(false);
       return;
     }
+    // Meals tab searches the whole HAIN recipe dataset (not just the
+    // suggestions on screen), best matches first.
+    setIsSearchingRecipes(true);
     searchDebounce.current = setTimeout(async () => {
-      setIsSearchingRecipes(true);
       try {
-        const res = await feedApi.search(searchQuery.trim());
-        setRecipeSearchResults(res.officialRecipes || []);
+        const recipes = await recipesApi.getRecipes({ search: searchQuery.trim(), limit: 40 });
+        setRecipeSearchResults(
+          recipes.map((r: any) => ({
+            ...r,
+            id: r.id ?? r.recipe_id,
+            image: r.food_image ?? r.image ?? null,
+            cookingTime: r.cookingTime ?? r.cooking_time ?? "",
+          })) as OfficialRecipe[],
+        );
       } catch {
         setRecipeSearchResults([]);
       } finally {
         setIsSearchingRecipes(false);
       }
-    }, 400);
+    }, 350);
     return () => { if (searchDebounce.current) clearTimeout(searchDebounce.current); };
   }, [searchQuery, activeTab]);
 
@@ -336,6 +411,10 @@ const PantryTabScreen = () => {
       LayoutAnimation.create(250, "easeInEaseOut", "opacity"),
     );
     setActiveTab(tab);
+    // Each tab searches a different thing — don't carry the text over.
+    if (tab !== activeTab) setSearchQuery("");
+    // Expiry sorting only applies to pantry ingredients.
+    if (tab !== "pantry" && sortBy === "expiry_asc") setSortBy("date_desc");
   };
 
   const [selectedItem, setSelectedItem] = useState<PantryItem | null>(null);
@@ -351,6 +430,14 @@ const PantryTabScreen = () => {
   const [newItemBestBefore, setNewItemBestBefore] = useState("");
   const [bestBeforeDate, setBestBeforeDate] = useState(new Date());
   const [showBestBeforePicker, setShowBestBeforePicker] = useState(false);
+  // Set when the Add form is opened from a pantry item's Edit button.
+  const [editingItem, setEditingItem] = useState<PantryItem | null>(null);
+  // Once the user picks a category themselves, stop auto-suggesting over it.
+  const [categoryTouched, setCategoryTouched] = useState(false);
+
+  const newItemQuantityError = validateQuantityForUnit(newItemQuantity, newItemUnit);
+  const suggestedCategory = suggestPantryCategory(newItemName);
+  const canSubmitItem = !!newItemName.trim() && !newItemQuantityError;
 
   // ─── Grocery state ───────────────────────────────────────────────────────
   const {
@@ -391,48 +478,150 @@ const PantryTabScreen = () => {
     return {};
   };
 
-  const handleRemoveItem = async (pantryId: string) => {
+  const handleRemoveItem = (pantryId: string) => {
+    const item = pantryItems.find((i) => i.pantry_id === pantryId);
+    hainAlert(
+      "Remove Item",
+      `Are you sure you want to remove "${item?.ingredient_name ?? "this item"}" from your pantry?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Remove", style: "destructive", onPress: () => doRemoveItem(pantryId) },
+      ],
+    );
+  };
+
+  const doRemoveItem = async (pantryId: string) => {
     try {
       await removeItem(pantryId);
       setShowDetail(false);
       setSelectedItem(null);
     } catch {
-      Alert.alert("Error", "Failed to remove item");
+      hainAlert("Error", "Failed to remove item");
     }
   };
 
-  const doAddItem = async () => {
-    try {
-      const notesObj: Record<string, string> = {};
-      if (newItemServings) notesObj.servings = newItemServings;
-      await addItem({
-        name: newItemName.trim(),
-        category: newItemPantryCategory,
-        quantity: newItemQuantity || undefined,
-        unit: newItemQuantity ? newItemUnit : undefined,
-        expiryDate: newItemBestBefore
-          ? bestBeforeDate.toISOString().split("T")[0]
-          : undefined,
-        notes: Object.keys(notesObj).length > 0 ? JSON.stringify(notesObj) : undefined,
-      });
-    } catch {
-      Alert.alert("Error", "Failed to add item");
-    }
+  const resetItemForm = () => {
     setNewItemName("");
     setNewItemServings("");
     setNewItemQuantity("");
     setNewItemUnit("kg");
     setNewItemPantryCategory(PANTRY_CATEGORIES[0].label);
     setShowPantryCategoryPicker(false);
+    setCategoryTouched(false);
     setNewItemBestBefore("");
     setBestBeforeDate(new Date());
     setShowBestBeforePicker(false);
-    setShowAddModal(false);
+    setEditingItem(null);
   };
+
+  const closeItemForm = () => {
+    setShowAddModal(false);
+    resetItemForm();
+  };
+
+  const handleItemNameChange = (name: string) => {
+    setNewItemName(name);
+    if (!categoryTouched) {
+      const suggestion = suggestPantryCategory(name);
+      if (suggestion) setNewItemPantryCategory(suggestion);
+    }
+  };
+
+  const openEditItem = (item: PantryItem) => {
+    const meta = parseNotes(item);
+    const unit = UNIT_OPTIONS.includes(item.unit as UnitType) ? (item.unit as UnitType) : "kg";
+    const expiry = item.expiry_date ? new Date(item.expiry_date) : null;
+    setEditingItem(item);
+    setNewItemName(item.ingredient_name);
+    setNewItemServings(meta.servings ?? "");
+    setNewItemQuantity(item.quantity ? String(parseFloat(String(item.quantity))) : "");
+    setNewItemUnit(unit);
+    setNewItemPantryCategory(pantryItemCategoryLabel(item));
+    // The current category is the user's own choice — don't overwrite it.
+    setCategoryTouched(true);
+    setBestBeforeDate(expiry ?? new Date());
+    setNewItemBestBefore(
+      expiry ? expiry.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "",
+    );
+    setShowDetail(false);
+    setShowAddModal(true);
+  };
+
+  const buildItemPayload = (category: string) => {
+    const notesObj: Record<string, string> = {};
+    if (newItemServings) notesObj.servings = newItemServings;
+    return {
+      category,
+      quantity: newItemQuantity || undefined,
+      unit: newItemQuantity ? newItemUnit : undefined,
+      expiryDate: newItemBestBefore
+        ? bestBeforeDate.toISOString().split("T")[0]
+        : undefined,
+      notes: Object.keys(notesObj).length > 0 ? JSON.stringify(notesObj) : undefined,
+    };
+  };
+
+  const doAddItem = async (category: string = newItemPantryCategory) => {
+    try {
+      await addItem({ name: newItemName.trim(), ...buildItemPayload(category) });
+    } catch {
+      hainAlert("Error", "Failed to add item");
+    }
+    closeItemForm();
+  };
+
+  const doUpdateItem = async (category: string) => {
+    if (!editingItem) return;
+    try {
+      await updateItem(editingItem.pantry_id, buildItemPayload(category));
+      closeItemForm();
+    } catch (error: any) {
+      hainAlert("Error", error?.response?.data?.error || "Failed to update item");
+    }
+  };
+
+  // Soft warning when the picked category differs from the usual one for
+  // this ingredient (Chicken → Poultry). Resolves with the category to save.
+  const confirmCategory = () =>
+    new Promise<string>((resolve) => {
+      // The category field is hidden in the Grocery tab's form.
+      const categoryShown = !!editingItem || activeTab !== "shoplist";
+      if (!categoryShown || !suggestedCategory || suggestedCategory === newItemPantryCategory) {
+        resolve(newItemPantryCategory);
+        return;
+      }
+      hainAlert(
+        "Check Category",
+        `${newItemName.trim()} is usually under ${suggestedCategory}. Do you want to change the category?`,
+        [
+          {
+            text: `Change to ${suggestedCategory}`,
+            onPress: () => {
+              setNewItemPantryCategory(suggestedCategory);
+              resolve(suggestedCategory);
+            },
+          },
+          { text: `Keep as ${newItemPantryCategory}`, onPress: () => resolve(newItemPantryCategory) },
+        ],
+        { cancelable: false },
+      );
+    });
 
   const handleAddItem = async () => {
     if (!newItemName.trim()) {
-      Alert.alert("Error", "Please enter an item name");
+      hainAlert("Error", "Please enter an item name");
+      return;
+    }
+
+    if (newItemQuantityError) {
+      hainAlert("Invalid Quantity", newItemQuantityError);
+      return;
+    }
+
+    const category = await confirmCategory();
+
+    if (editingItem) {
+      await doUpdateItem(category);
       return;
     }
 
@@ -451,30 +640,30 @@ const PantryTabScreen = () => {
       : null;
 
     if (matchedAllergen) {
-      Alert.alert(
+      hainAlert(
         "Allergen Warning",
         `"${newItemName.trim()}" matches your allergen "${matchedAllergen}". Add it anyway?`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Add Anyway", style: "destructive", onPress: doAddItem },
+          { text: "Add Anyway", style: "destructive", onPress: () => doAddItem(category) },
         ]
       );
       return;
     }
 
     if (matchedDislike) {
-      Alert.alert(
+      hainAlert(
         "Disliked Food",
         `"${newItemName.trim()}" is in your disliked foods ("${matchedDislike}"). Add it anyway?`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Add Anyway", onPress: doAddItem },
+          { text: "Add Anyway", onPress: () => doAddItem(category) },
         ]
       );
       return;
     }
 
-    await doAddItem();
+    await doAddItem(category);
   };
 
   const openDetail = (item: PantryItem) => {
@@ -502,9 +691,7 @@ const PantryTabScreen = () => {
       // item.category is the raw backend value (e.g. "poultry", "grain");
       // filterCategory is the display label (e.g. "Poultry", "Bread & Grains").
       // Resolve both through the same lookup used for icons so they compare equal.
-      items = items.filter(
-        (item) => getPantryCategoryDef(item.category ?? "").label === filterCategory,
-      );
+      items = items.filter((item) => pantryItemCategoryLabel(item) === filterCategory);
     }
 
     if (filterExpiringSoon) {
@@ -539,6 +726,10 @@ const PantryTabScreen = () => {
           m.name.toLowerCase().includes(searchQuery.toLowerCase()))
       : [...mealSuggestions];
 
+    meals = meals.filter(
+      (m) => matchesMealType(m.meal_type, filterMealType) && matchesCuisine(m.cuisine, filterCuisine),
+    );
+
     if (excludeAllergens) {
       meals = meals.filter(
         (m) => !m.disliked_warning || m.disliked_warning.length === 0
@@ -552,18 +743,43 @@ const PantryTabScreen = () => {
       });
     }
 
+    if (sortBy === "name_asc") {
+      meals.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
     return meals;
   })();
 
   // ─── Grocery handlers ────────────────────────────────────────────────────
 
-  const filteredFolders = searchQuery.trim()
-    ? groceryFolders.filter((f) =>
-        f.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    : groceryFolders;
+  const filteredFolders = (() => {
+    let folders = searchQuery.trim()
+      ? groceryFolders.filter((f) =>
+          f.name.toLowerCase().includes(searchQuery.toLowerCase()))
+      : [...groceryFolders];
+
+    if (filterFolderType !== "All") {
+      const wantRecipe = filterFolderType === "Meals & Recipe";
+      folders = folders.filter((f) => isRecipeFolder(f) === wantRecipe);
+    }
+
+    if (sortBy === "name_asc") {
+      folders.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    return folders;
+  })();
 
   const handleDeleteFolder = (id: string) => {
-    deleteFolder(id);
+    const folder = groceryFolders.find((f) => f.id === id);
+    hainAlert(
+      "Delete Folder",
+      `Are you sure you want to delete "${folder?.name ?? "this folder"}"? This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => deleteFolder(id) },
+      ],
+    );
   };
 
   const handleEditFolder = (id: string, currentName: string) => {
@@ -599,6 +815,7 @@ const PantryTabScreen = () => {
       name: trimmed,
       category: selectedCategory.label,
       icon: selectedCategory.label,
+      source: "manual",
     });
     handleCloseCreateFolder();
   };
@@ -736,6 +953,7 @@ const PantryTabScreen = () => {
           {item.ingredient_name}
         </Text>
         {info ? <Text style={{ fontSize: 11, color: theme.textFaint, marginTop: 1 }} numberOfLines={1}>{info}</Text> : null}
+        <PendingSyncBadge id={item.pantry_id} />
         <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
           <Ionicons name="calendar-outline" size={10} color={theme.textFaint} />
           <Text style={{ fontSize: 10, color: theme.textFaint, marginLeft: 3 }}>
@@ -829,6 +1047,106 @@ const PantryTabScreen = () => {
       setLimitsData({ limits: data.limits, usage: data.usage });
     }).catch(() => {});
   };
+
+  // Opens a searched recipe in the same Cook Now screen the suggestions use.
+  // It's in the root stack, so Back returns here (Pantry → Meals) — and it
+  // loads any recipe, not only "official" ones.
+  const openSearchedRecipe = (recipe: any) => {
+    const ingredients: { name: string; amount: number | string; unit: string }[] = (
+      Array.isArray(recipe.ingredients) ? recipe.ingredients : []
+    ).map((i: any) => ({
+      name: String(i?.name ?? i ?? ""),
+      amount: i?.amount ?? "",
+      unit: i?.unit ?? "",
+    }));
+    // Mark what the user already has, by loose name match against the pantry.
+    const pantryNames = pantryItems.map((p) => p.ingredient_name.toLowerCase());
+    const inPantry = (name: string) => {
+      const n = name.toLowerCase();
+      return pantryNames.some((p) => n.includes(p) || p.includes(n));
+    };
+    const names = ingredients.map((i) => i.name).filter(Boolean);
+    navigation.navigate("SuggestionDetail", {
+      recipeId: recipe.id,
+      name: recipe.title,
+      description: recipe.description ?? "",
+      food_image: recipe.image ?? undefined,
+      cooking_time: String(recipe.cookingTime ?? ""),
+      servings: Number(recipe.servings) || 4,
+      region: recipe.region ?? "",
+      matched_ingredients: names.filter(inPantry),
+      missing_ingredients: names.filter((n) => !inPantry(n)),
+      ingredients,
+      instructions: Array.isArray(recipe.instructions) ? recipe.instructions : [],
+    });
+  };
+
+  // Meals tab while typing: results from the whole HAIN recipe dataset.
+  const renderMealSearch = () => (
+    <ScrollView
+      className="flex-1"
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 120 }}
+    >
+      <View className="flex-row items-center justify-between mb-3">
+        <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">
+          All HAIN Recipes
+        </Text>
+        {isSearchingRecipes ? (
+          <ActivityIndicator size="small" color="#194132" />
+        ) : (
+          <Text style={{ fontSize: 13, color: theme.textMuted }}>
+            {recipeSearchResults.length} result{recipeSearchResults.length !== 1 ? "s" : ""}
+          </Text>
+        )}
+      </View>
+
+      {!isSearchingRecipes && recipeSearchResults.length === 0 ? (
+        <View className="items-center py-14">
+          <Ionicons name="search-outline" size={44} color="#d1d5db" />
+          <Text className="text-base font-semibold text-gray-700 dark:text-[#ebebf5] mt-3">
+            No recipes found
+          </Text>
+          <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1 text-center px-6">
+            Nothing matches &quot;{searchQuery.trim()}&quot;. Try another dish name.
+          </Text>
+        </View>
+      ) : (
+        recipeSearchResults.map((recipe, index) => (
+          <TouchableOpacity
+            key={`${recipe.id}-${index}`}
+            activeOpacity={0.8}
+            onPress={() => openSearchedRecipe(recipe)}
+            style={{
+              flexDirection: "row", alignItems: "center",
+              backgroundColor: theme.bgCard, borderRadius: 16,
+              borderWidth: 1, borderColor: theme.borderSubtle,
+              padding: 10, marginBottom: 10,
+            }}
+          >
+            {recipe.image ? (
+              <Image source={{ uri: recipe.image }} style={{ width: 64, height: 64, borderRadius: 12 }} resizeMode="cover" />
+            ) : (
+              <View style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: theme.bgSubtle, alignItems: "center", justifyContent: "center" }}>
+                <Ionicons name="restaurant-outline" size={24} color="#194132" />
+              </View>
+            )}
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text className="text-[15px] font-bold text-gray-800 dark:text-[#f2f2f7]" numberOfLines={2}>
+                {recipe.title}
+              </Text>
+              <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 3 }} numberOfLines={1}>
+                {[recipe.region, recipe.cuisine].filter(Boolean).join(" · ") || "HAIN recipe"}
+                {recipe.cookingTime ? `  ·  ${recipe.cookingTime}` : ""}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.textFaint} />
+          </TouchableOpacity>
+        ))
+      )}
+    </ScrollView>
+  );
 
   const renderMeals = () => (
     <ScrollView
@@ -1115,69 +1433,6 @@ const PantryTabScreen = () => {
           </View>
         ) : null}
 
-        {searchQuery.trim().length >= 2 && (
-          <View className="mt-4">
-            <View className="flex-row items-center mb-3">
-              <Ionicons name="search-outline" size={14} color={theme.textMuted} style={{ marginRight: 6 }} />
-              <Text className="text-sm font-bold text-gray-700 dark:text-[#ebebf5]">Recipe Search Results</Text>
-              {isSearchingRecipes && (
-                <ActivityIndicator size="small" color="#194132" style={{ marginLeft: 8 }} />
-              )}
-            </View>
-            {!isSearchingRecipes && recipeSearchResults.length === 0 && (
-              <View className="bg-gray-50 dark:bg-[#1c1c1e] rounded-xl p-6 items-center">
-                <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center">
-                  No recipes found for &quot;{searchQuery}&quot;
-                </Text>
-              </View>
-            )}
-            {recipeSearchResults.map((recipe) => (
-              <TouchableOpacity
-                key={recipe.id}
-                activeOpacity={0.9}
-                className="bg-white dark:bg-[#1c1c1e] rounded-2xl border border-gray-200 dark:border-[#2c2c2e] mb-4 overflow-hidden"
-                style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 }}
-                onPress={() =>
-                  navigation.navigate("Main" as any, {
-                    screen: "FeedTab",
-                    params: { screen: "OfficialRecipeDetail", params: { recipeId: recipe.id, title: recipe.title } },
-                  })
-                }
-              >
-                {recipe.image ? (
-                  <Image source={{ uri: recipe.image }} className="w-full h-40" resizeMode="cover" />
-                ) : (
-                  <View className="w-full h-32 bg-gray-100 dark:bg-[#2c2c2e] justify-center items-center">
-                    <Ionicons name="restaurant-outline" size={48} color="#194132" />
-                  </View>
-                )}
-                <View className="p-4">
-                  <View className="flex-row items-center justify-between">
-                    <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7] flex-1">{recipe.title}</Text>
-                    <View className="bg-green-50 rounded-full px-2 py-0.5 ml-2">
-                      <Text className="text-xs text-green-700 font-medium">Official</Text>
-                    </View>
-                  </View>
-                  {recipe.region ? (
-                    <Text className="text-xs text-gray-400 dark:text-[#8e8e93] mt-0.5">{recipe.cuisine} · {recipe.region}</Text>
-                  ) : null}
-                  <View className="flex-row mt-2 gap-2">
-                    {recipe.cookingTime ? (
-                      <View className="bg-blue-50 rounded-full px-3 py-1">
-                        <Text className="text-xs text-blue-700 font-medium">{recipe.cookingTime}</Text>
-                      </View>
-                    ) : null}
-                    {recipe.servings ? (
-                      <View className="bg-gray-100 dark:bg-[#2c2c2e] rounded-full px-3 py-1">
-                        <Text className="text-xs text-gray-600 dark:text-[#ebebf5] font-medium">{recipe.servings} servings</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
       </View>
     </ScrollView>
   );
@@ -1190,8 +1445,12 @@ const PantryTabScreen = () => {
           <Text style={{ fontSize: 26, fontWeight: "800", color: "#194132" }}>
             {TABS.find((t) => t.key === activeTab)?.label}
           </Text>
-          <TouchableOpacity onPress={() => navigation.navigate("Main" as any, { screen: "FeedTab", params: { screen: "Notifications" } })}>
-            <Ionicons name="notifications-outline" size={24} color={theme.textSecondary} />
+          <TouchableOpacity
+            onPress={() => navigation.navigate("SavedRecipes")}
+            accessibilityLabel="Saved recipes"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="bookmark-outline" size={24} color={theme.textSecondary} />
           </TouchableOpacity>
         </View>
         <View className="flex-row items-center gap-3">
@@ -1199,11 +1458,27 @@ const PantryTabScreen = () => {
             <Ionicons name="search-outline" size={18} color={theme.textFaint} />
             <TextInput
               className="flex-1 ml-2 text-sm text-gray-800 dark:text-[#f2f2f7]"
-              placeholder="Search items"
+              placeholder={
+                activeTab === "pantry"
+                  ? "Search your pantry"
+                  : activeTab === "meals"
+                    ? "Search all HAIN recipes"
+                    : "Search grocery folders"
+              }
               placeholderTextColor={theme.textFaint}
               value={searchQuery}
               onChangeText={setSearchQuery}
+              returnKeyType="search"
             />
+            {!!searchQuery && (
+              <TouchableOpacity
+                onPress={() => setSearchQuery("")}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityLabel="Clear search"
+              >
+                <Ionicons name="close-circle" size={18} color={theme.textFaint} />
+              </TouchableOpacity>
+            )}
           </View>
           <TouchableOpacity
             style={{
@@ -1260,7 +1535,7 @@ const PantryTabScreen = () => {
 
       {/* Tab Content */}
       {activeTab === "pantry" && renderMyPantry()}
-      {activeTab === "meals" && renderMeals()}
+      {activeTab === "meals" && (searchQuery.trim() ? renderMealSearch() : renderMeals())}
       {activeTab === "shoplist" && renderGroceryList()}
 
       {/* Create Folder Modal */}
@@ -1453,12 +1728,24 @@ const PantryTabScreen = () => {
                     Added {formatDate(selectedItem.created_at) || "N/A"}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  className="bg-amber-500 rounded-xl py-3 items-center"
-                  onPress={() => handleRemoveItem(selectedItem.pantry_id)}
-                >
-                  <Text className="text-white text-base font-semibold">Remove</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <TouchableOpacity
+                    className="flex-1 rounded-xl py-3 items-center flex-row justify-center"
+                    style={{ backgroundColor: "#194132", gap: 6 }}
+                    onPress={() => openEditItem(selectedItem)}
+                  >
+                    <Ionicons name="create-outline" size={18} color="#fff" />
+                    <Text className="text-white text-base font-semibold">Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    className="flex-1 bg-amber-500 rounded-xl py-3 items-center flex-row justify-center"
+                    style={{ gap: 6 }}
+                    onPress={() => handleRemoveItem(selectedItem.pantry_id)}
+                  >
+                    <Ionicons name="trash-outline" size={18} color="#fff" />
+                    <Text className="text-white text-base font-semibold">Remove</Text>
+                  </TouchableOpacity>
+                </View>
               </>
             )}
           </View>
@@ -1486,8 +1773,15 @@ const PantryTabScreen = () => {
               <TouchableOpacity
                 onPress={() => {
                   setSortBy("date_desc");
-                  setFilterCategory("All");
-                  setFilterExpiringSoon(false);
+                  if (activeTab === "meals") {
+                    setFilterMealType("All");
+                    setFilterCuisine("All");
+                  } else if (activeTab === "shoplist") {
+                    setFilterFolderType("All");
+                  } else {
+                    setFilterCategory("All");
+                    setFilterExpiringSoon(false);
+                  }
                 }}
               >
                 <Text style={{ fontSize: 14, color: "#ef4444", fontWeight: "600" }}>Reset</Text>
@@ -1503,7 +1797,10 @@ const PantryTabScreen = () => {
                 { key: "date_desc", label: "Recent", icon: "time-outline" },
                 { key: "name_asc", label: "A → Z", icon: "text-outline" },
                 { key: "expiry_asc", label: "Expiry", icon: "warning-outline" },
-              ] as const).map((opt) => (
+              ] as const)
+                // Expiry only applies to pantry ingredients, not dishes or folders.
+                .filter((opt) => activeTab === "pantry" || opt.key !== "expiry_asc")
+                .map((opt) => (
                 <TouchableOpacity
                   key={opt.key}
                   onPress={() => setSortBy(opt.key)}
@@ -1523,62 +1820,141 @@ const PantryTabScreen = () => {
               ))}
             </View>
 
-            {/* Category Filter */}
-            <Text style={{ fontSize: 12, fontWeight: "600", color: theme.textMuted, textTransform: "uppercase", letterSpacing: 0.5, paddingHorizontal: 20, marginBottom: 10 }}>
-              Category
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
-              {["All", ...PANTRY_CATEGORIES.map((c) => c.label)].map((cat) => (
+            {activeTab === "pantry" && (
+              <>
+                {/* Category Filter */}
+                <Text style={{ fontSize: 12, fontWeight: "600", color: theme.textMuted, textTransform: "uppercase", letterSpacing: 0.5, paddingHorizontal: 20, marginBottom: 10 }}>
+                  Category
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
+                  {["All", ...PANTRY_CATEGORIES.map((c) => c.label)].map((cat) => (
+                    <TouchableOpacity
+                      key={cat}
+                      onPress={() => setFilterCategory(cat)}
+                      style={{
+                        paddingHorizontal: 14, paddingVertical: 9,
+                        borderRadius: 10, borderWidth: 1.5,
+                        borderColor: filterCategory === cat ? "#194132" : theme.border,
+                        backgroundColor: filterCategory === cat ? theme.primaryLight : theme.bgCard,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: filterCategory === cat ? "#194132" : theme.textSecondary }}>
+                        {cat}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
+                {/* Expiring Soon Toggle */}
                 <TouchableOpacity
-                  key={cat}
-                  onPress={() => setFilterCategory(cat)}
+                  onPress={() => setFilterExpiringSoon(!filterExpiringSoon)}
                   style={{
-                    paddingHorizontal: 14, paddingVertical: 9,
-                    borderRadius: 10, borderWidth: 1.5,
-                    borderColor: filterCategory === cat ? "#194132" : theme.border,
-                    backgroundColor: filterCategory === cat ? theme.primaryLight : theme.bgCard,
+                    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                    marginHorizontal: 20, padding: 14,
+                    borderRadius: 12, borderWidth: 1.5,
+                    borderColor: filterExpiringSoon ? "#f59e0b" : theme.border,
+                    backgroundColor: filterExpiringSoon ? "#fffbeb" : theme.bgCard,
+                    marginBottom: 20,
                   }}
                 >
-                  <Text style={{ fontSize: 13, fontWeight: "600", color: filterCategory === cat ? "#194132" : theme.textSecondary }}>
-                    {cat}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <Ionicons name="warning-outline" size={18} color={filterExpiringSoon ? "#d97706" : theme.textMuted} />
+                    <View>
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: filterExpiringSoon ? "#92400e" : theme.textSecondary }}>
+                        Expiring Soon
+                      </Text>
+                      <Text style={{ fontSize: 11, color: theme.textFaint }}>Items expiring within 7 days</Text>
+                    </View>
+                  </View>
+                  <View style={{
+                    width: 44, height: 26, borderRadius: 13,
+                    backgroundColor: filterExpiringSoon ? "#d97706" : theme.bgMuted,
+                    justifyContent: "center",
+                    paddingHorizontal: 3,
+                    alignItems: filterExpiringSoon ? "flex-end" : "flex-start",
+                  }}>
+                    <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: "#fff" }} />
+                  </View>
                 </TouchableOpacity>
-              ))}
-            </ScrollView>
+              </>
+            )}
 
-            {/* Expiring Soon Toggle */}
-            <TouchableOpacity
-              onPress={() => setFilterExpiringSoon(!filterExpiringSoon)}
-              style={{
-                flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-                marginHorizontal: 20, padding: 14,
-                borderRadius: 12, borderWidth: 1.5,
-                borderColor: filterExpiringSoon ? "#f59e0b" : theme.border,
-                backgroundColor: filterExpiringSoon ? "#fffbeb" : theme.bgCard,
-                marginBottom: 20,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <Ionicons name="warning-outline" size={18} color={filterExpiringSoon ? "#d97706" : theme.textMuted} />
-                <View>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: filterExpiringSoon ? "#92400e" : theme.textSecondary }}>
-                    Expiring Soon
-                  </Text>
-                  <Text style={{ fontSize: 11, color: theme.textFaint }}>Items expiring within 7 days</Text>
-                </View>
-              </View>
-              <View style={{
-                width: 44, height: 26, borderRadius: 13,
-                backgroundColor: filterExpiringSoon ? "#d97706" : theme.bgMuted,
-                justifyContent: "center",
-                paddingHorizontal: 3,
-                alignItems: filterExpiringSoon ? "flex-end" : "flex-start",
-              }}>
-                <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: "#fff" }} />
-              </View>
-            </TouchableOpacity>
+            {/* Meals tab: filter dishes by meal type and cuisine */}
+            {activeTab === "meals" && (
+              <>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: theme.textMuted, textTransform: "uppercase", letterSpacing: 0.5, paddingHorizontal: 20, marginBottom: 10 }}>
+                  Meal Type
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
+                  {MEAL_TYPE_FILTERS.map((opt) => (
+                    <TouchableOpacity
+                      key={opt}
+                      onPress={() => setFilterMealType(opt)}
+                      style={{
+                        paddingHorizontal: 14, paddingVertical: 9,
+                        borderRadius: 10, borderWidth: 1.5,
+                        borderColor: filterMealType === opt ? "#194132" : theme.border,
+                        backgroundColor: filterMealType === opt ? theme.primaryLight : theme.bgCard,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: filterMealType === opt ? "#194132" : theme.textSecondary }}>
+                        {opt}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: theme.textMuted, textTransform: "uppercase", letterSpacing: 0.5, paddingHorizontal: 20, marginBottom: 10 }}>
+                  Cuisine
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
+                  {CUISINE_FILTERS.map((opt) => (
+                    <TouchableOpacity
+                      key={opt}
+                      onPress={() => setFilterCuisine(opt)}
+                      style={{
+                        paddingHorizontal: 14, paddingVertical: 9,
+                        borderRadius: 10, borderWidth: 1.5,
+                        borderColor: filterCuisine === opt ? "#194132" : theme.border,
+                        backgroundColor: filterCuisine === opt ? theme.primaryLight : theme.bgCard,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: filterCuisine === opt ? "#194132" : theme.textSecondary }}>
+                        {opt}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </>
+            )}
 
-            <TouchableOpacity
+            {/* Grocery tab: filter folders by how they were created */}
+            {activeTab === "shoplist" && (
+              <>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: theme.textMuted, textTransform: "uppercase", letterSpacing: 0.5, paddingHorizontal: 20, marginBottom: 10 }}>
+                  Folder Type
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}>
+                  {FOLDER_TYPE_FILTERS.map((opt) => (
+                    <TouchableOpacity
+                      key={opt}
+                      onPress={() => setFilterFolderType(opt)}
+                      style={{
+                        paddingHorizontal: 14, paddingVertical: 9,
+                        borderRadius: 10, borderWidth: 1.5,
+                        borderColor: filterFolderType === opt ? "#194132" : theme.border,
+                        backgroundColor: filterFolderType === opt ? theme.primaryLight : theme.bgCard,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: filterFolderType === opt ? "#194132" : theme.textSecondary }}>
+                        {opt}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </>
+            )}
+
+                        <TouchableOpacity
               onPress={() => setShowFilterPanel(false)}
               style={{
                 marginHorizontal: 20, backgroundColor: "#194132",
@@ -1592,7 +1968,7 @@ const PantryTabScreen = () => {
       </Modal>
 
       {/* Add Item Modal */}
-      <Modal visible={showAddModal} animationType="slide">
+      <Modal visible={showAddModal} animationType="slide" onRequestClose={closeItemForm}>
         <View style={{ flex: 1, backgroundColor: theme.bg, paddingTop: Platform.OS === "ios" ? 60 : 40 }}>
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -1601,7 +1977,7 @@ const PantryTabScreen = () => {
             {/* Modal Header */}
             <View style={{ paddingHorizontal: 24, paddingBottom: 20, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}>
               <TouchableOpacity
-                onPress={() => setShowAddModal(false)}
+                onPress={closeItemForm}
                 hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
                 style={{ alignSelf: "flex-start", marginBottom: 16 }}
               >
@@ -1619,12 +1995,16 @@ const PantryTabScreen = () => {
                 </View>
               </TouchableOpacity>
               <Text style={{ fontSize: 26, fontWeight: "700", color: theme.text }}>
-                {activeTab === "shoplist" ? "Add to Grocery" : "Add to Pantry"}
+                {editingItem
+                  ? "Edit Pantry Item"
+                  : activeTab === "shoplist" ? "Add to Grocery" : "Add to Pantry"}
               </Text>
               <Text style={{ fontSize: 15, color: theme.textMuted, marginTop: 4 }}>
-                {activeTab === "shoplist"
-                  ? "Add an item to your grocery list."
-                  : "Add an ingredient to your pantry."}
+                {editingItem
+                  ? "Update the quantity, unit, best before date, or category."
+                  : activeTab === "shoplist"
+                    ? "Add an item to your grocery list."
+                    : "Add an ingredient to your pantry."}
               </Text>
             </View>
 
@@ -1643,20 +2023,22 @@ const PantryTabScreen = () => {
                 </View>
                 <TextInput
                   style={{
-                    backgroundColor: theme.bgInput,
+                    backgroundColor: editingItem ? theme.bgSubtle : theme.bgInput,
                     borderRadius: 14,
                     borderWidth: 1.5,
                     borderColor: theme.border,
                     paddingHorizontal: 16,
                     height: 56,
                     fontSize: 16,
-                    color: theme.text,
+                    color: editingItem ? theme.textMuted : theme.text,
                   }}
                   placeholder="e.g. Chicken, Carrots, Rice"
                   placeholderTextColor={theme.textFaint}
                   value={newItemName}
-                  onChangeText={setNewItemName}
-                  autoFocus
+                  onChangeText={handleItemNameChange}
+                  // The ingredient itself can't change — remove and re-add for that.
+                  editable={!editingItem}
+                  autoFocus={!editingItem}
                 />
               </View>
 
@@ -1677,7 +2059,7 @@ const PantryTabScreen = () => {
                           backgroundColor: theme.bgInput,
                           borderRadius: 14,
                           borderWidth: 1.5,
-                          borderColor: theme.border,
+                          borderColor: newItemQuantityError ? "#ef4444" : theme.border,
                           paddingHorizontal: 16,
                           height: 56,
                           fontSize: 16,
@@ -1687,7 +2069,7 @@ const PantryTabScreen = () => {
                         placeholderTextColor={theme.textFaint}
                         value={newItemQuantity}
                         onChangeText={setNewItemQuantity}
-                        keyboardType="numeric"
+                        keyboardType={WHOLE_NUMBER_UNITS.has(newItemUnit) ? "number-pad" : "decimal-pad"}
                       />
                       <TouchableOpacity
                         style={{
@@ -1750,6 +2132,15 @@ const PantryTabScreen = () => {
                             </Text>
                           </TouchableOpacity>
                         ))}
+                      </View>
+                    )}
+
+                    {newItemQuantityError && (
+                      <View className="flex-row items-center mt-2">
+                        <Ionicons name="alert-circle" size={14} color="#ef4444" style={{ marginRight: 5 }} />
+                        <Text style={{ fontSize: 13, color: "#ef4444", flex: 1 }}>
+                          {newItemQuantityError}
+                        </Text>
                       </View>
                     )}
                   </View>
@@ -1857,6 +2248,7 @@ const PantryTabScreen = () => {
                             }}
                             onPress={() => {
                               setNewItemPantryCategory(cat.label);
+                              setCategoryTouched(true);
                               setShowPantryCategoryPicker(false);
                             }}
                           >
@@ -1872,6 +2264,19 @@ const PantryTabScreen = () => {
                           </TouchableOpacity>
                         ))}
                       </View>
+                    )}
+
+                    {suggestedCategory && suggestedCategory !== newItemPantryCategory && (
+                      <TouchableOpacity
+                        className="flex-row items-center mt-2"
+                        onPress={() => setNewItemPantryCategory(suggestedCategory)}
+                      >
+                        <Ionicons name="bulb-outline" size={14} color="#d97706" style={{ marginRight: 5 }} />
+                        <Text style={{ fontSize: 13, color: "#92400e", flex: 1 }}>
+                          {newItemName.trim()} is usually under {suggestedCategory}.{" "}
+                          <Text style={{ fontWeight: "700", textDecorationLine: "underline" }}>Use {suggestedCategory}</Text>
+                        </Text>
+                      </TouchableOpacity>
                     )}
                   </View>
                 </>
@@ -1899,15 +2304,16 @@ const PantryTabScreen = () => {
                   flexDirection: "row",
                   justifyContent: "center",
                   gap: 8,
+                  opacity: canSubmitItem ? 1 : 0.5,
                 }}
                 onPress={handleAddItem}
-                disabled={isLoading}
+                disabled={isLoading || !canSubmitItem}
               >
                 {isLoading ? (
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
                   <Text style={{ color: "#fff", fontSize: 17, fontWeight: "700" }}>
-                    Add Item
+                    {editingItem ? "Save Changes" : "Add Item"}
                   </Text>
                 )}
               </TouchableOpacity>

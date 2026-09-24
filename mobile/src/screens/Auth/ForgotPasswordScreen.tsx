@@ -5,9 +5,10 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -15,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { authApi } from "../../api/authApi";
 import { AuthStackParamList } from "../../navigation/types";
 import { isValidEmail, normalizeEmail } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 type ForgotPasswordNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -30,21 +32,21 @@ export default function ForgotPasswordScreen() {
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !isValidEmail(normalizedEmail)) {
-      Alert.alert("Invalid Email", "Enter a valid email address.");
+      hainAlert("Invalid Email", "Enter a valid email address.");
       return;
     }
 
     setIsLoading(true);
     try {
       const response = await authApi.forgotPassword(normalizedEmail);
-      Alert.alert("Check Your Email", response.message, [
+      hainAlert("Check Your Email", response.message, [
         {
           text: "Continue",
           onPress: () => navigation.navigate("ResetPassword", { email: normalizedEmail }),
         },
       ]);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Error",
         error.response?.data?.error || "Failed to send password reset code.",
       );
@@ -60,9 +62,23 @@ export default function ForgotPasswordScreen() {
     >
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
         <View className="pt-16 pb-8 px-6 items-center">
-          <Text className="text-5xl font-bold text-white tracking-widest mb-2">HAIN</Text>
-          <Text className="text-sm text-primary-100 italic">
-            Reset your password
+          <Image
+            source={require("../../../assets/images/hain_logov2.png")}
+            className="w-16 h-16 rounded-2xl mb-2"
+            resizeMode="contain"
+          />
+          <Text
+            className="text-5xl font-bold text-white tracking-widest mb-2"
+            style={{
+              textShadowColor: "rgba(0,0,0,0.35)",
+              textShadowOffset: { width: 0, height: 2 },
+              textShadowRadius: 8,
+            }}
+          >
+            HAIN
+          </Text>
+          <Text className="text-sm text-primary-100 italic text-center px-6">
+            Reset your password to get back into your account
           </Text>
         </View>
 

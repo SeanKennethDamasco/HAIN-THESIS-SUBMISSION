@@ -4,11 +4,11 @@ import {
   TextInput,
   TouchableOpacity,
   SectionList,
-  Image,
   ActivityIndicator,
   Keyboard,
   StyleSheet,
-  Alert } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -26,6 +26,8 @@ import {
 } from "../../api/feedApi";
 import UserBadge from "../../components/UserBadge";
 import { useTheme } from "../../hooks/useTheme";
+import { navigateToProfile } from "../../utils/navigateToProfile";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const BRAND      = "#1B4332";
@@ -164,7 +166,7 @@ const SearchScreen = () => {
   // ── Run full search → API ─────────────────────────────────────────────────
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
-    if (trimmed.length < 2) {
+    if (trimmed.length < 1) {
       setResults(null);
       setDiscoveredUsers([]);
       setHasSearched(false);
@@ -239,7 +241,7 @@ const SearchScreen = () => {
   const handleChangeText = useCallback((text: string) => {
     setQuery(text);
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    if (text.trim().length < 2) {
+    if (text.trim().length < 1) {
       setResults(null);
       setHasSearched(false);
       return;
@@ -310,7 +312,7 @@ const SearchScreen = () => {
           status: currentStatus,
         },
       }));
-      Alert.alert("Error", "Could not update follow status. Please try again.");
+      hainAlert("Error", "Could not update follow status. Please try again.");
     } finally {
       followInFlight.current.delete(userId);
     }
@@ -528,11 +530,7 @@ const SearchScreen = () => {
           style={[styles.userCard]}
           activeOpacity={0.75}
           onPress={() => {
-            if (isMe) {
-              (navigation as any).navigate("ProfileTab");
-            } else {
-              navigation.navigate("UserProfile", { userId: u.id });
-            }
+            navigateToProfile(navigation, u.id, useAuthStore.getState().user?.user_id);
           }}
         >
           {/* Avatar */}

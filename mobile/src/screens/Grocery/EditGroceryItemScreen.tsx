@@ -7,13 +7,13 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   LayoutAnimation,
   UIManager,
   ActivityIndicator,
   Animated,
   PanResponder,
-  Image } from "react-native";
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -41,6 +41,9 @@ import {
 import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import { hainAlert } from "../../components/hainAlert";
+import { onOfflineSynced, useOfflineStore } from "../../utils/offlineSync";
+import PendingSyncBadge from "../../components/PendingSyncBadge";
 
 if (
   Platform.OS === "android" &&
@@ -306,11 +309,12 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
               onPress={() => !isAdded && onToggle(item.id)}
               onLongPress={() => !isAdded && onEdit(item)}
               delayLongPress={350}
-              style={{ flex: 1, marginRight: 8 }}
+              style={{ flex: 1, marginRight: 8, flexDirection: "row", alignItems: "center" }}
               activeOpacity={isAdded ? 1 : 0.7}
             >
               <Text
                 style={{
+                  flexShrink: 1,
                   fontSize: 15,
                   color: isAdded || isChecked ? "#9ca3af" : "#1f2937",
                   textDecorationLine: isAdded || isChecked ? "line-through" : "none",
@@ -319,6 +323,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
               >
                 {item.name}
               </Text>
+              <PendingSyncBadge id={item.id} compact />
             </TouchableOpacity>
 
             {/* Quantity + unit (only if set) */}
@@ -459,7 +464,7 @@ export default function EditGroceryItemScreen() {
         }),
       );
     } catch {
-      Alert.alert("Error", "Failed to load grocery items.");
+      hainAlert("Error", "Failed to load grocery items.");
     } finally {
       setIsLoading(false);
     }
@@ -468,6 +473,9 @@ export default function EditGroceryItemScreen() {
   useEffect(() => {
     loadGroceryItems();
   }, [loadGroceryItems]);
+
+  // Offline changes just reached the server — reload so rows get their real ids.
+  useEffect(() => onOfflineSynced(() => { loadGroceryItems(); }), [loadGroceryItems]);
 
   // Surface recipe ideas based on this folder's items (skip meal folders —
   // those already came from a specific recipe).
@@ -542,12 +550,24 @@ export default function EditGroceryItemScreen() {
    * If the API call fails, re-syncs from backend so the item reappears.
    */
   const handleDeleteItem = (id: string) => {
+    const item = items.find((i) => i.id === id);
+    hainAlert(
+      "Delete Item",
+      `Are you sure you want to delete "${item?.name ?? "this item"}" from this list?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => doDeleteItem(id) },
+      ],
+    );
+  };
+
+  const doDeleteItem = (id: string) => {
     LayoutAnimation.configureNext(
       LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
     );
     setItems((prev) => prev.filter((item) => item.id !== id));
     groceryApi.deleteGroceryItem(id).catch(() => {
-      Alert.alert("Error", "Failed to delete item.");
+      hainAlert("Error", "Failed to delete item.");
       loadGroceryItems();
     });
   };
@@ -576,7 +596,7 @@ export default function EditGroceryItemScreen() {
       );
       setEditingItem(null);
     } catch {
-      Alert.alert("Error", "Failed to update item.");
+      hainAlert("Error", "Failed to update item.");
     } finally {
       setIsSavingEdit(false);
     }
@@ -596,7 +616,7 @@ export default function EditGroceryItemScreen() {
       );
       const best = suggestions[0];
       if (!best) {
-        Alert.alert(
+        hainAlert(
           "No Match Found",
           "Couldn't find a recipe that fits these ingredients. Try adding a few more items.",
         );
@@ -619,7 +639,7 @@ export default function EditGroceryItemScreen() {
         instructions: suggestion.instructions,
       });
     } catch {
-      Alert.alert("Error", "Failed to get a recipe suggestion. Please try again.");
+      hainAlert("Error", "Failed to get a recipe suggestion. Please try again.");
     } finally {
       setIsSuggestingRecipe(false);
     }
@@ -654,7 +674,7 @@ export default function EditGroceryItemScreen() {
     // Validate: every item must have a pantry category selected.
     const missing = pantryItems.find((i) => !i.category);
     if (missing) {
-      Alert.alert(
+      hainAlert(
         "Category Required",
         `Please select a pantry category for "${missing.name}" before continuing.`,
       );
@@ -840,7 +860,7 @@ export default function EditGroceryItemScreen() {
       closeAddItemModal();
     } catch (err: any) {
       console.error("ADD/EDIT GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
-      Alert.alert("Error", `Failed to ${editingItemId ? "update" : "add"} item. Please try again.`);
+      hainAlert("Error", `Failed to ${editingItemId ? "update" : "add"} item. Please try again.`);
     } finally {
       setIsSubmitting(false);
     }
@@ -1632,95 +1652,114 @@ export default function EditGroceryItemScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#f9fafb" }} edges={["top", "bottom"]}>
       {/* ── Header ── */}
-      <View
-        style={{
-          backgroundColor: "#fff",
-          borderBottomWidth: 1, borderBottomColor: "#e5e7eb",
-          paddingTop: 40, paddingBottom: 14, paddingHorizontal: 20,
-        }}
-      >
-        {/* Top row: back / title / action icons */}
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <View style={{ width: 80, alignItems: "flex-start", justifyContent: "center" }}>
-            <TouchableOpacity
-              onPress={() => navigation.goBack()}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <Ionicons name="chevron-back" size={28} color="#374151" />
-            </TouchableOpacity>
-          </View>
-
-          <Text
-            style={{
-              flex: 1, textAlign: "center",
-              fontSize: 20, fontWeight: "700", color: "#194132",
-            }}
-            numberOfLines={1}
+      <View style={{ backgroundColor: "#fff", paddingTop: 8, paddingBottom: 16, paddingHorizontal: 20 }}>
+        {/* Top row: back on the left, actions on the right */}
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={{ marginLeft: -6, padding: 4 }}
           >
-            {folderName}
-          </Text>
+            <Ionicons name="chevron-back" size={26} color="#111827" />
+          </TouchableOpacity>
 
-          <View
-            style={{
-              width: 80, flexDirection: "row",
-              alignItems: "center", justifyContent: "flex-end", gap: 8,
-            }}
-          >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <TouchableOpacity
               onPress={() => setShowResetConfirm(true)}
+              accessibilityLabel="Reset list"
               style={{
-                width: 34, height: 34, borderRadius: 17,
-                backgroundColor: "#f3f4f6",
+                width: 38, height: 38, borderRadius: 19,
+                borderWidth: 1, borderColor: "#e5e7eb",
                 alignItems: "center", justifyContent: "center",
               }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             >
-              <Ionicons name="refresh-outline" size={17} color="#194132" />
+              <Ionicons name="refresh" size={17} color="#374151" />
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setShowAddItemModal(true)}
+              accessibilityLabel="Add item"
               style={{
-                width: 34, height: 34, borderRadius: 17,
-                backgroundColor: "#f3f4f6",
+                width: 38, height: 38, borderRadius: 19,
+                backgroundColor: "#194132",
                 alignItems: "center", justifyContent: "center",
               }}
             >
-              <Ionicons name="add" size={21} color="#194132" />
+              <Ionicons name="add" size={22} color="#fff" />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Category subtitle — centered below title */}
+        {/* Title block */}
         <Text
           style={{
-            fontSize: 12, color: "#166534", fontWeight: "600",
-            marginTop: 4, textAlign: "center",
+            marginTop: 14, fontSize: 11, fontWeight: "700",
+            letterSpacing: 1.2, color: "#6b8f7e", textTransform: "uppercase",
           }}
         >
-          {folderCategory}
+          {folderCategory || "Grocery List"}
         </Text>
-      </View>
+        <Text
+          style={{ marginTop: 4, fontSize: 24, lineHeight: 30, fontWeight: "800", color: "#111827" }}
+          numberOfLines={2}
+        >
+          {folderName}
+        </Text>
 
-      {/* ── Suggest Recipe — fetches the best-matching recipe for this folder's items ── */}
+        {/* Progress — how much of the list is done */}
+        {items.length > 0 && (() => {
+          const done = checkedItems.length + addedItems.length;
+          const pct = Math.round((done / items.length) * 100);
+          return (
+            <View style={{ marginTop: 12 }}>
+              <Text style={{ fontSize: 13, color: "#6b7280" }}>
+                <Text style={{ fontWeight: "700", color: "#111827" }}>{done}</Text> of {items.length} item{items.length !== 1 ? "s" : ""} ready
+              </Text>
+              <View style={{ marginTop: 8, height: 4, borderRadius: 2, backgroundColor: "#eef2ef", overflow: "hidden" }}>
+                <View style={{ width: `${pct}%`, height: "100%", borderRadius: 2, backgroundColor: "#194132" }} />
+              </View>
+            </View>
+          );
+        })()}
+      </View>
+      <View style={{ height: 1, backgroundColor: "#eef0f2" }} />
+
+      {/* ── Recipe from this list — a quiet row, not a promo pill ── */}
       {items.length > 0 && (
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, alignItems: "flex-end" }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
           <TouchableOpacity
             onPress={handleSuggestRecipe}
             disabled={isSuggestingRecipe}
+            activeOpacity={0.8}
             style={{
               flexDirection: "row", alignItems: "center",
-              backgroundColor: "#fff7ed", borderRadius: 999,
-              paddingHorizontal: 12, paddingVertical: 6,
+              backgroundColor: "#fff", borderRadius: 16,
+              borderWidth: 1, borderColor: "#eef0f2",
+              paddingHorizontal: 14, paddingVertical: 12,
             }}
           >
+            <View
+              style={{
+                width: 36, height: 36, borderRadius: 10,
+                backgroundColor: "#f4f1ec",
+                alignItems: "center", justifyContent: "center", marginRight: 12,
+              }}
+            >
+              <MaterialCommunityIcons name="silverware-fork-knife" size={18} color="#8a5a3b" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827" }}>
+                Cook with these ingredients
+              </Text>
+              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>
+                {isSuggestingRecipe ? "Finding a recipe..." : "Find a recipe that uses this list"}
+              </Text>
+            </View>
             {isSuggestingRecipe ? (
-              <ActivityIndicator size="small" color="#c2622a" />
+              <ActivityIndicator size="small" color="#8a5a3b" />
             ) : (
-              <Ionicons name="sparkles-outline" size={14} color="#c2622a" />
+              <Ionicons name="chevron-forward" size={18} color="#c4c8cc" />
             )}
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#c2622a", marginLeft: 6 }}>
-              {isSuggestingRecipe ? "Finding a recipe..." : "Suggest Recipe"}
-            </Text>
           </TouchableOpacity>
         </View>
       )}

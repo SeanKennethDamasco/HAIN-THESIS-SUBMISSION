@@ -3,12 +3,12 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Image,
   ActivityIndicator,
-  Alert,
   Modal,
   StyleSheet,
-  Platform } from "react-native";
+  Platform,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,6 +18,8 @@ import { FeedStackParamList } from "../../navigation/types";
 import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
 import { groceryApi } from "../../api/groceryApi";
+import { recipesApi } from "../../api/recipesApi";
+import { hainAlert } from "../../components/hainAlert";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type RouteP  = RouteProp<FeedStackParamList, "OfficialRecipeDetail">;
@@ -27,6 +29,26 @@ interface IngredientState {
   name:     string;
   amount:   string;
   inPantry: boolean;
+}
+
+// Parses a leading numeric quantity off an amount string ("2", "1.5 cups",
+// "1/2 tsp") so it can be scaled with the servings counter. Amounts that
+// aren't a plain/decimal number up front (fractions, "to taste", etc.) are
+// left untouched — safer than guessing at a scaled value.
+function parseLeadingAmount(amount: string): { value: number; rest: string } | null {
+  const match = amount.trim().match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
+  if (!match) return null;
+  return { value: parseFloat(match[1]), rest: match[2] };
+}
+
+function scaleAmount(amount: string, scale: number): string {
+  if (!amount || scale === 1) return amount;
+  const parsed = parseLeadingAmount(amount);
+  if (!parsed) return amount;
+  const scaled = parsed.value * scale;
+  const rounded = Math.round(scaled * 100) / 100;
+  const display = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  return parsed.rest ? `${display} ${parsed.rest}` : display;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -46,7 +68,9 @@ const OfficialRecipeDetailScreen = () => {
   const [isLoading, setIsLoading]     = useState(true);
   const [ingredients, setIngredients] = useState<IngredientState[]>([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
+  const [isBookmarking, setIsBookmarking] = useState(false);
   const [servings, setServings]       = useState(1);
+  const [baseServings, setBaseServings] = useState(1);
 
   // Action modal (centered)
   const [showModal, setShowModal]               = useState(false);
@@ -63,7 +87,14 @@ const OfficialRecipeDetailScreen = () => {
       ]);
 
       setRecipe(recipeData);
-      if (recipeData.servings) setServings(recipeData.servings);
+      // `servings` can come back from the API as a numeric string — always
+      // coerce with Number() so the +/- stepper does real arithmetic
+      // instead of string concatenation (e.g. "6" + 1 === "61").
+      const parsedServings = Number(recipeData.servings);
+      if (recipeData.servings && !isNaN(parsedServings) && parsedServings > 0) {
+        setServings(parsedServings);
+        setBaseServings(parsedServings);
+      }
 
       const pantrySet = new Set(
         pantryItems.map((p) => p.ingredient_name.toLowerCase().trim())
@@ -79,7 +110,7 @@ const OfficialRecipeDetailScreen = () => {
 
       setIngredients(mapped);
     } catch {
-      Alert.alert("Error", "Could not load recipe details.");
+      hainAlert("Error", "Could not load recipe details.");
     } finally {
       setIsLoading(false);
     }
@@ -88,8 +119,28 @@ const OfficialRecipeDetailScreen = () => {
   useEffect(() => { loadData(); }, [loadData]);
 
   // ── Servings counter ──────────────────────────────────────────────────────
-  const decServings = () => setServings((s) => Math.max(1, s - 1));
-  const incServings = () => setServings((s) => s + 1);
+  const decServings = () => setServings((s) => Math.max(1, Number(s) - 1));
+  const incServings = () => setServings((s) => Number(s) + 1);
+  const servingsScale = servings / (baseServings || 1);
+
+  // ── Save recipe (bookmark) ────────────────────────────────────────────────
+  const handleToggleBookmark = async () => {
+    if (!recipeId || isBookmarking) return;
+    setIsBookmarking(true);
+    try {
+      if (isBookmarked) {
+        await recipesApi.unbookmarkRecipe(recipeId);
+        setIsBookmarked(false);
+      } else {
+        await recipesApi.bookmarkRecipe(recipeId);
+        setIsBookmarked(true);
+      }
+    } catch {
+      hainAlert("Error", "Could not save this recipe. Try again.");
+    } finally {
+      setIsBookmarking(false);
+    }
+  };
 
   // ── Action handlers ───────────────────────────────────────────────────────
   const openModal = (name: string) => {
@@ -105,9 +156,9 @@ const OfficialRecipeDetailScreen = () => {
         prev.map((i) => i.name === selectedIngredient ? { ...i, inPantry: true } : i)
       );
       setShowModal(false);
-      Alert.alert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
+      hainAlert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
     } catch {
-      Alert.alert("Error", "Could not add to Pantry. Please try again.");
+      hainAlert("Error", "Could not add to Pantry. Please try again.");
     } finally {
       setActionLoading(null);
     }
@@ -118,9 +169,9 @@ const OfficialRecipeDetailScreen = () => {
       setActionLoading("grocery");
       await groceryApi.addGroceryItem({ name: selectedIngredient });
       setShowModal(false);
-      Alert.alert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
+      hainAlert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
     } catch {
-      Alert.alert("Error", "Could not add to Grocery List. Please try again.");
+      hainAlert("Error", "Could not add to Grocery List. Please try again.");
     } finally {
       setActionLoading(null);
     }
@@ -184,16 +235,17 @@ const OfficialRecipeDetailScreen = () => {
           <Ionicons name="chevron-back" size={20} color="#374151" />
         </TouchableOpacity>
 
-        {/* Floating bookmark button */}
+        {/* Floating save (bookmark) button — saves to Pantry → Saved Recipes */}
         <TouchableOpacity
-          onPress={() => setIsBookmarked((b) => !b)}
+          onPress={handleToggleBookmark}
+          disabled={isBookmarking}
           style={[styles.floatBtn, { top: btnTop, right: 16 }]}
           activeOpacity={0.85}
         >
           <Ionicons
             name={isBookmarked ? "bookmark" : "bookmark-outline"}
             size={20}
-            color="#374151"
+            color={isBookmarked ? "#E8763A" : "#374151"}
           />
         </TouchableOpacity>
       </View>
@@ -259,9 +311,9 @@ const OfficialRecipeDetailScreen = () => {
                 )}
               </View>
 
-              {/* Amount */}
+              {/* Amount — scaled to the current servings count */}
               {!!ing.amount && (
-                <Text style={styles.ingAmount}>{ing.amount}</Text>
+                <Text style={styles.ingAmount}>{scaleAmount(ing.amount, servingsScale)}</Text>
               )}
 
               {/* Check (in pantry) or Plus (missing) */}

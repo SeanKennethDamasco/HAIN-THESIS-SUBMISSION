@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Alert,
   ScrollView } from "react-native";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
@@ -15,6 +14,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AuthStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorMessage";
+import { hainAlert } from "../../components/hainAlert";
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<
   AuthStackParamList,
@@ -31,17 +31,17 @@ const RegisterScreen = () => {
 
   const handleRegister = async () => {
     if (!email || !password || !confirmPassword) {
-      Alert.alert("Error", "Please fill in all fields");
+      hainAlert("Error", "Please fill in all fields");
       return;
     }
 
     if (password !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match");
+      hainAlert("Error", "Passwords do not match");
       return;
     }
 
     if (password.length < 8) {
-      Alert.alert("Error", "Password must be at least 8 characters");
+      hainAlert("Error", "Password must be at least 8 characters");
       return;
     }
 
@@ -49,7 +49,7 @@ const RegisterScreen = () => {
       await register({ email, password });
       navigation.navigate("VerifyEmail");
     } catch (error: any) {
-      Alert.alert("Registration Failed", getApiErrorMessage(error, "Please try again"));
+      hainAlert("Registration Failed", getApiErrorMessage(error, "Please try again"));
     }
   };
 

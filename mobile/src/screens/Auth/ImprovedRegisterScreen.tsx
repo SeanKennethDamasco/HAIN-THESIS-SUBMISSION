@@ -5,23 +5,35 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
-  Image,
-  ActivityIndicator } from "react-native";
+  Modal,
+  ActivityIndicator,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
+import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import { GoogleSignin, isErrorWithCode, statusCodes } from "@react-native-google-signin/google-signin";
 import { useAuthStore } from "../../store/authStore";
-import { getApiErrorMessage } from "../../api/errorMessage";
+import { authApi } from "../../api/authApi";
+import { googleSignin } from "../../utils/googleSignin";
+import { getApiErrorMessage, getGoogleSignInErrorMessage } from "../../api/errorMessage";
 import {
   PASSWORD_POLICY,
+  containsEmoji,
   getPasswordValidationErrors,
   isValidEmail,
   isValidPassword,
   normalizeEmail,
+  stripEmoji,
 } from "../../utils/validation";
+import {
+  AGE_LIMIT_MESSAGE,
+  formatBirthdate,
+  isOldEnough,
+  toISODate,
+} from "../../utils/age";
+import { hainAlert } from "../../components/hainAlert";
 
 interface PasswordRule {
   label: string;
@@ -49,11 +61,12 @@ const PASSWORD_RULES: PasswordRule[] = [
     hint: (pw) =>
       /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw) || /\s/.test(pw),
   },
+  {
+    label: "No emojis",
+    test: (pw) => !containsEmoji(pw),
+    hint: (pw) => pw.length > 0,
+  },
 ];
-
-GoogleSignin.configure({
-  webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-});
 
 const ImprovedRegisterScreen = () => {
   const navigation = useNavigation();
@@ -65,7 +78,12 @@ const ImprovedRegisterScreen = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [birthdate, setBirthdate] = useState<Date | null>(null);
+  const [showBirthdatePicker, setShowBirthdatePicker] = useState(false);
+  // Flag under-18 right away, before the rest of the form is filled in.
+  const isUnderAge = !!birthdate && !isOldEnough(birthdate);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isVerifyingGoogleAccount, setIsVerifyingGoogleAccount] = useState(false);
   const passwordTouched = password.length > 0;
   const confirmTouched = confirmPassword.length > 0;
   const passwordsMatch = password === confirmPassword && confirmTouched;
@@ -88,6 +106,8 @@ const ImprovedRegisterScreen = () => {
     !isLoading &&
     agreedToTerms &&
     !!email.trim() &&
+    !!birthdate &&
+    !isUnderAge &&
     !!password &&
     !!confirmPassword &&
     passwordRulesPassed &&
@@ -132,12 +152,22 @@ const ImprovedRegisterScreen = () => {
     const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail || !password || !confirmPassword) {
-      Alert.alert("Error", "Please fill in all fields");
+      hainAlert("Error", "Please fill in all fields");
+      return;
+    }
+
+    if (!birthdate) {
+      hainAlert("Error", "Please enter your birthdate");
+      return;
+    }
+
+    if (isUnderAge) {
+      hainAlert("Age Requirement", AGE_LIMIT_MESSAGE);
       return;
     }
 
     if (!agreedToTerms) {
-      Alert.alert(
+      hainAlert(
         "Error",
         "Please agree to the Terms & Conditions and Privacy Policy",
       );
@@ -145,17 +175,17 @@ const ImprovedRegisterScreen = () => {
     }
 
     if (password !== confirmPassword) {
-      Alert.alert("Error", "Passwords do not match");
+      hainAlert("Error", "Passwords do not match");
       return;
     }
 
     if (!isValidEmail(normalizedEmail)) {
-      Alert.alert("Error", "Enter a valid email address");
+      hainAlert("Error", "Enter a valid email address");
       return;
     }
 
     if (!isValidPassword(password)) {
-      Alert.alert(
+      hainAlert(
         "Error",
         getPasswordValidationErrors(password)[0] ||
           "Password does not meet the required rules",
@@ -167,10 +197,11 @@ const ImprovedRegisterScreen = () => {
       await register({
         email: normalizedEmail,
         password,
+        dateOfBirth: toISODate(birthdate),
       });
       navigation.navigate("VerifyEmail" as never);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Registration Failed",
         getApiErrorMessage(error, "Please try again"),
       );
@@ -178,6 +209,8 @@ const ImprovedRegisterScreen = () => {
   };
 
   const handleGoogleSignUp = async () => {
+    if (!googleSignin) return;
+    const { GoogleSignin, isErrorWithCode, statusCodes } = googleSignin;
     setIsGoogleLoading(true);
     try {
       await GoogleSignin.hasPlayServices();
@@ -185,53 +218,79 @@ const ImprovedRegisterScreen = () => {
       if (!data?.idToken) {
         throw new Error("Google did not return an ID token.");
       }
+
+      // Check first, without creating a session either way, so an
+      // "already registered" account never has to be logged into and then
+      // immediately back out of — the user just stays on this screen.
+      setIsGoogleLoading(false);
+      setIsVerifyingGoogleAccount(true);
+      const { exists } = await authApi.checkGoogleAccount(data.idToken);
+      setIsVerifyingGoogleAccount(false);
+
+      if (exists) {
+        hainAlert(
+          "Account Already Exists",
+          "An account with this Google account already exists. Please sign in instead.",
+        );
+        return;
+      }
+
+      setIsGoogleLoading(true);
       await loginWithGoogle(data.idToken);
+      // New account — RootNavigator will route straight to profile
+      // completion since profile_completed is false for a fresh signup.
     } catch (error: any) {
       const cancelled =
         isErrorWithCode(error) &&
         (error.code === statusCodes.SIGN_IN_CANCELLED || error.code === statusCodes.IN_PROGRESS);
       if (!cancelled) {
-        Alert.alert(
+        console.log("[GoogleSignIn] error:", error?.code, error?.message, error);
+        hainAlert(
           "Google Sign-Up Failed",
-          getApiErrorMessage(error, "Couldn't sign up with Google. Please try again."),
+          getGoogleSignInErrorMessage(error, "Couldn't sign up with Google. Please try again."),
         );
       }
     } finally {
       setIsGoogleLoading(false);
+      setIsVerifyingGoogleAccount(false);
     }
   };
 
   const handleFacebookSignUp = () => {
-    Alert.alert("Coming Soon", "Facebook sign-up will be available soon!");
+    hainAlert("Coming Soon", "Facebook sign-up will be available soon!");
   };
 
   return (
+    <>
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-primary-800"
     >
-      {/* Green Header */}
-      <View className=" pt-16 pb-5 items-center">
-        <Image
-          source={require("../../../assets/images/hain_logov2.png")}
-          className="w-20 h-20 rounded-2xl"
-          resizeMode="contain"
-        />
-        <Text className=" text-white font-montserrat-bold-italic">
-          Time to create something{" "}
-          <Text className="  text-[#CB6A36]">delicious</Text>!
-        </Text>
-        <Image
-          source={require("../../../assets/images/hainBanner6.png")}
-          className=" w-56"
-          resizeMode="contain"
-        />
-      </View>
       <ScrollView
         contentContainerStyle={{ flexGrow: 1 }}
         showsVerticalScrollIndicator={false}
         className="rounded-t-[32px]"
       >
+        {/* Green Header — lives inside the ScrollView (matching Sign In and
+            Forgot Password) so it scrolls away with the form instead of
+            staying pinned at a fixed height while the keyboard resizes the
+            container underneath it, which caused the layout to jump. */}
+        <View className=" pt-16 pb-5 items-center">
+          <Image
+            source={require("../../../assets/images/hain_logov2.png")}
+            className="w-20 h-20 rounded-2xl"
+            resizeMode="contain"
+          />
+          <Text className=" text-white font-montserrat-bold-italic">
+            Time to create something{" "}
+            <Text className="  text-[#CB6A36]">delicious</Text>!
+          </Text>
+          <Image
+            source={require("../../../assets/images/hainBanner6.png")}
+            className=" w-56"
+            resizeMode="contain"
+          />
+        </View>
         {/* White Card Container */}
         <View className="flex-1 bg-white rounded-t-[32px] pt-8 px-6">
           <View className="flex-1 w-full max-w-[480px] self-center">
@@ -267,6 +326,89 @@ const ImprovedRegisterScreen = () => {
               </View>
             </View>
 
+            {/* Birthdate Input — HAIN is 18+ only */}
+            <View className="mb-4">
+              <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
+                Birthdate
+              </Text>
+              <TouchableOpacity
+                className={`flex-row items-center bg-gray-50 rounded-xl border px-4 h-14 ${
+                  isUnderAge ? "border-red-400" : birthdate ? "border-green-500" : "border-gray-200"
+                }`}
+                onPress={() => setShowBirthdatePicker(true)}
+                disabled={isLoading}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={20}
+                  color="#9ca3af"
+                  style={{ marginRight: 12 }}
+                />
+                <Text
+                  className={`flex-1 font-montserrat-medium text-base ${
+                    birthdate ? "text-gray-800" : "text-gray-400"
+                  }`}
+                >
+                  {birthdate ? formatBirthdate(birthdate) : "MM/DD/YYYY"}
+                </Text>
+              </TouchableOpacity>
+              {isUnderAge && (
+                <View className="flex-row items-start mt-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+                  <Ionicons name="alert-circle" size={18} color="#dc2626" style={{ marginRight: 8, marginTop: 1 }} />
+                  <Text className="flex-1 text-sm font-montserrat-medium text-red-600">
+                    {AGE_LIMIT_MESSAGE} We can't proceed with creating your account.
+                  </Text>
+                </View>
+              )}
+              {showBirthdatePicker && Platform.OS === "android" && (
+                <DateTimePicker
+                  value={birthdate || new Date(2000, 0, 1)}
+                  mode="date"
+                  display="default"
+                  maximumDate={new Date()}
+                  onChange={(_event: DateTimePickerEvent, selectedDate?: Date) => {
+                    setShowBirthdatePicker(false);
+                    if (selectedDate) setBirthdate(selectedDate);
+                  }}
+                />
+              )}
+              {showBirthdatePicker && Platform.OS === "ios" && (
+                <Modal transparent animationType="slide" onRequestClose={() => setShowBirthdatePicker(false)}>
+                  <TouchableOpacity
+                    className="flex-1 bg-black/40"
+                    activeOpacity={1}
+                    onPress={() => setShowBirthdatePicker(false)}
+                  />
+                  <View className="bg-white items-center" style={{ paddingBottom: 40 }}>
+                    <View className="flex-row justify-end w-full px-4 pt-3 pb-1 border-b border-gray-200">
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (!birthdate) setBirthdate(new Date(2000, 0, 1));
+                          setShowBirthdatePicker(false);
+                        }}
+                        className="py-2 px-4"
+                      >
+                        <Text className="text-amber-500 text-base font-semibold">Done</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <DateTimePicker
+                      value={birthdate || new Date(2000, 0, 1)}
+                      mode="date"
+                      display="spinner"
+                      maximumDate={new Date()}
+                      style={{ height: 200, alignSelf: "center", width: "100%" }}
+                      textColor="#000000"
+                      themeVariant="light"
+                      onChange={(_event: DateTimePickerEvent, selectedDate?: Date) => {
+                        if (selectedDate) setBirthdate(selectedDate);
+                      }}
+                    />
+                  </View>
+                </Modal>
+              )}
+            </View>
+
             {/* Password Input */}
             <View className="mb-4">
               <Text className="text-sm font-montserrat-semibold text-gray-800 mb-2">
@@ -286,7 +428,7 @@ const ImprovedRegisterScreen = () => {
                   placeholder="Enter your password"
                   placeholderTextColor="#9ca3af"
                   value={password}
-                  onChangeText={setPassword}
+                  onChangeText={(text) => setPassword(stripEmoji(text))}
                   secureTextEntry={!showPassword}
                   editable={!isLoading}
                 />
@@ -345,7 +487,7 @@ const ImprovedRegisterScreen = () => {
                   placeholder="Confirm your password"
                   placeholderTextColor="#9ca3af"
                   value={confirmPassword}
-                  onChangeText={setConfirmPassword}
+                  onChangeText={(text) => setConfirmPassword(stripEmoji(text))}
                   secureTextEntry={!showConfirmPassword}
                   editable={!isLoading}
                 />
@@ -375,34 +517,45 @@ const ImprovedRegisterScreen = () => {
             </View>
 
             {/* Terms & Conditions Checkbox */}
-            <TouchableOpacity
-              className="flex-row items-center mb-4 mt-2"
-              onPress={() => setAgreedToTerms(!agreedToTerms)}
-              activeOpacity={0.7}
-            >
-              <View
-                className={`w-6 h-6 rounded-md border-2 mr-3 items-center justify-center ${
-                  agreedToTerms
-                    ? "bg-[#04331d] border-#04331d]"
-                    : "border-gray-300 bg-white"
-                }`}
+            <View className="flex-row items-start mb-4 mt-2">
+              <TouchableOpacity
+                onPress={() => setAgreedToTerms(!agreedToTerms)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
-                {agreedToTerms && (
-                  <Ionicons name="checkmark" size={16} color="#fff" />
-                )}
-              </View>
-              <Text className="text-sm font-montserrat text-gray-600 flex-1 flex-wrap">
+                <View
+                  className={`w-6 h-6 rounded-md border-2 mr-3 items-center justify-center ${
+                    agreedToTerms
+                      ? "bg-[#04331d] border-#04331d]"
+                      : "border-gray-300 bg-white"
+                  }`}
+                >
+                  {agreedToTerms && (
+                    <Ionicons name="checkmark" size={16} color="#fff" />
+                  )}
+                </View>
+              </TouchableOpacity>
+              <Text
+                className="text-sm font-montserrat text-gray-600 flex-1 flex-wrap"
+                onPress={() => setAgreedToTerms(!agreedToTerms)}
+              >
                 I agree with{" "}
-                <Text className="text-secondary-500 font-montserrat-semibold">
+                <Text
+                  className="text-secondary-500 font-montserrat-semibold"
+                  onPress={() => navigation.navigate("TermsOfServiceScreen" as never)}
+                >
                   Terms & Conditions
                 </Text>{" "}
                 and{" "}
-                <Text className="text-secondary-500 font-montserrat-semibold">
+                <Text
+                  className="text-secondary-500 font-montserrat-semibold"
+                  onPress={() => navigation.navigate("PrivacyPolicyScreen" as never)}
+                >
                   Privacy Policy
                 </Text>
                 .
               </Text>
-            </TouchableOpacity>
+            </View>
 
             {/* Sign Up Button */}
             <TouchableOpacity
@@ -421,24 +574,26 @@ const ImprovedRegisterScreen = () => {
             <View className="flex-row items-center mb-6">
               <View className="flex-1 h-px bg-gray-200" />
               <Text className="px-4 text-sm font-montserrat text-gray-400">
-                Or sign in with
+                Or sign up with
               </Text>
               <View className="flex-1 h-px bg-gray-200" />
             </View>
 
             {/* Social Sign Up Buttons */}
             <View className="flex-row justify-center gap-4 mb-6">
-              <TouchableOpacity
-                className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
-                onPress={handleGoogleSignUp}
-                disabled={isGoogleLoading}
-              >
-                {isGoogleLoading ? (
-                  <ActivityIndicator size="small" color="#DB4437" />
-                ) : (
-                  <Ionicons name="logo-google" size={24} color="#DB4437" />
-                )}
-              </TouchableOpacity>
+              {googleSignin && (
+                <TouchableOpacity
+                  className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 justify-center items-center shadow-sm"
+                  onPress={handleGoogleSignUp}
+                  disabled={isGoogleLoading}
+                >
+                  {isGoogleLoading ? (
+                    <ActivityIndicator size="small" color="#DB4437" />
+                  ) : (
+                    <Ionicons name="logo-google" size={24} color="#DB4437" />
+                  )}
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity
                 className="w-14 h-14 rounded-full bg-white border border-gray-200 justify-center items-center shadow-sm"
@@ -460,19 +615,25 @@ const ImprovedRegisterScreen = () => {
                   Sign in
                 </Text>
               </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => navigation.navigate("OnBoarding" as never)}
-              >
-                <Text className="text-sm ms-2 text-secondary-500 font-semibold">
-                  TEST
-                </Text>
-              </TouchableOpacity>
             </View>
           </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+
+    {/* Loader shown while checking whether this Google account already
+        has a HAIN account, before deciding whether to sign them up. */}
+    <Modal visible={isVerifyingGoogleAccount} transparent animationType="fade">
+      <View className="flex-1 items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.35)" }}>
+        <View className="bg-white rounded-3xl px-8 py-7 items-center" style={{ shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 16, elevation: 8 }}>
+          <ActivityIndicator size="large" color="#194132" />
+          <Text className="mt-4 text-sm font-montserrat-medium text-gray-700">
+            Verifying your Google account...
+          </Text>
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 };
 

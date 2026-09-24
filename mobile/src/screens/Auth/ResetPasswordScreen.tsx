@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
   ActivityIndicator } from "react-native";
 import Text from "../../components/Text";
@@ -14,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { AuthStackParamList } from "../../navigation/types";
 import { authApi } from "../../api/authApi";
 import { PASSWORD_POLICY, isValidPassword } from "../../utils/validation";
+import { hainAlert } from "../../components/hainAlert";
 
 type ResetPasswordRouteProp = RouteProp<AuthStackParamList, "ResetPassword">;
 
@@ -99,26 +99,26 @@ export default function ResetPasswordScreen() {
 
   const handleReset = async () => {
     if (!/^\d{6}$/.test(code)) {
-      Alert.alert("Invalid Code", "Enter the 6-digit reset code.");
+      hainAlert("Invalid Code", "Enter the 6-digit reset code.");
       return;
     }
     if (!isValidPassword(newPassword)) {
-      Alert.alert("Invalid Password", "Your new password does not meet the required rules.");
+      hainAlert("Invalid Password", "Your new password does not meet the required rules.");
       return;
     }
     if (!passwordsMatch) {
-      Alert.alert("Password Mismatch", "Passwords do not match.");
+      hainAlert("Password Mismatch", "Passwords do not match.");
       return;
     }
 
     setIsLoading(true);
     try {
       const response = await authApi.resetPassword(email, code, newPassword);
-      Alert.alert("Password Reset", response.message, [
+      hainAlert("Password Reset", response.message, [
         { text: "Back to Sign In", onPress: () => navigation.navigate("Login" as never) },
       ]);
     } catch (error: any) {
-      Alert.alert(
+      hainAlert(
         "Reset Failed",
         error.response?.data?.error || "Failed to reset password.",
       );

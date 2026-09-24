@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
-  Image,
   TouchableOpacity,
   ActivityIndicator,
   StatusBar,
   ScrollView,
   Modal,
-  Animated } from "react-native";
+  Animated,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";

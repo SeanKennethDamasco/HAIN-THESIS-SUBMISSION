@@ -1,4 +1,5 @@
 import ApiClient from "./client";
+import { getRecipeDetailCached } from "./recipesApi";
 
 export interface FeedUser {
   id: string;
@@ -492,8 +493,8 @@ export const feedApi = {
   },
 
   getOfficialRecipe: async (recipeId: string): Promise<OfficialRecipe> => {
-    const response = await ApiClient.get<OfficialRecipe>(`/meals/${recipeId}`);
-    return response.data;
+    // Same endpoint + cache as recipesApi.getRecipeById.
+    return getRecipeDetailCached(recipeId) as Promise<OfficialRecipe>;
   },
 
   discoverUsers: async (limit = 15): Promise<(SearchUser & { mutualCount: number; username: string; suggested: true })[]> => {

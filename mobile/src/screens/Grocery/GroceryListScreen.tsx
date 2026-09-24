@@ -12,8 +12,9 @@ import {
   LayoutAnimation,
   UIManager,
   Platform,
-  Image,
-  Keyboard } from "react-native";
+  Keyboard,
+} from "react-native";
+import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -22,6 +23,7 @@ import { useFocusEffect, useNavigation, NavigationProp } from "@react-navigation
 import { RootStackParamList } from "../../navigation/types";
 import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
 import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
+import { hainAlert } from "../../components/hainAlert";
 
 if (
   Platform.OS === "android" &&
@@ -94,7 +96,7 @@ const SwipeableFolderCard: React.FC<{
         {/* Action zone (edit + delete) */}
         <View
           style={{
-            ...StyleSheet.absoluteFillObject,
+            ...StyleSheet.absoluteFill,
             borderRadius: 16,
             flexDirection: "row",
             alignItems: "stretch",
@@ -210,7 +212,15 @@ export default function GroceryListScreen() {
     : groceryFolders;
 
   const handleDeleteFolder = (id: string) => {
-    deleteFolder(id);
+    const folder = groceryFolders.find((f) => f.id === id);
+    hainAlert(
+      "Delete Folder",
+      `Are you sure you want to delete "${folder?.name ?? "this folder"}"? This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => deleteFolder(id) },
+      ],
+    );
   };
 
   const handleEditFolder = (id: string, currentName: string) => {
@@ -246,6 +256,7 @@ export default function GroceryListScreen() {
       name: trimmed,
       category: selectedCategory.label,
       icon: selectedCategory.label,
+      source: "manual",
     });
     handleCloseCreateFolder();
   };
