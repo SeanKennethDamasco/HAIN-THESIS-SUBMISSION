@@ -92,21 +92,26 @@ export const usePantryStore = create<PantryState>((set, get) => ({
   addItemsBatch: async (dataList) => {
     if (dataList.length === 0) return;
     set({ isLoading: true, error: null });
-    try {
-      const created: PantryItem[] = [];
-      for (const data of dataList) {
-        created.push(await pantryApi.createPantryItem(data));
-      }
-      const items = await reloadAfterWrite(get().items, (current) => [
+    const created: PantryItem[] = [];
+    const refresh = () =>
+      reloadAfterWrite(get().items, (current) => [
         ...created,
         ...current.filter((i) => !created.some((c) => c.pantry_id === i.pantry_id)),
       ]);
-      set({ items, isLoading: false });
+    try {
+      for (const data of dataList) {
+        created.push(await pantryApi.createPantryItem(data));
+      }
+      set({ items: await refresh(), isLoading: false });
     } catch (error: any) {
+      // Items before the failing one were saved — show them, and tell the
+      // caller how many made it (error.addedCount) so it can keep the rest.
       set({
+        items: created.length > 0 ? await refresh() : get().items,
         error: error.response?.data?.error || "Failed to add items",
         isLoading: false,
       });
+      error.addedCount = created.length;
       throw error;
     }
   },

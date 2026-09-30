@@ -538,7 +538,7 @@ export const feedApi = {
 
   getUserProfile: async (
     userId: string
-  ): Promise<{ id: string; name: string; bio?: string; avatar?: string; subscription_tier?: string | null }> => {
+  ): Promise<{ id: string; name: string; username?: string | null; bio?: string; avatar?: string; subscription_tier?: string | null }> => {
     const response = await ApiClient.get(`/feed/users/${userId}/profile`);
     return response.data;
   },

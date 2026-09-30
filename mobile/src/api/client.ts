@@ -18,7 +18,7 @@ export function isNetworkError(error: any): boolean {
 // A request still pending after this long shows the "slow connection" banner.
 const SLOW_REQUEST_MS = 10000;
 // AI generation endpoints routinely take longer than that — never "slow".
-const LONG_RUNNING_URLS = [/^\/ino\//, /^\/ai\//, /^\/meal-plan\/generate/, /^\/meals\/suggest/];
+const LONG_RUNNING_URLS = [/^\/ino\//, /^\/ai\//, /^\/meal-plan\/generate/, /^\/meals\/suggest/, /^\/recipe-draft/];
 
 const PRODUCTION_URL = "https://hain.onrender.com";
 const DEV_PORT = "4000";

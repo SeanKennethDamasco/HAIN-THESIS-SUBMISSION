@@ -40,6 +40,8 @@ export interface User {
   bio: string | null;
   profile_image_url: string | null;
   subscription_tier: string;
+  /** When the paid plan ends; null for free (or a plan with no end date). */
+  subscription_expires_at?: string | null;
   profile_completed: boolean;
   created_at: string;
   is_verified?: boolean;

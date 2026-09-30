@@ -1,6 +1,7 @@
 import React from "react";
 import { View } from "react-native";
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { getFocusedRouteNameFromRoute, RouteProp } from "@react-navigation/native";
+import { createMaterialTopTabNavigator } from "@react-navigation/material-top-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import {
   MainTabParamList,
@@ -60,14 +61,12 @@ import TermsAndPrivacyScreen, {
   PrivacyPolicyScreen,
 } from "../screens/Profile/TermsAndPrivacyScreen";
 import FollowersFollowingScreen from "../screens/Profile/FollowersFollowingScreen";
-import AddScreen from "../screens/Add/AddScreen";
 
-const Tab = createBottomTabNavigator<MainTabParamList>();
+const Tab = createMaterialTopTabNavigator<MainTabParamList>();
 const FeedStack = createNativeStackNavigator<FeedStackParamList>();
 const MealPlanStack = createNativeStackNavigator<MealPlanStackParamList>();
 // const RecipesStack = createNativeStackNavigator<RecipesStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
-const EmptyScreen = () => null;
 
 const FeedStackNavigator = () => (
   <FeedStack.Navigator>
@@ -241,48 +240,45 @@ const ProfileStackNavigator = () => {
   );
 };
 
-// Main Tab Navigator
+// First screen of each tab's stack. Swiping between tabs only works there —
+// inside a sub-screen (recipe detail, settings, ...) a sideways swipe stays
+// in that screen so it can't accidentally jump to another tab.
+const TAB_ROOT_SCREENS: Record<keyof MainTabParamList, string | null> = {
+  FeedTab: "Feed",
+  RecipesTab: null, // a single screen, no stack
+  MealPlanTab: "MealPlanHome",
+  ProfileTab: "Profile",
+};
+
+const isOnTabRoot = (route: RouteProp<MainTabParamList>) => {
+  const root = TAB_ROOT_SCREENS[route.name];
+  if (!root) return true;
+  // undefined until the tab's stack has been navigated inside — i.e. its root.
+  const focused = getFocusedRouteNameFromRoute(route);
+  return focused === undefined || focused === root;
+};
+
+// Main Tab Navigator — the pages slide with a sideways swipe as well as by
+// tapping the bar. Material top tabs is used for the pager; the bar is still
+// our own CustomTabBar, pinned to the bottom.
 export const MainNavigator = () => {
   return (
     <View style={{ flex: 1 }}>
       <Tab.Navigator
+        tabBarPosition="bottom"
         tabBar={(props) => <CustomTabBar {...props} />}
-        screenOptions={{
-          headerShown: false,
-          tabBarShowLabel: false,
-          tabBarStyle: {
-            position: "absolute",
-            borderTopWidth: 0,
-            elevation: 0,
-            backgroundColor: "transparent",
-          },
-        }}
+        screenOptions={({ route }) => ({
+          swipeEnabled: isOnTabRoot(route),
+          // Render a tab when it's first reached, plus its neighbours so a
+          // swipe never slides onto a blank page.
+          lazy: true,
+          lazyPreloadDistance: 1,
+        })}
       >
-        <Tab.Screen
-          name="FeedTab"
-          component={FeedStackNavigator}
-          options={{ tabBarLabel: "Feed" }}
-        />
-        <Tab.Screen
-          name="RecipesTab"
-          component={PantryTabScreen}
-          options={{ tabBarLabel: "Pantry" }}
-        />
-        <Tab.Screen
-          name="AddTab"
-          component={AddScreen}
-          options={{ tabBarLabel: "Add" }}
-        />
-        <Tab.Screen
-          name="MealPlanTab"
-          component={MealPlanStackNavigator}
-          options={{ tabBarLabel: "Meal Plan" }}
-        />
-        <Tab.Screen
-          name="ProfileTab"
-          component={ProfileStackNavigator}
-          options={{ tabBarLabel: "Profile" }}
-        />
+        <Tab.Screen name="FeedTab" component={FeedStackNavigator} />
+        <Tab.Screen name="RecipesTab" component={PantryTabScreen} />
+        <Tab.Screen name="MealPlanTab" component={MealPlanStackNavigator} />
+        <Tab.Screen name="ProfileTab" component={ProfileStackNavigator} />
       </Tab.Navigator>
     </View>
   );

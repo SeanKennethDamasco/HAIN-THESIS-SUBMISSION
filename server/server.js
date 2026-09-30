@@ -18,9 +18,10 @@ import groceryRouter from "./src/routes/grocery.js";
 import helpRouter from "./src/routes/help.js";
 import inoRouter from "./src/routes/ino.js";
 import paymentRouter from "./src/routes/payment.js";
+import recipeDraftRouter from "./src/routes/recipeDraft.js";
 import { logger } from "./src/middleware/logger.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
-import { initPendingPaymentsTable } from "./src/routes/payment.js";
+import { initPendingPaymentsTable, expireSubscriptions } from "./src/routes/payment.js";
 import { finalizeScheduledDeletions } from "./src/controllers/authController.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,7 +32,16 @@ const PORT = process.env.PORT || 4000;
 
 // Middlewares
 app.use(cors());
-app.use(express.json({ limit: "50mb" }));
+app.use(
+  express.json({
+    limit: "50mb",
+    // Keep the exact bytes of webhook requests — the PayMongo signature is
+    // computed over the raw body, so it can't be checked on re-serialized JSON.
+    verify: (req, _res, buf) => {
+      if (req.originalUrl?.startsWith("/payment/gcash/webhook")) req.rawBody = buf;
+    },
+  }),
+);
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(logger);
 
@@ -47,6 +57,7 @@ app.use("/grocery", groceryRouter);
 app.use("/help", helpRouter);
 app.use("/ino", inoRouter);
 app.use("/payment", paymentRouter);
+app.use("/recipe-draft", recipeDraftRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });
@@ -98,6 +109,20 @@ app.listen(PORT, "0.0.0.0", async () => {
     () => {
       finalizeScheduledDeletions().catch((e) =>
         console.error("finalizeScheduledDeletions failed:", e.message),
+      );
+    },
+    60 * 60 * 1000,
+  );
+
+  // Move users whose paid plan has ended back to the free plan.
+  // Runs once on boot (after the column exists), then every hour.
+  expireSubscriptions().catch((e) =>
+    console.error("expireSubscriptions failed:", e.message),
+  );
+  setInterval(
+    () => {
+      expireSubscriptions().catch((e) =>
+        console.error("expireSubscriptions failed:", e.message),
       );
     },
     60 * 60 * 1000,

@@ -3,6 +3,7 @@ import {
   Animated,
   Easing,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   TouchableOpacity,
@@ -28,14 +29,14 @@ const DANGER = "#C0392B";
 
 const VARIANTS: Record<
   HainAlertVariant,
-  { icon: keyof typeof Ionicons.glyphMap; color: string; soft: string; ring: string }
+  { icon: keyof typeof Ionicons.glyphMap; color: string }
 > = {
-  info:    { icon: "information-circle-outline", color: BRAND,     soft: BRAND_SOFT, ring: "#D4ECE5" },
-  confirm: { icon: "help-circle-outline",        color: BRAND,     soft: BRAND_SOFT, ring: "#D4ECE5" },
-  success: { icon: "checkmark-circle-outline",   color: "#1D9E75", soft: "#E7F6EF", ring: "#CDEBDD" },
-  warning: { icon: "alert-circle-outline",       color: "#C77712", soft: "#FDF3E4", ring: "#F6E2C2" },
-  error:   { icon: "close-circle-outline",       color: DANGER,    soft: "#FBECEA", ring: "#F4D3CF" },
-  danger:  { icon: "trash-outline",              color: DANGER,    soft: "#FBECEA", ring: "#F4D3CF" },
+  info:    { icon: "information-circle-outline", color: BRAND     },
+  confirm: { icon: "help-circle-outline",        color: BRAND     },
+  success: { icon: "checkmark-circle-outline",   color: "#1D9E75" },
+  warning: { icon: "alert-circle-outline",       color: "#C77712" },
+  error:   { icon: "close-circle-outline",       color: DANGER    },
+  danger:  { icon: "trash-outline",              color: DANGER    },
 };
 
 const FONT = {
@@ -52,6 +53,34 @@ export default function HainAlertHost() {
   const current = useHainAlertStore((s) => s.queue[0]);
   const shift = useHainAlertStore((s) => s.shift);
 
+  // A button action waiting for this dialog's window to be fully gone. iOS
+  // can't open the photo library, camera, share sheet, etc. while a modal is
+  // still being dismissed — it silently does nothing — so actions like
+  // "Use Original" → open gallery must wait for the Modal's onDismiss.
+  const pendingAfterRef = useRef<(() => void) | null>(null);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runPendingAfter = () => {
+    if (safetyTimerRef.current) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+    const after = pendingAfterRef.current;
+    pendingAfterRef.current = null;
+    after?.();
+  };
+  const closeAndThen = (after?: () => void) => {
+    shift();
+    if (!after) return;
+    const anotherAlertQueued = useHainAlertStore.getState().queue.length > 0;
+    if (Platform.OS !== "ios" || anotherAlertQueued) {
+      after();
+      return;
+    }
+    pendingAfterRef.current = after;
+    // Fallback in case onDismiss never fires.
+    safetyTimerRef.current = setTimeout(runPendingAfter, 700);
+  };
+
   return (
     <Modal
       visible={!!current}
@@ -59,6 +88,7 @@ export default function HainAlertHost() {
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
+      onDismiss={runPendingAfter}
       onRequestClose={() => {
         // Android back button — same as tapping outside.
         if (current?.options.cancelable) {
@@ -67,12 +97,12 @@ export default function HainAlertHost() {
         }
       }}
     >
-      {current ? <AlertCard key={current.id} request={current} onClose={shift} /> : null}
+      {current ? <AlertCard key={current.id} request={current} onClose={closeAndThen} /> : null}
     </Modal>
   );
 }
 
-function AlertCard({ request, onClose }: { request: HainAlertRequest; onClose: () => void }) {
+function AlertCard({ request, onClose }: { request: HainAlertRequest; onClose: (after?: () => void) => void }) {
   const { width } = useWindowDimensions();
   const fade = useRef(new Animated.Value(0)).current;
   const lift = useRef(new Animated.Value(0)).current;
@@ -89,10 +119,10 @@ function AlertCard({ request, onClose }: { request: HainAlertRequest; onClose: (
     if (closingRef.current) return;
     closingRef.current = true;
     Animated.timing(fade, { toValue: 0, duration: 130, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(() => {
-      onClose();
-      // Run the button's action after this alert is gone, so an action that
-      // opens another alert (or navigates) doesn't fight this one.
-      after?.();
+      // The host runs the button's action once this alert is fully gone, so
+      // an action that opens another alert, the gallery or a share sheet
+      // doesn't fight this one.
+      onClose(after);
     });
   };
 
@@ -133,19 +163,16 @@ function AlertCard({ request, onClose }: { request: HainAlertRequest; onClose: (
           },
         ]}
       >
-        {/* Badge */}
+        {/* Icon — plain, in the variant's color (no background) */}
         {options.imageUrl ? (
           <Image source={{ uri: options.imageUrl }} style={styles.image} />
         ) : (
-          <View style={[styles.badgeRing, { backgroundColor: theme.ring }]}>
-            <View style={[styles.badge, { backgroundColor: theme.soft }]}>
-              <Ionicons
-                name={(options.icon as keyof typeof Ionicons.glyphMap) ?? theme.icon}
-                size={26}
-                color={theme.color}
-              />
-            </View>
-          </View>
+          <Ionicons
+            name={(options.icon as keyof typeof Ionicons.glyphMap) ?? theme.icon}
+            size={48}
+            color={theme.color}
+            style={styles.icon}
+          />
         )}
 
         <Text style={styles.title}>{title}</Text>
@@ -239,18 +266,8 @@ const styles = StyleSheet.create({
     shadowRadius: 28,
     elevation: 16,
   },
-  badgeRing: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    padding: 4,
-    marginBottom: 16,
-  },
-  badge: {
-    flex: 1,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
+  icon: {
+    marginBottom: 12,
   },
   image: {
     width: 64,

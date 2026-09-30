@@ -197,19 +197,28 @@ export async function sendPushNotification({ userId, title, message, data = {} }
       [userId],
     );
 
-    const messages = tokenResult.rows
+    const tokens = tokenResult.rows
       .map((row) => row.expo_push_token)
-      .filter((token) => typeof token === "string" && token.startsWith("ExponentPushToken["))
-      .map((token) => ({
-        to: token,
-        sound: "default",
-        title,
-        body: message,
-        data,
-        priority: "high",
-      }));
+      .filter((token) => typeof token === "string" && token.startsWith("ExponentPushToken["));
+    if (tokens.length === 0) return;
 
-    if (messages.length === 0) return;
+    // The red number on the app icon = unread notifications (like Facebook).
+    const unread = await query(
+      `SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = $1 AND is_read = FALSE`,
+      [userId],
+    ).catch(() => null);
+    const badge = unread?.rows?.[0]?.count;
+
+    const messages = tokens.map((token) => ({
+      to: token,
+      sound: "default",
+      title,
+      body: message,
+      data,
+      priority: "high",
+      channelId: "default",
+      ...(Number.isInteger(badge) ? { badge } : {}),
+    }));
 
     const response = await fetch(EXPO_PUSH_URL, {
       method: "POST",

@@ -98,7 +98,6 @@ export type FeedStackParamList = {
 export type MainTabParamList = {
   FeedTab: NavigatorScreenParams<FeedStackParamList>;
   RecipesTab: NavigatorScreenParams<RecipesStackParamList>;
-  AddTab: undefined;
   MealPlanTab: NavigatorScreenParams<MealPlanStackParamList>;
   ProfileTab: NavigatorScreenParams<ProfileStackParamList>;
 };
@@ -175,6 +174,7 @@ export type RootStackParamList = {
   AccountSetup: NavigatorScreenParams<AccountSetupStackParamList>;
   OnboardingSuccess: undefined;
   Main: NavigatorScreenParams<MainTabParamList>;
+  Add: undefined;
   VerifyEmail: undefined;
   AccountDeletionPending: undefined;
   PantryItem: { itemId?: string };

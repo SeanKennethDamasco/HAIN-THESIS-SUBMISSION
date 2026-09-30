@@ -1,5 +1,6 @@
 import ApiCLient from "./client";
 import { offlineRead, offlineWrite } from "../utils/offlineSync";
+import { cached } from "../utils/apiCache";
 
 export interface PantryItem {
   pantry_id: string;
@@ -114,6 +115,18 @@ export const pantryApi = {
     );
     return response.data.suggestions;
   },
+
+  /**
+   * The food vocabulary used to check ingredient names as they're typed —
+   * the same list the server checks against. Same for every user, so it's
+   * cached on the phone (works offline once loaded).
+   */
+  getFoodWords: (): Promise<string[]> =>
+    cached(
+      "pantry:food-words",
+      async () => (await ApiCLient.get<{ words: string[] }>("/pantry/food-words")).data.words,
+      { ttlMs: 7 * 24 * 60 * 60 * 1000, persist: true },
+    ),
 
   /** Records that the user opened a specific AI suggestion's detail view. */
   acceptSuggestion: async (suggestionId: string): Promise<void> => {

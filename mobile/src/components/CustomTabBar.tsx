@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import Image from "./CachedImage";
 import Text from "./Text";
-import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { MaterialTopTabBarProps } from "@react-navigation/material-top-tabs";
 import { MaterialIcons } from "@expo/vector-icons";
 import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -67,13 +67,15 @@ const getIcon = (
     : { icon: "home", label: "" };
 };
 
-const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail", "Search", "SearchAllPosts", "SearchAllHain"]);
+// Full-screen flows where the tab bar would cover the screen's own buttons
+// (e.g. Create Post's Back / Next / Share bar).
+const HIDE_NESTED_ROUTES = new Set(["RecipeDetail", "CookingAssistant", "OfficialRecipeDetail", "Search", "SearchAllPosts", "SearchAllHain", "CreatePost"]);
 
 const CustomTabBar = ({
   state,
   descriptors,
   navigation,
-}: BottomTabBarProps) => {
+}: MaterialTopTabBarProps) => {
   const [isFabMenuOpen, setIsFabMenuOpen] = useState(false);
   const profileImageUrl = useAuthStore((store) => store.user?.profile_image_url);
   const insets = useSafeAreaInsets();
@@ -109,7 +111,7 @@ const CustomTabBar = ({
 
   if (isTabBarHidden || isProfileSubScreen || isMealPlanSubScreen || isNotificationsScreen || HIDE_NESTED_ROUTES.has(activeNestedRouteName ?? "") || hideForNotificationDetail) return null;
 
-  const tabRoutes = state.routes.filter((r) => r.name !== "AddTab");
+  const tabRoutes = state.routes;
 
   // Flat top, curve only around the FAB notch
   const curveWidth = 110;
@@ -142,7 +144,9 @@ const CustomTabBar = ({
       <TouchableOpacity
         key={route.key}
         onPress={() => {
-          if (route.name === "FeedTab") {
+          // Reload only when re-tapping Feed while already on it — switching
+          // to Feed from another tab keeps the posts as they were.
+          if (route.name === "FeedTab" && focused) {
             useFeedRefreshStore.getState().fire();
           }
           navigation.navigate(route.name);
@@ -302,7 +306,7 @@ const CustomTabBar = ({
             } else if (activeTabName === "MealPlanTab") {
               useFabStore.getState().fire("MealPlanTab");
             } else if (activeTabName === "ProfileTab") {
-              navigation.navigate("AddTab" as never);
+              rootNavigationRef.current?.navigate("Add");
             }
           }}
         >

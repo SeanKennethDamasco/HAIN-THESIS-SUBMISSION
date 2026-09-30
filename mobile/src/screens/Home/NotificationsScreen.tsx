@@ -16,6 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { compareDesc, isValid, parseISO } from "date-fns";
+import NotificationService from "../../services/notifications/expoNotifications";
 import { feedApi, AppNotification } from "../../api/feedApi";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
@@ -515,7 +516,9 @@ const NotificationsScreen = () => {
 
   const markRead = useCallback((id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-    feedApi.markNotificationRead(id).catch(() => {});
+    feedApi.markNotificationRead(id)
+      .then(() => NotificationService.syncBadge())
+      .catch(() => {});
   }, []);
 
   const removeNotification = useCallback((notif: AppNotification) => {
@@ -953,10 +956,19 @@ const NotificationsScreen = () => {
       // already mutually follow each other, wrongly falling through to
       // "pending" (showing Accept/Decline again) for a request that was
       // genuinely already accepted.
+      // viewer_follow_status is computed live by the server: whether I
+      // follow the requester back right now (accepted / pending / none).
+      const viewerFollowStatus = notif.data?.viewer_follow_status;
       const followState =
         followRequestStates[notif.id] ??
         (notif.data?.current_follow_status === "accepted"
-          ? (notif.data?.follow_back_available ? "follow_back" : "following")
+          ? viewerFollowStatus === "accepted"
+            ? "following"
+            : viewerFollowStatus === "pending"
+              ? "requested"
+              : notif.data?.follow_back_available
+                ? "follow_back"
+                : "following"
           : notif.data?.follow_back_available
             ? "follow_back"
             : "pending");
@@ -1260,7 +1272,9 @@ const NotificationsScreen = () => {
         {unreadCount > 0 && (
           <TouchableOpacity
             onPress={() => {
-              feedApi.markAllNotificationsRead().catch(() => {});
+              feedApi.markAllNotificationsRead()
+                .then(() => NotificationService.syncBadge())
+                .catch(() => {});
               setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
             }}
             activeOpacity={0.7}

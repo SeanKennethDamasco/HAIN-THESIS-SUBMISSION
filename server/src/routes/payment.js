@@ -1,5 +1,6 @@
 import express from "express";
-import { query } from "../../db.js";
+import crypto from "crypto";
+import pool, { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 
 const router = express.Router();
@@ -23,9 +24,18 @@ const PLAN_AMOUNTS = {
   pro_annual:  144000,
 };
 
+// How long each billing period lasts once paid.
+const BILLING_INTERVALS = {
+  monthly: "1 month",
+  annual: "1 year",
+};
+
 // ─── INIT TABLE ────────────────────────────────────────────────────────────────
 
 export async function initPendingPaymentsTable() {
+  // When the paid plan ends. NULL = no end date (free users, or a plan given
+  // manually, e.g. to testers).
+  await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ`);
   await query(`
     CREATE TABLE IF NOT EXISTS pending_payments (
       id           SERIAL PRIMARY KEY,
@@ -40,6 +50,129 @@ export async function initPendingPaymentsTable() {
       updated_at   TIMESTAMPTZ DEFAULT NOW()
     )
   `);
+}
+
+// ─── ACTIVATE A PAID SUBSCRIPTION ──────────────────────────────────────────────
+
+/**
+ * Marks a pending payment as paid and upgrades the user — at most once per
+ * payment, even if the status poll and the webhook both get here (the
+ * UPDATE … WHERE status <> 'paid' only succeeds for the first one).
+ *
+ * The plan runs for one billing period from now; paying again for the same
+ * plan before it ends extends it from the current end date instead, so an
+ * early renewal doesn't lose the remaining days.
+ */
+async function activateSubscription(sourceId, paymentId) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const claimed = await client.query(
+      `UPDATE pending_payments
+       SET status = 'paid', payment_id = $1, updated_at = NOW()
+       WHERE source_id = $2 AND status <> 'paid'
+       RETURNING user_id, plan, billing_period`,
+      [paymentId, sourceId],
+    );
+    if (claimed.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return false; // already activated
+    }
+    const { user_id, plan, billing_period } = claimed.rows[0];
+    const interval = BILLING_INTERVALS[billing_period] || BILLING_INTERVALS.monthly;
+    await client.query(
+      `UPDATE users SET
+         subscription_expires_at =
+           CASE
+             WHEN subscription_tier = $1 AND subscription_expires_at > NOW()
+               THEN subscription_expires_at + $2::interval
+             ELSE NOW() + $2::interval
+           END,
+         subscription_tier = $1
+       WHERE user_id = $3`,
+      [plan, interval, user_id],
+    );
+    await client.query("COMMIT");
+    return true;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Charges a chargeable GCash source. Returns PayMongo's payment data. */
+async function chargeSource(sourceId, pending) {
+  const payRes = await fetch(`${PAYMONGO_BASE}/payments`, {
+    method: "POST",
+    headers: paymongoAuthHeader(),
+    body: JSON.stringify({
+      data: {
+        attributes: {
+          amount:   pending.amount,
+          currency: "PHP",
+          source:   { id: sourceId, type: "source" },
+          description: `HAIN ${pending.plan} ${pending.billing_period} subscription`,
+        },
+      },
+    }),
+  });
+  const payData = await payRes.json();
+  return { ok: payRes.ok, payData };
+}
+
+/**
+ * Moves users whose paid plan has ended back to the free plan. Runs on
+ * server start and every hour (server.js). Limits already treat an expired
+ * plan as free right away (getUserTier), this just tidies the stored tier.
+ */
+export async function expireSubscriptions() {
+  const result = await query(
+    `UPDATE users
+     SET subscription_tier = 'free'
+     WHERE subscription_tier IS NOT NULL
+       AND subscription_tier <> 'free'
+       AND subscription_expires_at IS NOT NULL
+       AND subscription_expires_at <= NOW()
+     RETURNING user_id`,
+  );
+  if (result.rowCount > 0) {
+    console.log(`Subscriptions expired → free: ${result.rowCount} user(s)`);
+  }
+}
+
+// ─── WEBHOOK SIGNATURE ─────────────────────────────────────────────────────────
+
+/**
+ * Checks the Paymongo-Signature header ("t=<timestamp>,te=<test sig>,li=<live sig>").
+ * The signature is HMAC-SHA256 of "<timestamp>.<raw body>" with the webhook's
+ * secret key (PAYMONGO_WEBHOOK_SECRET); test-mode events are signed in "te",
+ * live-mode events in "li".
+ */
+function isValidPaymongoSignature(req) {
+  const secret = process.env.PAYMONGO_WEBHOOK_SECRET;
+  const header = req.get("Paymongo-Signature");
+  if (!secret || !header || !req.rawBody) return false;
+
+  const parts = Object.fromEntries(
+    header.split(",").map((part) => {
+      const [key, ...rest] = part.trim().split("=");
+      return [key, rest.join("=")];
+    }),
+  );
+  const livemode = Boolean(req.body?.data?.attributes?.livemode);
+  const received = livemode ? parts.li : parts.te;
+  if (!parts.t || !received) return false;
+
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(`${parts.t}.${req.rawBody.toString("utf8")}`)
+    .digest("hex");
+
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(received, "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 // ─── CREATE GCASH SOURCE ───────────────────────────────────────────────────────
@@ -139,33 +272,23 @@ router.get("/gcash/status/:sourceId", authMiddleware, async (req, res) => {
 
     // Source is ready — charge it
     if (sourceStatus === "chargeable") {
-      const payRes = await fetch(`${PAYMONGO_BASE}/payments`, {
-        method: "POST",
-        headers: paymongoAuthHeader(),
-        body: JSON.stringify({
-          data: {
-            attributes: {
-              amount:   p.amount,
-              currency: "PHP",
-              source:   { id: sourceId, type: "source" },
-              description: `HAIN ${p.plan} ${p.billing_period} subscription`,
-            },
-          },
-        }),
-      });
+      const { ok, payData } = await chargeSource(sourceId, p);
 
-      const payData = await payRes.json();
-
-      if (payRes.ok && payData.data?.attributes?.status === "paid") {
-        await query(`UPDATE users SET subscription_tier = $1 WHERE user_id = $2`, [p.plan, p.user_id]);
-        await query(
-          `UPDATE pending_payments SET status = 'paid', payment_id = $1, updated_at = NOW() WHERE source_id = $2`,
-          [payData.data.id, sourceId],
-        );
+      if (ok && payData.data?.attributes?.status === "paid") {
+        await activateSubscription(sourceId, payData.data.id);
         return res.json({ status: "paid" });
       }
 
       return res.json({ status: "chargeable" });
+    }
+
+    // Already charged (e.g. by the webhook) — make sure the plan is active.
+    if (sourceStatus === "consumed") {
+      const latest = await query(
+        `SELECT status FROM pending_payments WHERE source_id = $1`,
+        [sourceId],
+      );
+      if (latest.rows[0]?.status === "paid") return res.json({ status: "paid" });
     }
 
     if (sourceStatus === "cancelled" || sourceStatus === "failed") {
@@ -186,6 +309,16 @@ router.get("/gcash/status/:sourceId", authMiddleware, async (req, res) => {
 // ─── PAYMONGO WEBHOOK ─────────────────────────────────────────────────────────
 
 router.post("/gcash/webhook", async (req, res) => {
+  // Only accept events PayMongo really sent. Anyone can POST to this URL.
+  if (!isValidPaymongoSignature(req)) {
+    console.warn(
+      process.env.PAYMONGO_WEBHOOK_SECRET
+        ? "Rejected PayMongo webhook: invalid signature."
+        : "Rejected PayMongo webhook: PAYMONGO_WEBHOOK_SECRET is not set.",
+    );
+    return res.sendStatus(401);
+  }
+
   try {
     const eventType = req.body?.data?.attributes?.type;
 
@@ -199,31 +332,12 @@ router.post("/gcash/webhook", async (req, res) => {
 
       if (pending.rowCount === 0) return res.sendStatus(200);
 
-      const p = pending.rows[0];
+      const { ok, payData } = await chargeSource(sourceId, pending.rows[0]);
 
-      const payRes = await fetch(`${PAYMONGO_BASE}/payments`, {
-        method: "POST",
-        headers: paymongoAuthHeader(),
-        body: JSON.stringify({
-          data: {
-            attributes: {
-              amount:   p.amount,
-              currency: "PHP",
-              source:   { id: sourceId, type: "source" },
-              description: `HAIN ${p.plan} ${p.billing_period} subscription`,
-            },
-          },
-        }),
-      });
-
-      const payData = await payRes.json();
-
-      if (payRes.ok) {
-        await query(`UPDATE users SET subscription_tier = $1 WHERE user_id = $2`, [p.plan, p.user_id]);
-        await query(
-          `UPDATE pending_payments SET status = 'paid', payment_id = $1, updated_at = NOW() WHERE source_id = $2`,
-          [payData.data?.id, sourceId],
-        );
+      if (ok && payData.data?.attributes?.status === "paid") {
+        await activateSubscription(sourceId, payData.data.id);
+      } else {
+        console.error("Webhook charge not paid:", payData?.errors ?? payData?.data?.attributes?.status);
       }
     }
 

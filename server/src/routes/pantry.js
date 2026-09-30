@@ -3,6 +3,7 @@ import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { idempotent } from "../utils/idempotency.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
+import { getFoodWords, validateIngredientName } from "../utils/foodNames.js";
 
 const router = Router();
 
@@ -35,6 +36,16 @@ router.get("/", async (req, res) => {
     console.error("GET /pantry error:", err);
     res.status(500).json({ error: "Failed to fetch pantry items." });
   }
+});
+
+// GET /pantry/food-words — the food vocabulary the app uses to check an
+// ingredient name as it's typed (same list POST /pantry checks against).
+router.get("/food-words", async (req, res) => {
+  const words = await getFoodWords();
+  if (!words) {
+    return res.status(503).json({ error: "Food list is unavailable right now." });
+  }
+  res.json({ words: [...words].sort() });
 });
 
 // DB-allowed values — must match the ingredients.category CHECK constraint.
@@ -84,6 +95,13 @@ router.post("/", idempotent("pantry"), async (req, res) => {
 
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Ingredient name is required." });
+    }
+
+    // One clean, real food name per item — no commas/lists, foul words,
+    // symbols or gibberish (the app checks too, but can be bypassed).
+    const nameError = validateIngredientName(name, await getFoodWords());
+    if (nameError) {
+      return res.status(400).json({ error: nameError, field: "name" });
     }
 
     const quantityError = validateQuantityForUnit(quantity, unit);

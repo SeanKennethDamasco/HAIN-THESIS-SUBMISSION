@@ -21,10 +21,39 @@ type ImageCategoryDef = { label: string; type: "image"; source: number };
 type MciCategoryDef   = { label: string; type: "mci"; mciName: MCIconName };
 export type GroceryCategoryDef = ImageCategoryDef | MciCategoryDef;
 
+// ─── Cartoon icons (trial) ────────────────────────────────────────────────────
+// Full-color cartoon icons being tried out for these categories. One switch
+// per list: false = the original green (Pantry) / orange (Grocery) icons
+// below (those lines are unchanged). Categories without a cartoon icon yet
+// keep their original icon.
+
+const USE_CARTOON_ICONS_PANTRY = false;
+const USE_CARTOON_ICONS_GROCERY = true;
+
+const CARTOON_ICONS: Record<string, number> = {
+  "Meat":           require("../../assets/images/meal.png"),
+  "Poultry":        require("../../assets/images/chicken.png"),
+  "Seafoods":       require("../../assets/images/seafood_cartoon.png"),
+  "Pasta":          require("../../assets/images/pasta.png"),
+  "Dairy":          require("../../assets/images/milk.png"),
+  "Bread & Grains": require("../../assets/images/rice.png"),
+  "Vegetables":     require("../../assets/images/vegetable_cartoon.png"),
+  "Condiments and Sauces": require("../../assets/images/spices.png"),
+};
+
+const withCartoonIcons = (list: GroceryCategoryDef[], enabled: boolean): GroceryCategoryDef[] =>
+  enabled
+    ? list.map((c) =>
+        c.type === "image" && CARTOON_ICONS[c.label]
+          ? { ...c, source: CARTOON_ICONS[c.label] }
+          : c,
+      )
+    : list;
+
 // ─── Grocery categories (orange icons) ───────────────────────────────────────
 // Shop and No Category are kept as MCI icons (no PNG assets needed).
 
-export const GROCERY_CATEGORIES: GroceryCategoryDef[] = [
+export const GROCERY_CATEGORIES: GroceryCategoryDef[] = withCartoonIcons([
   { label: "Meat",                  type: "image", source: require("../../assets/images/meat_orange.png")       },
   { label: "Poultry",               type: "image", source: require("../../assets/images/poultry_orange.png")    },
   { label: "Seafoods",              type: "image", source: require("../../assets/images/seafood_orange.png")    },
@@ -37,12 +66,12 @@ export const GROCERY_CATEGORIES: GroceryCategoryDef[] = [
   { label: "Condiments and Sauces", type: "image", source: require("../../assets/images/condiment_orange.png")  },
   { label: "Shop",                  type: "mci",   mciName: "store"                                             },
   { label: "No Category",           type: "mci",   mciName: "cart-outline"                                      },
-];
+], USE_CARTOON_ICONS_GROCERY);
 
 // ─── Pantry categories (green/neutral icons) ──────────────────────────────────
 // Shop, No Category, and Meals & Recipe are intentionally excluded.
 
-export const PANTRY_CATEGORIES: GroceryCategoryDef[] = [
+export const PANTRY_CATEGORIES: GroceryCategoryDef[] = withCartoonIcons([
   { label: "Meat",                  type: "image", source: require("../../assets/images/meat.png")              },
   { label: "Poultry",               type: "image", source: require("../../assets/images/poultry_green.png")     },
   { label: "Seafoods",              type: "image", source: require("../../assets/images/seafood.png")           },
@@ -52,7 +81,7 @@ export const PANTRY_CATEGORIES: GroceryCategoryDef[] = [
   { label: "Dairy",                 type: "image", source: require("../../assets/images/dairy_green.png")       },
   { label: "Bread & Grains",        type: "image", source: require("../../assets/images/bread&grains_green.png") },
   { label: "Condiments and Sauces", type: "image", source: require("../../assets/images/condiments.png")        },
-];
+], USE_CARTOON_ICONS_PANTRY);
 
 // ─── Grocery → Pantry category mapping ───────────────────────────────────────
 // null means the user must pick a pantry category manually.

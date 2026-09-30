@@ -8,6 +8,8 @@ import {
   trackUsage,
 } from "../utils/subscriptionLimits.js";
 import { normalizeIngredients } from "../utils/recipeIngredients.js";
+import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
+import { isSameIngredient } from "../utils/ingredientMatch.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -86,6 +88,26 @@ function getIngredientVariants(value) {
   return Array.from(variants);
 }
 
+/**
+ * Strict pantry match for scoring: the recipe ingredient is one of the
+ * user's pantry items (Tagalog/English synonyms included) — "fish" doesn't
+ * count for "fish sauce", "chicken" doesn't count for "chicken broth", and
+ * "egg" doesn't count for "eggplant". See utils/ingredientMatch.js.
+ */
+function ingredientInPantry(ingredientName, pantryNames) {
+  const ingredientVariants = getIngredientVariants(ingredientName);
+  return pantryNames.some((pantryName) =>
+    getIngredientVariants(pantryName).some((pantryVariant) =>
+      ingredientVariants.some((ingredientVariant) =>
+        isSameIngredient(ingredientVariant, pantryVariant),
+      ),
+    ),
+  );
+}
+
+// Loose match (any shared word or substring) — used for the ALLERGEN check,
+// where erring on the safe side is right: an allergy to "fish" should also
+// exclude a recipe with "fish sauce".
 function ingredientMatchesPantry(ingredientName, pantryNames) {
   const ingredientVariants = getIngredientVariants(ingredientName);
   const ingredientTokens = new Set(
@@ -117,43 +139,6 @@ function ingredientMatchesPantry(ingredientName, pantryNames) {
   });
 }
 
-function normalizeMealType(type) {
-  const lower = String(type || "").toLowerCase();
-  if (lower.includes("breakfast") || lower.includes("morning")) return "breakfast";
-  if (lower.includes("lunch") || lower.includes("noon")) return "lunch";
-  if (lower.includes("dinner") || lower.includes("evening")) return "dinner";
-  if (
-    lower.includes("snack") ||
-    lower.includes("dessert") ||
-    lower.includes("drink") ||
-    lower.includes("merienda")
-  ) {
-    return "snack";
-  }
-  return lower;
-}
-
-function recipeSupportsMealType(recipe, requestedMealType) {
-  const requested = normalizeMealType(requestedMealType);
-  const mealTags = Array.isArray(recipe.meal_type)
-    ? recipe.meal_type.map((tag) => normalizeMealType(tag))
-    : [];
-  const courseTags = Array.isArray(recipe.course_type)
-    ? recipe.course_type.map((tag) => normalizeMealType(tag))
-    : [];
-  const allTags = [...mealTags, ...courseTags];
-
-  if (allTags.includes(requested)) return true;
-
-  if (requested === "snack") {
-    return allTags.some((tag) =>
-      ["snack", "dessert", "drink", "merienda"].includes(tag),
-    );
-  }
-
-  return false;
-}
-
 function getRecipeIngredients(recipe) {
   // Normalized — the ingredients column holds several shapes (arrays, JSON
   // text, grouped sections), and this list feeds the allergen/dislike check.
@@ -176,7 +161,7 @@ function scoreRecipeForSlot({
   const ingredients = getRecipeIngredients(recipe);
   const pantryMatchCount = pantryNames.length
     ? ingredients.filter((ingredient) =>
-        ingredientMatchesPantry(ingredient, pantryNames),
+        ingredientInPantry(ingredient, pantryNames),
       ).length
     : 0;
   const missingCount = Math.max(ingredients.length - pantryMatchCount, 0);
@@ -266,11 +251,13 @@ async function generateMealPlanDraft({
     const dailyUsedRecipeIds = new Set();
 
     for (const mealType of mealTypes) {
-      const preferredCandidates = recipes.filter((recipe) =>
-        recipeSupportsMealType(recipe, mealType),
-      );
-      const candidatePool =
-        preferredCandidates.length > 0 ? preferredCandidates : recipes;
+      // Breakfast/Lunch/Dinner/Snack slots only get dishes tagged for that
+      // meal — no falling back to e.g. a dinner dish for Breakfast. A custom
+      // slot the user named themselves has no matching recipe tags, so it
+      // can use any dish.
+      const candidatePool = isStandardMealType(mealType)
+        ? recipes.filter((recipe) => recipeSupportsMealType(recipe, mealType))
+        : recipes;
 
       const rankedCandidates = candidatePool
         .map((recipe) => ({

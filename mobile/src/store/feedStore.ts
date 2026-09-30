@@ -15,6 +15,14 @@ const getOldestCreatedAt = (posts: FeedPost[]) =>
     return new Date(post.createdAt).getTime() < new Date(oldest).getTime() ? post.createdAt : oldest;
   }, null);
 
+// IDs of the newest posts that already existed at the last feed load, so the
+// background poll only adds posts that are genuinely new since then. Without
+// this, after a shuffled refresh (randomize) the poll saw every latest post
+// that wasn't in the shuffled page as "new" and pushed them all back on top —
+// the feed snapped back to newest-first a few seconds after each refresh.
+// null = not known yet (after a shuffled load); the next poll fills it in.
+let pollKnownIds: Set<string> | null = null;
+
 interface FeedState {
   posts: FeedPost[];
   suggestedUsers: FeedUser[];
@@ -98,6 +106,9 @@ export const useFeedStore = create<FeedState>((set, get) => ({
             }
           : p;
       });
+      // A normal load is the newest page, so it's the baseline itself; a
+      // shuffled one isn't, so the next poll records the baseline instead.
+      pollKnownIds = options?.randomize ? null : new Set(posts.map((p) => p.id));
       set({
         posts: merged,
         feedCursor: nextCursor,
@@ -125,9 +136,16 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     if (isLoading || isRefreshing) return; // don't race a real load/refresh
     try {
       const posts = await feedApi.getFeed(PAGE_SIZE, null);
+      // First poll after a shuffled load: just remember what already exists.
+      if (!pollKnownIds) {
+        pollKnownIds = new Set(posts.map((p) => p.id));
+        return;
+      }
+      const known = pollKnownIds;
       const current = get().posts;
       const currentIds = new Set(current.map((p) => p.id));
-      const newPosts = posts.filter((p) => !currentIds.has(p.id));
+      const newPosts = posts.filter((p) => !known.has(p.id) && !currentIds.has(p.id));
+      posts.forEach((p) => known.add(p.id));
       if (newPosts.length === 0) return;
       set({ posts: [...newPosts, ...current] });
     } catch {
@@ -142,6 +160,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     if (!silent) set({ isRefreshing: true, error: null });
     try {
       const fresh = await feedApi.getFeed(PAGE_SIZE, null);
+      pollKnownIds = new Set(fresh.map((p) => p.id));
       set((state) => {
         const liveById = new Map(state.posts.map((p) => [p.id, p]));
         // Fresh copies (latest like/comment counts) keep the user's own
@@ -169,7 +188,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     }
   },
 
-  resetFeed: () =>
+  resetFeed: () => {
+    pollKnownIds = null;
     set({
       posts: [],
       suggestedUsers: [],
@@ -181,7 +201,8 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       feedCursor: null,
       error: null,
       postJustSubmitted: false,
-    }),
+    });
+  },
 
   loadMorePosts: async () => {
     const { isLoading, isRefreshing, isLoadingMore, hasMore, feedCursor } = get();
