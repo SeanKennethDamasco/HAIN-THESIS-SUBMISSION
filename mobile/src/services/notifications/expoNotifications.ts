@@ -11,6 +11,8 @@ let responseSubscription: { remove: () => void } | null = null;
 let receivedSubscription: { remove: () => void } | null = null;
 let foregroundToastHandler: ForegroundToastHandler | null = null;
 let tapToastHandler: ForegroundToastHandler | null = null;
+// Screens that want to know a push just arrived (e.g. refresh the bell count).
+const receivedListeners = new Set<(data: Record<string, any>) => void>();
 
 function isAndroidExpoGo(): boolean {
   return Platform.OS === "android" && Constants.appOwnership === "expo";
@@ -60,6 +62,7 @@ export class NotificationService {
       const data = (notification.request.content.data || {}) as Record<string, any>;
       const body = notification.request.content.body ?? undefined;
       foregroundToastHandler?.(data, body);
+      receivedListeners.forEach((listener) => listener(data));
     });
     responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = (response.notification.request.content.data || {}) as Record<string, any>;
@@ -68,6 +71,30 @@ export class NotificationService {
       tapToastHandler?.(data, body);
       onTap?.(data);
     });
+  }
+
+  /** Runs `listener` whenever a push arrives while the app is open. */
+  static addReceivedListener(listener: (data: Record<string, any>) => void): () => void {
+    receivedListeners.add(listener);
+    return () => {
+      receivedListeners.delete(listener);
+    };
+  }
+
+  /** The red number on the app icon (0 clears it). */
+  static async setBadgeCount(count: number): Promise<void> {
+    const Notifications = await getNotificationsModule();
+    if (!Notifications) return;
+    try {
+      await Notifications.setBadgeCountAsync(Math.max(0, count));
+    } catch {}
+  }
+
+  /** Sets the app icon badge to the server's unread count. */
+  static async syncBadge(): Promise<void> {
+    try {
+      await this.setBadgeCount(await feedApi.getUnreadNotificationCount());
+    } catch {}
   }
 
   static setForegroundToastHandler(handler: ForegroundToastHandler | null): void {
@@ -126,7 +153,7 @@ export class NotificationService {
     if (!Notifications) return;
     if (Platform.OS !== "android") return;
     await Notifications.setNotificationChannelAsync("default", {
-      name: "default",
+      name: "Activity",
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: "#1B4332",

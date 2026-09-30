@@ -3,6 +3,7 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
+  Platform,
 } from "react-native";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
@@ -14,6 +15,15 @@ import { useUIStore } from "../../store/uiStore";
 import { useTheme } from "../../hooks/useTheme";
 import FryingPan from "../../../assets/images/frying_pan.png";
 import { confirmLogout } from "../../utils/confirmLogout";
+import Constants from "expo-constants";
+
+// Shown under Logout. Comes from app.json ("version" + iOS buildNumber /
+// Android versionCode), so bumping it there updates this line too.
+const APP_VERSION = Constants.expoConfig?.version ?? "";
+const APP_BUILD =
+  Platform.OS === "ios"
+    ? Constants.expoConfig?.ios?.buildNumber
+    : Constants.expoConfig?.android?.versionCode?.toString();
 
 
 const AccountProfileSettings = () => {
@@ -237,7 +247,7 @@ const AccountProfileSettings = () => {
         </View>
 
         {/* Logout Button */}
-        <View style={{ marginHorizontal: 16, marginBottom: 32 }}>
+        <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
           <TouchableOpacity
             style={{
               backgroundColor: theme.bgCard, borderRadius: 16, padding: 16,
@@ -252,6 +262,17 @@ const AccountProfileSettings = () => {
             </Text>
           </TouchableOpacity>
         </View>
+
+        {/* App version */}
+        {!!APP_VERSION && (
+          <Text
+            style={{ textAlign: "center", fontSize: 12, color: "#9ca3af", marginBottom: 32 }}
+            accessibilityLabel={`HAIN version ${APP_VERSION}`}
+          >
+            HAIN · Version {APP_VERSION}
+            {APP_BUILD ? ` (${APP_BUILD})` : ""}
+          </Text>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

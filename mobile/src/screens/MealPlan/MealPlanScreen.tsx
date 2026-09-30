@@ -1011,10 +1011,12 @@ const MealPlanScreen = () => {
     }
   };
 
-  const fetchAISuggestions = async () => {
+  // mealType: the slot being filled ("Breakfast", "Lunch", ...) — the server
+  // only suggests dishes tagged for that meal. Custom slot names are ignored.
+  const fetchAISuggestions = async (mealType?: string) => {
     setRecipesLoading(true);
     try {
-      const response = await ApiClient.post("/meals/suggest", {});
+      const response = await ApiClient.post("/meals/suggest", { mealType });
       const suggestions = response.data?.suggestions || [];
       // Map AI suggestions to Recipe-like shape
       const mapped: Recipe[] = suggestions.map((s: any, i: number) => {
@@ -1033,7 +1035,7 @@ const MealPlanScreen = () => {
           prepTime: Math.floor(totalMins * 0.3),
           cookTime: Math.floor(totalMins * 0.7),
           servings: 4,
-          cuisine: "Filipino",
+          cuisine: s.cuisine || "Filipino",
           region: s.region || "",
           tags: [...(s.food_category || []), s.region].filter(Boolean),
           food_image: s.food_image || null,
@@ -1069,7 +1071,7 @@ const MealPlanScreen = () => {
     setShowMealSelection(true);
     // Use AI suggestions if the toggle is on, otherwise browse DB
     if (usePantry) {
-      await fetchAISuggestions();
+      await fetchAISuggestions(mealAssignments[dateKey]?.[slotIndex]?.label);
     } else {
       await fetchBrowseRecipes();
     }
@@ -2867,7 +2869,11 @@ const MealPlanScreen = () => {
             refreshRecipes={async () => {
               setRecipesRefreshing(true);
               if (usePantry) {
-                await fetchAISuggestions();
+                await fetchAISuggestions(
+                  selectionTarget
+                    ? mealAssignments[selectionTarget.dateKey]?.[selectionTarget.slotIndex]?.label
+                    : undefined,
+                );
               } else {
                 await fetchBrowseRecipes(searchQuery.trim() || undefined);
               }

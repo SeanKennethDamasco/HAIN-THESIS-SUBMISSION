@@ -500,6 +500,14 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
 
   const tier = user?.subscription_tier ?? "free";
   const isBasicActive = tier === "basic";
+  // "Active until Oct 30, 2026" under the paid plan the user is on.
+  const activeUntil = user?.subscription_expires_at
+    ? `Active until ${new Date(user.subscription_expires_at).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })}`
+    : null;
   const fromHainPlan = !!initialPlan;
 
   const handleBack = () => {
@@ -587,7 +595,9 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
                 </View>
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">Basic Plan</Text>
-                  <Text className="text-base text-gray-400 mt-0.5">Enhanced features · ₱99/mo</Text>
+                  <Text className="text-base text-gray-400 mt-0.5">
+                    {isBasicActive && activeUntil ? activeUntil : "Enhanced features · ₱99/mo"}
+                  </Text>
                 </View>
               </View>
               <View className="flex-row items-center gap-2">
@@ -613,7 +623,9 @@ export default function SubscriptionsScreen({ route }: { route?: any }) {
                 <View className="ml-4">
                   <Text className="text-base font-semibold text-gray-800">HAIN Pro</Text>
                   <Text className="text-base text-gray-400 mt-0.5">
-                    No ads, unlimited posting, and meal suggestion
+                    {tier === "pro" && activeUntil
+                      ? activeUntil
+                      : "No ads, unlimited posting, and meal suggestion"}
                   </Text>
                 </View>
               </View>

@@ -26,6 +26,8 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
+import { ProfileTopBar, ProfileInfo, ProfilePillButton, PROFILE_PANEL } from "../../components/ProfileHeader";
+import ProfilePostGridCard, { GRID_SIDE_PADDING, GRID_GAP } from "../../components/ProfilePostGridCard";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
@@ -870,19 +872,34 @@ const ProfileScreen = () => {
         {EngagementBar}
 
         {/* Post spacer */}
-        <View className="h-4 bg-gray-50 dark:bg-[#1c1c1e]" />
+        <View className="h-4" />
       </View>
     );
   };
 
+  // Grid tile — tap opens the post; ⋯ (own posts) opens edit / delete / visibility.
+  const renderGridCard = ({ item }: { item: FeedPost }) => (
+    <ProfilePostGridCard
+      post={item}
+      onPress={() => (navigation as any).navigate("RecipeDetail", { postId: item.id })}
+      onLike={() => toggleLike(item.id)}
+      onMore={isOwnPost(item.user.id) ? () => openOptionsMenu(item) : undefined}
+    />
+  );
+
   // ── Profile header ─────────────────────────────────────────────────────────
   // Fixed top bar
+  // Your own profile: no back button; settings stays on the right.
   const TopBar = (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, zIndex: 10, backgroundColor: theme.bgCard }}>
-      <Text style={{ fontSize: 30, fontWeight: "700", color: "#194132" }}>Profile</Text>
-      <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
-        <Ionicons name="settings-sharp" size={26} color="#194132" />
-      </TouchableOpacity>
+    <View style={{ zIndex: 10 }}>
+      <ProfileTopBar
+        title={user?.display_name || "Profile"}
+        right={
+          <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
+            <Ionicons name="settings-sharp" size={26} color="#194132" />
+          </TouchableOpacity>
+        }
+      />
     </View>
   );
 
@@ -906,7 +923,7 @@ const ProfileScreen = () => {
 
 
   const Tabs = (
-    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: theme.border, backgroundColor: theme.bgCard }}>
+    <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#dfe2e6", backgroundColor: PROFILE_PANEL }}>
       <TouchableOpacity
         style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: activeTab === "posts" ? "#E8763A" : "transparent" }}
         onPress={() => setActiveTab("posts")}
@@ -935,7 +952,7 @@ const ProfileScreen = () => {
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
-      <View style={{ flex: 1, overflow: "hidden" }}>
+      <View style={{ flex: 1, overflow: "hidden", backgroundColor: PROFILE_PANEL }}>
         {/* Collapsible profile info — slides up and fades as you scroll */}
         <Animated.View
           style={{
@@ -944,68 +961,51 @@ const ProfileScreen = () => {
             left: 0,
             right: 0,
             height: PROFILE_INFO_HEIGHT,
-            backgroundColor: theme.bgCard,
+            backgroundColor: PROFILE_PANEL,
             zIndex: 5,
             transform: [{ translateY: headerTranslate }],
             opacity: headerOpacity,
           }}
         >
           <View
-            style={{ paddingBottom: 14 }}
             onLayout={(e) => {
               const h = Math.ceil(e.nativeEvent.layout.height);
               if (h > 0 && h !== PROFILE_INFO_HEIGHT) setProfileInfoHeight(h);
             }}
           >
-          {/* profile pic with pencil */}
-          <View style={{ alignItems: "center", marginTop: 4 }}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => (navigation as any).navigate("Update")}
-              style={{ position: "relative" }}
-            >
-              <View style={{ width: 90, height: 90, borderRadius: 45, backgroundColor: "#194132", overflow: "hidden" }}>
-                {user?.profile_image_url
-                  ? <Image source={{ uri: user.profile_image_url }} style={{ width: "100%", height: "100%" }} />
-                  : <Text style={{ fontSize: 36, fontWeight: "700", color: "#fff", textAlign: "center", lineHeight: 90 }}>
-                      {user?.username?.charAt(0).toUpperCase() || "U"}
-                    </Text>
-                }
-              </View>
-              <View style={{ position: "absolute", bottom: 0, right: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: "#E8763A", alignItems: "center", justifyContent: "center", elevation: 3 }}>
-                <Ionicons name="pencil" size={14} color="#fff" />
-              </View>
-            </TouchableOpacity>
-            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 10 }}>
-              <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text }}>{user?.display_name}</Text>
-              <UserBadge subscriptionTier={user?.subscription_tier} size={18} />
-            </View>
-            {user?.bio ? <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 4, textAlign: "center", paddingHorizontal: 32 }}>{user.bio}</Text> : null}
-          </View>
-          {/* Stats row — equal-width cells so labels never get clipped */}
-          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 16, gap: 12 }}>
-            <TouchableOpacity
-              style={{ alignItems: "center", minWidth: 84, paddingVertical: 4 }}
-              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers" })}
-            >
-              <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.followersCount)}</Text>
-              <Text style={{ fontSize: 12, lineHeight: 16, color: theme.textFaint, marginTop: 2 }}>Followers</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={{ alignItems: "center", minWidth: 84, paddingVertical: 4 }}
-              onPress={() => (navigation as any).navigate("FollowersFollowing", { initialTab: "following" })}
-            >
-              <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.followingCount)}</Text>
-              <Text style={{ fontSize: 12, lineHeight: 16, color: theme.textFaint, marginTop: 2 }}>Following</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={{ alignItems: "center", minWidth: 84, paddingVertical: 4 }}
-              onPress={() => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true })}
-            >
-              <Text style={{ fontSize: 20, fontWeight: "800", color: theme.text }}>{formatCount(stats.postsCount)}</Text>
-              <Text style={{ fontSize: 12, lineHeight: 16, color: theme.textFaint, marginTop: 2 }}>Posts</Text>
-            </TouchableOpacity>
-          </View>
+          <ProfileInfo
+            avatarUrl={user?.profile_image_url}
+            name={user?.display_name || user?.username || "You"}
+            username={user?.username}
+            subscriptionTier={user?.subscription_tier}
+            bio={user?.bio}
+            onAvatarPress={() => (navigation as any).navigate("Update")}
+            actions={
+              <ProfilePillButton
+                label="Edit Profile"
+                icon="create-outline"
+                variant="outline"
+                onPress={() => (navigation as any).navigate("Update")}
+              />
+            }
+            stats={[
+              {
+                label: "Followers",
+                value: formatCount(stats.followersCount),
+                onPress: () => (navigation as any).navigate("FollowersFollowing", { initialTab: "followers" }),
+              },
+              {
+                label: "Following",
+                value: formatCount(stats.followingCount),
+                onPress: () => (navigation as any).navigate("FollowersFollowing", { initialTab: "following" }),
+              },
+              {
+                label: "Posts",
+                value: formatCount(stats.postsCount),
+                onPress: () => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true }),
+              },
+            ]}
+          />
           </View>
         </Animated.View>
 
@@ -1017,7 +1017,7 @@ const ProfileScreen = () => {
             left: 0,
             right: 0,
             zIndex: 6,
-            backgroundColor: theme.bgCard,
+            backgroundColor: PROFILE_PANEL,
             transform: [{ translateY: tabsTranslate }],
           }}
         >
@@ -1027,9 +1027,14 @@ const ProfileScreen = () => {
         <Animated.FlatList
           ref={flatListRef}
           data={currentPosts}
-          renderItem={renderPostCard}
+          renderItem={renderGridCard}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingTop: PROFILE_INFO_HEIGHT + TABS_HEIGHT, paddingBottom: 100 }}
+          // A fixed key so the list mounts fresh as a 2-column grid (React Native
+          // can't switch numColumns on a list that is already on screen).
+          key="profile-posts-grid-2"
+          numColumns={2}
+          columnWrapperStyle={{ gap: GRID_GAP, paddingHorizontal: GRID_SIDE_PADDING, marginBottom: GRID_GAP }}
+          contentContainerStyle={{ paddingTop: PROFILE_INFO_HEIGHT + TABS_HEIGHT + GRID_GAP, paddingBottom: 100 }}
           onScroll={Animated.event(
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
             { useNativeDriver: true }

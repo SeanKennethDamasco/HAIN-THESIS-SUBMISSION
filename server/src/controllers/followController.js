@@ -756,9 +756,17 @@ export const getNotifications = async (req, res) => {
               n.read_at,
               n.created_at,
               n.sender_id,
-              COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar
+              COALESCE(u.profile_image_url, NULLIF(n.data->>'sender_avatar', '')) AS sender_avatar,
+              mf.status AS viewer_follow_status
        FROM notifications n
        LEFT JOIN users u ON n.sender_id = u.user_id
+       -- Follow requests: do I follow the requester back RIGHT NOW? (live,
+       -- so "Follow Back" / "Following" survives reloads and follow/unfollow
+       -- done anywhere else in the app)
+       LEFT JOIN user_followers mf
+         ON n.type IN ('FOLLOW_REQUEST', 'follow_request')
+        AND mf.follower_id = $1
+        AND mf.following_id::text = COALESCE(n.data->>'follower_id', n.data->>'sender_id')
        WHERE n.user_id = $1
        ${notificationClauses.join("\n       ")}
        ORDER BY n.created_at DESC
@@ -766,13 +774,25 @@ export const getNotifications = async (req, res) => {
       params
     );
 
+    const withLiveFollowState = (row) => {
+      const data = row.data || {};
+      const isFollowRequest = ["FOLLOW_REQUEST", "follow_request"].includes(row.type);
+      if (!isFollowRequest || data.current_follow_status !== "accepted") return data;
+      const viewerStatus = row.viewer_follow_status || "none"; // none | pending | accepted
+      return {
+        ...data,
+        viewer_follow_status: viewerStatus,
+        follow_back_available: viewerStatus === "none",
+      };
+    };
+
     return res.json(result.rows.map((row) => ({
       id: row.notification_id,
       type: row.type,
       category: row.category || null,
       title: row.title,
       message: row.message,
-      data: row.data || {},
+      data: withLiveFollowState(row),
       isRead: row.is_read,
       readAt: row.read_at,
       senderId: row.sender_id || null,
@@ -925,6 +945,7 @@ export const getUserProfile = async (req, res) => {
     return res.json({
       id: u.user_id,
       name,
+      username: u.username || null,
       bio: u.bio || null,
       avatar: u.profile_image_url || null,
       subscription_tier: u.subscription_tier || 'free',

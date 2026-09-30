@@ -11,7 +11,6 @@ import {
   Platform,
   ActivityIndicator,
   Keyboard,
-  Animated,
   Linking,
   Dimensions,
   AppState,
@@ -84,6 +83,7 @@ const FeedScreen = () => {
   const fabTrigger = useFabStore((state) => state.trigger);
   const fabActiveTab = useFabStore((state) => state.activeTab);
   const feedRefreshTrigger = useFeedRefreshStore((state) => state.trigger);
+  const feedListRef = useRef<FlatList<FeedPost>>(null);
   const { showToast } = useUIStore();
 
   // Search state
@@ -112,11 +112,9 @@ const FeedScreen = () => {
     loadData();
   }, []);
 
-  // Reload every time the Feed tab icon is pressed (fired by CustomTabBar
-  // via feedRefreshStore) — covers both switching to Feed from another tab
-  // and re-tapping it while already on Feed, where nothing else would
-  // otherwise signal a reload since there's no navigation `focus` event in
-  // that second case. Skip the initial trigger value so this doesn't
+  // Reload when the Feed tab icon is re-tapped while already on Feed (fired
+  // by CustomTabBar via feedRefreshStore). Switching to Feed from another
+  // tab doesn't fire it. Skip the initial trigger value so this doesn't
   // double-fetch alongside the mount effect above.
   const isFirstFeedRefreshTrigger = useRef(true);
   useEffect(() => {
@@ -206,41 +204,6 @@ const FeedScreen = () => {
     }, [postJustSubmitted]),
   );
 
-  // Create-post bar hide/show on scroll
-  const createPostAnim = useRef(new Animated.Value(1)).current;
-  const isCreatePostVisible = useRef(true);
-  const lastScrollY = useRef(0);
-  const CREATE_POST_HEIGHT = 72;
-
-  const handleFeedScroll = useCallback(
-    (event: any) => {
-      const currentY = event.nativeEvent.contentOffset.y;
-      const diff = currentY - lastScrollY.current;
-      lastScrollY.current = currentY;
-
-      // Only react after scrolling past a small threshold to avoid jitter
-      if (Math.abs(diff) < 4) return;
-
-      const scrollingDown = diff > 0; // content moving up = user scrolling down
-      if (scrollingDown && isCreatePostVisible.current) {
-        isCreatePostVisible.current = false;
-        Animated.timing(createPostAnim, {
-          toValue: 0,
-          duration: 220,
-          useNativeDriver: false,
-        }).start();
-      } else if (!scrollingDown && !isCreatePostVisible.current) {
-        isCreatePostVisible.current = true;
-        Animated.timing(createPostAnim, {
-          toValue: 1,
-          duration: 220,
-          useNativeDriver: false,
-        }).start();
-      }
-    },
-    [createPostAnim],
-  );
-
   // Caption "See More" expand
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(
     new Set(),
@@ -326,9 +289,8 @@ const FeedScreen = () => {
     } catch {}
   }, []);
 
-  // Use the dedicated polling hook — handles focus, AppState, and cleanup
-  // Badge count only — launch toast is handled by checkOnce in App.tsx
-  // after moderation toasts are queued, so ordering is always guaranteed
+  // Bell count: refreshed on launch, when a push arrives and when the app
+  // comes back to the foreground (activity itself shows as phone notifications).
   useNotificationPolling((count) => {
     setUnreadCount(count);
   });
@@ -355,17 +317,9 @@ const FeedScreen = () => {
   }, [fabTrigger, fabActiveTab, navigation]);
 
   const onRefresh = useCallback(async () => {
-    // Reset create-post bar to visible when feed refreshes
-    isCreatePostVisible.current = true;
-    lastScrollY.current = 0;
-    Animated.timing(createPostAnim, {
-      toValue: 1,
-      duration: 200,
-      useNativeDriver: false,
-    }).start();
     // New posts go on top; posts already loaded stay below as you scroll.
     await Promise.all([refreshFeed(), fetchSuggestedUsers()]);
-  }, [refreshFeed, fetchSuggestedUsers, createPostAnim]);
+  }, [refreshFeed, fetchSuggestedUsers]);
 
   const saveRecentSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
@@ -1049,7 +1003,7 @@ const FeedScreen = () => {
               <TouchableOpacity
                 key={i}
                 activeOpacity={0.92}
-                onPress={() => openMediaViewer(item)}
+                onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
                 style={{ width: feedCardW, height: feedCardW, borderRadius: 20, overflow: "hidden", backgroundColor: "#f3f4f6", marginRight: i < slides.length - 1 ? 10 : 0 }}
               >
                 <Image source={{ uri: slide.uri }} style={{ width: feedCardW, height: feedCardW }} resizeMode="cover" />
@@ -1071,7 +1025,7 @@ const FeedScreen = () => {
       ) : (
         <TouchableOpacity
           activeOpacity={0.92}
-          onPress={() => openMediaViewer(item)}
+          onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
           className="px-5 mt-4"
         >
           <Image
@@ -1084,7 +1038,7 @@ const FeedScreen = () => {
     ) : item.video ? (
       <TouchableOpacity
         activeOpacity={0.92}
-        onPress={() => openMediaViewer(item)}
+        onPress={() => navigation.navigate("RecipeDetail", { postId: item.id })}
         className="px-5 mt-4"
       >
         <View style={{ height: 340, borderRadius: 20, overflow: "hidden" }}>
@@ -1405,9 +1359,18 @@ const FeedScreen = () => {
     <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
       {/* ── Top Bar ── */}
       <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
-        <Text className="text-3xl font-montserrat-bold text-[#194132]">
-          Food Feed
-        </Text>
+        {/* Tapping the title jumps to the top and reloads, like re-tapping the Feed tab */}
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => {
+            feedListRef.current?.scrollToOffset({ offset: 0, animated: true });
+            useFeedRefreshStore.getState().fire();
+          }}
+        >
+          <Text className="text-3xl font-montserrat-bold text-[#194132]">
+            Food Feed
+          </Text>
+        </TouchableOpacity>
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity
@@ -1486,74 +1449,6 @@ const FeedScreen = () => {
           </TouchableOpacity>
         </View>
       </View>
-
-      {/* ── Create Post Shortcut (hides on scroll down) ── */}
-      <Animated.View
-        style={{
-          overflow: "hidden",
-          maxHeight: createPostAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0, CREATE_POST_HEIGHT],
-          }),
-          opacity: createPostAnim,
-        }}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            paddingHorizontal: 16,
-            paddingTop: 8,
-            paddingBottom: 12,
-          }}
-        >
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() =>
-              (navigation as any).getParent()?.navigate("ProfileTab")
-            }
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              backgroundColor: theme.bgSubtle,
-              alignItems: "center",
-              justifyContent: "center",
-              overflow: "hidden",
-            }}
-          >
-            {currentUser?.profile_image_url ? (
-              <Image
-                source={{ uri: currentUser.profile_image_url }}
-                style={{ width: "100%", height: "100%" }}
-                resizeMode="cover"
-              />
-            ) : (
-              <Ionicons name="person" size={26} color="#9ca3af" />
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => navigation.navigate("CreatePost")}
-            style={{ flex: 1 }}
-          >
-            <View
-              style={{
-                backgroundColor: theme.bgSubtle,
-                borderRadius: 24,
-                paddingHorizontal: 20,
-                paddingVertical: 16,
-              }}
-            >
-              <Text className="text-base font-montserrat text-gray-400 dark:text-[#8e8e93]">
-                What&apos;s today&apos;s meals?
-              </Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-        <View className="h-px bg-gray-100 dark:bg-[#2c2c2e]" />
-      </Animated.View>
 
       {/* ── Search Full-Screen Modal ── */}
       <Modal
@@ -2015,13 +1910,12 @@ const FeedScreen = () => {
 
       {/* ── Feed List ── */}
       <FlatList
+        ref={feedListRef}
         data={posts}
         renderItem={renderPostCard}
         keyExtractor={(item) => item.id}
         contentContainerStyle={{ paddingBottom: 110 }}
         showsVerticalScrollIndicator={false}
-        onScroll={handleFeedScroll}
-        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -2030,7 +1924,67 @@ const FeedScreen = () => {
             tintColor="#194132"
           />
         }
-        ListHeaderComponent={null}
+        ListHeaderComponent={
+          // Create-post shortcut — first row of the list, so it scrolls away
+          // with the posts instead of hiding/reappearing as you scroll.
+          <View>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingHorizontal: 16,
+                paddingTop: 8,
+                paddingBottom: 12,
+              }}
+            >
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() =>
+                  (navigation as any).getParent()?.navigate("ProfileTab")
+                }
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
+                  backgroundColor: theme.bgSubtle,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                }}
+              >
+                {currentUser?.profile_image_url ? (
+                  <Image
+                    source={{ uri: currentUser.profile_image_url }}
+                    style={{ width: "100%", height: "100%" }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Ionicons name="person" size={26} color="#9ca3af" />
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => navigation.navigate("CreatePost")}
+                style={{ flex: 1 }}
+              >
+                <View
+                  style={{
+                    backgroundColor: theme.bgSubtle,
+                    borderRadius: 24,
+                    paddingHorizontal: 20,
+                    paddingVertical: 16,
+                  }}
+                >
+                  <Text className="text-base font-montserrat text-gray-400 dark:text-[#8e8e93]">
+                    What&apos;s today&apos;s meals?
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+            <View className="h-px bg-gray-100 dark:bg-[#2c2c2e]" />
+          </View>
+        }
         ListEmptyComponent={
           isLoading ? (
             <View className="items-center justify-center py-24">

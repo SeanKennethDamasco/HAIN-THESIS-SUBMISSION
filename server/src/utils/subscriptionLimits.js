@@ -16,6 +16,7 @@ export const TIER_LIMITS = {
     meal_slot_dishes: 1,                   // Assign 1 dish per meal slot
     bookmarks: 15,                         // Save up to 15 recipes
     bookmark_folders: 5,                   // across 5 folders
+    recipe_drafts_per_week: 5,             // AI recipe writer (5x per week)
   },
   // Basic
   basic: {
@@ -30,6 +31,7 @@ export const TIER_LIMITS = {
     meal_slot_dishes: 3,
     bookmarks: 75,
     bookmark_folders: 20,
+    recipe_drafts_per_week: 20,
   },
   // Pro / Premium
   premium: {
@@ -44,6 +46,7 @@ export const TIER_LIMITS = {
     meal_slot_dishes: 7,
     bookmarks: Infinity,
     bookmark_folders: Infinity,
+    recipe_drafts_per_week: Infinity,
   },
   pro: {
     pantry_items: Infinity,
@@ -57,6 +60,7 @@ export const TIER_LIMITS = {
     meal_slot_dishes: 7,
     bookmarks: Infinity,
     bookmark_folders: Infinity,
+    recipe_drafts_per_week: Infinity,
   },
 };
 
@@ -67,8 +71,15 @@ export function getLimits(tier) {
 // ─── Fetch user's subscription tier from DB ───────────────────────────────────
 
 export async function getUserTier(userId) {
+  // A paid plan past its end date counts as free right away — the hourly
+  // expiry job (payment.js → expireSubscriptions) resets the stored tier.
   const result = await query(
-    `SELECT subscription_tier FROM users WHERE user_id = $1`,
+    `SELECT CASE
+              WHEN subscription_expires_at IS NOT NULL AND subscription_expires_at <= NOW()
+                THEN 'free'
+              ELSE subscription_tier
+            END AS subscription_tier
+     FROM users WHERE user_id = $1`,
     [userId],
   );
   return result.rows[0]?.subscription_tier || "free";

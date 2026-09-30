@@ -31,6 +31,12 @@ type Props = {
   deletedCommentMessage?: string | null;
   onCommentsCountChange?: (postId: string, count: number) => void;
   onSubmitDone?: () => void;
+  /**
+   * Embedded under a "Comments" tab: no "Comments" heading (the tab already
+   * says it) and no extra bottom space, so the comment box sits right above
+   * whatever comes next (e.g. the like bar).
+   */
+  embedded?: boolean;
 };
 
 
@@ -58,6 +64,7 @@ export default function InlineCommentsBlock({
   deletedCommentMessage,
   onCommentsCountChange,
   onSubmitDone,
+  embedded = false,
 }: Props) {
   const { reportedCommentIds, markCommentReported } = useFeedStore();
 
@@ -88,6 +95,7 @@ export default function InlineCommentsBlock({
   const reportTargetRef = useRef<PostComment | null>(null);
 
   const inputRef = useRef<TextInput>(null);
+  const listScrollRef = useRef<ScrollView>(null);
   const insets = useSafeAreaInsets();
   const commentAncestorKey = JSON.stringify(commentAncestorIds || []);
   const navigation = useNavigation<any>();
@@ -366,6 +374,8 @@ export default function InlineCommentsBlock({
         };
         setComments((prev) => [...prev, optimisticComment]);
         setNewComment("");
+        // Show the new comment (it's added at the bottom of the list).
+        if (embedded) setTimeout(() => listScrollRef.current?.scrollToEnd({ animated: true }), 150);
         const result = await feedApi.addComment(post.id, content);
         setComments((prev) => prev.map((comment) => (comment.id === tempId ? result.comment : comment)));
         onCommentsCountChange?.(post.id, result.commentsCount);
@@ -898,13 +908,36 @@ export default function InlineCommentsBlock({
 
   if (!post) return null;
 
-  return (
-    <View style={{ paddingTop: 20, paddingBottom: 8 + insets.bottom }}>
-      <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 14, paddingHorizontal: 20 }}>
-        Comments{post.commentsCount ? ` (${post.commentsCount})` : ""}
-      </Text>
+  // Embedded screens already pad their content, so don't add more.
+  const sidePadding = embedded ? 0 : 20;
 
-      <View style={{ paddingHorizontal: 20 }}>
+  return (
+    <View
+      style={{
+        // Embedded: fill the space given, so only the list scrolls and the
+        // comment box stays pinned underneath it.
+        flex: embedded ? 1 : undefined,
+        paddingTop: embedded ? 0 : 20,
+        paddingBottom: embedded ? 0 : 8 + insets.bottom,
+      }}
+    >
+      {!embedded && (
+        <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827", marginBottom: 14, paddingHorizontal: 20 }}>
+          Comments{post.commentsCount ? ` (${post.commentsCount})` : ""}
+        </Text>
+      )}
+
+      <ScrollView
+        // Embedded: the comment list scrolls on its own. Otherwise it's part
+        // of the parent's scroll (scrollEnabled off, sized to its content).
+        ref={listScrollRef}
+        style={embedded ? { flex: 1 } : undefined}
+        scrollEnabled={embedded}
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: sidePadding, paddingBottom: embedded ? 8 : 0 }}
+      >
         {deletedCommentMessage ? (
           <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: 18, paddingHorizontal: 16, marginBottom: 12, borderRadius: 18, backgroundColor: "#f8fafc", borderWidth: 1, borderColor: "#e5e7eb" }}>
             <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "#e0f2fe", alignItems: "center", justifyContent: "center" }}>
@@ -932,10 +965,10 @@ export default function InlineCommentsBlock({
             />
           ))
         )}
-      </View>
+      </ScrollView>
 
       {replyTo && (
-        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, marginBottom: 10, marginHorizontal: 20, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: "#f3f4f6" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, marginBottom: 10, marginHorizontal: sidePadding, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: "#f3f4f6" }}>
           <Text style={{ flex: 1, fontSize: 12.5, color: "#4b5563" }}>
             Replying to <Text style={{ fontWeight: "700" }}>@{replyTo.user.name}</Text>
           </Text>
@@ -945,7 +978,7 @@ export default function InlineCommentsBlock({
         </View>
       )}
 
-      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, paddingHorizontal: 20, paddingBottom: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 6, paddingHorizontal: sidePadding, paddingBottom: 12 }}>
         <View style={{ width: 38, height: 38, borderRadius: 19, overflow: "hidden", marginRight: 10, backgroundColor: "#f3f4f6" }}>
           {currentUser?.profile_image_url ? (
             <Image source={{ uri: currentUser.profile_image_url }} style={{ width: 38, height: 38 }} />

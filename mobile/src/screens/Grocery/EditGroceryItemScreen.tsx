@@ -41,7 +41,9 @@ import {
 import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { hainAlert } from "../../components/hainAlert";
+import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { useAuthStore } from "../../store/authStore";
+import { containsBlockedWord } from "../../constants/blockedWords";
 import { onOfflineSynced, useOfflineStore } from "../../utils/offlineSync";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
@@ -405,6 +407,12 @@ export default function EditGroceryItemScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recipeIdeas, setRecipeIdeas]           = useState<MealSuggestion[]>([]);
   const [isLoadingRecipeIdeas, setIsLoadingRecipeIdeas] = useState(false);
+  // Recipe Ideas is a Pro feature. Free and Basic users see blurred preview
+  // cards (plain recipe photos — no AI call, so it doesn't use their weekly
+  // AI suggestions) and an offer to upgrade when they tap.
+  const subscriptionTier = useAuthStore((s) => s.user?.subscription_tier ?? "free");
+  const canSeeRecipeIdeas = subscriptionTier === "pro" || subscriptionTier === "premium";
+  const [lockedPreviewImages, setLockedPreviewImages] = useState<string[]>([]);
 
   const uncheckedItems = items.filter((i) => i.state === "unchecked");
   const checkedItems   = items.filter((i) => i.state === "checked");
@@ -414,7 +422,6 @@ export default function EditGroceryItemScreen() {
   const [showAddItemModal,     setShowAddItemModal]     = useState(false);
   const [showAddToPantryModal, setShowAddToPantryModal] = useState(false);
   const [showResetConfirm,     setShowResetConfirm]     = useState(false);
-  const [isSuggestingRecipe,   setIsSuggestingRecipe]   = useState(false);
 
   // ── Add/Edit Item modal state ──────────────────────────────────────────────
   const [newItemName,           setNewItemName]           = useState("");
@@ -424,6 +431,10 @@ export default function EditGroceryItemScreen() {
   const [showNewItemUnitPicker, setShowNewItemUnitPicker] = useState(false);
   const [newItemCount,          setNewItemCount]          = useState(1);
   const [editingItemId,         setEditingItemId]         = useState<string | null>(null);
+  // Items filled in with "Add another item", saved together at the end.
+  const [queuedItems, setQueuedItems] = useState<
+    { key: string; name: string; quantity: string; unit: UnitType; count: number }[]
+  >([]);
 
   // ── Add to Pantry modal state ──────────────────────────────────────────────
   const [pantryItems, setPantryItems]   = useState<PantryModalItem[]>([]);
@@ -485,6 +496,28 @@ export default function EditGroceryItemScreen() {
       return;
     }
     let cancelled = false;
+    if (!canSeeRecipeIdeas) {
+      // Locked: just a few recipe photos to blur behind the lock — from the
+      // cached recipe list, not the AI.
+      const firstItem = items[0]?.name;
+      const toImages = (list: { food_image?: string }[]) =>
+        list.map((r) => r.food_image).filter((u): u is string => !!u).slice(0, 3);
+      recipesApi
+        .getRecipes({ search: firstItem, limit: 6 })
+        .then(async (found) => {
+          const images = toImages(found);
+          return images.length > 0 ? images : toImages(await recipesApi.getRecipes({ limit: 6 }));
+        })
+        .then((images) => {
+          if (!cancelled) setLockedPreviewImages(images);
+        })
+        .catch(() => {
+          if (!cancelled) setLockedPreviewImages([]);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     setIsLoadingRecipeIdeas(true);
     const ingredientNames = Array.from(new Set(items.map((i) => i.name)));
     pantryApi
@@ -502,7 +535,25 @@ export default function EditGroceryItemScreen() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMealFolder, items.length]);
+  }, [isMealFolder, items.length, canSeeRecipeIdeas]);
+
+  const showRecipeIdeasUpsell = () =>
+    hainAlert(
+      "Unlock Recipe Ideas",
+      "Upgrade to HAIN Pro to see dishes you can cook with this grocery list, plus unlimited AI meal suggestions and meal plans.",
+      [
+        { text: "Not now", style: "cancel" },
+        {
+          text: "See Plans",
+          onPress: () =>
+            navigation.navigate("Main", {
+              screen: "ProfileTab",
+              params: { screen: "Subscriptions", params: { initialPlan: "pro" } },
+            }),
+        },
+      ],
+      { icon: "lock-closed-outline", variant: "confirm" },
+    );
 
   const openRecipeIdea = (suggestion: MealSuggestion) => {
     navigation.navigate("SuggestionDetail", {
@@ -605,44 +656,6 @@ export default function EditGroceryItemScreen() {
   const handleReset = () => {
     setItems((prev) => prev.map((item) => ({ ...item, state: "unchecked" })));
     setShowResetConfirm(false);
-  };
-
-  const handleSuggestRecipe = async () => {
-    if (isSuggestingRecipe || items.length === 0) return;
-    setIsSuggestingRecipe(true);
-    try {
-      const suggestions = await pantryApi.suggestForIngredients(
-        items.map((i) => i.name),
-      );
-      const best = suggestions[0];
-      if (!best) {
-        hainAlert(
-          "No Match Found",
-          "Couldn't find a recipe that fits these ingredients. Try adding a few more items.",
-        );
-        return;
-      }
-      const suggestion = best as MealSuggestion;
-      navigation.navigate("SuggestionDetail", {
-        recipeId: suggestion.recipe_id,
-        suggestionId: suggestion.suggestion_id,
-        name: suggestion.name,
-        description: suggestion.description,
-        food_image: suggestion.food_image,
-        cooking_time: suggestion.cooking_time,
-        servings: suggestion.servings,
-        region: suggestion.region,
-        matched_ingredients: suggestion.matched_ingredients,
-        missing_ingredients: suggestion.missing_ingredients,
-        similarity_score: suggestion.similarity_score,
-        ingredients: suggestion.ingredients,
-        instructions: suggestion.instructions,
-      });
-    } catch {
-      hainAlert("Error", "Failed to get a recipe suggestion. Please try again.");
-    } finally {
-      setIsSuggestingRecipe(false);
-    }
   };
 
   const handleAddToPantry = () => {
@@ -789,15 +802,63 @@ export default function EditGroceryItemScreen() {
     );
   };
 
-  const closeAddItemModal = () => {
-    setShowAddItemModal(false);
+  // Clears the fields for the next item (keeps items already queued).
+  const resetAddItemFields = () => {
     setNewItemName("");
     setNewItemNameError("");
     setNewItemQuantity("");
     setNewItemUnit("g");
     setShowNewItemUnitPicker(false);
     setNewItemCount(1);
+  };
+
+  const closeAddItemModal = async () => {
+    if (queuedItems.length > 0) {
+      const discard = await hainConfirm(
+        "Discard Items?",
+        `You have ${queuedItems.length} item${queuedItems.length > 1 ? "s" : ""} ready to add. Close without adding ${queuedItems.length > 1 ? "them" : "it"}?`,
+        { confirmText: "Discard", cancelText: "Keep Editing", destructive: true },
+      );
+      if (!discard) return;
+    }
+    setShowAddItemModal(false);
+    resetAddItemFields();
     setEditingItemId(null);
+    setQueuedItems([]);
+  };
+
+  // One clean food item per entry — no commas/lists or foul words.
+  const validateGroceryItemName = (name: string): string | null => {
+    if (!name) return "Please enter an item name";
+    if (/[,;\n]/.test(name)) return 'Add one item at a time. Use "Add another item" for more.';
+    if (containsBlockedWord(name)) return "Please use an appropriate item name.";
+    if (!isFoodItem(name)) return "Only food items are allowed in Grocery List";
+    return null;
+  };
+
+  // "Add another item": keep this one in the list and clear the form.
+  const handleAddAnotherItem = () => {
+    const trimmed = newItemName.trim();
+    const error = validateGroceryItemName(trimmed);
+    if (error) {
+      setNewItemNameError(error);
+      return;
+    }
+    if (queuedItems.some((q) => q.name.toLowerCase() === trimmed.toLowerCase())) {
+      setNewItemNameError(`"${trimmed}" is already in this list.`);
+      return;
+    }
+    setQueuedItems((prev) => [
+      ...prev,
+      {
+        key: `${Date.now()}-${prev.length}`,
+        name: trimmed,
+        quantity: newItemQuantity.trim(),
+        unit: newItemUnit,
+        count: newItemCount,
+      },
+    ]);
+    resetAddItemFields();
   };
 
   const openEditItemModal = (item: GroceryItem) => {
@@ -811,12 +872,30 @@ export default function EditGroceryItemScreen() {
 
   const handleConfirmAddItem = async () => {
     const trimmed = newItemName.trim();
-    if (!trimmed) {
-      setNewItemNameError("Please enter an item name");
+    // Adding only the queued items (the form was left empty) is fine.
+    if (!editingItemId && !trimmed && queuedItems.length > 0) {
+      await saveNewItems([]);
       return;
     }
-    if (!isFoodItem(trimmed)) {
-      setNewItemNameError("Only food items are allowed in Grocery List");
+    const nameError = validateGroceryItemName(trimmed);
+    if (nameError) {
+      setNewItemNameError(nameError);
+      return;
+    }
+    if (!editingItemId) {
+      if (queuedItems.some((q) => q.name.toLowerCase() === trimmed.toLowerCase())) {
+        setNewItemNameError(`"${trimmed}" is already in this list.`);
+        return;
+      }
+      await saveNewItems([
+        {
+          key: "current",
+          name: trimmed,
+          quantity: newItemQuantity.trim(),
+          unit: newItemUnit,
+          count: newItemCount,
+        },
+      ]);
       return;
     }
     setIsSubmitting(true);
@@ -839,28 +918,52 @@ export default function EditGroceryItemScreen() {
           ),
         );
         closeAddItemModal();
-        return;
       }
-
-      const payload = {
-        name: trimmed,
-        category: folderCategory !== "No Category" ? folderCategory : undefined,
-        quantity: newItemQuantity.trim() || undefined,
-        unit: newItemQuantity.trim() ? newItemUnit : undefined,
-        // folderId and category stored in notes for folder-item linking
-        notes: JSON.stringify({ folderId, category: folderCategory }),
-      };
-      console.log("ADD GROCERY PAYLOAD", payload);
-      const created = await groceryApi.addGroceryItem(payload);
-      LayoutAnimation.configureNext(
-        LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
-      );
-      const newItem = mapApiItem(created, folderCategory);
-      setItems((prev) => [...prev, { ...newItem, count: newItemCount }]);
-      closeAddItemModal();
     } catch (err: any) {
-      console.error("ADD/EDIT GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
-      hainAlert("Error", `Failed to ${editingItemId ? "update" : "add"} item. Please try again.`);
+      console.error("EDIT GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
+      hainAlert("Error", "Failed to update item. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Saves the queued items plus `extra` (the item still in the form), one by
+  // one. If one fails, the ones before it stay saved and the rest stay in
+  // the list so the user can retry.
+  const saveNewItems = async (extra: typeof queuedItems) => {
+    const toSave = [...queuedItems, ...extra];
+    setIsSubmitting(true);
+    let saved = 0;
+    try {
+      for (const entry of toSave) {
+        const payload = {
+          name: entry.name,
+          category: folderCategory !== "No Category" ? folderCategory : undefined,
+          quantity: entry.quantity || undefined,
+          unit: entry.quantity ? entry.unit : undefined,
+          // folderId and category stored in notes for folder-item linking
+          notes: JSON.stringify({ folderId, category: folderCategory }),
+        };
+        const created = await groceryApi.addGroceryItem(payload);
+        LayoutAnimation.configureNext(
+          LayoutAnimation.create(200, "easeInEaseOut", "opacity"),
+        );
+        const newItem = mapApiItem(created, folderCategory);
+        setItems((prev) => [...prev, { ...newItem, count: entry.count }]);
+        saved += 1;
+      }
+      setQueuedItems([]);
+      setShowAddItemModal(false);
+      resetAddItemFields();
+    } catch (err: any) {
+      console.error("ADD GROCERY ERROR", err?.response?.data ?? err?.message ?? err);
+      const remaining = toSave.slice(saved);
+      setQueuedItems(remaining.map((q, i) => ({ ...q, key: `${Date.now()}-${i}` })));
+      resetAddItemFields();
+      hainAlert(
+        "Couldn't Add Item",
+        `${saved > 0 ? `${saved} item${saved > 1 ? "s were" : " was"} added. ` : ""}"${remaining[0]?.name ?? "An item"}" wasn't added: ${err?.response?.data?.error || "please try again."}`,
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -954,6 +1057,52 @@ export default function EditGroceryItemScreen() {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
+            {/* Items already filled in with "Add another item" */}
+            {!editingItemId && queuedItems.length > 0 && (
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{ fontSize: 13, fontWeight: "600", color: "#6b7280", marginBottom: 8 }}>
+                  Ready to add ({queuedItems.length})
+                </Text>
+                <View style={{ gap: 8 }}>
+                  {queuedItems.map((q) => (
+                    <View
+                      key={q.key}
+                      style={{
+                        flexDirection: "row", alignItems: "center",
+                        backgroundColor: "#fff7ed", borderRadius: 12,
+                        paddingVertical: 10, paddingLeft: 12, paddingRight: 8,
+                      }}
+                    >
+                      <View style={{ marginRight: 10 }}>
+                        <CategoryIcon
+                          label={folderCategory}
+                          size={22}
+                          color={FOLDER_ICON_COLOR}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: "600", color: "#1f2937" }} numberOfLines={1}>
+                          {q.name}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: "#9ca3af" }} numberOfLines={1}>
+                          {[q.quantity ? `${q.quantity} ${q.unit}` : null, `× ${q.count}`]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => setQueuedItems((prev) => prev.filter((x) => x.key !== q.key))}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        accessibilityLabel={`Remove ${q.name}`}
+                      >
+                        <Ionicons name="close-circle" size={22} color="#9ca3af" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
             {/* Name */}
             <View style={{ marginBottom: 16 }}>
               <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 }}>
@@ -1084,6 +1233,26 @@ export default function EditGroceryItemScreen() {
                 </TouchableOpacity>
               </View>
             </View>
+
+            {/* Add another item — keeps this one and clears the form */}
+            {!editingItemId && (
+              <TouchableOpacity
+                onPress={handleAddAnotherItem}
+                disabled={!newItemName.trim()}
+                style={{
+                  flexDirection: "row", alignItems: "center", justifyContent: "center",
+                  gap: 8, marginTop: 8,
+                  borderWidth: 1.5, borderColor: "#c2622a", borderStyle: "dashed",
+                  borderRadius: 12, paddingVertical: 12,
+                  opacity: newItemName.trim() ? 1 : 0.4,
+                }}
+              >
+                <Ionicons name="add-circle-outline" size={20} color="#c2622a" />
+                <Text style={{ fontSize: 14, fontWeight: "600", color: "#c2622a" }}>
+                  Add another item
+                </Text>
+              </TouchableOpacity>
+            )}
           </ScrollView>
 
           {/* Add button */}
@@ -1106,7 +1275,11 @@ export default function EditGroceryItemScreen() {
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
                 <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
-                  {editingItemId ? "Save Changes" : "Add Item"}
+                  {editingItemId
+                    ? "Save Changes"
+                    : queuedItems.length + (newItemName.trim() ? 1 : 0) > 1
+                      ? `Add ${queuedItems.length + (newItemName.trim() ? 1 : 0)} Items`
+                      : "Add Item"}
                 </Text>
               )}
             </TouchableOpacity>
@@ -1724,46 +1897,6 @@ export default function EditGroceryItemScreen() {
       </View>
       <View style={{ height: 1, backgroundColor: "#eef0f2" }} />
 
-      {/* ── Recipe from this list — a quiet row, not a promo pill ── */}
-      {items.length > 0 && (
-        <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-          <TouchableOpacity
-            onPress={handleSuggestRecipe}
-            disabled={isSuggestingRecipe}
-            activeOpacity={0.8}
-            style={{
-              flexDirection: "row", alignItems: "center",
-              backgroundColor: "#fff", borderRadius: 16,
-              borderWidth: 1, borderColor: "#eef0f2",
-              paddingHorizontal: 14, paddingVertical: 12,
-            }}
-          >
-            <View
-              style={{
-                width: 36, height: 36, borderRadius: 10,
-                backgroundColor: "#f4f1ec",
-                alignItems: "center", justifyContent: "center", marginRight: 12,
-              }}
-            >
-              <MaterialCommunityIcons name="silverware-fork-knife" size={18} color="#8a5a3b" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827" }}>
-                Cook with these ingredients
-              </Text>
-              <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 1 }}>
-                {isSuggestingRecipe ? "Finding a recipe..." : "Find a recipe that uses this list"}
-              </Text>
-            </View>
-            {isSuggestingRecipe ? (
-              <ActivityIndicator size="small" color="#8a5a3b" />
-            ) : (
-              <Ionicons name="chevron-forward" size={18} color="#c4c8cc" />
-            )}
-          </TouchableOpacity>
-        </View>
-      )}
-
       {/* ── Content ── */}
       <ScrollView
         contentContainerStyle={{
@@ -1796,7 +1929,85 @@ export default function EditGroceryItemScreen() {
           </View>
         ) : (
           <>
-            {(isLoadingRecipeIdeas || recipeIdeas.length > 0) && (
+            {/* Recipe Ideas — locked (blurred) for Free and Basic plans */}
+            {!canSeeRecipeIdeas && !isMealFolder && (
+              <View style={{ marginBottom: 20 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+                  <Text
+                    style={{
+                      fontSize: 11, fontWeight: "700", color: "#9ca3af",
+                      letterSpacing: 0.8, textTransform: "uppercase",
+                    }}
+                  >
+                    Recipe Ideas
+                  </Text>
+                  <View
+                    style={{
+                      flexDirection: "row", alignItems: "center", gap: 3,
+                      backgroundColor: "#194132", borderRadius: 999,
+                      paddingHorizontal: 7, paddingVertical: 2, marginLeft: 8,
+                    }}
+                  >
+                    <Ionicons name="lock-closed" size={9} color="#fff" />
+                    <Text style={{ fontSize: 9, fontWeight: "800", color: "#fff", letterSpacing: 0.5 }}>
+                      PRO
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity activeOpacity={0.85} onPress={showRecipeIdeasUpsell}>
+                  <View style={{ flexDirection: "row" }} pointerEvents="none">
+                    {[0, 1, 2].map((i) => (
+                      <View
+                        key={i}
+                        style={{
+                          width: 150, marginRight: 12, backgroundColor: "#fff",
+                          borderRadius: 14, overflow: "hidden",
+                          borderWidth: 1, borderColor: "#f3f4f6",
+                        }}
+                      >
+                        {lockedPreviewImages[i] ? (
+                          <Image
+                            source={{ uri: lockedPreviewImages[i] }}
+                            style={{ width: "100%", height: 90 }}
+                            resizeMode="cover"
+                            blurRadius={22}
+                          />
+                        ) : (
+                          <View style={{ width: "100%", height: 90, backgroundColor: "#f3e6dc" }} />
+                        )}
+                        {/* Placeholder lines instead of the dish name */}
+                        <View style={{ padding: 10, gap: 6 }}>
+                          <View style={{ height: 10, width: "85%", borderRadius: 5, backgroundColor: "#eceef1" }} />
+                          <View style={{ height: 8, width: "45%", borderRadius: 4, backgroundColor: "#f1f2f4" }} />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                  {/* Lock over the cards */}
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+                      alignItems: "center", justifyContent: "center",
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row", alignItems: "center", gap: 8,
+                        backgroundColor: "rgba(25, 65, 50, 0.92)",
+                        borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10,
+                      }}
+                    >
+                      <Ionicons name="lock-closed" size={16} color="#fff" />
+                      <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>
+                        Unlock with HAIN Pro
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              </View>
+            )}
+            {canSeeRecipeIdeas && (isLoadingRecipeIdeas || recipeIdeas.length > 0) && (
               <View style={{ marginBottom: 20 }}>
                 <Text
                   style={{

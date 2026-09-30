@@ -3,6 +3,8 @@ import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { normalizeIngredients } from "../utils/recipeIngredients.js";
 import { createTtlCache } from "../utils/ttlCache.js";
+import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
+import { hasWordOverlap, isSameIngredient } from "../utils/ingredientMatch.js";
 import { Pinecone } from "@pinecone-database/pinecone";
 import {
   getUserTier,
@@ -127,7 +129,7 @@ async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
-       meal_type, substitution, food_image
+       meal_type, course_type, substitution, food_image
      FROM recipes
      WHERE title IN (${placeholders})`,
     titles,
@@ -153,33 +155,6 @@ async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
       };
     })
     .filter(Boolean);
-}
-
-async function callMistralAgent(message) {
-  const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
-    },
-    body: JSON.stringify({
-      agent_id: process.env.MISTRAL_AGENT_ID,
-      messages: [
-        {
-          role: "user",
-          content: message,
-        },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Mistral Agent error ${res.status}: ${err}`);
-  }
-
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content || "";
 }
 
 // Understands both raw DB values ("310 minutes", "310") and the hour-based
@@ -234,79 +209,6 @@ function uniqueSuggestionsByName(suggestions) {
   });
 }
 
-// Strip parenthetical translations like "sibuyas (onion)" and split into a
-// lowercase word set — used for whole-word matching so short terms ("egg")
-// don't false-match inside longer words ("eggplant").
-function tokenize(str) {
-  return new Set(
-    String(str || "")
-      .toLowerCase()
-      .replace(/\([^)]*\)/g, " ")
-      .split(/[^a-z0-9]+/)
-      .filter(Boolean),
-  );
-}
-
-// Standard edit-distance (insert/delete/substitute) between two lowercase
-// words. Used only as a fuzzy fallback for word matching — bounded to short
-// ingredient words, so the O(len*len) cost never matters in practice.
-function levenshtein(a, b) {
-  const m = a.length, n = b.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    const curr = [i];
-    for (let j = 1; j <= n; j++) {
-      curr[j] = a[i - 1] === b[j - 1]
-        ? prev[j - 1]
-        : 1 + Math.min(prev[j - 1], prev[j], curr[j - 1]);
-    }
-    prev = curr;
-  }
-  return prev[n];
-}
-
-// Fuzzy matching is a fallback for spelling variants of the SAME word (e.g.
-// "karot" vs "carrot" — a Filipino-accented spelling of an English loanword,
-// distance 2), not for translating unrelated words between languages (that's
-// what tagalogToEnglish is for — no edit-distance threshold would relate
-// "baka" to "beef"). Restricted to words of 5+ letters so short words never
-// fuzzy-match each other (e.g. "ham"/"yam", distance 1, would false-positive
-// at this length) — short ingredient names are cheap to just add to the
-// dictionary instead.
-const FUZZY_MIN_WORD_LENGTH = 5;
-function fuzzyMaxDistance(len) {
-  return len <= 8 ? 2 : 3;
-}
-
-function wordMatches(word, longerSet) {
-  if (longerSet.has(word)) return true;
-  if (word.length < FUZZY_MIN_WORD_LENGTH) return false;
-  for (const candidate of longerSet) {
-    if (candidate.length < FUZZY_MIN_WORD_LENGTH) continue;
-    if (levenshtein(word, candidate) <= fuzzyMaxDistance(Math.max(word.length, candidate.length))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// True if every word of the shorter phrase appears as a whole word (or a
-// close spelling variant, see wordMatches) in the longer phrase — e.g.
-// "onion" vs "red onion" matches, "egg" vs "eggplant" and "nut" vs "coconut"
-// do not (word-boundary safe, unlike .includes()).
-function hasWordOverlap(a, b) {
-  const tokensA = tokenize(a);
-  const tokensB = tokenize(b);
-  if (tokensA.size === 0 || tokensB.size === 0) return false;
-  const [shorter, longer] = tokensA.size <= tokensB.size ? [tokensA, tokensB] : [tokensB, tokensA];
-  for (const word of shorter) {
-    if (!wordMatches(word, longer)) return false;
-  }
-  return true;
-}
-
 // Rank suggestions by how many pantry ingredients they use FIRST — a recipe
 // using 3 of your ingredients should always outrank one using 1, regardless
 // of category. Ties (same match_count) break by ingredient-importance weight
@@ -338,26 +240,6 @@ const CATEGORY_WEIGHT = {
   other: 1,
 };
 
-// Cap the retrieval query to the pantry's most defining ingredients instead
-// of the full pantry — a long ingredient list dilutes the embedding vector's
-// semantic focus, making the vector search less precise. Below the cap,
-// just use everything available. Ties keep pantry order (Array.sort is
-// stable), so this only reorders when categories actually differ. This only
-// affects what's embedded/searched — matched_ingredients/missing_ingredients
-// on the result cards still check the user's full real pantry.
-const RETRIEVAL_INGREDIENT_CAP = 3;
-
-function pickTopIngredientsForQuery(names, categoryByName) {
-  if (names.length <= RETRIEVAL_INGREDIENT_CAP) return names;
-  return [...names]
-    .sort((a, b) => {
-      const weightA = CATEGORY_WEIGHT[categoryByName.get(a.toLowerCase())] || 1;
-      const weightB = CATEGORY_WEIGHT[categoryByName.get(b.toLowerCase())] || 1;
-      return weightB - weightA;
-    })
-    .slice(0, RETRIEVAL_INGREDIENT_CAP);
-}
-
 // ─── Embedding cache ───
 // No Redis/cache infra exists in this server — a plain in-memory Map is
 // enough for a single-instance deployment. Trade-off: lost on restart, no
@@ -388,40 +270,168 @@ async function getCachedEmbedding(text, cacheKey) {
   return embedding;
 }
 
-const MISTRAL_CHAT_MODEL = "mistral-small-latest";
+// Pinecone returns at most 1,000 matches per query when metadata is included.
+// The recipe index is ~565 recipes, so this retrieves the WHOLE index, ranked
+// by similarity to the pantry. If the dataset ever grows past 1,000 recipes,
+// this becomes "the 1,000 most similar".
+const PINECONE_MAX_TOP_K = 1000;
+
+// Final list rules (the meal agent's picks decide ties and add descriptions;
+// see step 7). MAX_SUGGESTIONS dishes:
+//   1. the first FILIPINO_FIRST are Filipino dishes using the most pantry items;
+//   2. every pantry item is used by at least one dish (so with pork + rice,
+//      rice dishes appear too, not only pork dishes);
+//   3. the rest are the dishes using the most pantry items, any cuisine.
+const FILIPINO_FIRST = 5;
+const MAX_SUGGESTIONS = 15;
+
+// After code has matched and ranked every retrieved recipe against the
+// pantry, a shortlist goes to the AI to choose from: the best Filipino
+// dishes, the best other matches, and the best few dishes for EACH pantry
+// item. Sending all ~565 recipes would be a very long prompt — slow, costly,
+// and small models choose worse from long lists.
+const AI_CANDIDATES_PER_GROUP = 15;
+const AI_CANDIDATES_PER_PANTRY_ITEM = 3;
+const AI_CANDIDATE_MAX = 60;
+
+const isFilipinoDish = (s) => String(s?.cuisine || "").trim().toLowerCase() === "filipino";
+
+const uniqueList = (list) => [...new Set(list.filter(Boolean))];
+
+/** Dishes using more pantry items first; ties keep their current order. */
+const byPantryUse = (list) => [...list].sort((a, b) => b.match_count - a.match_count);
+
+/** Whether a dish uses this pantry item (matched_ingredients holds pantry names). */
+const usesPantryItem = (s, item) =>
+  s.matched_ingredients.some((m) => m.toLowerCase() === item.toLowerCase());
 
 /**
- * Grounded generation: ask Mistral to write short descriptions using ONLY
- * the DB-verified facts we hand it (name, region, cooking_time,
- * matched/missing ingredients) — never allowed to invent ingredients or
- * claims. Returns a Map<recipe_id, description>, or null if the call or
- * validation fails for any reason (caller falls back to the deterministic
- * template description, so correctness never depends on this succeeding).
+ * The shortlist sent to the AI: the best Filipino dishes, the best few
+ * dishes for each pantry item, then the best other matches.
  */
-async function generateGroundedDescriptions(suggestions) {
-  if (!process.env.MISTRAL_API_KEY || suggestions.length === 0) return null;
+function buildAiCandidates(ranked, pantryNames) {
+  const filipino = ranked.filter(isFilipinoDish).slice(0, AI_CANDIDATES_PER_GROUP);
+  const perPantryItem = pantryNames.flatMap((item) =>
+    ranked.filter((s) => usesPantryItem(s, item)).slice(0, AI_CANDIDATES_PER_PANTRY_ITEM),
+  );
+  const others = ranked.filter((s) => !isFilipinoDish(s)).slice(0, AI_CANDIDATES_PER_GROUP);
+  return uniqueList([...filipino, ...perPantryItem, ...others]).slice(0, AI_CANDIDATE_MAX);
+}
 
-  const facts = suggestions.map((s) => ({
-    recipe_id: s.recipe_id,
-    name: s.name,
-    region: s.region,
-    cooking_time: s.cooking_time,
-    matched_ingredients: s.matched_ingredients,
-    missing_ingredients: s.missing_ingredients.slice(0, 8),
-  }));
+/**
+ * Orders dishes so every pantry item gets its share: dishes using 2+ pantry
+ * items first (most items first), then the single-item dishes taken in
+ * turns — best pork dish, best rice dish, next pork dish, next rice dish, …
+ * — so one ingredient can't crowd out the others. `list` must already be
+ * in preference order.
+ */
+function balancedOrder(list, pantryNames) {
+  const out = list.filter((s) => s.match_count >= 2);
+  const taken = new Set(out);
+  const queues = pantryNames.map((item) =>
+    list.filter((s) => s.match_count < 2 && usesPantryItem(s, item)),
+  );
+  let added = true;
+  while (added) {
+    added = false;
+    for (const queue of queues) {
+      while (queue.length > 0 && taken.has(queue[0])) queue.shift();
+      if (queue.length > 0) {
+        const next = queue.shift();
+        out.push(next);
+        taken.add(next);
+        added = true;
+      }
+    }
+  }
+  for (const s of list) if (!taken.has(s)) out.push(s);
+  return out;
+}
 
-  const systemPrompt = [
-    "You write short, factual descriptions for Filipino recipe suggestions.",
-    "You will be given a JSON list of recipes with verified facts: name, region, cooking_time, matched_ingredients (what the user already has), missing_ingredients (what they still need).",
-    "For EACH recipe, write ONE short sentence (max 25 words) describing the dish using ONLY the facts given. Do not invent ingredients, cooking times, health claims, or any detail not present in the facts.",
-    'Respond with ONLY JSON in this exact shape: {"descriptions":[{"recipe_id":"...","description":"..."}]}. No prose outside the JSON.',
-  ].join(" ");
+/**
+ * Builds the final list (see "Result shape" above). Among dishes using the
+ * same number of pantry items, the AI's picks come first (in the AI's
+ * order), then the code ranking. The rules hold even if the AI doesn't
+ * follow them.
+ */
+function composeFinalSuggestions(aiOrder, ranked, pantryNames) {
+  const preference = byPantryUse(uniqueList([...aiOrder, ...ranked]));
+
+  // 1. Filipino dishes using the most pantry items, shared across items.
+  const filipinoFirst = balancedOrder(preference.filter(isFilipinoDish), pantryNames)
+    .slice(0, FILIPINO_FIRST);
+  const remaining = preference.filter((s) => !filipinoFirst.includes(s));
+
+  // 2. For each pantry item no chosen dish uses yet, add the dish that
+  //    uses it best.
+  const rest = [];
+  const chosen = () => [...filipinoFirst, ...rest];
+  for (const item of pantryNames) {
+    if (chosen().length >= MAX_SUGGESTIONS) break;
+    if (chosen().some((s) => usesPantryItem(s, item))) continue;
+    const best = remaining.find((s) => !rest.includes(s) && usesPantryItem(s, item));
+    if (best) rest.push(best);
+  }
+
+  // 3. Fill up: dishes using the most pantry items, then turns per item.
+  for (const s of balancedOrder(remaining, pantryNames)) {
+    if (chosen().length >= MAX_SUGGESTIONS) break;
+    if (!rest.includes(s)) rest.push(s);
+  }
+
+  // After the Filipino dishes: most pantry items first (ties keep the turns).
+  return [...filipinoFirst, ...byPantryUse(rest)];
+}
+
+/** Merges two Pinecone result lists, keeping the first copy of each recipe. */
+function mergeRecipesById(...lists) {
+  const seen = new Set();
+  return lists.flat().filter((r) => {
+    if (seen.has(r.recipe_id)) return false;
+    seen.add(r.recipe_id);
+    return true;
+  });
+}
+
+// Meal selection runs on the HAIN meal-suggestion agent built in Mistral AI
+// Studio — the agent's Instructions there define how it chooses dishes and
+// the JSON it returns. MISTRAL_MEAL_AGENT_ID lets meal suggestions use their
+// own agent; otherwise the existing MISTRAL_AGENT_ID is used.
+const MEAL_AGENT_ID = process.env.MISTRAL_MEAL_AGENT_ID || process.env.MISTRAL_AGENT_ID;
+
+/**
+ * Sends the pantry + ranked candidate recipes to the HAIN meal agent and
+ * returns its picks as [{ recipe_id, description }] in the agent's order, or
+ * null if the call fails or returns nothing usable — the caller then uses
+ * the code ranking, so suggestions never depend on the AI.
+ */
+async function selectSuggestionsWithAi({ candidates, pantryNames, mealType }) {
+  if (!process.env.MISTRAL_API_KEY || !MEAL_AGENT_ID || candidates.length === 0) return null;
+
+  const context = {
+    pantry: pantryNames,
+    meal_type: mealType || null,
+    candidates: candidates.map((s) => ({
+      recipe_id: s.recipe_id,
+      name: s.name,
+      cuisine: s.cuisine,
+      region: s.region,
+      meal_type: s.meal_type,
+      cooking_time: s.cooking_time,
+      matched_ingredients: s.matched_ingredients,
+      missing_ingredients: s.missing_ingredients.slice(0, 8),
+      match_count: s.match_count,
+      // How close the dish is to the pantry in the Pinecone vector search (0-100).
+      vector_similarity: s.similarity_score,
+    })),
+  };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6000);
+  // A bigger model choosing from up to 60 candidates can take a while.
+  const timeout = setTimeout(() => controller.abort(), 30000);
 
   try {
-    const res = await fetch("https://api.mistral.ai/v1/chat/completions", {
+    const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
       method: "POST",
       signal: controller.signal,
       headers: {
@@ -429,42 +439,57 @@ async function generateGroundedDescriptions(suggestions) {
         Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
       },
       body: JSON.stringify({
-        model: MISTRAL_CHAT_MODEL,
-        temperature: 0.4,
+        agent_id: MEAL_AGENT_ID,
         response_format: { type: "json_object" },
         messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: JSON.stringify(facts) },
+          {
+            role: "user",
+            content:
+              `Choose meals for this user. Pantry, meal type and context recipes (JSON):\n` +
+              JSON.stringify(context),
+          },
         ],
       }),
     });
 
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.error("Meal agent error:", res.status, await res.text().catch(() => ""));
+      return null;
+    }
 
     const data = await res.json();
     const content = data.choices?.[0]?.message?.content;
     if (!content) return null;
 
-    const parsed = JSON.parse(content);
-    if (!Array.isArray(parsed?.descriptions)) return null;
+    // Expected: {"dishes":[...]}. A bare array is accepted too, in case the
+    // agent's instructions still describe the older array format.
+    const parsed = JSON.parse(String(content).replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    const dishes = Array.isArray(parsed) ? parsed : parsed?.dishes;
+    if (!Array.isArray(dishes)) return null;
 
-    const validIds = new Set(suggestions.map((s) => s.recipe_id));
-    const result = new Map();
-    for (const item of parsed.descriptions) {
-      if (
-        item &&
-        validIds.has(item.recipe_id) &&
-        typeof item.description === "string" &&
-        item.description.trim().length > 0 &&
-        item.description.length < 300
-      ) {
-        result.set(item.recipe_id, item.description.trim());
-      }
+    // Keep only real candidates (matched by recipe_id, or by exact name for
+    // the older format), each once, with a usable description.
+    const byId = new Map(candidates.map((s) => [String(s.recipe_id), s]));
+    const byName = new Map(candidates.map((s) => [s.name.trim().toLowerCase(), s]));
+    const seen = new Set();
+    const picks = [];
+    for (const item of dishes) {
+      if (!item || typeof item !== "object") continue;
+      const candidate =
+        byId.get(String(item.recipe_id)) ||
+        byName.get(String(item.name || "").trim().toLowerCase());
+      if (!candidate || seen.has(candidate.recipe_id)) continue;
+      const description = typeof item.description === "string" ? item.description.trim() : "";
+      seen.add(candidate.recipe_id);
+      picks.push({
+        recipe_id: candidate.recipe_id,
+        description: description && description.length < 400 ? description : null,
+      });
     }
 
-    return result.size > 0 ? result : null;
+    return picks.length > 0 ? picks : null;
   } catch (err) {
-    console.error("Grounded description generation failed, using template fallback:", err.message);
+    console.error("AI meal selection failed, using ranked fallback:", err.message);
     return null;
   } finally {
     clearTimeout(timeout);
@@ -560,6 +585,12 @@ router.post("/suggest", async (req, res) => {
 
   try {
     const { region } = req.body;
+    // Optional: only suggest dishes for this meal ("Breakfast", "Lunch", ...),
+    // e.g. when picking a dish for a meal plan slot.
+    const mealType =
+      typeof req.body.mealType === "string" && isStandardMealType(req.body.mealType)
+        ? req.body.mealType.trim()
+        : null;
     // Recipe names the client has already shown this session — excluded so a
     // refresh surfaces new dishes instead of re-ranking the same top matches.
     const excludeNames = new Set(
@@ -664,41 +695,56 @@ router.post("/suggest", async (req, res) => {
     }
     // ─────────────────────────────────────────────────────────────────────
 
-    // 2. Embed the pantry's most defining ingredients — at most
-    // RETRIEVAL_INGREDIENT_CAP (3), or all of them if the pantry has fewer
-    // than that (richer text = better vector match, but too many diffuses it).
-    const queryIngredientNames = pickTopIngredientsForQuery(ingredientNames, ingredientCategoryByName);
-    const pantryText = queryIngredientNames.length > 0
-      ? `Filipino recipe ingredients: ${queryIngredientNames.join(", ")}. Cook a traditional Filipino dish using these ingredients.`
-      : "Popular traditional Filipino home-cooked cuisine recipes";
+    // 2. Embed ALL of the user's pantry ingredients into one query vector.
+    const pantryText = ingredientNames.length > 0
+      ? `Recipe ingredients: ${ingredientNames.join(", ")}. A home-cooked dish using these ingredients.`
+      : "Popular home-cooked recipes, especially Filipino dishes";
     const pantryEmbedding = await getCachedEmbedding(
       pantryText,
-      embeddingCacheKey(explicitIngredientNames ? "explicit" : "pantry", queryIngredientNames),
+      embeddingCacheKey(explicitIngredientNames ? "explicit" : "pantry", ingredientNames),
     );
 
-    // 3. Vector search Pinecone — ONLY Filipino cuisine. Push allergen/dietary
-    // safety filters into the query itself so the candidate pool is already
-    // compliant, instead of filtering a small post-hoc pool (the old approach
-    // could leave almost nothing to rank from for a user with restrictions).
-    const filters = { cuisine: "Filipino" };
+    // 3. Two vector searches, run in parallel and ranked by similarity to
+    // the pantry: one over Filipino cuisine only (for the Filipino-first
+    // dishes) and one over the WHOLE index, every cuisine (for the best
+    // matches after them). Allergen/dietary safety filters are pushed into
+    // both queries so unsafe recipes never enter the pool.
+    const filters = {};
     if (region) filters.region = region;
     if (userAllergens.length > 0) filters.excludeAllergens = userAllergens;
     if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
 
-    let matchedRecipes = await searchRecipesPinecone(pantryEmbedding, 50, filters);
+    const searchFilipinoAndAll = async (f) =>
+      mergeRecipesById(
+        ...(await Promise.all([
+          searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, { ...f, cuisine: "Filipino" }),
+          searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, f),
+        ])),
+      );
+
+    let matchedRecipes = await searchFilipinoAndAll(filters);
 
     // A rare combination of restrictions can over-constrain the vector query
-    // and starve the pool — fall back to cuisine/region only. The JS-side
+    // and starve the pool — fall back to the region filter only. The JS-side
     // safety filter below still runs as a second pass regardless (defense in
     // depth, since 15 of 565 recipes have no vector_id / may have metadata
     // that's drifted from the DB).
     if (matchedRecipes.length < 5 && (filters.excludeAllergens || filters.requireDietaryTags)) {
-      const broadFilters = { cuisine: "Filipino" };
+      const broadFilters = {};
       if (region) broadFilters.region = region;
-      matchedRecipes = await searchRecipesPinecone(pantryEmbedding, 50, broadFilters);
+      matchedRecipes = await searchFilipinoAndAll(broadFilters);
     }
 
-    console.log(`Pinecone returned ${matchedRecipes.length} Filipino recipes`);
+    console.log(
+      `Pinecone returned ${matchedRecipes.length} recipes (${matchedRecipes.filter(isFilipinoDish).length} Filipino)`,
+    );
+
+    // 3b. Meal type — keep only dishes tagged for the requested meal (checked
+    // on the DB rows, so every later step, fallbacks included, respects it).
+    if (mealType) {
+      matchedRecipes = matchedRecipes.filter((r) => recipeSupportsMealType(r, mealType));
+      console.log(`${matchedRecipes.length} recipes fit meal type "${mealType}"`);
+    }
 
     // 4. Build suggestions using English ingredient_names from Pinecone metadata for accurate matching
 
@@ -779,7 +825,7 @@ router.post("/suggest", async (req, res) => {
       if (tagalogToEnglish[p]) pantryEnglishSet.add(tagalogToEnglish[p]);
       // If pantry item is English, add Tagalog keys that map to it
       for (const [tag, eng] of Object.entries(tagalogToEnglish)) {
-        if (hasWordOverlap(p, eng)) pantryEnglishSet.add(tag);
+        if (isSameIngredient(p, eng)) pantryEnglishSet.add(tag);
       }
     }
 
@@ -796,16 +842,22 @@ router.post("/suggest", async (req, res) => {
       // "eggplant" and "oil" doesn't match "boiled".
       const matched = ingredientNames.filter((pantryItem) => {
         const p = pantryItem.toLowerCase();
-        const pEng = tagalogToEnglish[p] || p; // translate if Tagalog
+        // The pantry name, its English translation if it's Tagalog, and its
+        // Tagalog names if it's English ("carrot" also matches "karot").
+        const variants = [
+          p,
+          tagalogToEnglish[p] || p,
+          ...Object.keys(tagalogToEnglish).filter((tag) => tagalogToEnglish[tag] === p),
+        ];
 
         return recipeEnglishIngs.some((ri) =>
-          hasWordOverlap(ri, p) || hasWordOverlap(ri, pEng),
+          variants.some((v) => isSameIngredient(ri, v)),
         );
       });
 
       // Missing: recipe English ingredients not covered by any pantry item
       const missing = recipeEnglishIngs.filter((ri) =>
-        !Array.from(pantryEnglishSet).some((p) => hasWordOverlap(ri, p)),
+        !Array.from(pantryEnglishSet).some((p) => isSameIngredient(ri, p)),
       );
 
       const totalIngs = recipeEnglishIngs.length || 1;
@@ -899,26 +951,47 @@ router.post("/suggest", async (req, res) => {
       : finalPool;
     const rankedPool = unseenPool.length >= 5 ? unseenPool : finalPool;
 
-    const finalSuggestions = uniqueSuggestionsByName(rankedPool).slice(0, 10);
+    // Code ranking (best first), then the candidates handed to the AI: the
+    // best Filipino dishes plus the best other matches from the whole index.
+    const ranked = uniqueSuggestionsByName(rankedPool);
+    const candidatePool = buildAiCandidates(ranked, ingredientNames);
 
-    // 7. Generate descriptions — try grounded LLM generation first (a
-    // facts-only prompt built from DB-verified data), then fall back to the
-    // deterministic template on any failure so correctness never depends on
-    // the LLM call succeeding.
-    for (const s of finalSuggestions) {
+    // Template description first — kept for any dish the AI doesn't describe.
+    for (const s of ranked) {
       const matchHint = s.match_count > 0
         ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
         : "";
-      s.description = `A traditional ${s.region || "Filipino"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
+      s.description = `A ${s.region || s.cuisine || "home-cooked"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
     }
 
-    const groundedDescriptions = await generateGroundedDescriptions(finalSuggestions);
-    if (groundedDescriptions) {
-      for (const s of finalSuggestions) {
-        const desc = groundedDescriptions.get(s.recipe_id);
-        if (desc) s.description = desc;
-      }
-    }
+    // 7. AI chooses — the HAIN meal agent (Mistral AI Studio) picks and
+    // orders dishes from the candidates and describes each one. Then the
+    // final list is built Filipino-first (composeFinalSuggestions). If the AI
+    // fails or returns nothing usable, the code ranking is used, so
+    // suggestions never depend on the AI call succeeding.
+    const aiPicks = await selectSuggestionsWithAi({
+      candidates: candidatePool,
+      pantryNames: ingredientNames,
+      mealType,
+    });
+
+    const byId = new Map(candidatePool.map((s) => [s.recipe_id, s]));
+    const aiOrder = (aiPicks || []).map((pick) => {
+      const suggestion = byId.get(pick.recipe_id);
+      if (pick.description) suggestion.description = pick.description;
+      return suggestion;
+    });
+    // Final list keeps the app's rules (Filipino first, most pantry items
+    // first, every pantry item used — see composeFinalSuggestions). The meal
+    // agent improves it: among dishes the rules rank equally, its picks (made
+    // with the vector-search scores) come first, and its descriptions are
+    // used. Without the agent, the code ranking and template text are used.
+    const finalSuggestions = composeFinalSuggestions(aiOrder, ranked, ingredientNames);
+    console.log(
+      aiOrder.length > 0
+        ? `Meal agent analyzed the candidates and picked ${aiOrder.length} dishes`
+        : "Meal agent unavailable — using code ranking",
+    );
 
     console.log(
       "Final suggestions (all DB-verified):",

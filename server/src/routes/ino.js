@@ -22,6 +22,10 @@ function stripEmojiForSpeech(text) {
   return text.replace(EMOJI_REGEX, "").replace(/\s{2,}/g, " ").trim();
 }
 
+// Ino runs on its own agent in Mistral AI Studio (chat + step tips). Falls
+// back to the older shared MISTRAL_AGENT_ID if MISTRAL_INO_AGENT_ID isn't set.
+const INO_AGENT_ID = process.env.MISTRAL_INO_AGENT_ID || process.env.MISTRAL_AGENT_ID;
+
 async function callMistral(messages) {
   const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
     method: "POST",
@@ -30,7 +34,7 @@ async function callMistral(messages) {
       Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
     },
     body: JSON.stringify({
-      agent_id: process.env.MISTRAL_AGENT_ID,
+      agent_id: INO_AGENT_ID,
       messages,
     }),
   });

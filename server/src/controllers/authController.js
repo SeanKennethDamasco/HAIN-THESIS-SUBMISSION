@@ -1109,7 +1109,15 @@ export async function getMe(req, res) {
     const result = await query(
       `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions,
-              disliked_foods, allergen_profile, subscription_tier,
+              disliked_foods, allergen_profile,
+              CASE
+                WHEN subscription_expires_at IS NOT NULL AND subscription_expires_at <= NOW()
+                  THEN 'free'
+                ELSE subscription_tier
+              END AS subscription_tier,
+              CASE
+                WHEN subscription_expires_at > NOW() THEN subscription_expires_at
+              END AS subscription_expires_at,
               bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
               is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE user_id = $1;`,

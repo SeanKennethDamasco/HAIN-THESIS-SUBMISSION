@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
@@ -20,7 +20,10 @@ import { feedApi, Ingredient, RecipeOptions, FeedPost } from "../../api/feedApi"
 import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
-import { hainAlert } from "../../components/hainAlert";
+import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { recipeDraftApi } from "../../api/recipeDraftApi";
+import { containsBlockedWord } from "../../constants/blockedWords";
+import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 
 // ─── Static Option Lists (fallback defaults) ──────────────────────────────────
 
@@ -70,6 +73,7 @@ const parseQty = (amount: string, unit?: string): string => {
 
 const CreatePostScreen = () => {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const route = useRoute<RouteProp<FeedStackParamList, "CreatePost">>();
   const { fetchFeed, createPost: submitPost } = useFeedStore();
 
@@ -186,6 +190,178 @@ const CreatePostScreen = () => {
   const isRecipeMode    = postMode === "recipe";
   const validIngredients = ingredients.filter((i) => i.name.trim());
   const validSteps = steps.filter((s) => s.text.trim());
+
+  // ── Recipe journey (step by step) ─────────────────────────────────────────
+  // 0 Dish → 1 Ingredients → 2 Steps → 3 Details. Each of the first three
+  // steps has an AI helper: the user types or just talks, and the AI fills
+  // that step. Details (time, servings, classifications) are filled by the AI
+  // from everything before it, for the user to review.
+  const RECIPE_STEPS = [
+    { key: "general", title: "Your dish", icon: "restaurant-outline" },
+    { key: "ingredients", title: "Ingredients", icon: "list-outline" },
+    { key: "steps", title: "Steps", icon: "flame-outline" },
+    { key: "details", title: "Details", icon: "sparkles-outline" },
+  ] as const;
+  const [recipeStep, setRecipeStep] = useState(0);
+  const formScrollRef = React.useRef<ScrollView | null>(null);
+  // One recipe = one use of the weekly AI allowance, however many steps use it.
+  const aiSessionId = React.useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`).current;
+  const [aiText,    setAiText]    = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const detailsFilledFor = React.useRef<string | null>(null);
+  const voice = useVoiceTranscription();
+
+  const stepComplete = [
+    !!postTitle.trim() && (!!postMedia || !!existingImageUrl || !!existingVideoUrl),
+    validIngredients.length > 0,
+    validSteps.length >= 2,
+    true,
+  ];
+  const stepHint = [
+    "Add a dish photo or video and the dish name.",
+    "Add at least one ingredient.",
+    "Add at least 2 cooking steps.",
+    "",
+  ];
+
+  const goToRecipeStep = (next: number) => {
+    setRecipeStep(next);
+    setAiText("");
+    formScrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const handleAiLimit = (data: any) =>
+    hainAlert(
+      "Weekly Limit Reached",
+      `You've used all ${data.limit} AI recipe drafts for this week. Upgrade for more, or fill this in yourself.`,
+      [
+        { text: "Not now", style: "cancel" },
+        {
+          text: "See Plans",
+          onPress: () =>
+            (navigation as any).navigate("ProfileTab", {
+              screen: "Subscriptions",
+              params: { initialPlan: "pro" },
+            }),
+        },
+      ],
+      { icon: "flash-outline", variant: "warning" },
+    );
+
+  /** The step number the next talk on the Steps stage will fill. */
+  const firstEmptyStep = steps.findIndex((st) => !st.text.trim());
+  const nextStepNumber = (firstEmptyStep === -1 ? steps.length : firstEmptyStep) + 1;
+
+  /** Fills the current step from what the user typed or said. */
+  const applyAiToStep = async (spoken?: string) => {
+    const section = RECIPE_STEPS[recipeStep].key;
+    if (section === "details") return;
+    const text = (spoken ?? aiText).trim();
+    if (!text) return;
+    // Foul words are never sent or saved.
+    if (containsBlockedWord(text)) {
+      hainAlert("Please Keep It Clean", "Please remove inappropriate language and try again.");
+      setAiText("");
+      return;
+    }
+    setAiLoading(true);
+    try {
+      // On the Steps stage every talk is ONE step — the user decides how many.
+      const draft = await recipeDraftApi.draftSection({
+        section: section === "steps" ? "step" : section,
+        text,
+        sessionId: aiSessionId,
+        // Always written in English — the user can still talk in Tagalog/Taglish.
+        language: "en",
+      });
+      if (section === "general") {
+        if (draft.title) setPostTitle(draft.title);
+        if (draft.caption) setPostCaption(draft.caption);
+        if (draft.cuisine) {
+          setCuisine(draft.cuisine);
+          setCustomCuisine("");
+        }
+      } else if (section === "ingredients") {
+        // Add to what's already there (skip names already listed).
+        setIngredients((prev) => {
+          const kept = prev.filter((i) => i.name.trim());
+          const have = new Set(kept.map((i) => i.name.trim().toLowerCase()));
+          const added = draft.ingredients
+            .filter((i) => !have.has(i.name.toLowerCase()))
+            .map((i) => ({ name: i.name, amount: i.amount, unit: i.unit, substitutions: i.substitutions }));
+          const next = [...kept, ...added];
+          return next.length ? next : prev;
+        });
+      } else if (section === "steps") {
+        // Fill the first empty step (keeps a photo already added to it),
+        // otherwise add it as the next step.
+        const stepText = draft.steps[0];
+        setSteps((prev) => {
+          const emptyIdx = prev.findIndex((st) => !st.text.trim());
+          if (emptyIdx === -1) return [...prev, { text: stepText }];
+          return prev.map((st, i) => (i === emptyIdx ? { ...st, text: stepText } : st));
+        });
+      }
+      setAiText("");
+    } catch (error: any) {
+      const data = error?.response?.data;
+      if (data?.limit_reached) handleAiLimit(data);
+      else hainAlert("Couldn't Fill This In", data?.error || "Please check your connection and try again.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  // Tap to talk; when you stop, the AI fills the step right away.
+  const handleVoicePress = async () => {
+    if (voice.status === "recording") {
+      const heard = await voice.stop();
+      if (heard) {
+        setAiText(heard);
+        await applyAiToStep(heard);
+      }
+    } else if (voice.status === "idle") {
+      await voice.start();
+    }
+  };
+
+  /** Details step: the AI works out time, servings and classifications. */
+  const fillDetailsWithAi = async (force = false) => {
+    const recipe = {
+      title: postTitle.trim(),
+      caption: postCaption.trim(),
+      cuisine: effectiveCuisine || "",
+      ingredients: validIngredients.map((i) => ({ name: i.name, amount: i.amount, unit: i.unit })),
+      steps: validSteps.map((st) => st.text.trim()),
+    };
+    const signature = JSON.stringify(recipe);
+    if (!force && detailsFilledFor.current === signature) return;
+    detailsFilledFor.current = signature;
+    setDetailsLoading(true);
+    try {
+      const draft = await recipeDraftApi.draftSection({ section: "details", recipe, sessionId: aiSessionId });
+      if (draft.cooking_time_minutes && (force || !cookingTime)) setCookingTime(String(draft.cooking_time_minutes));
+      if (draft.servings && (force || !servings)) setServings(String(draft.servings));
+      if (draft.meal_types.length) setMealTypes(draft.meal_types);
+      if (draft.courses.length) setCourses(draft.courses);
+      if (draft.food_categories.length) setFoodCategories(draft.food_categories);
+      if (draft.allergens.length) setAllergens(draft.allergens);
+      if (draft.dietary_tags.length) setDietaryTags(draft.dietary_tags);
+    } catch (error: any) {
+      detailsFilledFor.current = null;
+      const data = error?.response?.data;
+      if (data?.limit_reached) handleAiLimit(data);
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  // Reaching Details fills it in automatically (once per version of the recipe).
+  useEffect(() => {
+    if (isRecipeMode && recipeStep === 3) fillDetailsWithAi();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecipeMode, recipeStep]);
   const effectiveCuisine = cuisine === "Other" ? customCuisine.trim() : cuisine;
 
   const hasMedia = !!postMedia || !!existingImageUrl || !!existingVideoUrl;
@@ -590,12 +766,42 @@ const CreatePostScreen = () => {
 
         <View style={{ height: 1, backgroundColor: "#f3f4f6" }} />
 
+        {/* ── Recipe journey progress: 4 steps ── */}
+        {isRecipeMode && (
+          <View style={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              {RECIPE_STEPS.map((st, i) => (
+                <TouchableOpacity
+                  key={st.key}
+                  // Go back to any finished step; forward only when the ones before are done.
+                  onPress={() => (i <= recipeStep || stepComplete.slice(0, i).every(Boolean)) && goToRecipeStep(i)}
+                  activeOpacity={0.7}
+                  style={{ flex: 1 }}
+                  accessibilityLabel={`Step ${i + 1}: ${st.title}`}
+                >
+                  <View style={{ height: 4, borderRadius: 2, backgroundColor: i <= recipeStep ? "#194132" : "#e5e7eb" }} />
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: 11, marginTop: 6, fontWeight: i === recipeStep ? "700" : "500", color: i === recipeStep ? "#194132" : "#9ca3af" }}
+                  >
+                    {i + 1}. {st.title}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
         {/* ── Scrollable Form ── */}
         <ScrollView
+          ref={formScrollRef}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 160 }}
         >
+          {/* Media: the dish photo/video is part of step 1 of the recipe journey */}
+          {(!isRecipeMode || recipeStep === 0) && (
+          <>
           {/* ════════════════════════════
               MEDIA
               ════════════════════════════ */}
@@ -685,6 +891,8 @@ const CreatePostScreen = () => {
               <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 4 }}>PNG, JPEG · MP4 up to 5 min</Text>
             </TouchableOpacity>
           )}
+          </>
+          )}
 
           {/* ════════════════════════════
               SIMPLE POST
@@ -708,6 +916,76 @@ const CreatePostScreen = () => {
               ════════════════════════════ */}
           {isRecipeMode && (
             <>
+              {/* ── AI helper for the current step (type or just talk) ── */}
+              {recipeStep < 3 && (
+                <View style={{ marginHorizontal: 20, marginTop: 20, padding: 14, backgroundColor: "#EEF8F5", borderRadius: 16, borderWidth: 1, borderColor: "#D4ECE5" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
+                    <Ionicons name="sparkles" size={16} color="#194132" style={{ marginRight: 8 }} />
+                    <Text style={{ flex: 1, fontSize: 14, fontWeight: "700", color: "#194132" }} numberOfLines={1}>
+                      {recipeStep === 2 ? `Talk through step ${nextStepNumber}` : "Let AI write it for you"}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 18, marginBottom: 10 }}>
+                    {recipeStep === 0
+                      ? "Say the dish name and a little story about it. Taglish is fine."
+                      : recipeStep === 1
+                        ? "Say all the ingredients you use, with amounts if you know them."
+                        : "Say just this one step. Talk again for the next step — you decide how many steps there are."}
+                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <TouchableOpacity
+                      onPress={handleVoicePress}
+                      disabled={aiLoading || voice.status === "transcribing"}
+                      activeOpacity={0.8}
+                      accessibilityLabel={voice.status === "recording" ? "Stop recording" : "Talk"}
+                      style={{
+                        width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center",
+                        backgroundColor: voice.status === "recording" ? "#dc2626" : "#194132",
+                      }}
+                    >
+                      {voice.status === "transcribing" || aiLoading ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <Ionicons name={voice.status === "recording" ? "stop" : "mic"} size={20} color="#fff" />
+                      )}
+                    </TouchableOpacity>
+                    <TextInput
+                      placeholder={
+                        voice.status === "recording"
+                          ? "Listening… tap ■ when you're done"
+                          : recipeStep === 0
+                            ? 'e.g. "Adobong manok, recipe ng lola ko"'
+                            : recipeStep === 1
+                              ? 'e.g. "1 kilo manok, ½ cup toyo, bawang"'
+                              : 'e.g. "Igisa ang bawang hanggang mag-golden"'
+                      }
+                      placeholderTextColor="#9ca3af"
+                      value={aiText}
+                      onChangeText={setAiText}
+                      editable={!aiLoading && voice.status === "idle"}
+                      multiline
+                      maxLength={4000}
+                      style={{ flex: 1, minHeight: 44, maxHeight: 110, backgroundColor: "#fff", borderRadius: 14, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10, fontSize: 14, color: "#111827", borderWidth: 1, borderColor: "#D4ECE5" }}
+                    />
+                    {!!aiText.trim() && voice.status === "idle" && (
+                      <TouchableOpacity
+                        onPress={() => applyAiToStep()}
+                        disabled={aiLoading}
+                        accessibilityLabel="Fill in with AI"
+                        style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#CD6C37", alignItems: "center", justifyContent: "center", opacity: aiLoading ? 0.5 : 1 }}
+                      >
+                        <Ionicons name="sparkles" size={18} color="#fff" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {voice.error && <Text style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>{voice.error}</Text>}
+                  {aiLoading && <Text style={{ fontSize: 12, color: "#194132", marginTop: 6 }}>Filling this in…</Text>}
+                </View>
+              )}
+
+              {/* ═════ STEP 1 — Your dish ═════ */}
+              {recipeStep === 0 && (
+              <>
               {/* ── 1. General Info ── */}
               <SectionHeader icon="information-circle-outline" title="General Info" />
 
@@ -776,8 +1054,12 @@ const CreatePostScreen = () => {
 
               </View>
 
-              <Divider />
+              </>
+              )}
 
+              {/* ═════ STEP 2 — Ingredients ═════ */}
+              {recipeStep === 1 && (
+              <>
               {/* ── 2. Ingredients ── */}
               <SectionHeader icon="list-outline" title="Ingredients" onAdd={addIngredient} />
 
@@ -882,10 +1164,14 @@ const CreatePostScreen = () => {
 
               </View>
 
-              <Divider />
+              </>
+              )}
 
-              {/* ── 3. Method & Prep ── */}
-              <SectionHeader icon="flame-outline" title="Method & Prep" subtitle="Minimum 3 steps required" onAdd={addStep} />
+              {/* ═════ STEP 3 — Steps (each can have a photo) ═════ */}
+              {recipeStep === 2 && (
+              <>
+              {/* ── 3. Method ── */}
+              <SectionHeader icon="flame-outline" title="Steps" subtitle="At least 2 steps · add a photo to any step" onAdd={addStep} />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {/* Steps */}
@@ -896,13 +1182,27 @@ const CreatePostScreen = () => {
                         <Text style={{ fontSize: 11, fontWeight: "700", color: "white" }}>{idx + 1}</Text>
                       </View>
                       <TextInput
-                        placeholder={`Step ${idx + 1}`}
-                        placeholderTextColor="#d1d5db"
+                        placeholder={`Step ${idx + 1} — talk above or type here`}
+                        placeholderTextColor="#9ca3af"
                         value={step.text}
                         onChangeText={(v) => updateStep(idx, v)}
                         multiline
+                        scrollEnabled={false}
                         textAlignVertical="top"
-                        style={{ flex: 1, fontSize: 15, color: "#111827", lineHeight: 22, paddingVertical: 8 }}
+                        style={{
+                          flex: 1,
+                          minHeight: 64,
+                          fontSize: 15,
+                          color: "#111827",
+                          lineHeight: 22,
+                          paddingHorizontal: 12,
+                          paddingTop: 10,
+                          paddingBottom: 10,
+                          backgroundColor: "#F9FAFB",
+                          borderWidth: 1,
+                          borderColor: "#E5E7EB",
+                          borderRadius: 12,
+                        }}
                       />
                       <TouchableOpacity
                         onPress={() => removeStep(idx)}
@@ -949,6 +1249,33 @@ const CreatePostScreen = () => {
                   </View>
                 ))}
 
+              </View>
+              </>
+              )}
+
+              {/* ═════ STEP 4 — Details (filled in by AI, review & adjust) ═════ */}
+              {recipeStep === 3 && (
+              <>
+              <View style={{ marginHorizontal: 20, marginTop: 20, padding: 14, backgroundColor: "#EEF8F5", borderRadius: 16, borderWidth: 1, borderColor: "#D4ECE5", flexDirection: "row", alignItems: "center" }}>
+                {detailsLoading ? (
+                  <ActivityIndicator size="small" color="#194132" style={{ marginRight: 10 }} />
+                ) : (
+                  <Ionicons name="sparkles" size={18} color="#194132" style={{ marginRight: 10 }} />
+                )}
+                <Text style={{ flex: 1, fontSize: 13, color: "#194132", lineHeight: 19 }}>
+                  {detailsLoading
+                    ? "AI is filling in the details from your recipe…"
+                    : "AI filled these in from your dish, ingredients and steps. Change anything that's not right."}
+                </Text>
+                {!detailsLoading && (
+                  <TouchableOpacity onPress={() => fillDetailsWithAi(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Fill in again with AI">
+                    <Ionicons name="refresh" size={18} color="#194132" />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <SectionHeader icon="time-outline" title="Time & Servings" />
+              <View style={{ paddingHorizontal: 20 }}>
                 {/* Cooking Time + Servings */}
                 <View style={{ flexDirection: "row", gap: 12, marginBottom: 4 }}>
                   <View style={{ flex: 1 }}>
@@ -1189,9 +1516,60 @@ const CreatePostScreen = () => {
                   )}
                 </View>
               </View>
+              </>
+              )}
             </>
           )}
         </ScrollView>
+
+        {/* ── Recipe journey: Back / Next ── */}
+        {isRecipeMode && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 14), borderTopWidth: 1, borderTopColor: "#f3f4f6", backgroundColor: "#fff" }}>
+            {recipeStep > 0 && (
+              <TouchableOpacity
+                onPress={() => goToRecipeStep(recipeStep - 1)}
+                activeOpacity={0.7}
+                style={{ height: 48, paddingHorizontal: 20, borderRadius: 24, borderWidth: 1, borderColor: "#e5e7eb", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 }}
+              >
+                <Ionicons name="chevron-back" size={18} color="#374151" />
+                <Text style={{ fontSize: 15, fontWeight: "600", color: "#374151" }}>Back</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={() => {
+                if (recipeStep === RECIPE_STEPS.length - 1) {
+                  (isResubmitMode ? handleResubmit : handleCreatePost)();
+                  return;
+                }
+                if (!stepComplete[recipeStep]) {
+                  hainAlert("Almost There!", stepHint[recipeStep]);
+                  return;
+                }
+                goToRecipeStep(recipeStep + 1);
+              }}
+              disabled={creatingPost || detailsLoading}
+              activeOpacity={0.85}
+              style={{
+                flex: 1, height: 48, borderRadius: 24, backgroundColor: "#194132",
+                alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6,
+                opacity: stepComplete[recipeStep] && !detailsLoading ? 1 : 0.5,
+              }}
+            >
+              {creatingPost ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#fff" }}>
+                    {recipeStep === RECIPE_STEPS.length - 1
+                      ? isResubmitMode ? "Resubmit" : "Share recipe"
+                      : `Next: ${RECIPE_STEPS[recipeStep + 1].title}`}
+                  </Text>
+                  {recipeStep < RECIPE_STEPS.length - 1 && <Ionicons name="chevron-forward" size={18} color="#fff" />}
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       {/* ── Cuisine Picker Modal ── */}

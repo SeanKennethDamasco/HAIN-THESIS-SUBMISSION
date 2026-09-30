@@ -6,11 +6,11 @@ interface FeedRefreshState {
 }
 
 /**
- * Fired by CustomTabBar every time the Feed tab icon is pressed — whether
- * that's switching to it from another tab, or re-tapping it while already
+ * Fired by CustomTabBar when the Feed tab icon is re-tapped while already
  * on Feed (which doesn't produce a navigation `focus` event, so there'd
- * otherwise be no signal to react to). FeedScreen watches `trigger` and
- * reloads whenever it changes.
+ * otherwise be no signal to react to). Switching to Feed from another tab
+ * doesn't fire it. FeedScreen watches `trigger` and reloads whenever it
+ * changes.
  */
 export const useFeedRefreshStore = create<FeedRefreshState>((set) => ({
   trigger: 0,
