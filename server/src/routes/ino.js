@@ -1,5 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
+import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
   getUserTier,
@@ -48,6 +49,66 @@ async function callMistral(messages) {
   return data?.choices?.[0]?.message?.content ?? "";
 }
 
+// Saved chats: one thread per user per recipe ("general" when Ino is opened
+// without a recipe) — see migrations/0001_ino_chat_messages.sql.
+function chatThreadKey(recipeName) {
+  const name = String(recipeName || "").trim().toLowerCase();
+  return name ? name.slice(0, 200) : "general";
+}
+
+const asList = (value) => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
+
+// What Ino should know about the user from their profile: name, allergies,
+// diet and dislikes.
+async function getUserProfileContext(userId) {
+  const { rows } = await query(
+    `SELECT first_name, display_name, username, allergen_profile, dietary_restrictions,
+            disliked_foods, food_preferences
+     FROM users WHERE user_id = $1`,
+    [userId],
+  );
+  const user = rows[0];
+  if (!user) return "";
+
+  const name = user.first_name?.trim() || user.display_name?.trim().split(" ")[0] || user.username || "";
+  const allergens = asList(user.allergen_profile);
+  const diet = asList(user.dietary_restrictions);
+  const dislikes = asList(user.disliked_foods).length > 0 ? asList(user.disliked_foods) : asList(user.food_preferences);
+
+  const facts = [];
+  if (name) facts.push(`You are talking to ${name} (that is the user's name; yours is Ino).`);
+  if (allergens.length > 0) {
+    facts.push(`They are ALLERGIC to: ${allergens.join(", ")}. Never suggest these, and warn them if an ingredient or step contains one.`);
+  }
+  if (diet.length > 0) facts.push(`Their diet: ${diet.join(", ")}. Keep suggestions within it.`);
+  if (dislikes.length > 0) facts.push(`They don't like: ${dislikes.join(", ")}. Avoid suggesting these.`);
+  return facts.length > 0 ? `\nAbout the user: ${facts.join(" ")}` : "";
+}
+
+// Ino gave a wrong soft-boiled egg time in testing — cooking facts must come
+// from the recipe when possible and never be made up.
+const ACCURACY_RULE =
+  "For cooking times, temperatures and amounts, follow the recipe's steps when they cover it. Otherwise give the usual range and say it can vary (by size, heat or stove). If you're not sure, say so — never make up exact numbers.";
+
+// GET /ino/history?recipe=<recipe name> — this user's saved chat for the
+// recipe (latest 40 messages, oldest first), so the app can continue it.
+router.get("/history", async (req, res) => {
+  try {
+    const { rows } = await query(
+      `SELECT role, text FROM (
+         SELECT id, role, text FROM ino_chat_messages
+         WHERE user_id = $1 AND recipe_key = $2
+         ORDER BY id DESC LIMIT 40
+       ) recent ORDER BY id ASC`,
+      [req.user.user_id, chatThreadKey(req.query.recipe)],
+    );
+    return res.json({ messages: rows });
+  } catch (err) {
+    console.error("GET /ino/history error:", err);
+    return res.status(500).json({ error: "Failed to load your chat with Ino." });
+  }
+});
+
 // POST /ino/chat — Ino cooking assistant chat
 router.post("/chat", async (req, res) => {
   try {
@@ -90,9 +151,14 @@ router.post("/chat", async (req, res) => {
       ? `\nIngredients the user HAS in their pantry: ${haveList || "none"}.\nIngredients the user is MISSING: ${needList || "none"}.`
       : ingredients ? `\nIngredients: ${ingredients}.` : "";
 
+    const profileContext = await getUserProfileContext(req.user.user_id).catch((err) => {
+      console.error("Ino profile context failed:", err.message);
+      return "";
+    });
+
     const systemContext = recipeName
       ? `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app. The user is cooking "${recipeName}" (${servings ?? 4} servings), currently on Step ${(currentStep ?? 0) + 1} of ${totalSteps ?? "?"}.${ingredientContext}
-Current step: "${stepText ?? ""}".
+Current step: "${stepText ?? ""}".${profileContext}
 
 RULES — follow strictly:
 - Keep every reply to 1-3 sentences MAX. Never more.
@@ -102,8 +168,10 @@ RULES — follow strictly:
 - If the user asks what ingredients they have or are missing, use the lists above — do NOT guess.
 - NEVER return JSON, code blocks, or any structured data. Plain conversational sentences ONLY.
 - Never use bullet points, dashes, markdown, backticks, or formatting of any kind.
+- ${ACCURACY_RULE}
 - ${languageInstruction}`
-      : `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app. RULES: 1-3 sentences MAX per reply. Casual and warm like a friend. No bullet points or lists. ${languageInstruction}`;
+      : `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app.${profileContext}
+RULES: 1-3 sentences MAX per reply. Casual and warm like a friend. No bullet points or lists. ${ACCURACY_RULE} ${languageInstruction}`;
 
     // Build message list — the last 20 chat turns (typed and spoken) are
     // Ino's memory of this session.
@@ -111,8 +179,10 @@ RULES — follow strictly:
       .filter((m) => (m?.role === "user" || m?.role === "assistant") && typeof m.text === "string" && m.text.trim())
       .slice(-20)
       .map((m) => ({ role: m.role, content: m.text }));
+    // Instructions go in a system message — sent as a user message, the model
+    // could take "You are Ino" as something the user said about themselves.
     const mistralMessages = [
-      { role: "user", content: systemContext },
+      { role: "system", content: systemContext },
       ...pastTurns,
       { role: "user", content: message.trim() },
     ];
@@ -129,6 +199,13 @@ RULES — follow strictly:
     if (!reply) reply = "Sure! Ask me anything about the recipe and I'll help you out.";
 
     await trackUsage(req.user.user_id, "cooking_assistant").catch(() => {});
+
+    // Save this exchange so the chat continues when the recipe is reopened.
+    await query(
+      `INSERT INTO ino_chat_messages (user_id, recipe_key, role, text)
+       VALUES ($1, $2, 'user', $3), ($1, $2, 'assistant', $4)`,
+      [req.user.user_id, chatThreadKey(recipeName), message.trim(), reply],
+    ).catch((err) => console.error("Saving Ino chat failed:", err.message));
 
     return res.json({ reply });
   } catch (err) {

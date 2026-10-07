@@ -6,7 +6,6 @@ import {
   StatusBar,
   ScrollView,
   Modal,
-  Animated,
 } from "react-native";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";

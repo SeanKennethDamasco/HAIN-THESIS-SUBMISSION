@@ -11,10 +11,8 @@ import {
   TouchableOpacity,
   RefreshControl,
   Modal,
-  Switch,
   Platform,
   TextInput,
-  FlatList,
   ActivityIndicator,
   LayoutAnimation,
   Animated,
@@ -27,14 +25,14 @@ import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
-import ReAnimated, {
+import {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
   interpolate,
   runOnJS,
 } from "react-native-reanimated";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { Gesture } from "react-native-gesture-handler";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import {
   format,

@@ -10,10 +10,8 @@ import {
   Platform,
   ActivityIndicator,
   Keyboard,
-  Linking,
   Dimensions,
   AppState,
-  StyleSheet,
 } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
@@ -34,7 +32,6 @@ import { useFeedRefreshStore } from "../../store/feedRefreshStore";
 import { useUIStore } from "../../store/uiStore";
 import {
   FeedPost,
-  FeedUser,
   PostComment,
   ReportReason,
   SearchResults,
@@ -2075,7 +2072,6 @@ const FeedScreen = () => {
                 >
                   <View
                     className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
-                    style={{ backgroundColor: "#e8f5f0" }}
                   >
                     <Image
                       source={require("../../../assets/images/edit-feed.png")}
@@ -2105,7 +2101,6 @@ const FeedScreen = () => {
                 >
                   <View
                     className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
-                    style={{ backgroundColor: "#f0f4ff" }}
                   >
                     <Image
                       source={require("../../../assets/images/eye-feed.png")}
@@ -2131,7 +2126,6 @@ const FeedScreen = () => {
                 >
                   <View
                     className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
-                    style={{ backgroundColor: "#fef2f2" }}
                   >
                     <Image
                       source={require("../../../assets/images/trash-xmark-feed.png")}

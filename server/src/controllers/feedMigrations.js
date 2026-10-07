@@ -4,7 +4,6 @@ import {
   instructionsAsTextArraySql,
   instructionsCountSql,
   topLevelCommentsCountSql,
-  normalizeInstructionTextSql,
 } from "./feedHelpers.js";
 
 export async function runFeedMigrations() {

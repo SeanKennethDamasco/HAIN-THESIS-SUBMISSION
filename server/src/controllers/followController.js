@@ -936,7 +936,7 @@ export const getUserProfile = async (req, res) => {
     const targetId = req.params.id;
 
     const result = await query(
-      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url,
+      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url, cover_image_url,
               COALESCE(subscription_tier, 'free') AS subscription_tier,
               COALESCE(follow_requests_required, FALSE) AS follow_requests_required
        FROM users
@@ -960,6 +960,7 @@ export const getUserProfile = async (req, res) => {
       username: u.username || null,
       bio: u.bio || null,
       avatar: u.profile_image_url || null,
+      cover: u.cover_image_url || null,
       subscription_tier: u.subscription_tier || 'free',
       follow_requests_required: Boolean(u.follow_requests_required),
     });

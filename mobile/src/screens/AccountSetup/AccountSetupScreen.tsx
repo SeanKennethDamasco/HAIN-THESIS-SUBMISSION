@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Platform,
-  Modal,
   ActivityIndicator,
 } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
@@ -30,7 +29,6 @@ import { uploadApi } from "../../api/uploadApi";
 import {
   GENDER_OPTIONS,
   getDisplayNameValidationError,
-  sanitizeDateInput,
   sanitizeDisplayNameInput,
   sanitizeProfileBioInput,
 } from "../../utils/validation";

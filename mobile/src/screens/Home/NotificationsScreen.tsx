@@ -186,12 +186,12 @@ const NotifAvatar = ({
 
   if (isModeration) {
     return (
-      <View style={{ marginRight: 12, marginTop: 2, flexShrink: 0 }}>
+      <View style={{ marginRight: 14, marginTop: 0, flexShrink: 0 }}>
         <View
           style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
+            width: 48,
+            height: 48,
+            borderRadius: 24,
             backgroundColor: theme.bgCard,
             borderWidth: 1,
             borderColor: theme.border,
@@ -202,7 +202,7 @@ const NotifAvatar = ({
         >
           <Image
             source={require("../../../assets/images/hain_logo.png")}
-            style={{ width: 30, height: 30 }}
+            style={{ width: 32, height: 32 }}
             resizeMode="contain"
           />
         </View>
@@ -230,21 +230,21 @@ const NotifAvatar = ({
   if (isPersonal) {
     const badge = getSubBadge(type);
     return (
-      <View style={{ marginRight: 12, marginTop: 2, flexShrink: 0 }}>
+      <View style={{ marginRight: 14, marginTop: 0, flexShrink: 0 }}>
         {senderAvatar ? (
           <Image
             source={{ uri: senderAvatar }}
-            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: theme.bgSubtle }}
+            style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: theme.bgSubtle }}
           />
         ) : (
           <View
             style={{
-              width: 44, height: 44, borderRadius: 22,
+              width: 48, height: 48, borderRadius: 24,
               backgroundColor: theme.bgSubtle,
               alignItems: "center", justifyContent: "center",
             }}
           >
-            <Ionicons name="person" size={22} color={theme.textFaint} />
+            <Ionicons name="person" size={24} color={theme.textFaint} />
           </View>
         )}
         {badge && (
@@ -252,12 +252,12 @@ const NotifAvatar = ({
             style={{
               position: "absolute", bottom: -2, right: -2,
               width: 20, height: 20, borderRadius: 10,
-              backgroundColor: badge.bg,
+              backgroundColor: theme.bgCard,
               alignItems: "center", justifyContent: "center",
               borderWidth: 2, borderColor: theme.bgCard,
             }}
           >
-            <Ionicons name={badge.name} size={10} color={badge.color} />
+            <Ionicons name={badge.name} size={11} color={badge.color} />
           </View>
         )}
       </View>
@@ -268,16 +268,44 @@ const NotifAvatar = ({
   return (
     <View
       style={{
-        width: 44, height: 44, borderRadius: 22,
-        backgroundColor: icon.bg,
+        width: 48, height: 48,
         alignItems: "center", justifyContent: "center",
-        marginRight: 12, marginTop: 2, flexShrink: 0,
+        marginRight: 14, marginTop: 0, flexShrink: 0,
       }}
     >
-      <Ionicons name={icon.name} size={22} color={icon.color} />
+      <Ionicons name={icon.name} size={26} color={icon.color} />
     </View>
   );
 };
+
+// ─── Palette ──────────────────────────────────────────────────────────────────
+// HAIN green for actions, the brand orange for "new", on a warm off-white
+// screen so each day's notifications read as one rounded card.
+
+const notifPalette = (theme: ReturnType<typeof useTheme>) => ({
+  green: "#194132",
+  greenSoft: theme.isDark ? "#1a3329" : "#EAF3EE",
+  orange: "#CD6C37",
+  orangeSoft: theme.isDark ? "#3a2418" : "#FBEDE4",
+  screen: theme.isDark ? "#0f0f0f" : "#F5F6F2",
+  card: theme.isDark ? "#1c1c1e" : "#ffffff",
+  unreadCard: theme.isDark ? "#17251e" : "#F6FAF7",
+  hairline: theme.isDark ? "#2c2c2e" : "#EEF0EB",
+});
+
+// Shared shape for the small action buttons under a notification.
+const actionPill = (backgroundColor: string, busy = false) => ({
+  marginTop: 10,
+  alignSelf: "flex-start" as const,
+  height: 34,
+  paddingHorizontal: 18,
+  borderRadius: 999,
+  minWidth: 112,
+  alignItems: "center" as const,
+  justifyContent: "center" as const,
+  backgroundColor,
+  opacity: busy ? 0.7 : 1,
+});
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
@@ -331,6 +359,7 @@ const createInitialPaginationState = (): NotificationPaginationState => ({
 const NotificationsScreen = () => {
   const navigation = useNavigation();
   const theme = useTheme();
+  const palette = notifPalette(theme);
   const { isAuthenticated } = useAuthStore();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -902,18 +931,21 @@ const NotificationsScreen = () => {
           onPress={handleSeePreviousNotifications}
           style={{
             minWidth: 250,
-            paddingVertical: 12,
+            height: 44,
+            justifyContent: "center",
             paddingHorizontal: 24,
-            borderRadius: 99,
-            backgroundColor: "#dceee5",
+            borderRadius: 999,
+            backgroundColor: palette.card,
+            borderWidth: 1,
+            borderColor: palette.hairline,
             alignItems: "center",
             opacity: isLoadingPreviousNotifications ? 0.7 : 1,
           }}
         >
           {isLoadingPreviousNotifications ? (
-            <ActivityIndicator size="small" color="#1B4332" />
+            <ActivityIndicator size="small" color={palette.green} />
           ) : (
-            <Text style={{ fontSize: 14, fontWeight: "700", color: "#1B4332" }}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: theme.isDark ? "#9bbaa9" : palette.green }}>
               See previous notifications
             </Text>
           )}
@@ -927,6 +959,7 @@ const NotificationsScreen = () => {
     handleSeePreviousNotifications,
     isLoadingPreviousNotifications,
     notificationSectionData.hasFilteredNotifications,
+    theme.isDark,
   ]);
 
   const renderActionButtons = (notif: AppNotification) => {
@@ -962,17 +995,7 @@ const NotificationsScreen = () => {
       if (followState === "follow_back") {
         return (
           <TouchableOpacity
-            style={{
-              marginTop: 12,
-              alignSelf: "flex-start",
-              paddingVertical: 8,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-              backgroundColor: "#1B4332",
-              minWidth: 120,
-              alignItems: "center",
-              opacity: followActionLoadingId === notif.id ? 0.7 : 1,
-            }}
+            style={actionPill(palette.green, followActionLoadingId === notif.id)}
             activeOpacity={0.8}
             disabled={followActionLoadingId === notif.id}
             onPress={(event) => {
@@ -980,7 +1003,7 @@ const NotificationsScreen = () => {
               handleFollowBack(notif);
             }}
           >
-            <Text style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>Follow Back</Text>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>Follow back</Text>
           </TouchableOpacity>
         );
       }
@@ -988,21 +1011,12 @@ const NotificationsScreen = () => {
       if (followState === "following") {
         return (
           <TouchableOpacity
-            style={{
-              marginTop: 12,
-              alignSelf: "flex-start",
-              paddingVertical: 8,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-              backgroundColor: theme.bgSubtle,
-              minWidth: 120,
-              alignItems: "center",
-            }}
+            style={actionPill(theme.bgSubtle)}
             activeOpacity={0.8}
             disabled
             onPress={(event) => event.stopPropagation()}
           >
-            <Text style={{ fontSize: 14, fontWeight: "600", color: theme.textSecondary }}>Following</Text>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: theme.textSecondary }}>Following</Text>
           </TouchableOpacity>
         );
       }
@@ -1010,17 +1024,7 @@ const NotificationsScreen = () => {
       if (followState === "requested") {
         return (
           <TouchableOpacity
-            style={{
-              marginTop: 12,
-              alignSelf: "flex-start",
-              paddingVertical: 8,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-              backgroundColor: theme.bgSubtle,
-              minWidth: 120,
-              alignItems: "center",
-              opacity: followActionLoadingId === notif.id ? 0.7 : 1,
-            }}
+            style={actionPill(theme.bgSubtle, followActionLoadingId === notif.id)}
             activeOpacity={0.8}
             disabled={followActionLoadingId === notif.id}
             onPress={(event) => {
@@ -1030,7 +1034,7 @@ const NotificationsScreen = () => {
           >
             {followActionLoadingId === notif.id
               ? <ActivityIndicator size="small" color={theme.textSecondary} />
-              : <Text style={{ fontSize: 14, fontWeight: "600", color: theme.textSecondary }}>Requested</Text>
+              : <Text style={{ fontSize: 13, fontWeight: "700", color: theme.textSecondary }}>Requested</Text>
             }
           </TouchableOpacity>
         );
@@ -1038,11 +1042,11 @@ const NotificationsScreen = () => {
 
       // Always show Accept/Decline for pending follow requests
       return (
-        <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
+        <View style={{ flexDirection: "row", marginTop: 12, gap: 8, maxWidth: 300 }}>
           <TouchableOpacity
             style={{
-              flex: 1, paddingVertical: 10, borderRadius: 12,
-              backgroundColor: "#1B4332", alignItems: "center",
+              flex: 1, height: 36, borderRadius: 999, justifyContent: "center",
+              backgroundColor: palette.green, alignItems: "center",
               opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
@@ -1054,13 +1058,13 @@ const NotificationsScreen = () => {
           >
             {followActionLoadingId === notif.id
               ? <ActivityIndicator size="small" color="#fff" />
-              : <Text style={{ fontSize: 15, fontWeight: "600", color: "#fff" }}>Accept</Text>
+              : <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>Accept</Text>
             }
           </TouchableOpacity>
           <TouchableOpacity
             style={{
-              flex: 1, paddingVertical: 10, borderRadius: 12,
-              backgroundColor: theme.bgSubtle, alignItems: "center",
+              flex: 1, height: 36, borderRadius: 999, justifyContent: "center",
+              backgroundColor: "transparent", borderWidth: 1, borderColor: theme.border, alignItems: "center",
               opacity: followActionLoadingId === notif.id ? 0.7 : 1,
             }}
             activeOpacity={0.8}
@@ -1070,7 +1074,7 @@ const NotificationsScreen = () => {
               handleDeclineFollow(notif);
             }}
           >
-            <Text style={{ fontSize: 15, fontWeight: "600", color: theme.textSecondary }}>Decline</Text>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: theme.textSecondary }}>Decline</Text>
           </TouchableOpacity>
         </View>
       );
@@ -1079,15 +1083,11 @@ const NotificationsScreen = () => {
     if (type === "MEAL_REMINDER") {
       return (
         <TouchableOpacity
-          style={{
-            marginTop: 10, alignSelf: "flex-start",
-            paddingVertical: 7, paddingHorizontal: 16,
-            borderRadius: 10, backgroundColor: "#EEF8F5",
-          }}
+          style={actionPill(palette.greenSoft)}
           activeOpacity={0.8}
           onPress={() => handleNotifPress(notif)}
         >
-          <Text style={{ fontSize: 14, fontWeight: "600", color: "#1B4332" }}>View Meal</Text>
+          <Text style={{ fontSize: 13, fontWeight: "700", color: theme.isDark ? "#9bbaa9" : palette.green }}>View meal</Text>
         </TouchableOpacity>
       );
     }
@@ -1095,15 +1095,11 @@ const NotificationsScreen = () => {
     if (type === "chatbot_session") {
       return (
         <TouchableOpacity
-          style={{
-            marginTop: 10, alignSelf: "flex-start",
-            paddingVertical: 7, paddingHorizontal: 16,
-            borderRadius: 10, backgroundColor: "#ede9fe",
-          }}
+          style={actionPill(theme.isDark ? "#2a2440" : "#ede9fe")}
           activeOpacity={0.8}
           onPress={() => markRead(notif.id)}
         >
-          <Text style={{ fontSize: 14, fontWeight: "600", color: "#7c3aed" }}>Resume Chat</Text>
+          <Text style={{ fontSize: 13, fontWeight: "700", color: "#7c3aed" }}>Resume chat</Text>
         </TouchableOpacity>
       );
     }
@@ -1111,15 +1107,11 @@ const NotificationsScreen = () => {
     if (type === "HELP_REPLY") {
       return (
         <TouchableOpacity
-          style={{
-            marginTop: 10, alignSelf: "flex-start",
-            paddingVertical: 7, paddingHorizontal: 16,
-            borderRadius: 10, backgroundColor: "#e0f2fe",
-          }}
+          style={actionPill(theme.isDark ? "#14303a" : "#e0f2fe")}
           activeOpacity={0.8}
           onPress={() => handleNotifPress(notif)}
         >
-          <Text style={{ fontSize: 14, fontWeight: "600", color: "#0891b2" }}>View Reply</Text>
+          <Text style={{ fontSize: 13, fontWeight: "700", color: "#0891b2" }}>View reply</Text>
         </TouchableOpacity>
       );
     }
@@ -1127,15 +1119,11 @@ const NotificationsScreen = () => {
     if (type === "SUBSCRIPTION_DUE") {
       return (
         <TouchableOpacity
-          style={{
-            marginTop: 10, alignSelf: "flex-start",
-            paddingVertical: 7, paddingHorizontal: 16,
-            borderRadius: 10, backgroundColor: "#ede9fe",
-          }}
+          style={actionPill(theme.isDark ? "#2a2440" : "#ede9fe")}
           activeOpacity={0.8}
           onPress={() => handleNotifPress(notif)}
         >
-          <Text style={{ fontSize: 14, fontWeight: "600", color: "#7c3aed" }}>Manage</Text>
+          <Text style={{ fontSize: 13, fontWeight: "700", color: "#7c3aed" }}>Manage</Text>
         </TouchableOpacity>
       );
     }
@@ -1143,7 +1131,15 @@ const NotificationsScreen = () => {
     return null;
   };
 
-  const renderItem = ({ item }: { item: AppNotification }) => {
+  const renderItem = ({
+    item,
+    index,
+    section,
+  }: {
+    item: AppNotification;
+    index: number;
+    section: { data: readonly AppNotification[] };
+  }) => {
     const isTappable = true;
     const showActions = Platform.OS !== "web" || hoveredNotificationId === item.id;
     const hoverHandlers =
@@ -1154,33 +1150,70 @@ const NotificationsScreen = () => {
           } as any)
         : {};
 
+    // Each day's notifications form one rounded card: round the first and
+    // last rows, and divide the rest with a hairline inset past the avatar.
+    const isFirst = index === 0;
+    const isLast = index === section.data.length - 1;
+    const radius = 20;
+
     return (
       <TouchableOpacity
         onPress={() => handleNotifPress(item)}
         activeOpacity={isTappable ? 0.7 : 1}
         {...hoverHandlers}
         style={{
-          paddingHorizontal: 20, paddingVertical: 14,
-          borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
-          backgroundColor: !item.isRead ? "rgba(27,67,50,0.05)" : theme.bgCard,
+          marginHorizontal: 16,
+          paddingLeft: 16, paddingRight: 14, paddingVertical: 14,
+          backgroundColor: item.isRead ? palette.card : palette.unreadCard,
+          borderTopLeftRadius: isFirst ? radius : 0,
+          borderTopRightRadius: isFirst ? radius : 0,
+          borderBottomLeftRadius: isLast ? radius : 0,
+          borderBottomRightRadius: isLast ? radius : 0,
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
           <NotifAvatar type={item.type} senderAvatar={item.senderAvatar || item.data?.sender_avatar || null} theme={theme} />
 
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 15, fontWeight: "600", color: theme.text, lineHeight: 21 }}>
-              {item.title}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 15,
+                  fontWeight: item.isRead ? "600" : "700",
+                  color: theme.text,
+                  lineHeight: 20,
+                }}
+                numberOfLines={2}
+              >
+                {item.title}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: item.isRead ? "500" : "700",
+                    color: item.isRead ? theme.textFaint : palette.orange,
+                  }}
+                >
+                  {formatTimeAgo(item.createdAt)}
+                </Text>
+                {!item.isRead && (
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.orange }} />
+                )}
+              </View>
+            </View>
             <Text
-              style={{ fontSize: 15, color: theme.textMuted, marginTop: 2, lineHeight: 22 }}
+              style={{
+                fontSize: 14,
+                color: item.isRead ? theme.textMuted : theme.textSecondary,
+                marginTop: 3,
+                lineHeight: 20,
+              }}
               numberOfLines={MESSAGE_PREVIEW_LINES}
               ellipsizeMode="tail"
             >
               {item.message}
-            </Text>
-            <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 4 }}>
-              {formatTimeAgo(item.createdAt)}
             </Text>
 
             {renderActionButtons(item)}
@@ -1197,87 +1230,99 @@ const NotificationsScreen = () => {
                 ]);
               }}
               activeOpacity={0.7}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              style={{ marginLeft: 8, marginTop: 2, opacity: Platform.OS === "web" ? 1 : 1 }}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={{ marginLeft: 6, marginTop: 1, padding: 2 }}
+              accessibilityLabel="Notification options"
             >
-              <Ionicons name="ellipsis-horizontal" size={18} color={theme.textFaint} />
+              <Ionicons name="ellipsis-vertical" size={16} color={theme.textFaint} />
             </TouchableOpacity>
           )}
-
-          {!item.isRead && (
-            <View
-              style={{
-                width: 8, height: 8, borderRadius: 4,
-                backgroundColor: "#1B4332",
-                marginTop: 6, marginLeft: 8, flexShrink: 0,
-              }}
-            />
-          )}
         </View>
+
+        {!isLast && (
+          <View
+            style={{
+              position: "absolute",
+              left: 78, right: 0, bottom: 0,
+              height: 1,
+              backgroundColor: palette.hairline,
+            }}
+          />
+        )}
       </TouchableOpacity>
     );
   };
 
   // ── JSX ───────────────────────────────────────────────────────────────────
 
+  const markAllRead = () => {
+    feedApi.markAllNotificationsRead()
+      .then(() => NotificationService.syncBadge())
+      .catch(() => {});
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  };
+
+  const activeTabLabel = TABS.find((t) => t.key === activeTab)?.label.toLowerCase() ?? "";
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.screen }} edges={["top"]}>
       {/* Header */}
       <View
         style={{
-          flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-          paddingHorizontal: 16, paddingVertical: 12,
-          borderBottomWidth: 1, borderBottomColor: theme.border,
+          flexDirection: "row", alignItems: "center",
+          paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6, gap: 12,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={{ padding: 4, marginRight: 12 }}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="arrow-back" size={24} color={theme.textSecondary} />
-          </TouchableOpacity>
-          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text }}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          activeOpacity={0.7}
+          accessibilityLabel="Go back"
+          style={{
+            width: 40, height: 40, borderRadius: 20,
+            backgroundColor: palette.card,
+            alignItems: "center", justifyContent: "center",
+            borderWidth: 1, borderColor: palette.hairline,
+          }}
+        >
+          <Ionicons name="chevron-back" size={22} color={theme.text} />
+        </TouchableOpacity>
+
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 24, fontWeight: "800", color: theme.text, letterSpacing: -0.3 }}>
             Notifications
           </Text>
-          {unreadCount > 0 && (
-            <View
-              style={{
-                marginLeft: 8, paddingHorizontal: 8, paddingVertical: 2,
-                borderRadius: 99, backgroundColor: "#1B4332",
-              }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: "700", color: "#ffffff" }}>
-                {unreadCount}
-              </Text>
-            </View>
-          )}
+          <Text style={{ fontSize: 13, color: unreadCount > 0 ? palette.orange : theme.textMuted, fontWeight: "600", marginTop: 1 }}>
+            {unreadCount > 0
+              ? `${unreadCount} new ${unreadCount === 1 ? "notification" : "notifications"}`
+              : "You're all caught up"}
+          </Text>
         </View>
 
         {unreadCount > 0 && (
           <TouchableOpacity
-            onPress={() => {
-              feedApi.markAllNotificationsRead()
-                .then(() => NotificationService.syncBadge())
-                .catch(() => {});
-              setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+            onPress={markAllRead}
+            activeOpacity={0.75}
+            accessibilityLabel="Mark all as read"
+            style={{
+              flexDirection: "row", alignItems: "center", gap: 5,
+              height: 34, paddingHorizontal: 12, borderRadius: 999,
+              backgroundColor: palette.greenSoft,
             }}
-            activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 14, color: "#1B4332", fontWeight: "500" }}>
-              Mark all read
+            <Ionicons name="checkmark-done" size={16} color={theme.isDark ? "#9bbaa9" : palette.green} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: theme.isDark ? "#9bbaa9" : palette.green }}>
+              Read all
             </Text>
           </TouchableOpacity>
         )}
       </View>
 
       {/* Category tabs */}
-      <View style={{ borderBottomWidth: 1, borderBottomColor: theme.border }}>
+      <View>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingVertical: 10 }}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingTop: 10, paddingBottom: 6 }}
         >
           {TABS.map((tab) => {
             const tabUnread = tab.key === "all"
@@ -1292,16 +1337,18 @@ const NotificationsScreen = () => {
                 onPress={() => setActiveTab(tab.key)}
                 activeOpacity={0.75}
                 style={{
-                  flexDirection: "row", alignItems: "center", gap: 4,
-                  paddingHorizontal: 16, paddingVertical: 7,
-                  borderRadius: 99,
-                  backgroundColor: isActive ? "#1B4332" : theme.bgSubtle,
+                  flexDirection: "row", alignItems: "center", gap: 6,
+                  height: 36, paddingHorizontal: 16,
+                  borderRadius: 999,
+                  backgroundColor: isActive ? palette.green : palette.card,
+                  borderWidth: 1,
+                  borderColor: isActive ? palette.green : palette.hairline,
                 }}
               >
                 <Text
                   style={{
-                    fontSize: 14, fontWeight: "600",
-                    color: isActive ? "#ffffff" : theme.textMuted,
+                    fontSize: 13, fontWeight: "700",
+                    color: isActive ? "#ffffff" : theme.textSecondary,
                   }}
                 >
                   {tab.label}
@@ -1310,12 +1357,12 @@ const NotificationsScreen = () => {
                   <View
                     style={{
                       minWidth: 18, height: 18, borderRadius: 9,
-                      backgroundColor: isActive ? "rgba(255,255,255,0.25)" : "#1B4332",
+                      backgroundColor: isActive ? "rgba(255,255,255,0.22)" : palette.orange,
                       alignItems: "center", justifyContent: "center",
-                      paddingHorizontal: 4,
+                      paddingHorizontal: 5,
                     }}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#ffffff" }}>
+                    <Text style={{ fontSize: 11, fontWeight: "800", color: "#ffffff" }}>
                       {tabUnread}
                     </Text>
                   </View>
@@ -1328,35 +1375,52 @@ const NotificationsScreen = () => {
 
       {isLoading ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <ActivityIndicator size="large" color="#1B4332" />
+          <ActivityIndicator size="large" color={palette.green} />
         </View>
       ) : (
         <SectionList
           sections={notificationSectionData.sections}
           keyExtractor={(item) => item.id}
           extraData={tick}
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
           stickySectionHeadersEnabled={false}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={onRefresh}
-              colors={["#1B4332"]}
-              tintColor="#1B4332"
+              colors={[palette.green]}
+              tintColor={palette.green}
             />
           }
           ListEmptyComponent={
             <View
               style={{
-                flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 96,
+                flex: 1, alignItems: "center", justifyContent: "center",
+                paddingVertical: 96, paddingHorizontal: 40,
               }}
             >
-              <Ionicons name="notifications-outline" size={56} color={theme.textFaint} />
-              <Text style={{ fontSize: 18, fontWeight: "600", color: theme.textFaint, marginTop: 16 }}>
-                {activeTab === "all" ? "All caught up!" : `No ${activeTab} notifications`}
+              <View
+                style={{
+                  width: 96, height: 96, borderRadius: 48,
+                  backgroundColor: palette.greenSoft,
+                  alignItems: "center", justifyContent: "center",
+                }}
+              >
+                <View
+                  style={{
+                    width: 64, height: 64, borderRadius: 32,
+                    backgroundColor: palette.card,
+                    alignItems: "center", justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="notifications" size={30} color={theme.isDark ? "#9bbaa9" : palette.green} />
+                </View>
+              </View>
+              <Text style={{ fontSize: 18, fontWeight: "800", color: theme.text, marginTop: 20 }}>
+                {activeTab === "all" ? "You're all caught up" : `No ${activeTabLabel} notifications`}
               </Text>
-              <Text style={{ fontSize: 15, color: theme.textFaint, marginTop: 4 }}>
-                No notifications yet.
+              <Text style={{ fontSize: 14, color: theme.textMuted, marginTop: 6, textAlign: "center", lineHeight: 20 }}>
+                Likes, comments, new followers and meal reminders will show up here.
               </Text>
             </View>
           }
@@ -1365,22 +1429,17 @@ const NotificationsScreen = () => {
           renderSectionHeader={({ section }) => (
             <View
               style={{
-                paddingHorizontal: 20,
-                paddingTop: section.title === "Today" ? 18 : 26,
-                paddingBottom: 8,
-                backgroundColor: theme.bg,
+                flexDirection: "row", alignItems: "baseline", gap: 6,
+                paddingHorizontal: 22,
+                paddingTop: section.title === "Today" ? 16 : 26,
+                paddingBottom: 10,
               }}
             >
-              <Text
-                style={{
-                  fontSize: 13,
-                  fontWeight: "800",
-                  color: "#1B4332",
-                  letterSpacing: 0.3,
-                  textTransform: "uppercase",
-                }}
-              >
+              <Text style={{ fontSize: 16, fontWeight: "800", color: theme.text }}>
                 {section.title}
+              </Text>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: theme.textFaint }}>
+                {section.data.length}
               </Text>
             </View>
           )}
@@ -1389,5 +1448,6 @@ const NotificationsScreen = () => {
     </SafeAreaView>
   );
 };
+
 
 export default NotificationsScreen;

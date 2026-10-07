@@ -128,6 +128,33 @@ router.post("/profile", authMiddleware, upload.single("file"), async (req, res) 
   }
 });
 
+// POST /upload/cover - Upload a profile cover photo (wide 3:1 banner)
+router.post("/cover", authMiddleware, upload.single("file"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: "No file uploaded" });
+    }
+
+    const result = await uploadToCloudinary(req.file.buffer, {
+      folder: "hain/covers",
+      resource_type: "image",
+      transformation: [
+        { width: 1500, height: 500, crop: "fill", gravity: "auto" },
+        { quality: "auto" },
+        { fetch_format: "auto" },
+      ],
+    });
+
+    res.json({
+      url: result.secure_url,
+      public_id: result.public_id,
+    });
+  } catch (error) {
+    console.error("Cover upload error:", error);
+    res.status(500).json({ error: "Failed to upload cover photo" });
+  }
+});
+
 // DELETE /upload/:public_id - Delete an uploaded file
 router.delete("/:public_id", authMiddleware, async (req, res) => {
   try {

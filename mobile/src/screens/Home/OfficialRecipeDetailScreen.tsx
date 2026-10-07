@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Modal,
   StyleSheet,
-  Platform,
 } from "react-native";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";

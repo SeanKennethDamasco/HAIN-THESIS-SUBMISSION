@@ -13,7 +13,6 @@ import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorMessage";
 import { hainAlert } from "../../components/hainAlert";

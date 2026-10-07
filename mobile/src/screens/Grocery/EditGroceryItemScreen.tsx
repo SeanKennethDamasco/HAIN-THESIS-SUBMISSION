@@ -32,7 +32,6 @@ import {
   PANTRY_CATEGORIES,
   CategoryIcon,
   GROCERY_TO_PANTRY_CATEGORY,
-  NEEDS_PANTRY_CATEGORY_SELECTION,
 } from "../../constants/groceryCategories";
 import {
   groceryApi,
@@ -44,7 +43,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
 import { useAuthStore } from "../../store/authStore";
 import { containsBlockedWord } from "../../constants/blockedWords";
-import { onOfflineSynced, useOfflineStore } from "../../utils/offlineSync";
+import { onOfflineSynced } from "../../utils/offlineSync";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";

@@ -138,6 +138,7 @@ export type ProfileStackParamList = {
   DietaryChoices: undefined;
   HelpSupport: undefined;
   PaymentSettings: undefined;
+  BillingHistory: undefined;
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   AddPaymentMethod: undefined;

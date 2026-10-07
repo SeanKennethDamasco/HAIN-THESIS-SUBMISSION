@@ -52,6 +52,7 @@ import DeleteAccountScreen from "../screens/Profile/DeleteAccountScreen";
 import DietaryChoicesScreen from "../screens/Profile/DietaryChoicesScreen";
 import HelpSupportScreen from "../screens/Profile/HelpSupportScreen";
 import PaymentSettingsScreen from "../screens/Profile/PaymentSettingsScreen";
+import BillingHistoryScreen from "../screens/Profile/BillingHistoryScreen";
 import SubscriptionsScreen from "../screens/Profile/SubscriptionsScreen";
 import HainPlanScreen from "../screens/Profile/HainPlanScreen";
 import AddPaymentMethodScreen from "../screens/Profile/AddPaymentMethodScreen";
@@ -197,6 +198,11 @@ const ProfileStackNavigator = () => {
       <ProfileStack.Screen
         name="PaymentSettings"
         component={PaymentSettingsScreen}
+        options={{ headerShown: false }}
+      />
+      <ProfileStack.Screen
+        name="BillingHistory"
+        component={BillingHistoryScreen}
         options={{ headerShown: false }}
       />
       <ProfileStack.Screen

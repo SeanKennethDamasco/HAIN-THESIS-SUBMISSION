@@ -9,7 +9,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
-import { hainAlert } from "../../components/hainAlert";
 import { confirmLogout } from "../../utils/confirmLogout";
 
 const SettingsScreen = () => {

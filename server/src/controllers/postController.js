@@ -1,4 +1,4 @@
-import pool, { query } from "../../db.js";
+import { query } from "../../db.js";
 import { RECIPE_OPTIONS } from "../utils/recipeOptions.js";
 import { createPost as createPostService, resubmitPost as resubmitPostService } from "../services/postService.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";

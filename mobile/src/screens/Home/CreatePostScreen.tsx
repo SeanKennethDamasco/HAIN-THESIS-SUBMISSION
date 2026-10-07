@@ -20,7 +20,7 @@ import { feedApi, Ingredient, RecipeOptions, FeedPost } from "../../api/feedApi"
 import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
-import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { hainAlert } from "../../components/hainAlert";
 import { recipeDraftApi } from "../../api/recipeDraftApi";
 import { containsBlockedWord } from "../../constants/blockedWords";
 import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";

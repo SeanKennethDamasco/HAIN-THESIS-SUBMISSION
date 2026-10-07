@@ -13,7 +13,9 @@ import {
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useNavigation, useRoute, RouteProp, useFocusEffect } from "@react-navigation/native";
+import { useNavigation, useRoute, RouteProp, useFocusEffect, useIsFocused } from "@react-navigation/native";
+import { StatusBar } from "expo-status-bar";
+import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
 import { useFeedStore } from "../../store/feedStore";
@@ -24,6 +26,7 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import UserBadge from "../../components/UserBadge";
 import { CircleIconButton, ProfileTopBar, ProfileInfo, ProfilePillButton, ProfilePostsSectionHeader, PROFILE_PANEL } from "../../components/ProfileHeader";
+import { ProfilePhotoViewer } from "../../components/ProfilePhotoSheet";
 import ProfilePostGridCard, { GRID_SIDE_PADDING, GRID_GAP } from "../../components/ProfilePostGridCard";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
@@ -44,6 +47,7 @@ const UserProfileScreen = () => {
     username?: string | null;
     bio?: string;
     avatar?: string;
+    cover?: string | null;
     subscription_tier?: string | null;
   } | null>(null);
 
@@ -86,6 +90,8 @@ const UserProfileScreen = () => {
   const [sharePost, setSharePost]               = useState<FeedPost | null>(null);
   const [showMediaViewer, setShowMediaViewer]   = useState(false);
   const [mediaViewerPost, setMediaViewerPost]   = useState<FeedPost | null>(null);
+  // Tapping the profile picture or cover photo opens it full screen.
+  const [photoViewer, setPhotoViewer]           = useState<"profile" | "cover" | null>(null);
 
   // ── Per-post options (three dots) ─────────────────────────────────────────
   const [postOptions, setPostOptions]           = useState<FeedPost | null>(null);
@@ -94,6 +100,10 @@ const UserProfileScreen = () => {
   const [showPrivacyPicker, setShowPrivacyPicker] = useState(false);
   const [updatingPrivacy, setUpdatingPrivacy]   = useState(false);
   const insets = useSafeAreaInsets();
+  // Floating dark glass top bar (same as your own profile): its height, and
+  // white status bar icons while this screen shows.
+  const [topBarHeight, setTopBarHeight] = useState(insets.top + 56);
+  const isFocused = useIsFocused();
 
   const [showPostReportSheet, setShowPostReportSheet] = useState(false);
   const [postReportReason, setPostReportReason] = useState<ReportReason | "">("");
@@ -762,21 +772,52 @@ const UserProfileScreen = () => {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      {/* Fixed top bar: back · name · more options */}
-      <ProfileTopBar
-        title={displayName}
-        left={<CircleIconButton icon="arrow-back" label="Back" onPress={() => navigation.goBack()} />}
-        right={
-          isSelf ? undefined : (
-            <CircleIconButton
-              icon="ellipsis-vertical"
-              label="More options"
-              onPress={() => setShowOptionsMenu(true)}
-            />
-          )
-        }
-      />
+    <SafeAreaView className="flex-1 bg-white" edges={["left", "right", "bottom"]}>
+      {isFocused && <StatusBar style="light" />}
+
+      {/* Top bar: back · name · more options — dark frosted glass floating
+          over the cover (and over posts as they scroll under it). */}
+      <View
+        style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 }}
+        onLayout={(e) => {
+          const height = Math.ceil(e.nativeEvent.layout.height);
+          if (height > 0 && height !== topBarHeight) setTopBarHeight(height);
+        }}
+      >
+        <BlurView
+          intensity={55}
+          tint="dark"
+          style={{ paddingTop: insets.top, backgroundColor: "rgba(10,20,15,0.35)" }}
+        >
+          <ProfileTopBar
+            transparent
+            lightText
+            title={displayName}
+            left={
+              <TouchableOpacity
+                onPress={() => navigation.goBack()}
+                style={{ padding: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
+              >
+                <Ionicons name="arrow-back" size={24} color="#fff" />
+              </TouchableOpacity>
+            }
+            right={
+              isSelf ? undefined : (
+                <TouchableOpacity
+                  onPress={() => setShowOptionsMenu(true)}
+                  style={{ padding: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="More options"
+                >
+                  <Ionicons name="ellipsis-vertical" size={22} color="#fff" />
+                </TouchableOpacity>
+              )
+            }
+          />
+        </BlurView>
+      </View>
 
       <View style={{ flex: 1, overflow: "hidden", backgroundColor: PROFILE_PANEL }}>
         {/* Collapsible profile info */}
@@ -799,6 +840,12 @@ const UserProfileScreen = () => {
           <View>
             <ProfileInfo
               avatarUrl={displayAvatar}
+              onAvatarPress={displayAvatar ? () => setPhotoViewer("profile") : undefined}
+              cover={{
+                url: guestProfile?.cover,
+                onPress: guestProfile?.cover ? () => setPhotoViewer("cover") : undefined,
+                topInset: topBarHeight,
+              }}
               name={displayName}
               username={guestProfile?.username}
               subscriptionTier={guestProfile?.subscription_tier}
@@ -814,10 +861,9 @@ const UserProfileScreen = () => {
               }
               actions={
                 isSelf ? (
-                  <ProfilePillButton
-                    label="Edit Profile"
+                  <CircleIconButton
                     icon="create-outline"
-                    variant="outline"
+                    label="Edit profile"
                     onPress={() => (navigation as any).navigate("ProfileTab", { screen: "Update" })}
                   />
                 ) : (
@@ -860,7 +906,11 @@ const UserProfileScreen = () => {
                 {
                   label: "Posts",
                   value: formatCount(stats.postsCount),
-                  onPress: () => flatListRef.current?.scrollToOffset({ offset: profileInfoHeight, animated: true }),
+                  onPress: () =>
+                    flatListRef.current?.scrollToOffset({
+                      offset: Math.max(0, profileInfoHeight - topBarHeight),
+                      animated: true,
+                    }),
                 },
               ]}
             />
@@ -886,7 +936,14 @@ const UserProfileScreen = () => {
             )}
             scrollEventThrottle={16}
             refreshControl={
-              <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={["#194132"]} />
+              <RefreshControl
+                refreshing={isRefreshing}
+                onRefresh={onRefresh}
+                colors={["#194132"]}
+                tintColor="#194132"
+                // Below the floating top bar, not behind it.
+                progressViewOffset={topBarHeight}
+              />
             }
             ListEmptyComponent={
               <View className="items-center justify-center py-16 px-8">
@@ -1415,6 +1472,14 @@ const UserProfileScreen = () => {
         onBookmark={handleMediaBookmark}
         onComment={handleMediaComment}
         onShare={handleMediaShare}
+      />
+
+      <ProfilePhotoViewer
+        visible={photoViewer !== null}
+        uri={photoViewer === "cover" ? guestProfile?.cover : displayAvatar}
+        aspectRatio={photoViewer === "cover" ? 3 : 1}
+        name={displayName}
+        onClose={() => setPhotoViewer(null)}
       />
 
       {/* ── Block Confirm Modal ── */}

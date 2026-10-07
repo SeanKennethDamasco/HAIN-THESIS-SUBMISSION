@@ -143,6 +143,31 @@ const InoAssistantScreen = () => {
       ];
   const hasConversation = messages.some((m) => m.role === "user");
 
+  // ── Continue the saved chat for this recipe ────────────────────────────────
+  // The server saves every exchange; earlier messages go before today's
+  // greeting (and anything typed while they load). Ino's memory then includes
+  // them too, since history is sent from `messages`.
+  useEffect(() => {
+    let cancelled = false;
+    ApiClient.get<{ messages: { role: "user" | "assistant"; text: string }[] }>("/ino/history", {
+      params: name ? { recipe: name } : {},
+    })
+      .then((response) => {
+        const saved = response.data?.messages ?? [];
+        if (cancelled || saved.length === 0) return;
+        setMessages((prev) => [
+          ...saved.map((m, i) => ({ id: `saved-${i}`, role: m.role, text: m.text })),
+          ...prev,
+        ]);
+      })
+      .catch(() => {
+        // Offline or not available — start a fresh chat, as before.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [name]);
+
   // ── Clear speaking indicator when audio finishes ───────────────────────────
   useEffect(() => {
     if (ttsStatus.didJustFinish) {

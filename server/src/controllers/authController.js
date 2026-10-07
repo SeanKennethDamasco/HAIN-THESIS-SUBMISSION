@@ -760,7 +760,7 @@ export async function login(req, res) {
       `SELECT user_id, email, password_hash, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions,
               disliked_foods, allergen_profile, subscription_tier, is_active,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
+              bio, profile_image_url, cover_image_url, profile_completed, deletion_requested_at, created_at,
               is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
@@ -924,7 +924,7 @@ export async function googleSignIn(req, res) {
     const AUTH_USER_COLUMNS = `user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions,
               disliked_foods, allergen_profile, subscription_tier, is_active,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
+              bio, profile_image_url, cover_image_url, profile_completed, deletion_requested_at, created_at,
               is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth`;
 
     let result = await query(
@@ -1009,7 +1009,7 @@ export async function completeProfile(req, res) {
     const {
       preferredLanguage, gender, displayName,
       interests, dietaryRestrictions, foodPreferences, dislikedFoods, allergens,
-      bio, profileImageUrl, dateOfBirth
+      bio, profileImageUrl, dateOfBirth, coverImageUrl
     } = sanitizeProfilePayload(req.body);
 
     if (displayName && !isValidDisplayName(displayName)) {
@@ -1043,6 +1043,7 @@ export async function completeProfile(req, res) {
            disliked_foods = COALESCE($7::jsonb, disliked_foods),
            bio = COALESCE($8, bio),
            profile_image_url = COALESCE($9, profile_image_url),
+           cover_image_url = COALESCE($12, cover_image_url),
            date_of_birth = COALESCE($10, date_of_birth),
            allergen_profile = COALESCE($11::jsonb, allergen_profile),
            profile_completed = true,
@@ -1055,6 +1056,7 @@ export async function completeProfile(req, res) {
         resolvedDislikedFoods != null ? JSON.stringify(resolvedDislikedFoods) : null,
         bio, profileImageUrl, dateOfBirth || null,
         allergens != null ? JSON.stringify(allergens) : null,
+        coverImageUrl,
       ]
     );
 
@@ -1118,7 +1120,7 @@ export async function getMe(req, res) {
               CASE
                 WHEN subscription_expires_at > NOW() THEN subscription_expires_at
               END AS subscription_expires_at,
-              bio, profile_image_url, profile_completed, deletion_requested_at, created_at,
+              bio, profile_image_url, cover_image_url, profile_completed, deletion_requested_at, created_at,
               is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
@@ -1206,6 +1208,12 @@ export async function finalizeScheduledDeletions() {
     );
 
     for (const row of due.rows) {
+      // Saved Ino chats — outside the transaction so a missing table (if
+      // its migration hasn't run) can't block the rest of the deletion.
+      await query(`DELETE FROM ino_chat_messages WHERE user_id = $1`, [row.user_id]).catch((err) =>
+        console.error("Deleting Ino chats failed:", err.message),
+      );
+
       const client = await pool.connect();
       const userId = row.user_id;
       try {
@@ -1232,6 +1240,7 @@ export async function finalizeScheduledDeletions() {
              display_name = 'Deleted User',
              bio = NULL,
              profile_image_url = NULL,
+             cover_image_url = NULL,
              interests = '[]'::jsonb,
              dietary_restrictions = '[]'::jsonb,
              disliked_foods = '[]'::jsonb,
@@ -1335,7 +1344,7 @@ export async function verifyEmail(req, res) {
       const me = await client.query(
         `SELECT user_id, email, username, first_name, last_name, display_name,
                 preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-                bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
+                bio, profile_image_url, cover_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
          FROM users WHERE user_id = $1`,
         [req.user.user_id],
       );
@@ -1387,7 +1396,7 @@ export async function verifyEmail(req, res) {
     const me = await client.query(
       `SELECT user_id, email, username, first_name, last_name, display_name,
               preferred_language, gender, address, interests, dietary_restrictions, food_preferences,
-              bio, profile_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
+              bio, profile_image_url, cover_image_url, subscription_tier, profile_completed, deletion_requested_at, created_at, is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
        FROM users WHERE user_id = $1`,
       [req.user.user_id],
     );

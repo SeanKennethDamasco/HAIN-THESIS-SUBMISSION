@@ -4,7 +4,6 @@ import {
   FlatList,
   ScrollView,
   TouchableOpacity,
-  Modal,
   Platform,
   TextInput,
   ActivityIndicator,

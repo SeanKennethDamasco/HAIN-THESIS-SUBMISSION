@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import path from "path";
+import crypto from "crypto";
 import { fileURLToPath } from "url";
 import chalk from "chalk";
 import figlet from "figlet";
@@ -21,9 +22,11 @@ import paymentRouter from "./src/routes/payment.js";
 import recipeDraftRouter from "./src/routes/recipeDraft.js";
 import foodLogRouter from "./src/routes/foodLog.js";
 import { logger } from "./src/middleware/logger.js";
+import { rateLimit } from "./src/middleware/rateLimit.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
-import { initPendingPaymentsTable, expireSubscriptions } from "./src/routes/payment.js";
-import { finalizeScheduledDeletions } from "./src/controllers/authController.js";
+import { initPendingPaymentsTable } from "./src/routes/payment.js";
+import { runScheduledJobs } from "./src/utils/scheduledJobs.js";
+import { runMigrations } from "./src/utils/migrations.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
@@ -32,10 +35,42 @@ const app = express();
 const PORT = process.env.PORT || 4000;
 
 // Middlewares
-app.use(cors());
+
+// CORS: the mobile app doesn't need it (only browsers enforce CORS), so by
+// default no other website may call this API from a browser. To allow a web
+// dashboard, set ALLOWED_ORIGINS on Render, e.g. "https://admin.example.com".
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+app.use(cors({ origin: allowedOrigins.length > 0 ? allowedOrigins : false }));
+
+// Request limits per user (or per IP when signed out). AI and voice routes
+// call paid services, so they get a tighter limit. Payment webhooks are
+// never limited.
+app.use(
+  rateLimit({
+    windowMs: 60 * 1000,
+    max: 300,
+    skip: (req) => req.originalUrl.startsWith("/payment/gcash/webhook"),
+  }),
+);
+app.use(
+  ["/ino", "/meals/suggest", "/meal-plan/generate", "/recipe-draft"],
+  rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    message: "You're sending AI requests too quickly. Please wait a minute and try again.",
+  }),
+);
+
+// Body size: voice transcription sends recorded audio as base64 JSON, so
+// only that route accepts large bodies. Photos and videos upload as files
+// (multipart), not JSON, and aren't affected.
+app.use("/ino/transcribe", express.json({ limit: "50mb" }));
 app.use(
   express.json({
-    limit: "50mb",
+    limit: "2mb",
     // Keep the exact bytes of webhook requests — the PayMongo signature is
     // computed over the raw body, so it can't be checked on re-serialized JSON.
     verify: (req, _res, buf) => {
@@ -43,7 +78,7 @@ app.use(
     },
   }),
 );
-app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.use(express.urlencoded({ limit: "2mb", extended: true }));
 app.use(logger);
 
 // Routes
@@ -63,6 +98,21 @@ app.use("/food-log", foodLogRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });
+});
+
+// POST /internal/run-jobs — called hourly by the GitHub Actions schedule
+// (.github/workflows/scheduled-jobs.yml) so jobs still run on time after the
+// free Render server has slept. Needs the CRON_SECRET header; disabled
+// entirely when CRON_SECRET isn't set.
+app.post("/internal/run-jobs", async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return res.status(404).json({ error: "Not found" });
+  const given = Buffer.from(String(req.get("x-cron-secret") || ""));
+  const expected = Buffer.from(secret);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  res.json({ jobs: await runScheduledJobs() });
 });
 
 // Pretty Server Start Screen
@@ -92,6 +142,11 @@ ${chalk.white("Mode:")}   ${chalk.magenta("Development")}
   console.log(boxed);
 }
 
+// Tracked schema changes from server/migrations (see utils/migrations.js).
+// Applied before the server accepts requests, so routes can rely on new
+// columns (e.g. users.cover_image_url) existing.
+await runMigrations().catch((e) => console.error("Database migrations failed:", e.message));
+
 // Start Server
 app.listen(PORT, "0.0.0.0", async () => {
   startBanner();
@@ -102,31 +157,9 @@ app.listen(PORT, "0.0.0.0", async () => {
     console.error("pending_payments table init failed:", e.message),
   );
 
-  // Finalize any account deletions whose 30-day grace period has elapsed.
-  // Runs once on boot, then every hour.
-  finalizeScheduledDeletions().catch((e) =>
-    console.error("finalizeScheduledDeletions failed:", e.message),
-  );
-  setInterval(
-    () => {
-      finalizeScheduledDeletions().catch((e) =>
-        console.error("finalizeScheduledDeletions failed:", e.message),
-      );
-    },
-    60 * 60 * 1000,
-  );
-
-  // Move users whose paid plan has ended back to the free plan.
-  // Runs once on boot (after the column exists), then every hour.
-  expireSubscriptions().catch((e) =>
-    console.error("expireSubscriptions failed:", e.message),
-  );
-  setInterval(
-    () => {
-      expireSubscriptions().catch((e) =>
-        console.error("expireSubscriptions failed:", e.message),
-      );
-    },
-    60 * 60 * 1000,
-  );
+  // Finalize account deletions whose 30-day grace period has elapsed, and
+  // move users whose paid plan has ended back to free. Runs once on boot
+  // (after the columns exist), then every hour — see utils/scheduledJobs.js.
+  runScheduledJobs();
+  setInterval(runScheduledJobs, 60 * 60 * 1000);
 });

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import {
   Animated,
+  useWindowDimensions,
   View,
   TouchableOpacity,
   Modal,
@@ -32,6 +33,10 @@ const PANEL = PROFILE_PANEL;
 const AVATAR = 88;
 const TOP_PADDING = 8;
 const LINE_Y = TOP_PADDING + AVATAR / 2;
+// With a cover photo: a wide band at the top, the avatar overlapping its
+// bottom edge (like Facebook), the action buttons just below the band.
+// Empty cover: the same dark grey as the Meal Plan buttons.
+const COVER_PLACEHOLDER = "#252525";
 
 /** Round outlined icon button (back, more, share…). */
 /** Springy press: shrinks a little while held, bounces back on release. */
@@ -106,10 +111,16 @@ export function ProfileTopBar({
   title,
   left,
   right,
+  transparent,
+  lightText,
 }: {
   title: string;
   left?: React.ReactNode;
   right?: React.ReactNode;
+  /** No background — for a blurred bar floating over the cover photo. */
+  transparent?: boolean;
+  /** White title, for a dark bar. */
+  lightText?: boolean;
 }) {
   return (
     <View
@@ -119,7 +130,7 @@ export function ProfileTopBar({
         paddingHorizontal: 16,
         paddingTop: 8,
         paddingBottom: 10,
-        backgroundColor: "#fff",
+        backgroundColor: transparent ? "transparent" : "#fff",
       }}
     >
       <View style={{ width: 52, alignItems: "flex-start" }}>{left}</View>
@@ -130,7 +141,7 @@ export function ProfileTopBar({
           textAlign: "center",
           fontSize: 17,
           fontWeight: "700",
-          color: "#111827",
+          color: lightText ? "#fff" : "#111827",
         }}
       >
         {title}
@@ -153,6 +164,7 @@ export function ProfileInfo({
   actions,
   onAvatarPress,
   footer,
+  cover,
 }: {
   avatarUrl?: string | null;
   name: string;
@@ -166,41 +178,140 @@ export function ProfileInfo({
   onAvatarPress?: () => void;
   /** Shown under the divider line after the stats (e.g. "Recipes by …" + sort). */
   footer?: React.ReactNode;
+  /** Cover photo band. Omit to keep the plain two-tone header. */
+  cover?: {
+    url?: string | null;
+    onPress?: () => void;
+    /** Your own profile: shows "Add cover photo" / a camera button. */
+    editable?: boolean;
+    /** Extra cover height hidden under a floating top bar. */
+    topInset?: number;
+  };
 }) {
   const AvatarWrap: any = onAvatarPress ? TouchableOpacity : View;
+  const { width: screenW } = useWindowDimensions();
+  const hasCover = !!cover;
+  const coverInset = cover?.topInset ?? 0;
+  // Covers are 3:1 — showing them at exactly that shape means no zooming.
+  const coverVisibleH = Math.round(screenW / 3);
+  const coverH = coverInset + coverVisibleH;
+  const CoverWrap: any = cover?.onPress ? Pressable : View;
   return (
     <View
       style={{
         paddingHorizontal: 20,
-        paddingTop: TOP_PADDING,
+        paddingTop: hasCover ? coverH - AVATAR / 2 : TOP_PADDING,
         paddingBottom: 18,
         backgroundColor: PANEL,
       }}
     >
-      {/* White top half, ending at the line through the middle of the avatar */}
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          height: LINE_Y,
-          backgroundColor: "#fff",
-        }}
-      />
-      <View
-        style={{
-          position: "absolute",
-          top: LINE_Y,
-          left: 0,
-          right: 0,
-          height: 1,
-          backgroundColor: "#dfe2e6",
-        }}
-      />
+      {hasCover ? (
+        <CoverWrap
+          {...(cover?.onPress
+            ? { onPress: cover.onPress, accessibilityRole: "button", accessibilityLabel: "Cover photo" }
+            : {})}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: coverH,
+            backgroundColor: COVER_PLACEHOLDER,
+            overflow: "hidden",
+          }}
+        >
+          {cover?.url && coverInset > 0 && (
+            <>
+              {/* Behind the floating bar: the cover, blurred and darkened */}
+              <Image
+                source={{ uri: cover.url }}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, height: coverInset + 1 }}
+                contentFit="cover"
+                blurRadius={24}
+              />
+              <View
+                style={{
+                  position: "absolute", top: 0, left: 0, right: 0, height: coverInset + 1,
+                  backgroundColor: "rgba(0,0,0,0.35)",
+                }}
+              />
+            </>
+          )}
+          {cover?.url ? (
+            <Image
+              source={{ uri: cover.url }}
+              style={{ position: "absolute", top: coverInset, left: 0, right: 0, height: coverVisibleH }}
+              contentFit="cover"
+            />
+          ) : cover?.editable ? (
+            <View
+              style={{
+                flex: 1,
+                alignItems: "center",
+                justifyContent: "center",
+                paddingTop: cover?.topInset ?? 0,
+                paddingBottom: AVATAR / 2 - 16,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Ionicons name="camera-outline" size={18} color="rgba(255,255,255,0.85)" />
+                <Text style={{ fontSize: 13, fontWeight: "700", color: "rgba(255,255,255,0.85)" }}>Add cover photo</Text>
+              </View>
+            </View>
+          ) : null}
+          {!!cover?.url && !!cover?.editable && (
+            <View
+              style={{
+                // Top-right of the cover: the action buttons sit across its
+                // bottom edge now.
+                position: "absolute",
+                right: 12,
+                top: coverInset + 10,
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: "rgba(0,0,0,0.45)",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name="camera" size={17} color="#fff" />
+            </View>
+          )}
+        </CoverWrap>
+      ) : (
+        <>
+          {/* White top half, ending at the line through the middle of the avatar */}
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: LINE_Y,
+              backgroundColor: "#fff",
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              top: LINE_Y,
+              left: 0,
+              right: 0,
+              height: 1,
+              backgroundColor: "#dfe2e6",
+            }}
+          />
+        </>
+      )}
 
-      {/* Avatar + actions, sitting on the line */}
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {/* Avatar + actions, centered on the line — or on the bottom edge of
+          the cover, half over it. box-none lets taps on the empty part of
+          this row reach the cover underneath. */}
+      <View
+        pointerEvents="box-none"
+        style={{ flexDirection: "row", alignItems: "center" }}
+      >
         <AvatarWrap
           {...(onAvatarPress
             ? { onPress: onAvatarPress, activeOpacity: 0.85 }
