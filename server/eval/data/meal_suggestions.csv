@@ -1,0 +1,21 @@
+# Meal suggestion relevance — fill this by RUNNING THE APP (it can't be pre-filled honestly).
+# For each test case: put exactly that pantry on a test account, open Meal Suggestions,
+# list every suggested dish (suggested=yes), add 5-10 dishes it did NOT suggest (suggested=no),
+# then a judge marks relevant=yes/no using these rules:
+#   relevant = uses at least half of its main ingredients from the pantry, fits the meal,
+#              and has none of the test account's allergens.
+#
+# Test pantries (one per case):
+#   C1  chicken | rice | garlic | onion | soy sauce | vinegar
+#   C2  pork | garlic | onion | soy sauce | vinegar | bay leaf
+#   C3  egg | tomato | onion | rice | salt
+#   C4  fish | tomato | onion | ginger | salt
+#   C5  shrimp | garlic | coconut milk | chili | onion
+#   C6  beef | potato | carrot | tomato sauce | onion | garlic
+#   C7  eggplant | egg | tomato | onion | fish sauce
+#   C8  noodles | cabbage | carrot | chicken | soy sauce | garlic
+#   C9  banana | coconut milk | sugar | glutinous rice
+#   C10 chicken | ginger | green papaya | malunggay | fish sauce | onion
+#
+# Example row (replace with real results):  C1,Chicken Adobo,yes,yes
+case,recipe,suggested,relevant

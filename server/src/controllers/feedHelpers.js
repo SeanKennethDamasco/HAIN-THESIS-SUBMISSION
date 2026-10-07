@@ -1,4 +1,4 @@
-import pool, { query } from "../../db.js";
+import { query } from "../../db.js";
 import { NotificationType, createNotification } from "../services/notificationService.js";
 
 // Converts any date value to a PH-time ISO string (UTC+8)

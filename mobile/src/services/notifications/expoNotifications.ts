@@ -11,6 +11,9 @@ let responseSubscription: { remove: () => void } | null = null;
 let receivedSubscription: { remove: () => void } | null = null;
 let foregroundToastHandler: ForegroundToastHandler | null = null;
 let tapToastHandler: ForegroundToastHandler | null = null;
+// Each tapped notification is handled once (the launch tap can arrive both
+// through the listener and getLastNotificationResponseAsync).
+const handledResponseIds = new Set<string>();
 // Screens that want to know a push just arrived (e.g. refresh the bell count).
 const receivedListeners = new Set<(data: Record<string, any>) => void>();
 
@@ -65,12 +68,27 @@ export class NotificationService {
       receivedListeners.forEach((listener) => listener(data));
     });
     responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const responseId = response.notification.request.identifier;
+      if (handledResponseIds.has(responseId)) return;
+      handledResponseIds.add(responseId);
       const data = (response.notification.request.content.data || {}) as Record<string, any>;
       const body = response.notification.request.content.body ?? undefined;
       // Show toast first, then navigate
       tapToastHandler?.(data, body);
       onTap?.(data);
     });
+
+    // The app was opened by tapping a notification while it was closed.
+    try {
+      const launch = await Notifications.getLastNotificationResponseAsync();
+      const launchId = launch?.notification.request.identifier;
+      if (launch && launchId && !handledResponseIds.has(launchId)) {
+        handledResponseIds.add(launchId);
+        onTap?.((launch.notification.request.content.data || {}) as Record<string, any>);
+        // Don't replay it on the next launch.
+        Notifications.clearLastNotificationResponseAsync?.().catch(() => {});
+      }
+    } catch {}
   }
 
   /** Runs `listener` whenever a push arrives while the app is open. */

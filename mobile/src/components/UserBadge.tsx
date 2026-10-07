@@ -1,18 +1,22 @@
 import React from "react";
 import { View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import VerifiedBadge from "./VerifiedBadge";
 
 interface UserBadgeProps {
   subscriptionTier?: string | null;
   size?: number;
 }
 
+// "premium" is the older name for the Pro plan — both get the badge.
+const VERIFIED_TIERS = new Set(["pro", "premium"]);
+
+/** Verified badge next to a Pro user's name; nothing for other plans. */
 export default function UserBadge({ subscriptionTier, size = 14 }: UserBadgeProps) {
-  if (subscriptionTier !== "premium") return null;
+  if (!subscriptionTier || !VERIFIED_TIERS.has(subscriptionTier.toLowerCase())) return null;
 
   return (
     <View className="ml-1 flex-row items-center">
-      <Ionicons name="checkmark-circle" size={size} color="#064e3b" />
+      <VerifiedBadge size={size} />
     </View>
   );
 }

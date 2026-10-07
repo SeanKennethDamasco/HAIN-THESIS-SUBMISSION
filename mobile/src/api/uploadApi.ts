@@ -58,27 +58,14 @@ export const uploadApi = {
     return uploadFile("/upload/video", videoUri, "video");
   },
 
+  // Same native upload path as post images — fetch + FormData failed to
+  // send the picked photo from an iPhone, so profile pictures never uploaded.
   uploadProfileImage: async (imageUri: string): Promise<UploadResponse> => {
-    const token = await getAccessToken();
-    const filename = imageUri.split("/").pop() || "profile.jpg";
-    const ext = filename.includes(".") ? filename.split(".").pop()?.toLowerCase() ?? "" : "";
-    const mimeType = ext === "png" ? "image/png" : "image/jpeg";
+    return uploadFile("/upload/profile", imageUri, "image");
+  },
 
-    const formData = new FormData();
-    formData.append("file", { uri: imageUri, name: filename, type: mimeType } as any);
-
-    const response = await fetch(`${API_BASE_URL}/upload/profile`, {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      throw new Error(`Upload failed (${response.status}): ${text}`);
-    }
-
-    return response.json();
+  uploadCoverImage: async (imageUri: string): Promise<UploadResponse> => {
+    return uploadFile("/upload/cover", imageUri, "image");
   },
 
   deleteUpload: async (publicId: string, resourceType: "image" | "video" = "image"): Promise<void> => {

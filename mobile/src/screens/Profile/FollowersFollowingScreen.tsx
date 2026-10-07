@@ -337,7 +337,7 @@ export default function FollowersFollowingScreen() {
         onRequestClose={closeMenu}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={closeMenu}
         >

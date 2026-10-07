@@ -5,12 +5,33 @@ import { normalizeIngredients } from "../utils/recipeIngredients.js";
 import { createTtlCache } from "../utils/ttlCache.js";
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { hasWordOverlap, isSameIngredient } from "../utils/ingredientMatch.js";
-import { Pinecone } from "@pinecone-database/pinecone";
+import {
+  recipeAllergenConflicts,
+  userAllergenFilterValues,
+  wordMatchedAllergens,
+} from "../utils/allergens.js";
+import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
+import { TAGALOG_TO_ENGLISH } from "../utils/tagalogIngredients.js";
+import {
+  PINECONE_MAX_TOP_K,
+  embeddingCacheKey,
+  getCachedEmbedding,
+  mergeRecipesById,
+  searchRecipesPinecone,
+} from "../services/recipeSearch.js";
+import {
+  CATEGORY_WEIGHT,
+  buildAiCandidates,
+  composeFinalSuggestions,
+  isFilipinoDish,
+  rankByRelevance,
+  uniqueSuggestionsByName,
+} from "../services/suggestionRanking.js";
+import { persistMealSuggestions, selectSuggestionsWithAi } from "../services/mealSuggestions.js";
 import {
   getUserTier,
   getLimits,
   checkWeeklyLimit,
-  checkMonthlyLimit,
   checkDistinctLimit,
   trackUsage,
 } from "../utils/subscriptionLimits.js";
@@ -19,565 +40,7 @@ const router = Router();
 
 router.use(authMiddleware);
 
-// ─── Pinecone Setup ───
-
-const pinecone = new Pinecone({
-  apiKey: process.env.PINECONE_API_KEY,
-});
-
-const pineconeIndex = pinecone.index(
-  process.env.PINECONE_INDEX || "hain-recipes",
-);
-
-// ─── Helpers ───
-
-async function getEmbedding(text) {
-  const res = await fetch("https://api.mistral.ai/v1/embeddings", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: "mistral-embed",
-      input: [text],
-    }),
-  });
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Mistral embeddings error ${res.status}: ${err}`);
-  }
-
-  const data = await res.json();
-  return data.data[0].embedding;
-}
-
-async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
-  // Build Pinecone filter object
-  const pineconeFilter = {};
-
-  if (filters.region) {
-    pineconeFilter.region = { $eq: filters.region };
-  }
-
-  if (filters.difficulty) {
-    pineconeFilter.difficulty = { $eq: filters.difficulty };
-  }
-
-  if (filters.cuisine) {
-    pineconeFilter.cuisine = { $eq: filters.cuisine };
-  }
-
-  // Exclude recipes whose indexed allergens overlap the user's allergens —
-  // pushed into the vector query so the candidate pool is already safe,
-  // instead of filtering allergens out of a small post-hoc pool.
-  if (Array.isArray(filters.excludeAllergens) && filters.excludeAllergens.length > 0) {
-    pineconeFilter.allergens = { $nin: filters.excludeAllergens };
-  }
-
-  // Require every one of the user's dietary tags to be present on the
-  // recipe. Pinecone's $eq on a list-type field checks membership, so
-  // requiring ALL tags means ANDing one $eq per tag.
-  if (Array.isArray(filters.requireDietaryTags) && filters.requireDietaryTags.length > 0) {
-    pineconeFilter.$and = [
-      ...(pineconeFilter.$and || []),
-      ...filters.requireDietaryTags.map((tag) => ({ dietary_tags: { $eq: tag } })),
-    ];
-  }
-
-  // Query Pinecone for similar recipes
-  const queryOptions = {
-    vector: embedding,
-    topK: limit,
-    includeMetadata: true,
-  };
-
-  if (Object.keys(pineconeFilter).length > 0) {
-    queryOptions.filter = pineconeFilter;
-  }
-
-  const queryResponse = await pineconeIndex.query(queryOptions);
-
-  if (queryResponse.matches.length === 0) {
-    return [];
-  }
-
-  // Build a map of title → pinecone metadata (English ingredient_names from NER)
-  const pineconeMetaMap = new Map(
-    queryResponse.matches
-      .filter((m) => m.metadata?.title)
-      .map((m) => [
-        m.metadata.title.toLowerCase(),
-        {
-          score: m.score,
-          ingredient_names: Array.isArray(m.metadata.ingredient_names)
-            ? m.metadata.ingredient_names
-            : [],
-        },
-      ]),
-  );
-
-  const titles = queryResponse.matches
-    .map((m) => m.metadata?.title)
-    .filter(Boolean);
-
-  if (titles.length === 0) return [];
-
-  const placeholders = titles.map((_, i) => `$${i + 1}`).join(",");
-  const result = await query(
-    `SELECT
-       recipe_id, title, cuisine, region, ingredients, instructions,
-       cooking_time, servings, allergens, dietary_tags,
-       meal_type, course_type, substitution, food_image
-     FROM recipes
-     WHERE title IN (${placeholders})`,
-    titles,
-  );
-
-  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
-
-  const recipeMap = new Map(result.rows.map((r) => [r.title.toLowerCase(), r]));
-
-  // Return in Pinecone score order, attach English ingredient_names from Pinecone metadata
-  return queryResponse.matches
-    .map((match) => {
-      const title = match.metadata?.title;
-      if (!title) return null;
-      const recipe = recipeMap.get(title.toLowerCase());
-      if (!recipe) return null;
-      const meta = pineconeMetaMap.get(title.toLowerCase()) || {};
-      return {
-        ...recipe,
-        similarity: match.score,
-        // English ingredient names (from NER during embed) — used for accurate pantry matching
-        pinecone_ingredient_names: meta.ingredient_names || [],
-      };
-    })
-    .filter(Boolean);
-}
-
-// Understands both raw DB values ("310 minutes", "310") and the hour-based
-// display format produced by formatCookingTimeDisplay ("5 hr 10 min"), so
-// reformatting cooking_time for display doesn't break the total-minutes
-// figure persisted to the DB.
-function parseMinutes(value) {
-  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
-  const str = String(value || "").toLowerCase();
-  if (!str) return null;
-
-  const hourMatch = str.match(/(\d+(?:\.\d+)?)\s*(?:hr|hour)/);
-  const minMatch = str.match(/(\d+)\s*min/);
-  if (hourMatch || minMatch) {
-    const hours = hourMatch ? parseFloat(hourMatch[1]) : 0;
-    const mins = minMatch ? parseInt(minMatch[1], 10) : 0;
-    return Math.round(hours * 60 + mins);
-  }
-
-  const plainMatch = str.match(/\d+/);
-  return plainMatch ? parseInt(plainMatch[0], 10) : null;
-}
-
-// "5 hr 10 min" / "1 hr" / "45 min" style, matching the mobile app's
-// formatDuration convention. Falls back to the raw value if it can't be
-// parsed as a duration at all (e.g. an already-odd DB value).
-function formatCookingTimeDisplay(rawCookingTime) {
-  const totalMinutes = parseMinutes(rawCookingTime);
-  if (totalMinutes == null || totalMinutes <= 0) return rawCookingTime;
-
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  if (hours === 0) return `${mins} min`;
-  if (mins === 0) return `${hours} hr`;
-  return `${hours} hr ${mins} min`;
-}
-
-function formatInstructions(instructions, fallback) {
-  if (Array.isArray(instructions) && instructions.length > 0) {
-    return instructions.map((step, i) => `${i + 1}. ${String(step)}`).join("\n");
-  }
-  return fallback || "Follow the recipe details shown in the app.";
-}
-
-function uniqueSuggestionsByName(suggestions) {
-  const seen = new Set();
-  return suggestions.filter((suggestion) => {
-    const key = String(suggestion.name || "").trim().toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-// Rank suggestions by how many pantry ingredients they use FIRST — a recipe
-// using 3 of your ingredients should always outrank one using 1, regardless
-// of category. Ties (same match_count) break by ingredient-importance weight
-// (a matched protein outranks a same-count match of low-value staples like
-// onion/salt), then match percent, then vector similarity as a final tiebreaker.
-function rankByRelevance(suggestions, hasPantryItems) {
-  return [...suggestions].sort((a, b) => {
-    if (hasPantryItems) {
-      if (b.match_count !== a.match_count) return b.match_count - a.match_count;
-      if (b.match_weight !== a.match_weight) return b.match_weight - a.match_weight;
-      if (b.match_percent !== a.match_percent) return b.match_percent - a.match_percent;
-    }
-    return (b.similarity_score || 0) - (a.similarity_score || 0);
-  });
-}
-
-// Ingredient-importance weights for ranking — a matched protein counts for
-// more than a matched condiment/staple.
-const CATEGORY_WEIGHT = {
-  meat: 3,
-  poultry: 3,
-  seafood: 3,
-  dairy: 2,
-  vegetable: 2,
-  fruit: 2,
-  grain: 2,
-  pasta: 2,
-  condiments: 1,
-  other: 1,
-};
-
-// ─── Embedding cache ───
-// No Redis/cache infra exists in this server — a plain in-memory Map is
-// enough for a single-instance deployment. Trade-off: lost on restart, no
-// invalidation when the pantry changes (acceptable for a short TTL).
-const EMBEDDING_CACHE_TTL_MS = 15 * 60 * 1000;
-const EMBEDDING_CACHE_MAX_ENTRIES = 300;
-const embeddingCache = new Map();
-
-function embeddingCacheKey(prefix, ingredientNames) {
-  const normalized = [...ingredientNames].map((n) => n.toLowerCase()).sort().join("|");
-  return `${prefix}:${normalized}`;
-}
-
-async function getCachedEmbedding(text, cacheKey) {
-  const cached = embeddingCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.embedding;
-  }
-
-  const embedding = await getEmbedding(text);
-
-  if (embeddingCache.size >= EMBEDDING_CACHE_MAX_ENTRIES) {
-    const oldestKey = embeddingCache.keys().next().value;
-    embeddingCache.delete(oldestKey);
-  }
-  embeddingCache.set(cacheKey, { embedding, expiresAt: Date.now() + EMBEDDING_CACHE_TTL_MS });
-
-  return embedding;
-}
-
-// Pinecone returns at most 1,000 matches per query when metadata is included.
-// The recipe index is ~565 recipes, so this retrieves the WHOLE index, ranked
-// by similarity to the pantry. If the dataset ever grows past 1,000 recipes,
-// this becomes "the 1,000 most similar".
-const PINECONE_MAX_TOP_K = 1000;
-
-// Final list rules (the meal agent's picks decide ties and add descriptions;
-// see step 7). MAX_SUGGESTIONS dishes:
-//   1. the first FILIPINO_FIRST are Filipino dishes using the most pantry items;
-//   2. every pantry item is used by at least one dish (so with pork + rice,
-//      rice dishes appear too, not only pork dishes);
-//   3. the rest are the dishes using the most pantry items, any cuisine.
-const FILIPINO_FIRST = 5;
-const MAX_SUGGESTIONS = 15;
-
-// After code has matched and ranked every retrieved recipe against the
-// pantry, a shortlist goes to the AI to choose from: the best Filipino
-// dishes, the best other matches, and the best few dishes for EACH pantry
-// item. Sending all ~565 recipes would be a very long prompt — slow, costly,
-// and small models choose worse from long lists.
-const AI_CANDIDATES_PER_GROUP = 15;
-const AI_CANDIDATES_PER_PANTRY_ITEM = 3;
-const AI_CANDIDATE_MAX = 60;
-
-const isFilipinoDish = (s) => String(s?.cuisine || "").trim().toLowerCase() === "filipino";
-
-const uniqueList = (list) => [...new Set(list.filter(Boolean))];
-
-/** Dishes using more pantry items first; ties keep their current order. */
-const byPantryUse = (list) => [...list].sort((a, b) => b.match_count - a.match_count);
-
-/** Whether a dish uses this pantry item (matched_ingredients holds pantry names). */
-const usesPantryItem = (s, item) =>
-  s.matched_ingredients.some((m) => m.toLowerCase() === item.toLowerCase());
-
-/**
- * The shortlist sent to the AI: the best Filipino dishes, the best few
- * dishes for each pantry item, then the best other matches.
- */
-function buildAiCandidates(ranked, pantryNames) {
-  const filipino = ranked.filter(isFilipinoDish).slice(0, AI_CANDIDATES_PER_GROUP);
-  const perPantryItem = pantryNames.flatMap((item) =>
-    ranked.filter((s) => usesPantryItem(s, item)).slice(0, AI_CANDIDATES_PER_PANTRY_ITEM),
-  );
-  const others = ranked.filter((s) => !isFilipinoDish(s)).slice(0, AI_CANDIDATES_PER_GROUP);
-  return uniqueList([...filipino, ...perPantryItem, ...others]).slice(0, AI_CANDIDATE_MAX);
-}
-
-/**
- * Orders dishes so every pantry item gets its share: dishes using 2+ pantry
- * items first (most items first), then the single-item dishes taken in
- * turns — best pork dish, best rice dish, next pork dish, next rice dish, …
- * — so one ingredient can't crowd out the others. `list` must already be
- * in preference order.
- */
-function balancedOrder(list, pantryNames) {
-  const out = list.filter((s) => s.match_count >= 2);
-  const taken = new Set(out);
-  const queues = pantryNames.map((item) =>
-    list.filter((s) => s.match_count < 2 && usesPantryItem(s, item)),
-  );
-  let added = true;
-  while (added) {
-    added = false;
-    for (const queue of queues) {
-      while (queue.length > 0 && taken.has(queue[0])) queue.shift();
-      if (queue.length > 0) {
-        const next = queue.shift();
-        out.push(next);
-        taken.add(next);
-        added = true;
-      }
-    }
-  }
-  for (const s of list) if (!taken.has(s)) out.push(s);
-  return out;
-}
-
-/**
- * Builds the final list (see "Result shape" above). Among dishes using the
- * same number of pantry items, the AI's picks come first (in the AI's
- * order), then the code ranking. The rules hold even if the AI doesn't
- * follow them.
- */
-function composeFinalSuggestions(aiOrder, ranked, pantryNames) {
-  const preference = byPantryUse(uniqueList([...aiOrder, ...ranked]));
-
-  // 1. Filipino dishes using the most pantry items, shared across items.
-  const filipinoFirst = balancedOrder(preference.filter(isFilipinoDish), pantryNames)
-    .slice(0, FILIPINO_FIRST);
-  const remaining = preference.filter((s) => !filipinoFirst.includes(s));
-
-  // 2. For each pantry item no chosen dish uses yet, add the dish that
-  //    uses it best.
-  const rest = [];
-  const chosen = () => [...filipinoFirst, ...rest];
-  for (const item of pantryNames) {
-    if (chosen().length >= MAX_SUGGESTIONS) break;
-    if (chosen().some((s) => usesPantryItem(s, item))) continue;
-    const best = remaining.find((s) => !rest.includes(s) && usesPantryItem(s, item));
-    if (best) rest.push(best);
-  }
-
-  // 3. Fill up: dishes using the most pantry items, then turns per item.
-  for (const s of balancedOrder(remaining, pantryNames)) {
-    if (chosen().length >= MAX_SUGGESTIONS) break;
-    if (!rest.includes(s)) rest.push(s);
-  }
-
-  // After the Filipino dishes: most pantry items first (ties keep the turns).
-  return [...filipinoFirst, ...byPantryUse(rest)];
-}
-
-/** Merges two Pinecone result lists, keeping the first copy of each recipe. */
-function mergeRecipesById(...lists) {
-  const seen = new Set();
-  return lists.flat().filter((r) => {
-    if (seen.has(r.recipe_id)) return false;
-    seen.add(r.recipe_id);
-    return true;
-  });
-}
-
-// Meal selection runs on the HAIN meal-suggestion agent built in Mistral AI
-// Studio — the agent's Instructions there define how it chooses dishes and
-// the JSON it returns. MISTRAL_MEAL_AGENT_ID lets meal suggestions use their
-// own agent; otherwise the existing MISTRAL_AGENT_ID is used.
-const MEAL_AGENT_ID = process.env.MISTRAL_MEAL_AGENT_ID || process.env.MISTRAL_AGENT_ID;
-
-/**
- * Sends the pantry + ranked candidate recipes to the HAIN meal agent and
- * returns its picks as [{ recipe_id, description }] in the agent's order, or
- * null if the call fails or returns nothing usable — the caller then uses
- * the code ranking, so suggestions never depend on the AI.
- */
-async function selectSuggestionsWithAi({ candidates, pantryNames, mealType }) {
-  if (!process.env.MISTRAL_API_KEY || !MEAL_AGENT_ID || candidates.length === 0) return null;
-
-  const context = {
-    pantry: pantryNames,
-    meal_type: mealType || null,
-    candidates: candidates.map((s) => ({
-      recipe_id: s.recipe_id,
-      name: s.name,
-      cuisine: s.cuisine,
-      region: s.region,
-      meal_type: s.meal_type,
-      cooking_time: s.cooking_time,
-      matched_ingredients: s.matched_ingredients,
-      missing_ingredients: s.missing_ingredients.slice(0, 8),
-      match_count: s.match_count,
-      // How close the dish is to the pantry in the Pinecone vector search (0-100).
-      vector_similarity: s.similarity_score,
-    })),
-  };
-
-  const controller = new AbortController();
-  // A bigger model choosing from up to 60 candidates can take a while.
-  const timeout = setTimeout(() => controller.abort(), 30000);
-
-  try {
-    const res = await fetch("https://api.mistral.ai/v1/agents/completions", {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.MISTRAL_API_KEY}`,
-      },
-      body: JSON.stringify({
-        agent_id: MEAL_AGENT_ID,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "user",
-            content:
-              `Choose meals for this user. Pantry, meal type and context recipes (JSON):\n` +
-              JSON.stringify(context),
-          },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      console.error("Meal agent error:", res.status, await res.text().catch(() => ""));
-      return null;
-    }
-
-    const data = await res.json();
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) return null;
-
-    // Expected: {"dishes":[...]}. A bare array is accepted too, in case the
-    // agent's instructions still describe the older array format.
-    const parsed = JSON.parse(String(content).replace(/^```(?:json)?\s*|\s*```$/g, ""));
-    const dishes = Array.isArray(parsed) ? parsed : parsed?.dishes;
-    if (!Array.isArray(dishes)) return null;
-
-    // Keep only real candidates (matched by recipe_id, or by exact name for
-    // the older format), each once, with a usable description.
-    const byId = new Map(candidates.map((s) => [String(s.recipe_id), s]));
-    const byName = new Map(candidates.map((s) => [s.name.trim().toLowerCase(), s]));
-    const seen = new Set();
-    const picks = [];
-    for (const item of dishes) {
-      if (!item || typeof item !== "object") continue;
-      const candidate =
-        byId.get(String(item.recipe_id)) ||
-        byName.get(String(item.name || "").trim().toLowerCase());
-      if (!candidate || seen.has(candidate.recipe_id)) continue;
-      const description = typeof item.description === "string" ? item.description.trim() : "";
-      seen.add(candidate.recipe_id);
-      picks.push({
-        recipe_id: candidate.recipe_id,
-        description: description && description.length < 400 ? description : null,
-      });
-    }
-
-    return picks.length > 0 ? picks : null;
-  } catch (err) {
-    console.error("AI meal selection failed, using ranked fallback:", err.message);
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function persistMealSuggestions({
-  userId,
-  requestPayload,
-  aiPrompt,
-  suggestions,
-  responseTimeMs,
-}) {
-  const requestResult = await query(
-    `INSERT INTO ai_requests (
-       user_id,
-       request_type,
-       request_payload,
-       ai_prompt,
-       ai_response,
-       model_version,
-       response_time_ms,
-       is_successful
-     )
-     VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, true)
-     RETURNING request_id`,
-    [
-      userId,
-      "meal_suggestion",
-      JSON.stringify(requestPayload),
-      aiPrompt,
-      JSON.stringify({ suggestions }),
-      "mistral-embed+pinecone-rag",
-      responseTimeMs,
-    ],
-  );
-
-  const requestId = requestResult.rows[0]?.request_id;
-  if (!requestId || suggestions.length === 0) return { requestId, suggestionIds: [] };
-
-  const insertResults = await Promise.all(
-    suggestions.map((suggestion, index) =>
-      query(
-        `INSERT INTO ai_suggestions (
-           request_id,
-           user_id,
-           recipe_title,
-           recipe_description,
-           ingredients_list,
-           missing_ingredients,
-           available_ingredients,
-           cooking_instructions,
-           cook_time_minutes,
-           servings,
-           cuisine_type,
-           confidence_score,
-           display_order
-         )
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10, $11, $12, $13)
-         RETURNING suggestion_id`,
-        [
-          requestId,
-          userId,
-          suggestion.name,
-          suggestion.description || null,
-          JSON.stringify(suggestion.ingredients || []),
-          JSON.stringify(suggestion.missing_ingredients || []),
-          JSON.stringify(suggestion.matched_ingredients || []),
-          formatInstructions(suggestion.instructions, suggestion.description),
-          parseMinutes(suggestion.cooking_time),
-          suggestion.servings || 1,
-          suggestion.region || "Filipino",
-          typeof suggestion.similarity_score === "number"
-            ? suggestion.similarity_score / 100
-            : null,
-          index + 1,
-        ],
-      ),
-    ),
-  );
-
-  return {
-    requestId,
-    suggestionIds: insertResults.map((r) => r.rows[0]?.suggestion_id || null),
-  };
-}
-
-// ─── Route ───ok this is route ok ok ok ahahahaha
+// ─── Route ───
 
 // POST /meals/suggest — RAG-powered meal suggestions (DB-verified, no hallucinations)
 router.post("/suggest", async (req, res) => {
@@ -654,6 +117,12 @@ router.post("/suggest", async (req, res) => {
       ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
       ...userAllergens,
     ];
+    // Matched word by word; allergen categories ("milk", "soybean") are
+    // matched by meaning instead (recipeAllergenConflicts).
+    const wordMatchAvoid = [
+      ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
+      ...wordMatchedAllergens(userAllergens),
+    ];
 
     // Canonical dietary tag vocabulary — computed up front so it can both
     // filter the Pinecone query (retrieval time) and re-check the DB-verified
@@ -711,7 +180,7 @@ router.post("/suggest", async (req, res) => {
     // both queries so unsafe recipes never enter the pool.
     const filters = {};
     if (region) filters.region = region;
-    if (userAllergens.length > 0) filters.excludeAllergens = userAllergens;
+    if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
     if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
 
     const searchFilipinoAndAll = async (f) =>
@@ -727,8 +196,7 @@ router.post("/suggest", async (req, res) => {
     // A rare combination of restrictions can over-constrain the vector query
     // and starve the pool — fall back to the region filter only. The JS-side
     // safety filter below still runs as a second pass regardless (defense in
-    // depth, since 15 of 565 recipes have no vector_id / may have metadata
-    // that's drifted from the DB).
+    // depth, in case Pinecone metadata has drifted from the DB).
     if (matchedRecipes.length < 5 && (filters.excludeAllergens || filters.requireDietaryTags)) {
       const broadFilters = {};
       if (region) broadFilters.region = region;
@@ -749,71 +217,7 @@ router.post("/suggest", async (req, res) => {
     // 4. Build suggestions using English ingredient_names from Pinecone metadata for accurate matching
 
     // Tagalog → English lookup (for pantry items the user may have stored in Tagalog)
-    const tagalogToEnglish = {
-      manok: "chicken",
-      "manok (chicken)": "chicken",
-      baboy: "pork",
-      baka: "beef",
-      karne: "meat",
-      karot: "carrot",
-      kalabasa: "squash",
-      sili: "chili pepper",
-      keso: "cheese",
-      mantikilya: "butter",
-      harina: "flour",
-      niyog: "coconut",
-      gata: "coconut milk",
-      monggo: "mung beans",
-      sayote: "chayote",
-      singkamas: "turnip",
-      toge: "bean sprouts",
-      sardinas: "sardines",
-      patatas: "potato",
-      kamote: "sweet potato",
-      hotdog: "hotdog",
-      itlog: "egg",
-      kamatis: "tomato",
-      sibuyas: "onion",
-      bawang: "garlic",
-      luya: "ginger",
-      mantika: "oil",
-      toyo: "soy sauce",
-      suka: "vinegar",
-      asin: "salt",
-      asukal: "sugar",
-      paminta: "pepper",
-      "pamintang buo": "pepper",
-      "pamintang durog": "pepper",
-      patis: "fish sauce",
-      tubig: "water",
-      bigas: "rice",
-      gatas: "milk",
-      repolyo: "cabbage",
-      kangkong: "water spinach",
-      talong: "eggplant",
-      ampalaya: "bitter gourd",
-      labanos: "radish",
-      sitaw: "string beans",
-      mais: "corn",
-      saging: "banana",
-      mangga: "mango",
-      "dahon ng laurel": "bay leaf",
-      "sibuyas dahon": "green onion",
-      "atay ng manok": "chicken liver",
-      "atay ng baboy": "pork liver",
-      kasim: "pork shoulder",
-      liempo: "pork belly",
-      pechay: "bok choy",
-      sotanghon: "glass noodles",
-      misua: "rice noodles",
-      "tokwa": "tofu",
-      "tahong": "mussels",
-      "hipon": "shrimp",
-      "isda": "fish",
-      "bangus": "milkfish",
-      "tilapia": "tilapia",
-      "galunggong": "mackerel",
-    };
+    const tagalogToEnglish = TAGALOG_TO_ENGLISH;
 
     // Build a set of pantry terms in lowercase (including Tagalog → English mappings)
     const pantryLower = ingredientNames.map((n) => n.toLowerCase());
@@ -908,13 +312,16 @@ router.post("/suggest", async (req, res) => {
     //     This runs REGARDLESS of whether the ingredient is in the user's pantry.
     //     (Defense-in-depth — the Pinecone query already excludes allergens,
     //     this re-checks the DB-verified rows in case metadata drifted.)
+    //     Allergen categories are also matched by meaning (utils/allergens.js),
+    //     so "Milk" excludes a recipe tagged "dairy" and "Soybean" one using toyo.
     if (userFoodsToAvoid.length > 0) {
       filtered = filtered.filter((s) => {
-        const recipeAllergens = s._allergens.map((a) => a.toLowerCase());
+        const recipeAllergens = s._allergens.map((a) => String(a).toLowerCase());
         const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
         const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
         const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
-        return !userFoodsToAvoid.some((avoid) =>
+        if (recipeAllergenConflicts(userAllergens, allTerms).length > 0) return false;
+        return !wordMatchAvoid.some((avoid) =>
           allTerms.some((term) => hasWordOverlap(term, avoid)),
         );
       });
@@ -1007,10 +414,13 @@ router.post("/suggest", async (req, res) => {
 
     // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
     const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
-      const allTerms = [...(_allergens.map((a) => a.toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
-      const dislikedFound = userFoodsToAvoid.filter((avoid) =>
-        allTerms.some((term) => hasWordOverlap(term, avoid)),
-      );
+      const allTerms = [...(_allergens.map((a) => String(a).toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
+      const dislikedFound = [...new Set([
+        ...wordMatchAvoid.filter((avoid) =>
+          allTerms.some((term) => hasWordOverlap(term, avoid)),
+        ),
+        ...recipeAllergenConflicts(userAllergens, allTerms),
+      ])];
       return {
         ...rest,
         disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,

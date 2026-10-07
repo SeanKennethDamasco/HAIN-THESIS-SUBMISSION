@@ -7,15 +7,16 @@ import {
   ActivityIndicator,
   RefreshControl,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   TextInput,
   Animated,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useNavigation, useFocusEffect } from "@react-navigation/native";
+import { useNavigation, useFocusEffect, useIsFocused } from "@react-navigation/native";
+import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useFeedStore } from "../../store/feedStore";
@@ -26,16 +27,91 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
-import { ProfileTopBar, ProfileInfo, ProfilePillButton, PROFILE_PANEL } from "../../components/ProfileHeader";
+import { CircleIconButton, ProfileTopBar, ProfileInfo, PROFILE_PANEL } from "../../components/ProfileHeader";
+import CoverCropper, { CropSource } from "../../components/CoverCropper";
+import { BlurView } from "expo-blur";
+import { ProfilePhotoSheet, ProfilePhotoViewer } from "../../components/ProfilePhotoSheet";
 import ProfilePostGridCard, { GRID_SIDE_PADDING, GRID_GAP } from "../../components/ProfilePostGridCard";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
 import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import AmountInput from "../../components/AmountInput";
 const ProfileScreen = () => {
   const navigation = useNavigation();
-  const { user, loadUser } = useAuthStore();
+  const { user, loadUser, updateProfile } = useAuthStore();
+
+  // ── Profile picture & cover photo: tap → "View" / "Change" sheet ──────────
+  type PhotoKind = "profile" | "cover";
+  const [photoSheet, setPhotoSheet] = useState<PhotoKind | null>(null);
+  const [photoViewer, setPhotoViewer] = useState<PhotoKind | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState<PhotoKind | null>(null);
+  // Remembered while the sheet closes (the sheet's kind is cleared on close).
+  const sheetKindRef = useRef<PhotoKind>("profile");
+
+  const openPhotoSheet = (kind: PhotoKind) => {
+    sheetKindRef.current = kind;
+    setPhotoSheet(kind);
+  };
+
+  // ProfilePhotoSheet calls these only after it has fully closed — iOS can't
+  // open the viewer or the photo picker while the sheet is still closing.
+  const viewPhoto = () => setPhotoViewer(sheetKindRef.current);
+
+  const changePhoto = async () => {
+    const kind = sheetKindRef.current;
+    if (uploadingPhoto) return;
+    const noun = kind === "cover" ? "cover photo" : "profile picture";
+
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      hainAlert("Permission required", `Please allow access to your photo library to change your ${noun}.`);
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      // Profile pictures use the system's square crop. Covers go to our own
+      // 3:1 cropper instead — iOS's crop tool can only do squares.
+      allowsEditing: kind === "profile",
+      aspect: [1, 1],
+      quality: kind === "cover" ? 1 : 0.8,
+    });
+    if (result.canceled) return;
+
+    const asset = result.assets[0];
+    if (kind === "cover") {
+      // Let the picker finish closing before the cropper opens (iOS).
+      setTimeout(() => setCoverToCrop({ uri: asset.uri, width: asset.width, height: asset.height }), 350);
+      return;
+    }
+    await savePhoto("profile", asset.uri);
+  };
+
+  const [coverToCrop, setCoverToCrop] = useState<CropSource | null>(null);
+
+  // Uploads the (cropped) photo and saves it. Only this photo is sent — the
+  // server keeps every other profile field.
+  const savePhoto = async (kind: PhotoKind, uri: string) => {
+    const noun = kind === "cover" ? "cover photo" : "profile picture";
+    setUploadingPhoto(kind);
+    try {
+      if (kind === "cover") {
+        const uploaded = await uploadApi.uploadCoverImage(uri);
+        await updateProfile({ coverImageUrl: uploaded.url });
+      } else {
+        const uploaded = await uploadApi.uploadProfileImage(uri);
+        await updateProfile({ profileImageUrl: uploaded.url });
+      }
+    } catch (err) {
+      console.warn(`Changing ${noun} failed:`, err);
+      hainAlert("Upload failed", `Could not change your ${noun}. Please try again.`);
+    } finally {
+      setUploadingPhoto(null);
+    }
+  };
   const theme = useTheme();
 
   const [activeTab, setActiveTab] = useState<"posts" | "saved">("posts");
@@ -85,6 +161,10 @@ const ProfileScreen = () => {
   // never pushes the stats row past the header and clips "Following".
   const [PROFILE_INFO_HEIGHT, setProfileInfoHeight] = useState(210);
   const TABS_HEIGHT = 44;
+  // White status bar icons over the dark top bar — only while this tab shows.
+  const isFocused = useIsFocused();
+  // Height of the floating blurred top bar (status bar included).
+  const [topBarHeight, setTopBarHeight] = useState(insets.top + 56);
 
   // Report modal
   const [showReportModal, setShowReportModal] = useState(false);
@@ -888,22 +968,41 @@ const ProfileScreen = () => {
   );
 
   // ── Profile header ─────────────────────────────────────────────────────────
-  // Fixed top bar
-  // Your own profile: no back button; settings stays on the right.
+  // Top bar floats over the content as frosted glass: the cover photo runs up
+  // behind it (and posts scroll under it), blurred. Your own profile: no back
+  // button; settings stays on the right.
   const TopBar = (
-    <View style={{ zIndex: 10 }}>
-      <ProfileTopBar
-        title={user?.display_name || "Profile"}
-        right={
-          <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
-            <Ionicons name="settings-sharp" size={26} color="#194132" />
-          </TouchableOpacity>
-        }
-      />
+    <View
+      style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 20 }}
+      onLayout={(e) => {
+        const h = Math.ceil(e.nativeEvent.layout.height);
+        if (h > 0 && h !== topBarHeight) setTopBarHeight(h);
+      }}
+    >
+      {/* Dark frosted glass. The dark tint also covers Android, where the
+          blur itself isn't available. */}
+      <BlurView
+        intensity={55}
+        tint="dark"
+        style={{ paddingTop: insets.top, backgroundColor: "rgba(10,20,15,0.35)" }}
+      >
+        <ProfileTopBar
+          transparent
+          lightText
+          title={user?.display_name || "Profile"}
+          right={
+            <TouchableOpacity onPress={() => (navigation as any).navigate("AccountProfile")} style={{ padding: 6 }}>
+              <Ionicons name="settings-sharp" size={24} color="#fff" />
+            </TouchableOpacity>
+          }
+        />
+      </BlurView>
     </View>
   );
 
-  // Collapsible header animations
+  // Collapsible header animations. Everything sits under the floating bar,
+  // so the tabs stop (and stick) just below it.
+  const collapseDistance = Math.max(1, PROFILE_INFO_HEIGHT - topBarHeight);
   const headerTranslate = scrollY.interpolate({
     inputRange: [0, PROFILE_INFO_HEIGHT],
     outputRange: [0, -PROFILE_INFO_HEIGHT],
@@ -914,10 +1013,9 @@ const ProfileScreen = () => {
     outputRange: [1, 0],
     extrapolate: "clamp",
   });
-  // Tabs slide up until they stick just below the TopBar
   const tabsTranslate = scrollY.interpolate({
-    inputRange: [0, PROFILE_INFO_HEIGHT],
-    outputRange: [PROFILE_INFO_HEIGHT, 0],
+    inputRange: [0, collapseDistance],
+    outputRange: [PROFILE_INFO_HEIGHT, topBarHeight],
     extrapolate: "clamp",
   });
 
@@ -948,7 +1046,8 @@ const ProfileScreen = () => {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]">
+    <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["left", "right", "bottom"]}>
+      {isFocused && <StatusBar style="light" />}
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
@@ -979,12 +1078,17 @@ const ProfileScreen = () => {
             username={user?.username}
             subscriptionTier={user?.subscription_tier}
             bio={user?.bio}
-            onAvatarPress={() => (navigation as any).navigate("Update")}
+            onAvatarPress={() => openPhotoSheet("profile")}
+            cover={{
+              url: user?.cover_image_url,
+              onPress: () => openPhotoSheet("cover"),
+              editable: true,
+              topInset: topBarHeight,
+            }}
             actions={
-              <ProfilePillButton
-                label="Edit Profile"
+              <CircleIconButton
                 icon="create-outline"
-                variant="outline"
+                label="Edit profile"
                 onPress={() => (navigation as any).navigate("Update")}
               />
             }
@@ -1002,7 +1106,7 @@ const ProfileScreen = () => {
               {
                 label: "Posts",
                 value: formatCount(stats.postsCount),
-                onPress: () => flatListRef.current?.scrollToOffset({ offset: PROFILE_INFO_HEIGHT, animated: true }),
+                onPress: () => flatListRef.current?.scrollToOffset({ offset: collapseDistance, animated: true }),
               },
             ]}
           />
@@ -1046,6 +1150,8 @@ const ProfileScreen = () => {
               onRefresh={onRefresh}
               colors={["#194132"]}
               tintColor="#194132"
+              // Show the spinner below the floating top bar, not behind it.
+              progressViewOffset={topBarHeight}
             />
           }
           ListEmptyComponent={
@@ -1090,18 +1196,18 @@ const ProfileScreen = () => {
       )}
 
       {/* ── Post Options Bottom Sheet ── */}
-      <Modal
+      <SheetModal
         visible={!!activeDropdown}
         animationType="slide"
         transparent
         onRequestClose={() => setActiveDropdown(null)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setActiveDropdown(null)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-4" />
             {activeDropdown && (
               <Text className="text-xs text-gray-400 dark:text-[#8e8e93] px-5 mb-3 uppercase tracking-widest font-medium">
@@ -1120,7 +1226,7 @@ const ProfileScreen = () => {
                     setTimeout(() => openEditModal(post), 300);
                   }}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#e8f5f0" }}>
+                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3">
                     <Image
                       source={require("../../../assets/images/edit-feed.png")}
                       style={{ width: 22, height: 22 }}
@@ -1141,7 +1247,7 @@ const ProfileScreen = () => {
                   style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}
                   onPress={() => setShowPrivacyPicker(true)}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#f0f4ff" }}>
+                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3">
                     <Image
                       source={require("../../../assets/images/eye-feed.png")}
                       style={{ width: 22, height: 22 }}
@@ -1160,7 +1266,7 @@ const ProfileScreen = () => {
                   style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 16 }}
                   onPress={() => setShowDeleteConfirm(true)}
                 >
-                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3" style={{ backgroundColor: "#fef2f2" }}>
+                  <View className="w-10 h-10 rounded-2xl items-center justify-center mr-3">
                     <Image
                       source={require("../../../assets/images/trash-xmark-feed.png")}
                       style={{ width: 22, height: 22 }}
@@ -1239,23 +1345,23 @@ const ProfileScreen = () => {
             >
               <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Privacy Picker Modal ── */}
-      <Modal
+      <SheetModal
         visible={showPrivacyPicker}
         animationType="slide"
         transparent
         onRequestClose={() => setShowPrivacyPicker(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowPrivacyPicker(false)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-2" />
             <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
               <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>Change Privacy</Text>
@@ -1294,9 +1400,9 @@ const ProfileScreen = () => {
             >
               <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Delete Confirmation Modal ── */}
       <Modal
@@ -1305,7 +1411,7 @@ const ProfileScreen = () => {
         transparent
         onRequestClose={() => setShowDeleteConfirm(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 24, padding: 24, width: "100%" }}>
             <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fef2f2" }}>
               <Image
@@ -1352,7 +1458,7 @@ const ProfileScreen = () => {
         transparent
         onRequestClose={() => setShowBlockConfirm(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 24, padding: 24, width: "100%" }}>
             <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fff7ed" }}>
               <Image
@@ -1393,12 +1499,14 @@ const ProfileScreen = () => {
       </Modal>
 
       {/* ── Edit Post Modal ── */}
-      <Modal
+      <SheetModal
         visible={showEditModal}
         animationType="slide"
         onRequestClose={() => setShowEditModal(false)}
+        statusBarTranslucent
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: theme.bgCard }} edges={["top"]}>
+        <SheetPage onBackdropPress={() => setShowEditModal(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.bgCard }} edges={[]}>
           <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.border }}>
               <TouchableOpacity onPress={() => setShowEditModal(false)} disabled={savingEdit}>
@@ -1528,7 +1636,7 @@ const ProfileScreen = () => {
                           placeholderTextColor="#d1d5db"
                           style={{ flex: 1, fontSize: 15, color: theme.text, paddingVertical: 6 }}
                         />
-                        <TextInput
+                        <AmountInput
                           value={ing.amount}
                           onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, amount: v } : x))}
                           placeholder="Amount"
@@ -1599,17 +1707,18 @@ const ProfileScreen = () => {
             </ScrollView>
           </KeyboardAvoidingView>
         </SafeAreaView>
-      </Modal>
+        </SheetPage>
+      </SheetModal>
 
       {/* ── Report Reason Modal ── */}
-      <Modal
+      <SheetModal
         visible={showReportModal}
         animationType="slide"
         transparent
         onRequestClose={() => { setShowReportModal(false); setActiveDropdown(null); }}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-          <View style={{ flex: 1, backgroundColor: theme.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+          <SheetSlide style={{ flex: 1, backgroundColor: theme.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: theme.border, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}>
               <TouchableOpacity onPress={() => { setShowReportModal(false); setActiveDropdown(null); }}>
@@ -1683,9 +1792,9 @@ const ProfileScreen = () => {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
       {/* ── Share Bottom Sheet ── */}
       <ShareBottomSheet
@@ -1705,6 +1814,53 @@ const ProfileScreen = () => {
         onComment={handleMediaComment}
         onShare={handleMediaShare}
       />
+
+      <ProfilePhotoSheet
+        visible={photoSheet !== null}
+        kind={photoSheet ?? sheetKindRef.current}
+        hasPhoto={!!(sheetKindRef.current === "cover" ? user?.cover_image_url : user?.profile_image_url)}
+        onClose={() => setPhotoSheet(null)}
+        onView={viewPhoto}
+        onChange={changePhoto}
+      />
+      <CoverCropper
+        source={coverToCrop}
+        onCancel={() => setCoverToCrop(null)}
+        onDone={(uri) => {
+          setCoverToCrop(null);
+          savePhoto("cover", uri);
+        }}
+      />
+      <ProfilePhotoViewer
+        visible={photoViewer !== null}
+        uri={photoViewer === "cover" ? user?.cover_image_url : user?.profile_image_url}
+        aspectRatio={photoViewer === "cover" ? 3 : 1}
+        name={user?.display_name || user?.username}
+        onClose={() => setPhotoViewer(null)}
+      />
+      {uploadingPhoto && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+            alignItems: "center", justifyContent: "center",
+            backgroundColor: "rgba(0,0,0,0.25)",
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row", alignItems: "center", gap: 10,
+              paddingVertical: 12, paddingHorizontal: 18, borderRadius: 999,
+              backgroundColor: theme.bgCard,
+            }}
+          >
+            <ActivityIndicator size="small" color="#194132" />
+            <Text style={{ fontWeight: "600", color: theme.text }}>
+              {uploadingPhoto === "cover" ? "Updating cover photo…" : "Updating profile picture…"}
+            </Text>
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 };

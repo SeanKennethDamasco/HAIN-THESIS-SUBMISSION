@@ -7,15 +7,13 @@ import {
   ScrollView,
   TextInput,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   Keyboard,
-  Linking,
   Dimensions,
   AppState,
-  StyleSheet,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -34,7 +32,6 @@ import { useFeedRefreshStore } from "../../store/feedRefreshStore";
 import { useUIStore } from "../../store/uiStore";
 import {
   FeedPost,
-  FeedUser,
   PostComment,
   ReportReason,
   SearchResults,
@@ -58,7 +55,11 @@ import { useTheme } from "../../hooks/useTheme";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import { useFormatAmount } from "../../utils/formatAmount";
+import AmountInput from "../../components/AmountInput";
 const FeedScreen = () => {
+  const fmtAmount = useFormatAmount();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const {
@@ -1593,10 +1594,8 @@ const FeedScreen = () => {
                           onPress={() => {
                             setShowSearchResults(false);
                             setHasSubmittedSearch(false);
-                            navigation.navigate("PostFeed", {
-                              postId: item.id,
-                              query: searchQuery,
-                            });
+                            // Same post detail screen as the feed and notifications.
+                            navigation.navigate("RecipeDetail", { postId: item.id });
                           }}
                         >
                           {/* Recipe image or food icon */}
@@ -2041,18 +2040,18 @@ const FeedScreen = () => {
       />
 
       {/* ── Post Options Bottom Sheet ── */}
-      <Modal
+      <SheetModal
         visible={!!activeDropdown}
         animationType="slide"
         transparent
         onRequestClose={() => setActiveDropdown(null)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setActiveDropdown(null)}
         >
-          <View className="absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1c1c1e] rounded-t-3xl pb-10">
+          <SheetSlide className="absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1c1c1e] rounded-t-3xl pb-10">
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-4" />
             {activeDropdown && (
               <Text className="text-xs text-gray-400 dark:text-[#8e8e93] px-5 mb-3 uppercase tracking-widest font-medium">
@@ -2073,7 +2072,6 @@ const FeedScreen = () => {
                 >
                   <View
                     className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
-                    style={{ backgroundColor: "#e8f5f0" }}
                   >
                     <Image
                       source={require("../../../assets/images/edit-feed.png")}
@@ -2103,7 +2101,6 @@ const FeedScreen = () => {
                 >
                   <View
                     className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
-                    style={{ backgroundColor: "#f0f4ff" }}
                   >
                     <Image
                       source={require("../../../assets/images/eye-feed.png")}
@@ -2129,7 +2126,6 @@ const FeedScreen = () => {
                 >
                   <View
                     className="w-10 h-10 rounded-2xl items-center justify-center mr-3"
-                    style={{ backgroundColor: "#fef2f2" }}
                   >
                     <Image
                       source={require("../../../assets/images/trash-xmark-feed.png")}
@@ -2246,23 +2242,23 @@ const FeedScreen = () => {
                 Cancel
               </Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Privacy Picker Modal ── */}
-      <Modal
+      <SheetModal
         visible={showPrivacyPicker}
         animationType="slide"
         transparent
         onRequestClose={() => setShowPrivacyPicker(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowPrivacyPicker(false)}
         >
-          <View className="absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1c1c1e] rounded-t-3xl pb-10">
+          <SheetSlide className="absolute bottom-0 left-0 right-0 bg-white dark:bg-[#1c1c1e] rounded-t-3xl pb-10">
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-2" />
             <View className="px-5 py-3 border-b border-gray-100 dark:border-[#2c2c2e]">
               <Text className="text-base font-bold text-gray-900 dark:text-[#f2f2f7]">
@@ -2335,9 +2331,9 @@ const FeedScreen = () => {
                 Cancel
               </Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Delete Confirmation Modal ── */}
       <Modal
@@ -2349,7 +2345,7 @@ const FeedScreen = () => {
         <View
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.5)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             alignItems: "center",
             justifyContent: "center",
             padding: 24,
@@ -2415,7 +2411,7 @@ const FeedScreen = () => {
         <View
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.5)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             alignItems: "center",
             justifyContent: "center",
             padding: 24,
@@ -2467,14 +2463,16 @@ const FeedScreen = () => {
       </Modal>
 
       {/* ── Edit Post Modal ── */}
-      <Modal
+      <SheetModal
         visible={showEditModal}
         animationType="slide"
         onRequestClose={() => setShowEditModal(false)}
+        statusBarTranslucent
       >
+        <SheetPage onBackdropPress={() => setShowEditModal(false)}>
         <SafeAreaView
           className="flex-1 bg-white dark:bg-[#0f0f0f]"
-          edges={["top"]}
+          edges={[]}
         >
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -2710,7 +2708,7 @@ const FeedScreen = () => {
                             paddingVertical: 6,
                           }}
                         />
-                        <TextInput
+                        <AmountInput
                           value={ing.amount}
                           onChangeText={(v) =>
                             setEditIngredients((p) =>
@@ -2854,10 +2852,11 @@ const FeedScreen = () => {
             </ScrollView>
           </KeyboardAvoidingView>
         </SafeAreaView>
-      </Modal>
+        </SheetPage>
+      </SheetModal>
 
       {/* ── Report Reason Modal ── */}
-      <Modal
+      <SheetModal
         visible={showReportModal}
         animationType="slide"
         transparent
@@ -2866,11 +2865,11 @@ const FeedScreen = () => {
         <View
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.5)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             paddingTop: insets.top,
           }}
         >
-          <View
+          <SheetSlide
             style={{
               flex: 1,
               backgroundColor: theme.bgCard,
@@ -3012,9 +3011,9 @@ const FeedScreen = () => {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
       {/* ── Post Detail Modal ── */}
       <Modal
         visible={showPostDetail}
@@ -3341,7 +3340,7 @@ const FeedScreen = () => {
                                 </Text>
                                 {!!ing.amount && (
                                   <Text className="text-sm text-gray-400 dark:text-[#8e8e93] ml-2">
-                                    {ing.amount}
+                                    {fmtAmount(ing.amount)}
                                   </Text>
                                 )}
                               </View>

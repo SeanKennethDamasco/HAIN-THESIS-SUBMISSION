@@ -15,6 +15,7 @@ import { useUIStore } from "../../store/uiStore";
 import { useTheme } from "../../hooks/useTheme";
 import FryingPan from "../../../assets/images/frying_pan.png";
 import { confirmLogout } from "../../utils/confirmLogout";
+import MeasurementToggle from "../../components/MeasurementToggle";
 import Constants from "expo-constants";
 
 // Shown under Logout. Comes from app.json ("version" + iOS buildNumber /
@@ -198,7 +199,7 @@ const AccountProfileSettings = () => {
                 No ads, unlimited posting,{"\n"}and meal suggestion
               </Text>
               <TouchableOpacity
-                onPress={() => navigation.navigate("HainPlan" as never)}
+                onPress={() => (navigation as any).navigate("Subscriptions", { initialPlan: "pro" })}
                 style={{ backgroundColor: "#CD6C37", borderRadius: 8, paddingVertical: 8, paddingHorizontal: 16, alignSelf: "flex-start" }}
               >
                 <Text style={{ color: "#fff", fontWeight: "600" }}>Try Pro</Text>
@@ -229,8 +230,25 @@ const AccountProfileSettings = () => {
           </Text>
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
             {preferences.map((item, index) =>
-              renderMenuItem(item, index, index === preferences.length - 1),
+              renderMenuItem(item, index, false),
             )}
+            {/* Measurements: decimals (0.5 cup) or fractions (½ cup), app-wide */}
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 14 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+                <View style={{
+                  width: 40, height: 40, borderRadius: 20,
+                  backgroundColor: theme.bgSubtle,
+                  justifyContent: "center", alignItems: "center", marginRight: 12,
+                }}>
+                  <Ionicons name="scale-outline" size={20} color={theme.textMuted} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 16, color: theme.text }}>Measurements</Text>
+                  <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 1 }}>Decimal or fraction</Text>
+                </View>
+              </View>
+              <MeasurementToggle />
+            </View>
           </View>
         </View>
 

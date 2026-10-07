@@ -18,12 +18,16 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import { usePantryStore } from "../../store/pantryStore";
+import { pantryHas } from "../../utils/ingredientMatch";
 import { useGroceryStore } from "../../store/groceryStore";
 import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
 import { pantryApi } from "../../api/pantryApi";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import { useFormatAmount } from "../../utils/formatAmount";
+import MeasurementToggle from "../../components/MeasurementToggle";
 const SUBSTITUTIONS: Record<string, string[]> = {
   // vinegars
   "sukang tuba": ["white vinegar", "apple cider vinegar", "rice vinegar"],
@@ -126,6 +130,7 @@ const REPORT_REASONS = [
 type RouteProps = RouteProp<RootStackParamList, "SuggestionDetail">;
 
 const SuggestionDetailScreen = () => {
+  const fmtAmount = useFormatAmount();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { params } = useRoute<RouteProps>();
   const {
@@ -188,7 +193,19 @@ const SuggestionDetailScreen = () => {
   const [expandedSubs, setExpandedSubs] = useState<Set<number>>(new Set());
 
   const { addItem } = usePantryStore();
-  const { createFolder } = useGroceryStore();
+  const pantryItems = usePantryStore((st) => st.items);
+  // Opened without a pantry match (Meal Plan, Browse recipes): check the
+  // ingredients against the real pantry here instead of assuming you have all.
+  const hasPassedMatch = matched_ingredients.length > 0 || missing_ingredients.length > 0;
+  useEffect(() => {
+    if (!hasPassedMatch && pantryItems.length === 0) usePantryStore.getState().loadItems().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const pantryNames = useMemo(
+    () => pantryItems.map((it: any) => String(it.ingredient_name || "")).filter(Boolean),
+    [pantryItems],
+  );
+  const { createFolder, loadFolders } = useGroceryStore();
 
   const handleToggleBookmark = async () => {
     if (!recipeId || isBookmarking) return;
@@ -391,6 +408,7 @@ const SuggestionDetailScreen = () => {
 
   const isMissing = (ingName: string | undefined) => {
     if (!ingName) return false;
+    if (!hasPassedMatch) return !pantryHas(ingName, pantryNames);
     const lower = ingName.toLowerCase();
     return missing_ingredients.some(
       (m) => m.toLowerCase().includes(lower) || lower.includes(m.toLowerCase()),
@@ -430,7 +448,43 @@ const SuggestionDetailScreen = () => {
     }
   };
 
+  // Already have this dish's ingredient list? Tell the user instead of
+  // silently making a duplicate.
+  const findExistingRecipeFolder = async () => {
+    await loadFolders().catch(() => {});
+    const folders = useGroceryStore.getState().folders;
+    const listName = `${name} Ingredient List`.trim().toLowerCase();
+    return folders.find(
+      (f) =>
+        (recipeId && f.recipeId && String(f.recipeId) === String(recipeId)) ||
+        f.name?.trim().toLowerCase() === listName,
+    );
+  };
+
   const handleAddAllToGrocery = async () => {
+    if (isAddingToGrocery || displayedIngredients.length === 0) return;
+    const existing = await findExistingRecipeFolder();
+    if (existing) {
+      hainAlert(
+        "Already in Your Grocery List",
+        `"${existing.name}" already has this dish's ingredients.`,
+        [
+          { text: "Close", style: "cancel" },
+          {
+            text: "View grocery list",
+            onPress: () =>
+              (navigation as any).navigate("GroceryItem", {
+                folderId: existing.id,
+                folderName: existing.name,
+                folderCategory: existing.category ?? "Meals & Recipe",
+              }),
+          },
+        ],
+        { variant: "info", icon: "bag-check-outline" },
+      );
+      return;
+    }
+
     if (isAddingToGrocery || displayedIngredients.length === 0) return;
     setIsAddingToGrocery(true);
     try {
@@ -471,6 +525,19 @@ const SuggestionDetailScreen = () => {
       hainAlert(
         "Added to Grocery List",
         `"${folderName}" created with ${added} ingredient${added !== 1 ? "s" : ""}${failed > 0 ? ` (${failed} failed)` : ""}.`,
+        [
+          { text: "Close", style: "cancel" },
+          {
+            text: "View grocery list",
+            onPress: () =>
+              (navigation as any).navigate("GroceryItem", {
+                folderId,
+                folderName,
+                folderCategory: "Meals & Recipe",
+              }),
+          },
+        ],
+        { variant: "success", icon: "bag-check-outline" },
       );
     } catch (err) {
       console.error("handleAddAllToGrocery error:", err);
@@ -480,13 +547,13 @@ const SuggestionDetailScreen = () => {
     }
   };
 
+  // Decimal or fraction (½ cup) — follows the app-wide choice.
   const formatAmount = (amount: number | string) => {
-    if (typeof amount === "string") return amount;
+    if (typeof amount === "string") return fmtAmount(amount);
     if (isNaN(Number(amount))) return "—";
     const scaled = amount * scale;
     if (isNaN(scaled)) return "—";
-    if (scaled % 1 === 0) return String(scaled);
-    return scaled.toFixed(1).replace(/\.0$/, "");
+    return fmtAmount(scaled);
   };
 
   return (
@@ -595,6 +662,10 @@ const SuggestionDetailScreen = () => {
                 <Ionicons name="add" size={16} color="#374151" />
               </TouchableOpacity>
             </View>
+          </View>
+          <View className="flex-row items-center justify-end mb-3" style={{ gap: 8 }}>
+            <Text className="text-xs text-gray-400">Show amounts as</Text>
+            <MeasurementToggle />
           </View>
 
           {/* Ingredient list */}
@@ -824,7 +895,7 @@ const SuggestionDetailScreen = () => {
       </View>
 
       {/* Report Modal */}
-      <Modal
+      <SheetModal
         visible={showReportModal}
         transparent
         animationType="slide"
@@ -833,11 +904,11 @@ const SuggestionDetailScreen = () => {
         <View
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.5)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             justifyContent: "flex-end",
           }}
         >
-          <View
+          <SheetSlide
             style={{
               backgroundColor: "white",
               borderTopLeftRadius: 20,
@@ -952,9 +1023,9 @@ const SuggestionDetailScreen = () => {
                 </Text>
               )}
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
       {/* Per-ingredient add-to-pantry/grocery modal */}
       <Modal
@@ -965,7 +1036,7 @@ const SuggestionDetailScreen = () => {
       >
         <TouchableOpacity
           className="flex-1 items-center justify-center px-8"
-          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setIngredientChoice(null)}
         >

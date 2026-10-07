@@ -48,13 +48,17 @@ export default function PaymentSettingsScreen() {
               </View>
               <Ionicons name="chevron-forward" size={24} color="#d1d5db" />
             </TouchableOpacity>
-            <View className="p-4 flex-row items-center justify-between">
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => navigation.navigate("BillingHistory")}
+              className="p-4 flex-row items-center justify-between"
+            >
               <View className="flex-row items-center flex-1">
                 <Ionicons name="wallet-outline" size={24} color="#6b7280" />
                 <Text className="text-base text-gray-800 ml-4">Billing History</Text>
               </View>
               <Ionicons name="chevron-forward" size={24} color="#d1d5db" />
-            </View>
+            </TouchableOpacity>
           </View>
 
           {/* Accepted Payments */}

@@ -135,6 +135,27 @@ export const mealPlanApi = {
   },
 
   /**
+   * Add dishes to an existing plan (keeps everything already in it).
+   */
+  addMealsToPlan: async (
+    id: string,
+    entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
+  ): Promise<MealPlan> => {
+    const response = await ApiClient.post<MealPlan>(`/meal-plan/${id}/items`, { entries });
+    return response.data;
+  },
+
+  /**
+   * Remove one dish from a day's meal slot (keeps the rest of the plan).
+   */
+  removeMealFromPlan: async (
+    id: string,
+    entry: { scheduled_date: string; meal_type: string; recipe_id: string },
+  ): Promise<void> => {
+    await ApiClient.post(`/meal-plan/${id}/items/remove`, entry);
+  },
+
+  /**
    * Get meal plan by ID
    */
   getMealPlanById: async (id: string): Promise<MealPlan> => {

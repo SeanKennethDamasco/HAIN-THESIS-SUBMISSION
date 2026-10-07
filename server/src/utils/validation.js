@@ -108,6 +108,7 @@ export function sanitizeProfilePayload(payload = {}) {
     displayName: sanitizeOptionalMultiSpaceText(payload.displayName),
     bio: sanitizeOptionalMultiSpaceText(payload.bio),
     profileImageUrl: sanitizeOptionalText(payload.profileImageUrl),
+    coverImageUrl: sanitizeOptionalText(payload.coverImageUrl),
     dateOfBirth: sanitizeOptionalText(payload.dateOfBirth),
     interests: Array.isArray(payload.interests)
       ? payload.interests.map((item) => sanitizeMultiSpaceText(item)).filter(Boolean)

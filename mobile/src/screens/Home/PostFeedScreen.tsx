@@ -23,10 +23,12 @@ import UserBadge from "../../components/UserBadge";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { hainAlert } from "../../components/hainAlert";
 
+import { useFormatAmount } from "../../utils/formatAmount";
 type PostFeedRouteProp = RouteProp<FeedStackParamList, "PostFeed">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
 
 const PostFeedScreen = () => {
+  const fmtAmount = useFormatAmount();
   const route      = useRoute<PostFeedRouteProp>();
   const navigation = useNavigation<Nav>();
   const {
@@ -662,7 +664,7 @@ const PostFeedScreen = () => {
                               >
                                 <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#194132", marginRight: 12, flexShrink: 0 }} />
                                 <Text style={{ fontSize: 14, color: "#111827", flex: 1 }}>{ing.name}</Text>
-                                {!!ing.amount && <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>{ing.amount}</Text>}
+                                {!!ing.amount && <Text style={{ fontSize: 13, color: "#9ca3af", marginLeft: 8 }}>{fmtAmount(ing.amount)}</Text>}
                               </View>
                             ))
                           ) : (

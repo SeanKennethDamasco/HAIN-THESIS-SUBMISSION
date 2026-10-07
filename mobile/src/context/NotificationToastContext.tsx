@@ -737,10 +737,9 @@ export function NotificationToastProvider({
           (rootNavigationRef as any).navigate("Main", {
             screen: "FeedTab",
             params: {
-              screen: "PostFeed",
+              screen: "RecipeDetail",
               params: {
                 postId: navTarget.postId,
-                singlePostOnly: true,
                 directLoad: true,
                 moderationType: navTarget.moderationType,
                 adminRemarks: navTarget.adminRemarks,

@@ -21,6 +21,7 @@ import { navigateToProfile } from "../utils/navigateToProfile";
 import { useAuthStore } from "../store/authStore";
 import { hainAlert } from "./hainAlert";
 
+import SheetModal, { SheetSlide } from "./SheetModal";
 type Props = {
   post: FeedPost | null;
   currentUser: any;
@@ -532,7 +533,7 @@ export default function InlineCommentsBlock({
       <Modal visible={!!commentOptions} transparent animationType="fade" onRequestClose={() => setCommentOptions(null)}>
         <TouchableOpacity
           activeOpacity={1}
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" }}
           onPress={() => setCommentOptions(null)}
         >
           <View style={{ backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 }}>
@@ -640,9 +641,9 @@ export default function InlineCommentsBlock({
   };
 
   const renderReportSheet = () => (
-    <Modal visible={showReportSheet} animationType="slide" transparent={true} onRequestClose={() => { setShowReportSheet(false); reportTargetRef.current = null; }}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-      <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+    <SheetModal visible={showReportSheet} animationType="slide" transparent={true} onRequestClose={() => { setShowReportSheet(false); reportTargetRef.current = null; }}>
+      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+      <SheetSlide style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
         <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
         {/* Header */}
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
@@ -706,9 +707,9 @@ export default function InlineCommentsBlock({
             </Text>
           </TouchableOpacity>
         </View>
+      </SheetSlide>
       </View>
-      </View>
-    </Modal>
+    </SheetModal>
   );
 
   const CommentRow = ({

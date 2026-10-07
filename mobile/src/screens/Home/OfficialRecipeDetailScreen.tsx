@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Modal,
   StyleSheet,
-  Platform,
 } from "react-native";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
@@ -21,6 +20,8 @@ import { groceryApi } from "../../api/groceryApi";
 import { recipesApi } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
 
+import { useFormatAmount } from "../../utils/formatAmount";
+import MeasurementToggle from "../../components/MeasurementToggle";
 // ─── Types ────────────────────────────────────────────────────────────────────
 type RouteP  = RouteProp<FeedStackParamList, "OfficialRecipeDetail">;
 type FeedNav = NativeStackNavigationProp<FeedStackParamList>;
@@ -58,6 +59,7 @@ const HERO_H = 300;
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 const OfficialRecipeDetailScreen = () => {
+  const fmtAmount = useFormatAmount();
   const insets = useSafeAreaInsets();
   const feedNav = useNavigation<FeedNav>();
   const route   = useRoute<RouteP>();
@@ -291,6 +293,10 @@ const OfficialRecipeDetailScreen = () => {
             </TouchableOpacity>
           </View>
         </View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingHorizontal: 20, marginBottom: 10 }}>
+          <Text style={{ fontSize: 12, color: "#9ca3af" }}>Show amounts as</Text>
+          <MeasurementToggle />
+        </View>
 
         {/* ── Ingredient list ── */}
         {ingredients.length === 0 ? (
@@ -313,7 +319,7 @@ const OfficialRecipeDetailScreen = () => {
 
               {/* Amount — scaled to the current servings count */}
               {!!ing.amount && (
-                <Text style={styles.ingAmount}>{scaleAmount(ing.amount, servingsScale)}</Text>
+                <Text style={styles.ingAmount}>{fmtAmount(scaleAmount(ing.amount, servingsScale))}</Text>
               )}
 
               {/* Check (in pantry) or Plus (missing) */}
@@ -528,7 +534,7 @@ const styles = StyleSheet.create({
   // Centered modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: "rgba(0,0,0,0.65)",
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 32,

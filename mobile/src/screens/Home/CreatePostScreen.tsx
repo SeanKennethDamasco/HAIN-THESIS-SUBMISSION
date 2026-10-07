@@ -6,10 +6,10 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
-  KeyboardAvoidingView,
   Modal,
   FlatList,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,11 +20,14 @@ import { feedApi, Ingredient, RecipeOptions, FeedPost } from "../../api/feedApi"
 import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
-import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { hainAlert } from "../../components/hainAlert";
 import { recipeDraftApi } from "../../api/recipeDraftApi";
 import { containsBlockedWord } from "../../constants/blockedWords";
 import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import AmountInput from "../../components/AmountInput";
+import MeasurementToggle from "../../components/MeasurementToggle";
 // ─── Static Option Lists (fallback defaults) ──────────────────────────────────
 
 const VISIBILITY_OPTIONS = [
@@ -200,7 +203,7 @@ const CreatePostScreen = () => {
     { key: "general", title: "Your dish", icon: "restaurant-outline" },
     { key: "ingredients", title: "Ingredients", icon: "list-outline" },
     { key: "steps", title: "Steps", icon: "flame-outline" },
-    { key: "details", title: "Details", icon: "sparkles-outline" },
+    { key: "details", title: "Details", icon: "pricetags-outline" },
   ] as const;
   const [recipeStep, setRecipeStep] = useState(0);
   const formScrollRef = React.useRef<ScrollView | null>(null);
@@ -920,7 +923,6 @@ const CreatePostScreen = () => {
               {recipeStep < 3 && (
                 <View style={{ marginHorizontal: 20, marginTop: 20, padding: 14, backgroundColor: "#EEF8F5", borderRadius: 16, borderWidth: 1, borderColor: "#D4ECE5" }}>
                   <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
-                    <Ionicons name="sparkles" size={16} color="#194132" style={{ marginRight: 8 }} />
                     <Text style={{ flex: 1, fontSize: 14, fontWeight: "700", color: "#194132" }} numberOfLines={1}>
                       {recipeStep === 2 ? `Talk through step ${nextStepNumber}` : "Let AI write it for you"}
                     </Text>
@@ -974,7 +976,7 @@ const CreatePostScreen = () => {
                         accessibilityLabel="Fill in with AI"
                         style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#CD6C37", alignItems: "center", justifyContent: "center", opacity: aiLoading ? 0.5 : 1 }}
                       >
-                        <Ionicons name="sparkles" size={18} color="#fff" />
+                        <Ionicons name="arrow-forward" size={20} color="#fff" />
                       </TouchableOpacity>
                     )}
                   </View>
@@ -1063,6 +1065,11 @@ const CreatePostScreen = () => {
               {/* ── 2. Ingredients ── */}
               <SectionHeader icon="list-outline" title="Ingredients" onAdd={addIngredient} />
 
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingHorizontal: 20, marginTop: -4, marginBottom: 8 }}>
+                <Text style={{ fontSize: 12, color: "#9ca3af" }}>Show amounts as</Text>
+                <MeasurementToggle />
+              </View>
+
               <View style={{ paddingHorizontal: 20 }}>
                 {ingredients.map((ing, idx) => (
                   <View key={idx}>
@@ -1076,7 +1083,7 @@ const CreatePostScreen = () => {
                         onChangeText={(v) => updateIngredient(idx, "name", v)}
                         style={{ flex: 1, fontSize: 15, color: "#111827", fontWeight: "500", paddingVertical: 8 }}
                       />
-                      <TextInput
+                      <AmountInput
                         placeholder="Qty"
                         placeholderTextColor="#d1d5db"
                         value={ing.amount}
@@ -1260,7 +1267,7 @@ const CreatePostScreen = () => {
                 {detailsLoading ? (
                   <ActivityIndicator size="small" color="#194132" style={{ marginRight: 10 }} />
                 ) : (
-                  <Ionicons name="sparkles" size={18} color="#194132" style={{ marginRight: 10 }} />
+                  <Ionicons name="checkmark-circle-outline" size={18} color="#194132" style={{ marginRight: 10 }} />
                 )}
                 <Text style={{ flex: 1, fontSize: 13, color: "#194132", lineHeight: 19 }}>
                   {detailsLoading
@@ -1455,7 +1462,7 @@ const CreatePostScreen = () => {
               <Divider />
 
               {/* ── 5. Smart Tags ── */}
-              <SectionHeader icon="sparkles-outline" title="Smart Tags" subtitle="AI-powered discoverability" />
+              <SectionHeader icon="pricetags-outline" title="Smart Tags" subtitle="AI-powered discoverability" />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {/* Allergens */}
@@ -1573,9 +1580,9 @@ const CreatePostScreen = () => {
       </KeyboardAvoidingView>
 
       {/* ── Cuisine Picker Modal ── */}
-      <Modal visible={showCuisinePicker} transparent animationType="slide" onRequestClose={() => setShowCuisinePicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowCuisinePicker(false)}>
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+      <SheetModal visible={showCuisinePicker} transparent animationType="slide" onRequestClose={() => setShowCuisinePicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }} activeOpacity={1} onPress={() => setShowCuisinePicker(false)}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 12 }}>Select Cuisine</Text>
             <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
@@ -1594,14 +1601,14 @@ const CreatePostScreen = () => {
                 );
               })}
             </ScrollView>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Meal Type Picker Modal ── */}
-      <Modal visible={showMealTypePicker} transparent animationType="slide" onRequestClose={() => setShowMealTypePicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowMealTypePicker(false)}>
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+      <SheetModal visible={showMealTypePicker} transparent animationType="slide" onRequestClose={() => setShowMealTypePicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }} activeOpacity={1} onPress={() => setShowMealTypePicker(false)}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Meal Type</Text>
             <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
@@ -1626,14 +1633,14 @@ const CreatePostScreen = () => {
             <TouchableOpacity onPress={() => setShowMealTypePicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
               <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Course Picker Modal ── */}
-      <Modal visible={showCoursePicker} transparent animationType="slide" onRequestClose={() => setShowCoursePicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowCoursePicker(false)}>
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+      <SheetModal visible={showCoursePicker} transparent animationType="slide" onRequestClose={() => setShowCoursePicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }} activeOpacity={1} onPress={() => setShowCoursePicker(false)}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Course</Text>
             <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
@@ -1658,14 +1665,14 @@ const CreatePostScreen = () => {
             <TouchableOpacity onPress={() => setShowCoursePicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
               <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Food Category Picker Modal ── */}
-      <Modal visible={showFoodCategoryPicker} transparent animationType="slide" onRequestClose={() => setShowFoodCategoryPicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowFoodCategoryPicker(false)}>
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+      <SheetModal visible={showFoodCategoryPicker} transparent animationType="slide" onRequestClose={() => setShowFoodCategoryPicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }} activeOpacity={1} onPress={() => setShowFoodCategoryPicker(false)}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Food Category</Text>
             <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
@@ -1690,14 +1697,14 @@ const CreatePostScreen = () => {
             <TouchableOpacity onPress={() => setShowFoodCategoryPicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
               <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Allergen Picker Modal ── */}
-      <Modal visible={showAllergenPicker} transparent animationType="slide" onRequestClose={() => setShowAllergenPicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowAllergenPicker(false)}>
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+      <SheetModal visible={showAllergenPicker} transparent animationType="slide" onRequestClose={() => setShowAllergenPicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }} activeOpacity={1} onPress={() => setShowAllergenPicker(false)}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Allergens</Text>
             <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
@@ -1722,14 +1729,14 @@ const CreatePostScreen = () => {
             <TouchableOpacity onPress={() => setShowAllergenPicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
               <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Dietary Tags Picker Modal ── */}
-      <Modal visible={showDietaryPicker} transparent animationType="slide" onRequestClose={() => setShowDietaryPicker(false)}>
-        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setShowDietaryPicker(false)}>
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+      <SheetModal visible={showDietaryPicker} transparent animationType="slide" onRequestClose={() => setShowDietaryPicker(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }} activeOpacity={1} onPress={() => setShowDietaryPicker(false)}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 4 }}>Dietary Tags</Text>
             <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingBottom: 12 }}>Select all that apply</Text>
@@ -1754,23 +1761,23 @@ const CreatePostScreen = () => {
             <TouchableOpacity onPress={() => setShowDietaryPicker(false)} style={{ marginHorizontal: 20, marginTop: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: "#194132", alignItems: "center" }} activeOpacity={0.8}>
               <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Done</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Unit Picker Modal ── */}
-      <Modal
+      <SheetModal
         visible={showUnitPicker}
         transparent
         animationType="slide"
         onRequestClose={() => setShowUnitPicker(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowUnitPicker(false)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 10, marginBottom: 8 }} />
             <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", paddingHorizontal: 20, paddingBottom: 12 }}>Select Unit</Text>
             <FlatList
@@ -1809,9 +1816,9 @@ const CreatePostScreen = () => {
             >
               <Text style={{ fontSize: 14, fontWeight: "600", color: "#9ca3af" }}>Clear Unit</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
     </SafeAreaView>
   );
 };

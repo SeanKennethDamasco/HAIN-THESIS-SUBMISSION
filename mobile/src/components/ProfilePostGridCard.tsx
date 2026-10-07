@@ -18,12 +18,14 @@ import type { FeedPost } from "../api/feedApi";
 export const GRID_SIDE_PADDING = 16;
 export const GRID_GAP = 12;
 
-const STATUS_TAGS: Record<string, { label: string; bg: string; color: string; icon: any }> = {
-  pending: { label: "Under review", bg: "#fef3c7", color: "#92400e", icon: "time-outline" },
-  resubmitted: { label: "Under review", bg: "#fef3c7", color: "#92400e", icon: "time-outline" },
-  revision: { label: "Needs revision", bg: "#ffedd5", color: "#9a3412", icon: "create-outline" },
-  rejected: { label: "Rejected", bg: "#fee2e2", color: "#991b1b", icon: "ban-outline" },
-  permanently_rejected: { label: "Rejected", bg: "#fee2e2", color: "#991b1b", icon: "ban-outline" },
+// Status banner for your own posts that aren't approved yet — solid colour,
+// full width, with a hint of what to do, so it can't be missed in the grid.
+const STATUS_TAGS: Record<string, { label: string; hint: string; solid: string; icon: any }> = {
+  pending: { label: "Under review", hint: "Waiting for admin approval", solid: "#d97706", icon: "time" },
+  resubmitted: { label: "Under review", hint: "Waiting for admin approval", solid: "#d97706", icon: "time" },
+  revision: { label: "Needs revision", hint: "Tap ⋯ to edit & resubmit", solid: "#ea580c", icon: "create" },
+  rejected: { label: "Rejected", hint: "Not shown to others", solid: "#dc2626", icon: "close-circle" },
+  permanently_rejected: { label: "Rejected", hint: "Not shown to others", solid: "#dc2626", icon: "close-circle" },
 };
 
 export default function ProfilePostGridCard({
@@ -57,7 +59,9 @@ export default function ProfilePostGridCard({
         height: cardHeight,
         borderRadius: 18,
         overflow: "hidden",
-        backgroundColor: "#194132",
+        backgroundColor: "#111111",
+        borderWidth: statusTag ? 2.5 : 0,
+        borderColor: statusTag?.solid,
       }}
     >
       {/* Background: photo, video placeholder, or a plain card for text posts */}
@@ -73,6 +77,11 @@ export default function ProfilePostGridCard({
         <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", paddingBottom: 30 }}>
           <Ionicons name="chatbubble-ellipses-outline" size={34} color="rgba(255,255,255,0.35)" />
         </View>
+      )}
+
+      {/* Not approved yet: dim the photo so the status banner stands out */}
+      {statusTag && (
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.28)" }} />
       )}
 
       {/* Dark fade at the bottom for the text */}
@@ -94,13 +103,36 @@ export default function ProfilePostGridCard({
             <Ionicons name="ellipsis-horizontal" size={16} color="#fff" />
           </TouchableOpacity>
         )}
-        {statusTag && (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: statusTag.bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
-            <Ionicons name={statusTag.icon} size={11} color={statusTag.color} />
-            <Text style={{ fontSize: 10, fontWeight: "700", color: statusTag.color }}>{statusTag.label}</Text>
-          </View>
-        )}
       </View>
+
+      {/* Status banner across the card */}
+      {statusTag && (
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: "36%",
+            backgroundColor: statusTag.solid,
+            paddingVertical: 9,
+            paddingHorizontal: 10,
+            alignItems: "center",
+            shadowColor: "#000",
+            shadowOpacity: 0.25,
+            shadowRadius: 8,
+            shadowOffset: { width: 0, height: 3 },
+            elevation: 4,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Ionicons name={statusTag.icon} size={16} color="#fff" />
+            <Text style={{ color: "#fff", fontSize: 14, fontWeight: "800" }}>{statusTag.label}</Text>
+          </View>
+          <Text style={{ color: "rgba(255,255,255,0.92)", fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+            {statusTag.hint}
+          </Text>
+        </View>
+      )}
 
       {/* Top-right: like */}
       <TouchableOpacity

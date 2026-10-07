@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform } from "react-native";
+import { Platform } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { addDays, eachDayOfInterval, format } from "date-fns";

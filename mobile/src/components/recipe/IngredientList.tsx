@@ -2,12 +2,14 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import Text from "../Text";
 import { Ingredient } from '../../api/recipesApi';
+import { useFormatAmount } from '../../utils/formatAmount';
 
 interface IngredientListProps {
   ingredients: Ingredient[];
 }
 
 export const IngredientList: React.FC<IngredientListProps> = ({ ingredients }) => {
+  const fmtAmount = useFormatAmount();
   return (
     <View style={styles.container}>
       {ingredients.map((ingredient, index) => (
@@ -15,7 +17,7 @@ export const IngredientList: React.FC<IngredientListProps> = ({ ingredients }) =
           <View style={styles.bullet} />
           <Text style={styles.text}>
             <Text style={styles.amount}>
-              {ingredient.amount} {ingredient.unit}
+              {fmtAmount(ingredient.amount)} {ingredient.unit}
             </Text>{' '}
             {ingredient.name}
             {ingredient.notes && (

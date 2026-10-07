@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   ScrollView,
   View,
   Text,
@@ -40,6 +41,30 @@ const WeekCalendar = ({
     (day) => format(day, "yyyy-MM-dd") === format(visibleWeekStart, "yyyy-MM-dd"),
   );
 
+  // Black pill behind the selected day — slides to the new day on tap.
+  const selectedIndex = days.findIndex(
+    (day) => format(day, "yyyy-MM-dd") === format(selectedDate, "yyyy-MM-dd"),
+  );
+  const todayKey = format(new Date(), "yyyy-MM-dd");
+  const pillX = useRef(new Animated.Value(0)).current;
+  const pillPlaced = useRef(false);
+  useEffect(() => {
+    if (dayWidth === 0 || selectedIndex < 0) return;
+    const x = selectedIndex * dayWidth + PILL_INSET;
+    if (!pillPlaced.current) {
+      pillX.setValue(x);
+      pillPlaced.current = true;
+      return;
+    }
+    Animated.spring(pillX, {
+      toValue: x,
+      useNativeDriver: true,
+      damping: 18,
+      stiffness: 220,
+      mass: 0.8,
+    }).start();
+  }, [dayWidth, selectedIndex, pillX]);
+
   useEffect(() => {
     if (dayWidth === 0 || visibleWeekStartIndex < 0) return;
     scrollRef.current?.scrollTo({
@@ -50,18 +75,14 @@ const WeekCalendar = ({
 
   return (
     <View
-      onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width - STRIP_PAD * 2)}
     >
       <View style={styles.monthHeader}>
         <Text style={styles.monthLabel}>
           {format(selectedDate, "MMMM yyyy")}
         </Text>
-        <View style={styles.weekPill}>
-          <Text style={styles.weekPillText}>
-            Week {Math.ceil((selectedDate.getDate() + startOfMonth(selectedDate).getDay()) / 7)}
-          </Text>
-        </View>
       </View>
+      <View style={styles.stripBg}>
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -71,54 +92,77 @@ const WeekCalendar = ({
         decelerationRate="fast"
         contentContainerStyle={styles.monthRow}
       >
+        {/* Layer 1: a mint card for every day */}
+        {dayWidth > 0 &&
+          days.map((day, i) => {
+            const inMonth = format(day, "yyyy-MM") === format(selectedDate, "yyyy-MM");
+            return (
+              <View
+                key={`bg-${day.toString()}`}
+                pointerEvents="none"
+                style={[
+                  styles.tileBg,
+                  { left: i * dayWidth + PILL_INSET, width: dayWidth - PILL_INSET * 2 },
+                  !inMonth && { opacity: 0.35 },
+                ]}
+              />
+            );
+          })}
+        {/* Layer 2: the raised white card, sliding to the selected day */}
+        {dayWidth > 0 && selectedIndex >= 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.selectedCard,
+              { width: dayWidth - PILL_INSET * 2, transform: [{ translateX: pillX }] },
+            ]}
+          />
+        )}
         {days.map((day) => {
-          const isSelected =
-            format(day, "yyyy-MM-dd") === format(selectedDate, "yyyy-MM-dd");
-          const isMarked = markedDates.includes(format(day, "yyyy-MM-dd"));
+          const key = format(day, "yyyy-MM-dd");
+          const isSelected = key === format(selectedDate, "yyyy-MM-dd");
+          const isMarked = markedDates.includes(key);
           const isCurrentMonth =
             format(day, "yyyy-MM") === format(selectedDate, "yyyy-MM");
 
           return (
             <TouchableOpacity
               key={day.toString()}
+              activeOpacity={0.8}
               style={[
-                styles.dayContainer,
-                isSelected && styles.selectedContainer,
+                styles.dayCell,
                 dayWidth > 0 && { width: dayWidth },
                 !isCurrentMonth && styles.outsideMonthContainer,
               ]}
               onPress={() => isCurrentMonth && onSelectDate(day)}
               disabled={!isCurrentMonth}
             >
-              <Text
-                style={[
-                  styles.dayLabel,
-                  isSelected && styles.selectedText,
-                  !isCurrentMonth && styles.outsideMonthText,
-                ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.85}
-              >
-                {format(day, "EEE")}
-              </Text>
-              <Text
-                style={[
-                  styles.dateLabel,
-                  isSelected && styles.selectedDateText,
-                  !isCurrentMonth && styles.outsideMonthDate,
-                ]}
-              >
-                {format(day, "d")}
-              </Text>
-              {isMarked && <View style={styles.dot} />}
+              {/* Layer 3: the date + weekday */}
+              <View style={styles.dayCard}>
+                <Text style={[styles.dateNumber, isSelected && styles.dateSelected, !isCurrentMonth && styles.outsideMonthText]}>
+                  {format(day, "d")}
+                </Text>
+                <Text
+                  style={[styles.weekday, isSelected && styles.weekdaySelected]}
+                  numberOfLines={1}
+                >
+                  {format(day, "EEE")}
+                </Text>
+                <View style={[styles.dot, isSelected && styles.dotSelected, !isMarked && { opacity: 0 }]} />
+              </View>
             </TouchableOpacity>
           );
         })}
       </ScrollView>
+      </View>
     </View>
   );
 };
+
+const PILL_INSET = 3;
+const INK = "#111111";
+const CARD_H = 66;
+const STRIP_PAD = 6;
 
 const styles = StyleSheet.create({
   monthHeader: {
@@ -130,83 +174,99 @@ const styles = StyleSheet.create({
   },
   monthLabel: {
     fontSize: 20,
-    fontWeight: "700",
-    color: "#1a1a1a",
+    fontWeight: "800",
+    color: INK,
+    letterSpacing: -0.3,
   },
   weekPill: {
-    backgroundColor: "#EEF8F5",
-    borderWidth: 1,
-    borderColor: "#d4ece5",
+    backgroundColor: "#ffffff",
+    borderWidth: 1.5,
+    borderColor: INK,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 4,
   },
   weekPillText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#194132",
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: INK,
+  },
+  // Soft grey panel behind the day cards (as in the reference).
+  stripBg: {
+    backgroundColor: "#252525",
+    borderRadius: 20,
+    padding: STRIP_PAD,
   },
   monthRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingBottom: 4,
+    paddingVertical: 6,
   },
-  dayContainer: {
+  // Raised white card that slides to the selected day.
+  selectedCard: {
+    position: "absolute",
+    left: 0,
+    top: 6,
+    height: CARD_H,
+    borderRadius: 16,
+    backgroundColor: "#2D5A45", // same dark green as the active tab
+    shadowColor: "#0f172a",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  tileBg: {
+    position: "absolute",
+    top: 6,
+    height: CARD_H,
+    borderRadius: 16,
+    backgroundColor: "#ECEFF1",
+  },
+  dayCell: {
     alignItems: "center",
-    minHeight: 74,
-    paddingTop: 8,
-    paddingBottom: 12,
-    gap: 2,
-    borderRadius: 10,
   },
-  selectedContainer: {
-    backgroundColor: "#1B4332",
-    borderRadius: 10,
+  dayCard: {
+    width: "100%",
+    height: CARD_H,
+    alignItems: "center",
+    justifyContent: "center",
   },
   outsideMonthContainer: {
-    opacity: 0.35,
+    opacity: 0.3,
   },
-  dayLabel: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#6b7280",
-    marginBottom: 4,
+  dateNumber: {
+    fontSize: 21,
+    fontWeight: "400",
+    color: "#1f2328",
     textAlign: "center",
-    width: "100%",
-    paddingHorizontal: 2,
   },
-  dateLabel: {
-    width: 32,
-    height: 32,
-    fontSize: 15,
-    fontWeight: "500",
-    backgroundColor: "#EEF8F5",
-    color: "#374151",
-    borderRadius: 8,
+  weekday: {
+    fontSize: 11.5,
+    fontWeight: "400",
+    color: "#5b6168",
     textAlign: "center",
-    textAlignVertical: "center",
-    lineHeight: 32,
+    marginTop: 2,
   },
-  selectedText: {
+  weekdaySelected: {
+    color: "rgba(255,255,255,0.8)",
+  },
+  dateSelected: {
     color: "#ffffff",
+    fontWeight: "600",
+  },
+  dotSelected: {
+    backgroundColor: "#ffffff",
   },
   outsideMonthText: {
     color: "#9ca3af",
   },
-  selectedDateText: {
-    color: "#ffffff",
-    backgroundColor: "#1B4332",
-  },
-  outsideMonthDate: {
-    backgroundColor: "#f3f4f6",
-    color: "#9ca3af",
-  },
   dot: {
-    width: 6,
-    height: 6,
+    width: 5,
+    height: 5,
     borderRadius: 3,
-    backgroundColor: "#f59e0b",
-    marginTop: 5,
+    backgroundColor: INK,
+    alignSelf: "center",
+    marginTop: 4,
   },
 });
 

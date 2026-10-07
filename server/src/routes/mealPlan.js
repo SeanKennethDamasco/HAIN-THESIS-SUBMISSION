@@ -10,6 +10,7 @@ import {
 import { normalizeIngredients } from "../utils/recipeIngredients.js";
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { isSameIngredient } from "../utils/ingredientMatch.js";
+import { recipeAllergenConflicts, wordMatchedAllergens } from "../utils/allergens.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -94,7 +95,7 @@ function getIngredientVariants(value) {
  * count for "fish sauce", "chicken" doesn't count for "chicken broth", and
  * "egg" doesn't count for "eggplant". See utils/ingredientMatch.js.
  */
-function ingredientInPantry(ingredientName, pantryNames) {
+export function ingredientInPantry(ingredientName, pantryNames) {
   const ingredientVariants = getIngredientVariants(ingredientName);
   return pantryNames.some((pantryName) =>
     getIngredientVariants(pantryName).some((pantryVariant) =>
@@ -170,6 +171,9 @@ function scoreRecipeForSlot({
 
   let score = 0;
   score += exactMealTypeMatch ? 25 : 5;
+  // Generated plans favour Filipino dishes (big enough to beat a small
+  // pantry/time edge, not the "don't repeat" penalties below).
+  if (String(recipe.cuisine || "").toLowerCase() === "filipino") score += 30;
   score += pantryMatchCount * 8;
   score -= missingCount * 2;
   score -= Math.floor(totalMinutes / 15);
@@ -202,7 +206,7 @@ async function generateMealPlanDraft({
   usePantry,
 }) {
   const recipesResult = await query(
-    `SELECT recipe_id, title, food_image, cooking_time, ingredients, meal_type, course_type
+    `SELECT recipe_id, title, food_image, cooking_time, ingredients, meal_type, course_type, cuisine, allergens
      FROM recipes
      ORDER BY title ASC`,
   );
@@ -236,7 +240,13 @@ async function generateMealPlanDraft({
   const recipes = userAllergens.length > 0
     ? allRecipes.filter((recipe) => {
         const recipeIngredients = getRecipeIngredients(recipe);
-        return !userAllergens.some((allergen) =>
+        // Allergen categories by meaning too — "Milk" vs a "dairy" tag,
+        // "Soybean" vs toyo (see utils/allergens.js).
+        const recipeAllergens = Array.isArray(recipe.allergens) ? recipe.allergens : [];
+        if (recipeAllergenConflicts(userAllergens, [...recipeAllergens, ...recipeIngredients]).length > 0) {
+          return false;
+        }
+        return !wordMatchedAllergens(userAllergens).some((allergen) =>
           ingredientMatchesPantry(allergen, recipeIngredients),
         );
       })
@@ -302,9 +312,10 @@ function buildMealPlanResponse(group, items) {
     if (!dayMap[dateKey]) {
       dayMap[dateKey] = {
         date: dateKey,
-        breakfast: null,
-        lunch: null,
-        dinner: null,
+        // Arrays: a slot can hold several dishes (Basic/Pro allow 3/7).
+        breakfast: [],
+        lunch: [],
+        dinner: [],
         customMeals: [],
       };
     }
@@ -326,11 +337,11 @@ function buildMealPlanResponse(group, items) {
 
     const label = (item.meal_type || "").toLowerCase();
     if (label === "breakfast") {
-      dayMap[dateKey].breakfast = recipe;
+      if (recipe) dayMap[dateKey].breakfast.push(recipe);
     } else if (label === "lunch") {
-      dayMap[dateKey].lunch = recipe;
+      if (recipe) dayMap[dateKey].lunch.push(recipe);
     } else if (label === "dinner") {
-      dayMap[dateKey].dinner = recipe;
+      if (recipe) dayMap[dateKey].dinner.push(recipe);
     } else {
       dayMap[dateKey].customMeals.push({ label: item.meal_type, recipe });
     }
@@ -703,6 +714,125 @@ router.put("/:id", async (req, res) => {
   } catch (err) {
     console.error("PUT /meal-plan/:id error:", err);
     res.status(500).json({ error: "Failed to update meal plan." });
+  }
+});
+
+// POST /meal-plan/:id/items — add dishes to an existing plan without touching
+// what's already in it (Browse recipes → "Add to current plan").
+// Body: { entries: [{ recipe_id, scheduled_date: "YYYY-MM-DD", meal_type, servings? }] }
+router.post("/:id/items", async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    if (entries.length === 0) {
+      return res.status(400).json({ error: "entries are required." });
+    }
+
+    const planResult = await query(
+      `SELECT * FROM meal_plan_groups WHERE group_id = $1 AND user_id = $2`,
+      [req.params.id, userId],
+    );
+    const plan = planResult.rows[0];
+    if (!plan) return res.status(404).json({ error: "Meal plan not found." });
+
+    const start = toDateString(plan.start_date);
+    const end = toDateString(plan.end_date);
+    for (const e of entries) {
+      if (!e?.recipe_id || !String(e.meal_type || "").trim() || !isValidDateString(e.scheduled_date)) {
+        return res.status(400).json({ error: "Each entry needs recipe_id, scheduled_date and meal_type." });
+      }
+      if (e.scheduled_date < start || e.scheduled_date > end) {
+        return res.status(400).json({ error: "That day isn't part of this meal plan." });
+      }
+    }
+
+    // ── Subscription limit: dishes per meal slot (existing + new) ──────────
+    const tier = await getUserTier(userId);
+    const slotCap = getLimits(tier).meal_slot_dishes;
+    if (slotCap !== Infinity) {
+      const existing = await query(
+        `SELECT scheduled_date, LOWER(meal_type) AS meal_type, COUNT(*)::int AS n
+         FROM meal_plan_items WHERE group_id = $1
+         GROUP BY scheduled_date, LOWER(meal_type)`,
+        [plan.group_id],
+      );
+      const counts = {};
+      for (const row of existing.rows) {
+        counts[`${toDateString(row.scheduled_date)}|${row.meal_type}`] = row.n;
+      }
+      for (const e of entries) {
+        const key = `${e.scheduled_date}|${String(e.meal_type).toLowerCase()}`;
+        counts[key] = (counts[key] || 0) + 1;
+        if (counts[key] > slotCap) {
+          return res.status(403).json({
+            error: `Your plan allows ${slotCap} dish${slotCap === 1 ? "" : "es"} per meal slot. Upgrade for more.`,
+            limit_reached: true,
+            limit: slotCap,
+            feature: "meal_slot_dishes",
+          });
+        }
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────
+
+    for (const e of entries) {
+      await query(
+        `INSERT INTO meal_plan_items (group_id, recipe_id, scheduled_date, meal_type, servings)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [plan.group_id, e.recipe_id, e.scheduled_date, String(e.meal_type).trim(), e.servings || 1],
+      );
+    }
+
+    const itemsResult = await query(
+      `SELECT mpi.*, r.title, r.food_image, r.cooking_time,
+              r.cuisine, r.region, r.instructions
+       FROM meal_plan_items mpi
+       LEFT JOIN recipes r ON r.recipe_id = mpi.recipe_id
+       WHERE mpi.group_id = $1
+       ORDER BY mpi.scheduled_date, mpi.meal_type`,
+      [plan.group_id],
+    );
+    res.json(buildMealPlanResponse(plan, itemsResult.rows));
+  } catch (err) {
+    console.error("POST /meal-plan/:id/items error:", err);
+    res.status(500).json({ error: "Failed to add dishes to the meal plan." });
+  }
+});
+
+// POST /meal-plan/:id/items/remove — remove ONE dish from a day's meal slot
+// (leaves the rest of the plan untouched).
+// Body: { scheduled_date: "YYYY-MM-DD", meal_type, recipe_id }
+router.post("/:id/items/remove", async (req, res) => {
+  try {
+    const { scheduled_date, meal_type, recipe_id } = req.body || {};
+    if (!isValidDateString(scheduled_date) || !recipe_id || !String(meal_type || "").trim()) {
+      return res.status(400).json({ error: "scheduled_date, meal_type and recipe_id are required." });
+    }
+    const plan = await query(
+      `SELECT group_id FROM meal_plan_groups WHERE group_id = $1 AND user_id = $2`,
+      [req.params.id, req.user.user_id],
+    );
+    if (plan.rowCount === 0) return res.status(404).json({ error: "Meal plan not found." });
+
+    const removed = await query(
+      `DELETE FROM meal_plan_items
+       WHERE meal_item_id = (
+         SELECT meal_item_id FROM meal_plan_items
+         WHERE group_id = $1
+           AND scheduled_date = $2::date
+           AND LOWER(meal_type) = LOWER($3)
+           AND recipe_id::text = $4::text
+         ORDER BY created_at DESC
+         LIMIT 1
+       )
+       RETURNING meal_item_id`,
+      [req.params.id, scheduled_date, String(meal_type).trim(), String(recipe_id)],
+    );
+    if (removed.rowCount === 0) return res.status(404).json({ error: "That dish isn't in this plan anymore." });
+    res.json({ removed: removed.rows[0].meal_item_id });
+  } catch (err) {
+    console.error("POST /meal-plan/:id/items/remove error:", err);
+    res.status(500).json({ error: "Failed to remove the dish." });
   }
 });
 

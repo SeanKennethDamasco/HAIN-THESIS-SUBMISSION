@@ -6,7 +6,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePantryStore } from "../../store/pantryStore";
 import { PantryItem } from "../../api/pantryApi";
 
+import { useFormatAmount } from "../../utils/formatAmount";
 const PantryScreen = () => {
+  const fmtAmount = useFormatAmount();
   const navigation = useNavigation();
   const { items, loadItems, removeItem } = usePantryStore();
   const [refreshing, setRefreshing] = useState(false);
@@ -70,7 +72,7 @@ const PantryScreen = () => {
           </View>
           <View className="flex-row items-center flex-wrap">
             <Text className="text-sm text-gray-500 mr-2">
-              {item.quantity} {item.unit}
+              {fmtAmount(item.quantity)} {item.unit}
             </Text>
             <Text className="text-sm text-gray-500 mr-2">• {item.category}</Text>
           </View>

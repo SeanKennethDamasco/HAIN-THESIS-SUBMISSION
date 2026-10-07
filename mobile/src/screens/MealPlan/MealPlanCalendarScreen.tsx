@@ -124,13 +124,13 @@ const MealGroupBlock = ({
   return (
     <View className={isLast ? "" : "mb-4"}>
       <View className="flex-row items-center mb-3">
-        <View className="w-10 h-10 rounded-full bg-[#EEF8F5] items-center justify-center mr-3">
-          <Ionicons name={getMealIcon(type)} size={18} color="#194132" />
+        <View className="w-7 items-center justify-center mr-2.5">
+          <Ionicons name={getMealIcon(type)} size={21} color="#194132" />
         </View>
         <Text className="text-base font-bold text-gray-900 flex-1">{type}</Text>
-        <View className="bg-[#194132] rounded-full min-w-[26px] h-[26px] px-1.5 items-center justify-center">
-          <Text className="text-xs font-bold text-white">{recipes.length}</Text>
-        </View>
+        <Text className="text-xs text-gray-400">
+          {recipes.length} dish{recipes.length === 1 ? "" : "es"}
+        </Text>
       </View>
       {recipes.map((r, i) => (
         <TouchableOpacity
@@ -169,9 +169,7 @@ const MealGroupBlock = ({
 
 const EmptyDay = ({ message = "No meals planned for this day." }: { message?: string }) => (
   <View className="py-6 items-center">
-    <View className="w-12 h-12 rounded-full bg-gray-50 items-center justify-center">
-      <Ionicons name="restaurant-outline" size={22} color="#cbd5e1" />
-    </View>
+    <Ionicons name="restaurant-outline" size={30} color="#cbd5e1" />
     <Text className="text-sm text-gray-400 mt-2 text-center">{message}</Text>
   </View>
 );
@@ -210,10 +208,10 @@ const DayDetailCard = ({
     className="rounded-3xl overflow-hidden bg-white border border-gray-100"
     style={{ shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
   >
-    <View className="px-5 py-4 bg-[#194132]">
+    <View className="px-5 py-4" style={{ backgroundColor: "#252525" }}>
       <Text className="text-base font-bold text-white">{title}</Text>
       {!!subtitle && (
-        <Text className="text-xs text-green-100 mt-0.5">{subtitle}</Text>
+        <Text className="text-xs mt-0.5" style={{ color: "rgba(255,255,255,0.7)" }}>{subtitle}</Text>
       )}
     </View>
     <View className="px-5 pt-4 pb-3">
@@ -282,20 +280,23 @@ const MealPlanCalendarScreen = () => {
         (day.customMeals?.length ?? 0) > 0;
 
       if (hasMeals) {
-        marks[dateStr] = { ...(marks[dateStr] ?? {}), marked: true, dotColor: "#1D9E75" };
+        marks[dateStr] = { ...(marks[dateStr] ?? {}), marked: true, dotColor: "#252525" };
       }
     });
 
     // Today dot (amber) takes priority over plan dot
     if (todayStr !== selectedStr) {
-      marks[todayStr] = { ...(marks[todayStr] ?? {}), marked: true, dotColor: "#f59e0b" };
+      marks[todayStr] = { ...(marks[todayStr] ?? {}), marked: true, dotColor: "#252525" };
     }
 
     // Selected day
     marks[selectedStr] = {
       ...(marks[selectedStr] ?? {}),
       selected: true,
-      selectedColor: "#194132",
+      selectedColor: "#2D5A45",
+      selectedDotColor: "#ffffff",
+      // The day's own dotColor wins over selectedDotColor, so set it white here.
+      ...(marks[selectedStr]?.marked ? { dotColor: "#ffffff" } : {}),
       selectedTextColor: "#fff",
     };
 
@@ -303,7 +304,7 @@ const MealPlanCalendarScreen = () => {
   }, [currentMealPlan, selectedDate]);
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+    <SafeAreaView className="flex-1 bg-white" edges={["top", "bottom"]}>
       {/* Header */}
       <View className="flex-row items-center px-6 pt-2 pb-1 gap-3">
         <TouchableOpacity onPress={() => navigation.goBack()}>
@@ -318,7 +319,7 @@ const MealPlanCalendarScreen = () => {
           <TouchableOpacity
             key={tab.key}
             className={`flex-1 py-3 rounded-xl items-center ${
-              viewMode === tab.key ? "bg-[#194132]" : ""
+              viewMode === tab.key ? "bg-[#2D5A45]" : ""
             }`}
             onPress={() => setViewMode(tab.key)}
           >
@@ -340,7 +341,7 @@ const MealPlanCalendarScreen = () => {
       ) : (
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ paddingBottom: 100 }}
+          contentContainerStyle={{ paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
         >
           {/* No active plan banner */}
@@ -360,7 +361,7 @@ const MealPlanCalendarScreen = () => {
               <View className="flex-row items-center justify-between mb-5">
                 <TouchableOpacity
                   onPress={handlePrevDay}
-                  className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
+                  className="w-10 h-10 items-center justify-center"
                 >
                   <Ionicons name="chevron-back" size={20} color="#194132" />
                 </TouchableOpacity>
@@ -376,7 +377,7 @@ const MealPlanCalendarScreen = () => {
                     {format(selectedDate, "MMMM yyyy")}
                   </Text>
                   {isToday(selectedDate) && (
-                    <View className="mt-3 bg-[#194132] px-4 py-1 rounded-full">
+                    <View className="mt-3 bg-[#252525] px-4 py-1 rounded-full">
                       <Text className="text-white text-xs font-bold tracking-widest">TODAY</Text>
                     </View>
                   )}
@@ -384,7 +385,7 @@ const MealPlanCalendarScreen = () => {
 
                 <TouchableOpacity
                   onPress={handleNextDay}
-                  className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
+                  className="w-10 h-10 items-center justify-center"
                 >
                   <Ionicons name="chevron-forward" size={20} color="#194132" />
                 </TouchableOpacity>
@@ -433,7 +434,7 @@ const MealPlanCalendarScreen = () => {
                   <View
                     key={day.toISOString()}
                     className={`rounded-3xl mb-3 overflow-hidden border bg-white ${
-                      isExpanded ? "border-[#194132]" : "border-gray-100"
+                      isExpanded ? "border-[#252525]" : "border-gray-100"
                     }`}
                   >
                     <TouchableOpacity
@@ -444,7 +445,7 @@ const MealPlanCalendarScreen = () => {
                           prev && isSameDay(day, prev) ? null : day
                         );
                       }}
-                      className={`flex-row items-center px-5 py-4 ${isExpanded ? "bg-[#194132]" : "bg-white"}`}
+                      className={`flex-row items-center px-5 py-4 ${isExpanded ? "bg-[#252525]" : "bg-white"}`}
                     >
                       <View className="flex-1">
                         <Text className={`font-bold text-base ${isExpanded ? "text-white" : "text-gray-900"}`}>
@@ -507,14 +508,14 @@ const MealPlanCalendarScreen = () => {
                     backgroundColor: "#ffffff",
                     calendarBackground: "#ffffff",
                     textSectionTitleColor: "#6b7280",
-                    selectedDayBackgroundColor: "#194132",
+                    selectedDayBackgroundColor: "#2D5A45",
                     selectedDayTextColor: "#ffffff",
-                    todayTextColor: "#194132",
+                    todayTextColor: "#2D5A45",
                     dayTextColor: "#374151",
                     textDisabledColor: "#d1d5db",
-                    arrowColor: "#194132",
-                    monthTextColor: "#194132",
-                    dotColor: "#1D9E75",
+                    arrowColor: "#252525",
+                    monthTextColor: "#252525",
+                    dotColor: "#252525",
                     selectedDotColor: "#fff",
                     textDayFontWeight: "500",
                     textMonthFontWeight: "700",

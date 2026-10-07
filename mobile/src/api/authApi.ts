@@ -39,6 +39,7 @@ export interface User {
   dietary_restrictions: string[] | null;
   bio: string | null;
   profile_image_url: string | null;
+  cover_image_url?: string | null;
   subscription_tier: string;
   /** When the paid plan ends; null for free (or a plan with no end date). */
   subscription_expires_at?: string | null;
@@ -86,6 +87,7 @@ export interface CompleteProfileData {
   displayName?: string;
   bio?: string;
   profileImageUrl?: string;
+  coverImageUrl?: string;
   dietaryRestrictions?: string[];
 }
 

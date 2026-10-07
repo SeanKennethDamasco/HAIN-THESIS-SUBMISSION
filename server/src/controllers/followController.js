@@ -380,6 +380,18 @@ export const followUser = async (req, res) => {
     );
     console.log(`[FOLLOW] Inserted pending follow request`);
 
+    // A brand-new request (e.g. after an unfollow or a cancelled request):
+    // drop any old follow-request notification for this pair so a fresh one
+    // is created at the top of their list with Accept / Decline — otherwise
+    // the old row is reused and keeps its old date, buried under "Earlier".
+    await query(
+      `DELETE FROM notifications
+       WHERE user_id = $1
+         AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [followingId, followerId]
+    ).catch((err) => console.error("Clear stale follow request notification (non-fatal):", err));
+
     scheduleFollowNotification({
       fromUserId: followerId,
       toUserId: followingId,
@@ -924,7 +936,7 @@ export const getUserProfile = async (req, res) => {
     const targetId = req.params.id;
 
     const result = await query(
-      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url,
+      `SELECT user_id, first_name, last_name, display_name, username, bio, profile_image_url, cover_image_url,
               COALESCE(subscription_tier, 'free') AS subscription_tier,
               COALESCE(follow_requests_required, FALSE) AS follow_requests_required
        FROM users
@@ -948,6 +960,7 @@ export const getUserProfile = async (req, res) => {
       username: u.username || null,
       bio: u.bio || null,
       avatar: u.profile_image_url || null,
+      cover: u.cover_image_url || null,
       subscription_tier: u.subscription_tier || 'free',
       follow_requests_required: Boolean(u.follow_requests_required),
     });

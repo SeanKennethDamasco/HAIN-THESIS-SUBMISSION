@@ -32,6 +32,7 @@ import { FeedPost, PostComment, feedApi } from "../api/feedApi";
 import { useMediaViewerStore } from "../store/mediaViewerStore";
 import { rootNavigationRef } from "../navigation/RootNavigator";
 
+import { useFormatAmount } from "../utils/formatAmount";
 /**
  * On Android a VideoView inside a React Native <Modal> (separate dialog
  * window) plays audio without a picture, and an overlay can't reliably sit
@@ -98,6 +99,7 @@ interface Props {
 const MediaViewerContent: React.FC<Props> = ({
   visible, post, onDismiss, onLike, onComment, onBookmark, onShare,
 }) => {
+  const fmtAmount = useFormatAmount();
   const insets = useSafeAreaInsets();
 
   // ── Video player ─────────────────────────────────────────────────────────
@@ -782,7 +784,7 @@ const MediaViewerContent: React.FC<Props> = ({
                       <View key={i} style={s.ingRow}>
                         <View style={s.ingDot} />
                         <Text style={s.ingName}>{ing.name}</Text>
-                        <Text style={s.ingAmt}>{ing.amount}</Text>
+                        <Text style={s.ingAmt}>{fmtAmount(ing.amount)}</Text>
                       </View>
                     ))}
                   </View>

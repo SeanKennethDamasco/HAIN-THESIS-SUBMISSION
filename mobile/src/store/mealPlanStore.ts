@@ -44,6 +44,14 @@ interface MealPlanState {
     entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
     meta: { title: string; startDate: string; endDate: string; usePantry?: boolean },
   ) => Promise<MealPlan>;
+  addMealsToPlan: (
+    id: string,
+    entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
+  ) => Promise<MealPlan>;
+  removeMealFromPlan: (
+    id: string,
+    entry: { scheduled_date: string; meal_type: string; recipe_id: string },
+  ) => Promise<void>;
   startEditingMealPlan: (plan: MealPlan) => void;
   consumeEditMealPlanDraft: () => void;
   generateShoppingList: (mealPlanId: string) => Promise<void>;
@@ -255,6 +263,30 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
       });
       throw error;
     }
+  },
+
+  addMealsToPlan: async (id, entries) => {
+    const updatedPlan = await mealPlanApi.addMealsToPlan(id, entries);
+    // Reload the current plan the same way the app does on start, so every
+    // screen sees the new dishes (with full recipe details).
+    const [current, mealPlans] = await Promise.all([
+      mealPlanApi.getCurrentMealPlan().catch(() => null),
+      mealPlanApi.getMealPlans().catch(() => null),
+    ]);
+    set((state) => ({
+      currentMealPlan:
+        state.currentMealPlan?.id === id ? current ?? updatedPlan : state.currentMealPlan,
+      ...(mealPlans ? { mealPlans } : {}),
+    }));
+    return updatedPlan;
+  },
+
+  removeMealFromPlan: async (id, entry) => {
+    await mealPlanApi.removeMealFromPlan(id, entry);
+    const current = await mealPlanApi.getCurrentMealPlan().catch(() => null);
+    set((state) => ({
+      currentMealPlan: state.currentMealPlan?.id === id ? current : state.currentMealPlan,
+    }));
   },
 
   startEditingMealPlan: (plan) => set({ editMealPlanDraft: plan }),

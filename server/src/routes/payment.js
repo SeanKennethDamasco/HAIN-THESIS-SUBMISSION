@@ -308,6 +308,54 @@ router.get("/gcash/status/:sourceId", authMiddleware, async (req, res) => {
 
 // ─── PAYMONGO WEBHOOK ─────────────────────────────────────────────────────────
 
+// GET /payment/history — the signed-in user's own payments (newest first) and
+// their current plan, for the Billing history screen. A checkout still
+// "pending" after 30 minutes was abandoned in GCash — shown as not completed.
+router.get("/history", authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const [payments, account] = await Promise.all([
+      query(
+        `SELECT id, source_id, plan, billing_period, amount, status, payment_id, created_at, updated_at,
+                (status = 'pending' AND created_at < NOW() - INTERVAL '30 minutes') AS abandoned
+         FROM pending_payments
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 100`,
+        [userId],
+      ),
+      query(
+        `SELECT COALESCE(subscription_tier, 'free') AS tier,
+                CASE WHEN subscription_expires_at > NOW() THEN subscription_expires_at END AS expires_at
+         FROM users WHERE user_id = $1`,
+        [userId],
+      ),
+    ]);
+
+    return res.json({
+      plan: {
+        tier: account.rows[0]?.tier ?? "free",
+        expires_at: account.rows[0]?.expires_at ?? null,
+      },
+      transactions: payments.rows.map((p) => ({
+        id: p.id,
+        plan: p.plan,
+        billing_period: p.billing_period,
+        amount: p.amount / 100, // centavos → pesos
+        currency: "PHP",
+        method: "GCash",
+        status: p.abandoned ? "not_completed" : p.status,
+        reference: p.payment_id || p.source_id,
+        created_at: p.created_at,
+        paid_at: p.status === "paid" ? p.updated_at : null,
+      })),
+    });
+  } catch (err) {
+    console.error("GET /payment/history error:", err);
+    return res.status(500).json({ error: "Could not load your billing history." });
+  }
+});
+
 router.post("/gcash/webhook", async (req, res) => {
   // Only accept events PayMongo really sent. Anyone can POST to this URL.
   if (!isValidPaymongoSignature(req)) {
