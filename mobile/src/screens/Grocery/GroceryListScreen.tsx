@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  KeyboardAvoidingView,
   Animated,
   PanResponder,
   StyleSheet,
@@ -14,6 +13,7 @@ import {
   Platform,
   Keyboard,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,6 +25,7 @@ import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../cons
 import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -380,7 +381,7 @@ export default function GroceryListScreen() {
       </View>
 
       {/* ─── Create Folder Modal ─── */}
-      <Modal
+      <SheetModal
         visible={showCreateFolderModal}
         transparent
         animationType="slide"
@@ -389,7 +390,7 @@ export default function GroceryListScreen() {
       >
         {/* Backdrop */}
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={handleCloseCreateFolder}
         />
@@ -397,7 +398,7 @@ export default function GroceryListScreen() {
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
-          <View
+          <SheetSlide
             style={{
               backgroundColor: "#ffffff",
               borderTopLeftRadius: 24,
@@ -604,9 +605,9 @@ export default function GroceryListScreen() {
                 </TouchableOpacity>
               </View>
             </ScrollView>
-          </View>
+          </SheetSlide>
         </KeyboardAvoidingView>
-      </Modal>
+      </SheetModal>
 
       {/* ─── Rename Folder Modal ─── */}
       <Modal
@@ -617,7 +618,7 @@ export default function GroceryListScreen() {
         statusBarTranslucent
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "center", alignItems: "center" }}
           activeOpacity={1}
           onPress={() => setRenameFolderId(null)}
         >

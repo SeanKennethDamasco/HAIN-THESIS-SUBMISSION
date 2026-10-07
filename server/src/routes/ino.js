@@ -74,7 +74,8 @@ router.post("/chat", async (req, res) => {
       });
     }
 
-    const languageInstruction = "Always reply in English only, regardless of the language the user writes in. Keep it casual and short.";
+    // Ino answers in whatever language the user is using right now.
+    const languageInstruction = "Reply in the same language as the user's latest message: English → reply in English; Tagalog/Filipino → reply in natural, everyday Filipino; Taglish (mixed) → reply in Taglish, mixing the way they do. If the latest message is too short to tell (e.g. \"ok\", \"yes\"), use the language of their earlier messages. Keep ingredient and dish names as Filipinos normally say them (toyo, suka, sinigang). Keep it casual and short.";
 
     // Build system context from recipe state
     const { recipeName, currentStep, totalSteps, stepText, ingredients, haveIngredients, needIngredients, servings } = context;
@@ -104,10 +105,15 @@ RULES — follow strictly:
 - ${languageInstruction}`
       : `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app. RULES: 1-3 sentences MAX per reply. Casual and warm like a friend. No bullet points or lists. ${languageInstruction}`;
 
-    // Build message list
+    // Build message list — the last 20 chat turns (typed and spoken) are
+    // Ino's memory of this session.
+    const pastTurns = (Array.isArray(history) ? history : [])
+      .filter((m) => (m?.role === "user" || m?.role === "assistant") && typeof m.text === "string" && m.text.trim())
+      .slice(-20)
+      .map((m) => ({ role: m.role, content: m.text }));
     const mistralMessages = [
       { role: "user", content: systemContext },
-      ...history.slice(-10).map((m) => ({ role: m.role, content: m.text })),
+      ...pastTurns,
       { role: "user", content: message.trim() },
     ];
 

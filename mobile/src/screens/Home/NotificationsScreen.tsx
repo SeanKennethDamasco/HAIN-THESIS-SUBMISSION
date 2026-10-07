@@ -345,8 +345,6 @@ const NotificationsScreen = () => {
   const [followRequestStates, setFollowRequestStates] = useState<Record<string, "pending" | "follow_back" | "following" | "requested">>({});
   const [followActionLoadingId, setFollowActionLoadingId] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const feedPosts = useFeedStore((s) => s.posts);
-  const feedSuggestedUsers = useFeedStore((s) => s.suggestedUsers);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
@@ -360,29 +358,10 @@ const NotificationsScreen = () => {
     setEarlierVisibleCount(EARLIER_INITIAL_COUNT);
   }, [activeTab]);
 
-  // Sync follow-back button state when feedStore follow status changes externally
-  // (e.g. user navigates to a profile and unfollows from there)
-  useEffect(() => {
-    setFollowRequestStates((prev) => {
-      let changed = false;
-      const updated = { ...prev };
-      notifications.forEach((notif) => {
-        if (notif.type !== "FOLLOW_REQUEST") return;
-        const senderId = notif.data?.follower_id || notif.data?.sender_id;
-        if (!senderId) return;
-        const storeUser =
-          feedPosts.find((p) => p.user.id === senderId)?.user ||
-          feedSuggestedUsers.find((u) => u.id === senderId);
-        if (!storeUser) return;
-        const currentState = prev[notif.id];
-        if (storeUser.followStatus === "none" && (currentState === "following" || currentState === "requested")) {
-          updated[notif.id] = "follow_back";
-          changed = true;
-        }
-      });
-      return changed ? updated : prev;
-    });
-  }, [feedPosts, feedSuggestedUsers, notifications]);
+  // Follow buttons on follow-request notifications use the server's live
+  // follow status (viewer_follow_status), refreshed on every load. (A local
+  // sync from the feed's cached users used to flip "Following" back to
+  // "Follow Back" from stale data.)
 
   // ── Data fetching ─────────────────────────────────────────────────────────
 
@@ -400,9 +379,19 @@ const NotificationsScreen = () => {
       setNotifications((current) => {
         if (!silent || current.length === 0) return latestPage;
         const latestIds = new Set(latestPage.map((notification) => notification.id));
+        // Keep only older, already-paged entries. Anything newer than the
+        // oldest fresh item that the server didn't return was removed (e.g.
+        // a stale follow request replaced by a new one) — drop it.
+        if (!hasMore) return latestPage;
+        const oldestFresh = latestPage[latestPage.length - 1]?.createdAt;
+        const cutoff = oldestFresh ? new Date(oldestFresh).getTime() : 0;
         return [
           ...latestPage,
-          ...current.filter((notification) => !latestIds.has(notification.id)),
+          ...current.filter(
+            (notification) =>
+              !latestIds.has(notification.id) &&
+              new Date(notification.createdAt).getTime() < cutoff,
+          ),
         ];
       });
       if (!silent) {
@@ -590,6 +579,14 @@ const NotificationsScreen = () => {
         ...prev,
         [notif.id]: result.followBackAvailable ? "follow_back" : "following",
       }));
+      // Confirm with the server's live status.
+      loadNotifications(true).then(() =>
+        setFollowRequestStates((prev) => {
+          const next = { ...prev };
+          delete next[notif.id];
+          return next;
+        }),
+      );
     } catch (error) {
       console.error("Accept follow error:", error);
       loadNotifications(true);
@@ -685,6 +682,13 @@ const NotificationsScreen = () => {
         ...prev,
         [notif.id]: nextState,
       }));
+      loadNotifications(true).then(() =>
+        setFollowRequestStates((prev) => {
+          const next = { ...prev };
+          delete next[notif.id];
+          return next;
+        }),
+      );
     } catch (error) {
       console.error("Follow back error:", error);
       loadNotifications(true);
@@ -735,7 +739,6 @@ const NotificationsScreen = () => {
       markRead(notif.id);
       const type = normalizeType(notif.type);
       const data = notif.data || {};
-      const postType = data.post_type || "standard";
       const moderationParams = {
         postStatus: data.current_status || "pending",
         moderationType: type,
@@ -744,17 +747,11 @@ const NotificationsScreen = () => {
       };
 
       if (MODERATION_TYPES.includes(type) && data.post_id) {
-        if (postType === "recipe") {
-          (navigation as any).navigate("RecipeDetail", {
-            postId: data.post_id,
-            ...moderationParams,
-          });
-        } else {
-          (navigation as any).navigate("PostFeed", {
-            postId: data.post_id,
-            ...moderationParams,
-          });
-        }
+        // Recipes and normal posts both use the post detail screen.
+        (navigation as any).navigate("RecipeDetail", {
+          postId: data.post_id,
+          ...moderationParams,
+        });
         return;
       }
 
@@ -784,27 +781,16 @@ const NotificationsScreen = () => {
           fromNotification: true,
           deletedCommentMessage,
         };
-        if (postType === "recipe") {
-          (navigation as any).navigate("RecipeDetail", {
-            postId: data.post_id,
-            ...commentParams,
-          });
-        } else {
-          (navigation as any).navigate("PostFeed", {
-            postId: data.post_id,
-            ...commentParams,
-            singlePostOnly: true,
-          });
-        }
+        // Opens with the comments showing and the comment highlighted.
+        (navigation as any).navigate("RecipeDetail", {
+          postId: data.post_id,
+          ...commentParams,
+        });
         return;
       }
 
       if ((type === "LIKE_POST" || type === "REPORT_ACTION") && data.post_id) {
-        if (postType === "recipe") {
-          (navigation as any).navigate("RecipeDetail", { postId: data.post_id });
-        } else {
-          (navigation as any).navigate("PostFeed", { postId: data.post_id, singlePostOnly: true });
-        }
+        (navigation as any).navigate("RecipeDetail", { postId: data.post_id });
         return;
       }
 

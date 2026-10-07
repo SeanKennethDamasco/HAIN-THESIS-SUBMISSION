@@ -3,12 +3,12 @@ import {
   View,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   ActivityIndicator,
   ImageBackground,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { useNavigation } from "@react-navigation/native";

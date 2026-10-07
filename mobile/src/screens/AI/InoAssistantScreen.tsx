@@ -4,12 +4,12 @@ import {
   TouchableOpacity,
   TextInput,
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   StatusBar,
   ScrollView,
   Animated,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,19 +19,21 @@ import { RootStackParamList } from "../../navigation/types";
 import ApiClient from "../../api/client";
 import * as Speech from "expo-speech";
 import { stripEmojiForSpeech } from "../../utils/validation";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
 import InoVoiceModal from "../../components/InoVoiceModal";
 import { containsBlockedSubstring as containsFoulWord } from "../../constants/blockedWords";
 import { hainAlert } from "../../components/hainAlert";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Clipboard from "expo-clipboard";
+import { useAuthStore } from "../../store/authStore";
 
 const BRAND_GREEN = "#194132";
-const SOFT_BG = "#f0f7f4";
-const USER_BUBBLE = "#194132";
-const USER_TEXT = "#ffffff";
-const BOT_BUBBLE = "#ffffff";
-const BOT_TEXT = "#1a1a2e";
+const MINT = "#2d6a4f";
+const INK = "#111827";
+const MUTED = "#6b7280";
+const LINE = "#e7ece9";
 
 type RouteProps = RouteProp<RootStackParamList, "InoAssistant">;
 
@@ -115,14 +117,31 @@ const InoAssistantScreen = () => {
   const ttsPlayer = useAudioPlayer(null);
   const ttsStatus = useAudioPlayerStatus(ttsPlayer);
 
-  // Quick reply chips — contextual
-  const quickReplies = [
-    ...(missing_ingredients.length > 0 ? [{ id: "missing", label: "What am I missing?" }] : []),
-    { id: "tip", label: "Give me a tip 💡" },
-    { id: "sub", label: "Can I substitute?" },
-    { id: "time", label: "How long for this?" },
-    { id: "explain", label: "Explain this step" },
-  ];
+  const isCooking = !!name && instructions.length > 0;
+  const user = useAuthStore((s) => s.user);
+  const firstName =
+    user?.first_name?.trim() || user?.display_name?.split(" ")[0] || user?.username || "";
+
+  // Suggestion chips — contextual (cooking a recipe vs. opened from the feed)
+  type Chip = { id: string; label: string; icon: React.ComponentProps<typeof Ionicons>["name"]; color: string };
+  const quickReplies: Chip[] = isCooking
+    ? [
+        ...(missing_ingredients.length > 0
+          ? [{ id: "missing", label: "What am I missing?", icon: "cart-outline" as const, color: "#dc2626" }]
+          : []),
+        { id: "explain", label: "Explain this step", icon: "book-outline", color: "#7c3aed" },
+        { id: "tip", label: "Give me a tip", icon: "bulb-outline", color: "#d97706" },
+        { id: "sub", label: "Can I substitute?", icon: "swap-horizontal-outline", color: "#2563eb" },
+        { id: "time", label: "How long for this?", icon: "timer-outline", color: "#ea580c" },
+      ]
+    : [
+        { id: "cook", label: "What can I cook today?", icon: "restaurant-outline", color: "#16a34a" },
+        { id: "tip", label: "Give me a cooking tip", icon: "bulb-outline", color: "#d97706" },
+        { id: "sub", label: "Ingredient substitutes", icon: "swap-horizontal-outline", color: "#2563eb" },
+        { id: "healthy", label: "Healthy meal ideas", icon: "leaf-outline", color: "#059669" },
+        { id: "budget", label: "Budget-friendly ulam", icon: "wallet-outline", color: "#7c3aed" },
+      ];
+  const hasConversation = messages.some((m) => m.role === "user");
 
   // ── Clear speaking indicator when audio finishes ───────────────────────────
   useEffect(() => {
@@ -133,7 +152,11 @@ const InoAssistantScreen = () => {
 
   // ── Cleanup on unmount ─────────────────────────────────────────────────────
   useEffect(() => {
-    return () => { stopTts(); };
+    return () => {
+      // useAudioPlayer releases the player on unmount — don't touch it then.
+      playerReleasedRef.current = true;
+      Speech.stop();
+    };
   }, []);
 
   // ── Auto-scroll ────────────────────────────────────────────────────────────
@@ -144,8 +167,14 @@ const InoAssistantScreen = () => {
   }, [messages]);
 
   // ── TTS ────────────────────────────────────────────────────────────────────
+  // The player can already be released (e.g. while leaving the screen), so
+  // both the sync pause and the async seek must swallow their errors.
+  const playerReleasedRef = useRef(false);
   const stopTts = () => {
-    try { ttsPlayer.pause(); ttsPlayer.seekTo(0); } catch {}
+    if (!playerReleasedRef.current) {
+      try { ttsPlayer.pause(); } catch {}
+      try { Promise.resolve(ttsPlayer.seekTo(0)).catch(() => {}); } catch {}
+    }
     Speech.stop();
     setSpeakingId(null);
   };
@@ -153,6 +182,13 @@ const InoAssistantScreen = () => {
   const speakWithElevenLabs = async (text: string, messageId?: string) => {
     stopTts();
     if (messageId) setSpeakingId(messageId);
+    // iPhone: play even when the ring/silent switch is on silent — otherwise
+    // iOS mutes Ino without any error (applies to the fallback voice too).
+    await setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+      shouldPlayInBackground: false,
+    }).catch(() => {});
     try {
       const response = await ApiClient.post<{ audio: string; error?: string }>("/ino/speak", { text });
       const base64 = response.data.audio;
@@ -200,7 +236,7 @@ const InoAssistantScreen = () => {
 
       const response = await ApiClient.post<{ reply: string }>("/ino/chat", {
         message: text,
-        history: messages.slice(-10),
+        history: messages.slice(-20),
         context: {
           recipeName: name,
           currentStep,
@@ -245,10 +281,10 @@ const InoAssistantScreen = () => {
   };
 
   // ── Render helpers ─────────────────────────────────────────────────────────
-  const renderFormatted = (text: string, color: string) => {
+  const renderFormatted = (text: string, color: string, size = 15.5) => {
     const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
     return (
-      <Text style={{ fontSize: 16, color, lineHeight: 24 }}>
+      <Text style={{ fontSize: size, color, lineHeight: size * 1.55 }}>
         {parts.map((part, i) => {
           if (part.startsWith("**") && part.endsWith("**"))
             return <Text key={i} style={{ fontWeight: "700", color }}>{part.slice(2, -2)}</Text>;
@@ -260,299 +296,385 @@ const InoAssistantScreen = () => {
     );
   };
 
-  const renderMessage = ({ item }: { item: Message }) => {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyMessage = async (item: Message) => {
+    await Clipboard.setStringAsync(item.text).catch(() => {});
+    Haptics.selectionAsync();
+    setCopiedId(item.id);
+    setTimeout(() => setCopiedId((id) => (id === item.id ? null : id)), 1500);
+  };
+
+  const ActionPill = ({
+    icon,
+    label,
+    onPress,
+    active,
+  }: {
+    icon: React.ComponentProps<typeof Ionicons>["name"];
+    label: string;
+    onPress: () => void;
+    active?: boolean;
+  }) => (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityLabel={label}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: 999,
+        backgroundColor: active ? "#EEF8F5" : "#fff",
+        borderWidth: 1,
+        borderColor: active ? "#c6e0d4" : LINE,
+      }}
+    >
+      <Ionicons name={icon} size={14} color={active ? BRAND_GREEN : MUTED} />
+      <Text style={{ fontSize: 12, fontWeight: "600", color: active ? BRAND_GREEN : MUTED }}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  const renderMessage = ({ item, index }: { item: Message; index: number }) => {
+    // The greeting is replaced by the welcome screen.
+    if (index === 0 && item.role === "assistant") return null;
     const isUser = item.role === "user";
+
+    if (isUser) {
+      return (
+        <View style={{ alignItems: "flex-end", paddingHorizontal: 18, marginBottom: 18 }}>
+          <View
+            style={{
+              maxWidth: "82%",
+              backgroundColor: "#fff",
+              borderRadius: 18,
+              borderTopRightRadius: 6,
+              paddingHorizontal: 15,
+              paddingVertical: 11,
+              borderWidth: 1,
+              borderColor: LINE,
+              shadowColor: "#0b1f17",
+              shadowOpacity: 0.05,
+              shadowOffset: { width: 0, height: 2 },
+              shadowRadius: 8,
+              elevation: 1,
+            }}
+          >
+            {renderFormatted(item.text, INK, 15)}
+          </View>
+        </View>
+      );
+    }
+
     const isSpeaking = speakingId === item.id;
     return (
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: isUser ? "flex-end" : "flex-start",
-          marginBottom: 12,
-          paddingHorizontal: 16,
-          alignItems: "flex-end",
-          gap: 8,
-        }}
-      >
-        {!isUser && (
-          <Image
-            source={require("../../../assets/images/ino.png")}
-            style={{ width: 36, height: 36 }}
-            resizeMode="contain"
-          />
-        )}
-
-        <TouchableOpacity
-          activeOpacity={isUser ? 1 : 0.8}
-          onPress={!isUser ? () => speakWithElevenLabs(item.text, item.id) : undefined}
-          style={{
-            maxWidth: "75%",
-            backgroundColor: isUser ? USER_BUBBLE : BOT_BUBBLE,
-            borderRadius: 20,
-            borderBottomLeftRadius: isUser ? 20 : 5,
-            borderBottomRightRadius: isUser ? 5 : 20,
-            paddingHorizontal: 16,
-            paddingVertical: 13,
-            shadowColor: isUser ? BRAND_GREEN : "#000",
-            shadowOpacity: isUser ? 0.22 : 0.07,
-            shadowOffset: { width: 0, height: 2 },
-            shadowRadius: 8,
-            elevation: isUser ? 4 : 2,
-          }}
-        >
-          {renderFormatted(item.text, isUser ? USER_TEXT : BOT_TEXT)}
-          {!isUser && isSpeaking && (
-            <View style={{ marginTop: 7, flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Ionicons name="volume-high" size={13} color={BRAND_GREEN} />
-              <Text style={{ fontSize: 11, color: BRAND_GREEN, fontWeight: "600" }}>Speaking...</Text>
+      <View style={{ paddingHorizontal: 18, marginBottom: 22 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+          <View
+            style={{
+              width: 26, height: 26, borderRadius: 13, backgroundColor: "#EEF8F5",
+              alignItems: "center", justifyContent: "center",
+            }}
+          >
+            <Image source={require("../../../assets/images/ino.png")} style={{ width: 20, height: 20 }} contentFit="contain" />
+          </View>
+          <Text style={{ fontSize: 14, fontWeight: "700", color: INK }}>Ino</Text>
+          {isSpeaking && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 2 }}>
+              <Ionicons name="volume-high" size={13} color={MINT} />
+              <Text style={{ fontSize: 11.5, color: MINT, fontWeight: "600" }}>Speaking…</Text>
             </View>
           )}
-        </TouchableOpacity>
-
-        {isUser && <View style={{ width: 36 }} />}
+        </View>
+        {renderFormatted(item.text, "#1f2937")}
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+          <ActionPill
+            icon={copiedId === item.id ? "checkmark" : "copy-outline"}
+            label={copiedId === item.id ? "Copied" : "Copy"}
+            active={copiedId === item.id}
+            onPress={() => copyMessage(item)}
+          />
+          <ActionPill
+            icon={isSpeaking ? "stop-circle-outline" : "volume-medium-outline"}
+            label={isSpeaking ? "Stop" : "Listen"}
+            active={isSpeaking}
+            onPress={() => (isSpeaking ? stopTts() : speakWithElevenLabs(item.text, item.id))}
+          />
+        </View>
       </View>
     );
   };
 
-  const stepLabel = `Step ${currentStep + 1} of ${instructions.length}`;
+  // ── Breathing glow behind Ino on the welcome screen ───────────────────────
+  const orbPulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orbPulse, { toValue: 1, duration: 1800, useNativeDriver: true }),
+        Animated.timing(orbPulse, { toValue: 0, duration: 1800, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [orbPulse]);
+
+  const welcome = (
+    <View style={{ alignItems: "center", paddingHorizontal: 24, paddingTop: 28, paddingBottom: 12 }}>
+      <View style={{ width: 150, height: 150, alignItems: "center", justifyContent: "center" }}>
+        <Animated.View
+          style={{
+            position: "absolute",
+            width: 150, height: 150, borderRadius: 75,
+            backgroundColor: "#bfe3d1",
+            opacity: orbPulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.7] }),
+            transform: [{ scale: orbPulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.06] }) }],
+          }}
+        />
+        <LinearGradient
+          colors={["#e8f6ee", "#9fd4b9", "#2d6a4f"]}
+          start={{ x: 0.2, y: 0.1 }}
+          end={{ x: 0.9, y: 1 }}
+          style={{
+            width: 118, height: 118, borderRadius: 59,
+            alignItems: "center", justifyContent: "center",
+            shadowColor: MINT, shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 10 },
+            elevation: 8,
+          }}
+        >
+          <Image source={require("../../../assets/images/ino.png")} style={{ width: 78, height: 78 }} contentFit="contain" />
+        </LinearGradient>
+      </View>
+
+      <Text
+        style={{
+          marginTop: 22, fontSize: 25, lineHeight: 33, fontWeight: "700",
+          color: INK, textAlign: "center",
+        }}
+      >
+        {firstName ? `Hi ${firstName}, how can I help you today?` : "Hi! How can I help you today?"}
+      </Text>
+      <Text style={{ marginTop: 8, fontSize: 14, lineHeight: 21, color: MUTED, textAlign: "center" }}>
+        {isCooking
+          ? `You're on step ${currentStep + 1} of ${instructions.length} for ${name}. Ask me anything.`
+          : "Ask me about recipes, ingredients or what to cook — type or just talk."}
+      </Text>
+
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 9, marginTop: 22 }}>
+        {quickReplies.map((chip) => (
+          <TouchableOpacity
+            key={chip.id}
+            onPress={() => handleChip(chip.label)}
+            disabled={isLoading}
+            activeOpacity={0.8}
+            style={{
+              flexDirection: "row", alignItems: "center", gap: 7,
+              backgroundColor: "#fff", borderRadius: 999,
+              paddingHorizontal: 14, paddingVertical: 9,
+              borderWidth: 1, borderColor: LINE,
+              shadowColor: "#0b1f17", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+              elevation: 1,
+            }}
+          >
+            <Ionicons name={chip.icon} size={16} color={chip.color} />
+            <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#374151" }}>{chip.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
+
+  const canSend = !!input.trim() && !isLoading;
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: SOFT_BG }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={0}
-    >
-      <StatusBar barStyle="light-content" backgroundColor={BRAND_GREEN} />
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <StatusBar barStyle="dark-content" backgroundColor="#e6f2ec" />
+      <LinearGradient
+        colors={["#e2f1e9", "#f3f9f6", "#ffffff"]}
+        locations={[0, 0.35, 1]}
+        style={{ flex: 1 }}
+      >
+        <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
+          {/* ── Header ── */}
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8 }}>
+            <TouchableOpacity
+              onPress={() => { stopTts(); navigation.goBack(); }}
+              accessibilityLabel="Back"
+              style={headerButton}
+            >
+              <Ionicons name="chevron-back" size={20} color={INK} />
+            </TouchableOpacity>
 
-      {/* ── Header ── */}
-      <SafeAreaView style={{ backgroundColor: BRAND_GREEN }} edges={["top"]}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-          }}
-        >
-          <TouchableOpacity
-            onPress={() => { stopTts(); navigation.goBack(); }}
-            style={{
-              width: 36, height: 36, borderRadius: 18,
-              backgroundColor: "rgba(255,255,255,0.15)",
-              alignItems: "center", justifyContent: "center",
-              marginRight: 10,
-            }}
-          >
-            <Ionicons name="chevron-back" size={22} color="#fff" />
-          </TouchableOpacity>
-
-          <Image
-            source={require("../../../assets/images/ino.png")}
-            style={{ width: 48, height: 48, marginRight: 10 }}
-            resizeMode="contain"
-          />
-
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 18, fontWeight: "800", color: "#fff", letterSpacing: 0.2 }}>
-              Ino
-            </Text>
-            <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", marginTop: 1 }}>
-              Cooking Assistant · {stepLabel}
-            </Text>
-          </View>
-
-          {/* Voice Mode */}
-          <TouchableOpacity
-            onPress={() => { stopTts(); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setVoiceOpen(true); }}
-            style={{
-              width: 40, height: 40, borderRadius: 20,
-              backgroundColor: "rgba(255,255,255,0.15)",
-              alignItems: "center", justifyContent: "center",
-              marginRight: 6,
-            }}
-          >
-            <Ionicons name="mic-outline" size={20} color="#fff" />
-          </TouchableOpacity>
-
-          {/* TTS Toggle */}
-          <TouchableOpacity
-            onPress={toggleTts}
-            style={{
-              width: 40, height: 40, borderRadius: 20,
-              backgroundColor: ttsEnabled ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.1)",
-              alignItems: "center", justifyContent: "center",
-            }}
-          >
-            <Ionicons
-              name={ttsEnabled ? "volume-high-outline" : "volume-mute-outline"}
-              size={20}
-              color={ttsEnabled ? "#fff" : "rgba(255,255,255,0.45)"}
-            />
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-
-      {/* ── Recipe context card ── */}
-      {(food_image || name) && (
-        <View
-          style={{
-            marginHorizontal: 16, marginTop: 12,
-            backgroundColor: "#fff", borderRadius: 16, overflow: "hidden",
-            shadowColor: "#000", shadowOpacity: 0.06,
-            shadowOffset: { width: 0, height: 2 }, shadowRadius: 8, elevation: 3,
-            flexDirection: "row",
-          }}
-        >
-          {food_image && (
-            <Image source={{ uri: food_image }} style={{ width: 80, height: 80 }} resizeMode="cover" />
-          )}
-          <View style={{ flex: 1, padding: 12, justifyContent: "center" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 4 }}>
-              <View style={{ backgroundColor: "#EEF8F5", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 }}>
-                <Text style={{ fontSize: 11, fontWeight: "700", color: BRAND_GREEN }}>{stepLabel}</Text>
-              </View>
+            <View style={{ flex: 1, alignItems: "center", paddingHorizontal: 8 }}>
+              <Text style={{ fontSize: 17, fontWeight: "700", color: INK }}>Ino</Text>
+              <Text style={{ fontSize: 12, color: MUTED, marginTop: 1 }} numberOfLines={1}>
+                {isCooking ? "Cooking assistant" : "AI cooking assistant"}
+              </Text>
             </View>
-            <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827", marginBottom: 3 }} numberOfLines={1}>
-              {name}
-            </Text>
-            <Text style={{ fontSize: 12, color: "#6b7280", lineHeight: 18 }} numberOfLines={2}>
-              {instructions[currentStep] ?? ""}
-            </Text>
-          </View>
-        </View>
-      )}
 
-      {/* ── Chat + Input ── */}
-      <View style={{ flex: 1 }}>
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          keyExtractor={(item) => item.id}
-          renderItem={renderMessage}
-          style={{ flex: 1, marginTop: 14 }}
-          contentContainerStyle={{ paddingBottom: 6 }}
-          showsVerticalScrollIndicator={false}
-          ListFooterComponent={
-            isLoading ? (
-              <View
-                style={{
-                  flexDirection: "row", alignItems: "flex-end",
-                  paddingHorizontal: 16, paddingBottom: 8, gap: 8,
-                }}
-              >
-                <Image
-                  source={require("../../../assets/images/ino.png")}
-                  style={{ width: 36, height: 36 }}
-                  resizeMode="contain"
-                />
-                <View
-                  style={{
-                    backgroundColor: "#fff", borderRadius: 20, borderBottomLeftRadius: 5,
-                    paddingHorizontal: 18, paddingVertical: 13,
-                    shadowColor: "#000", shadowOpacity: 0.07,
-                    shadowOffset: { width: 0, height: 2 }, shadowRadius: 8, elevation: 2,
-                  }}
-                >
-                  <TypingDots />
+            <TouchableOpacity
+              onPress={toggleTts}
+              accessibilityLabel={ttsEnabled ? "Turn off voice replies" : "Turn on voice replies"}
+              style={headerButton}
+            >
+              <Ionicons
+                name={ttsEnabled ? "volume-high-outline" : "volume-mute-outline"}
+                size={19}
+                color={ttsEnabled ? BRAND_GREEN : "#9ca3af"}
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* ── Now cooking (cooking mode) ── */}
+          {isCooking && hasConversation && (
+            <View style={nowCooking.card}>
+              <View style={nowCooking.thumb}>
+                {food_image ? (
+                  <Image source={{ uri: food_image }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
+                ) : (
+                  <Ionicons name="restaurant-outline" size={18} color={BRAND_GREEN} />
+                )}
+              </View>
+              <View style={nowCooking.body}>
+                <Text style={nowCooking.title} numberOfLines={1}>{name}</Text>
+                <Text style={nowCooking.step} numberOfLines={1}>
+                  <Text style={{ fontWeight: "700", color: BRAND_GREEN }}>Step {currentStep + 1}</Text>
+                  {instructions[currentStep] ? `  ·  ${instructions[currentStep]}` : ""}
+                </Text>
+                {/* Progress through the recipe's steps */}
+                <View style={nowCooking.segments}>
+                  {instructions.map((_, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        nowCooking.segment,
+                        { backgroundColor: i <= currentStep ? BRAND_GREEN : "rgba(25,65,50,0.15)" },
+                      ]}
+                    />
+                  ))}
                 </View>
               </View>
-            ) : null
-          }
-        />
+            </View>
+          )}
 
-        {/* ── Quick reply chips ── */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8, gap: 8 }}
-          style={{ flexGrow: 0 }}
-        >
-          {quickReplies.map((chip) => (
-            <TouchableOpacity
-              key={chip.id}
-              onPress={() => handleChip(chip.label)}
-              disabled={isLoading}
-              style={{
-                backgroundColor: isLoading ? "#f3f4f6" : "#EEF8F5",
-                borderRadius: 20,
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                borderWidth: 1,
-                borderColor: isLoading ? "#e5e7eb" : "#c6e0d4",
-              }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: "600", color: isLoading ? "#9ca3af" : BRAND_GREEN }}>
-                {chip.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* ── Input bar ── */}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            marginHorizontal: 14,
-            marginBottom: Platform.OS === "ios" ? 14 : 16,
-            marginTop: 2,
-            backgroundColor: "#fff",
-            borderRadius: 30,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            gap: 8,
-            shadowColor: "#000",
-            shadowOpacity: 0.08,
-            shadowOffset: { width: 0, height: -1 },
-            shadowRadius: 10,
-            elevation: 6,
-            borderWidth: 1,
-            borderColor: "#e5e7eb",
-          }}
-        >
-          <TextInput
-            style={{
-              flex: 1,
-              fontSize: 16,
-              color: "#111827",
-              maxHeight: 110,
-              paddingTop: 0,
-              paddingBottom: 0,
-            }}
-            placeholder="Ask Ino anything..."
-            placeholderTextColor="#b0b8c1"
-            value={input}
-            onChangeText={setInput}
-            onSubmitEditing={() => sendMessage()}
-            returnKeyType="send"
-            multiline
+          {/* ── Conversation ── */}
+          <FlatList
+            ref={flatListRef}
+            data={messages}
+            keyExtractor={(item) => item.id}
+            renderItem={renderMessage}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingTop: 8, paddingBottom: 8, flexGrow: 1 }}
+            ListHeaderComponent={hasConversation ? null : welcome}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            ListFooterComponent={
+              isLoading ? (
+                <View style={{ paddingHorizontal: 18, marginBottom: 16, alignItems: "flex-start" }}>
+                  <View
+                    style={{
+                      flexDirection: "row", alignItems: "center", gap: 8,
+                      backgroundColor: "#fff", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8,
+                      borderWidth: 1, borderColor: LINE,
+                    }}
+                  >
+                    <TypingDots />
+                    <Text style={{ fontSize: 13, color: MUTED, fontWeight: "600" }}>Thinking…</Text>
+                  </View>
+                </View>
+              ) : null
+            }
           />
 
-          <TouchableOpacity
-            onPress={() => sendMessage()}
-            disabled={!input.trim() || isLoading}
+          {/* ── Quick chips once the chat has started ── */}
+          {hasConversation && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}
+              style={{ flexGrow: 0 }}
+            >
+              {quickReplies.map((chip) => (
+                <TouchableOpacity
+                  key={chip.id}
+                  onPress={() => handleChip(chip.label)}
+                  disabled={isLoading}
+                  activeOpacity={0.8}
+                  style={{
+                    flexDirection: "row", alignItems: "center", gap: 6,
+                    backgroundColor: "#fff", borderRadius: 999,
+                    paddingHorizontal: 12, paddingVertical: 7,
+                    borderWidth: 1, borderColor: LINE, opacity: isLoading ? 0.5 : 1,
+                  }}
+                >
+                  <Ionicons name={chip.icon} size={14} color={chip.color} />
+                  <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#374151" }}>{chip.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+
+          {/* ── Composer ── */}
+          <View
             style={{
-              width: 42, height: 42, borderRadius: 21,
-              backgroundColor: input.trim() && !isLoading ? BRAND_GREEN : "#e5e7eb",
-              alignItems: "center",
-              justifyContent: "center",
-              shadowColor: BRAND_GREEN,
-              shadowOpacity: input.trim() && !isLoading ? 0.3 : 0,
-              shadowOffset: { width: 0, height: 3 },
-              shadowRadius: 6,
-              elevation: input.trim() && !isLoading ? 4 : 0,
+              marginHorizontal: 14,
+              marginBottom: Platform.OS === "ios" ? 6 : 12,
+              backgroundColor: "#fff",
+              borderRadius: 24,
+              paddingLeft: 16,
+              paddingRight: 8,
+              paddingTop: 12,
+              paddingBottom: 8,
+              borderWidth: 1,
+              borderColor: LINE,
+              shadowColor: "#0b1f17",
+              shadowOpacity: 0.08,
+              shadowOffset: { width: 0, height: 6 },
+              shadowRadius: 18,
+              elevation: 6,
             }}
           >
-            <Ionicons
-              name="send"
-              size={18}
-              color={input.trim() && !isLoading ? "#fff" : "#9ca3af"}
-              style={{ marginLeft: 2 }}
+            <TextInput
+              style={{ fontSize: 15.5, color: INK, maxHeight: 110, minHeight: 24, paddingTop: 0, paddingBottom: 0, paddingRight: 8 }}
+              placeholder="Ask Ino anything…"
+              placeholderTextColor="#9ca3af"
+              value={input}
+              onChangeText={setInput}
+              onSubmitEditing={() => sendMessage()}
+              returnKeyType="send"
+              multiline
             />
-          </TouchableOpacity>
-        </View>
-      </View>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={{ fontSize: 12, color: MUTED, fontWeight: "600" }}>Ino · HAIN</Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <TouchableOpacity
+                  onPress={() => { stopTts(); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setVoiceOpen(true); }}
+                  accessibilityLabel="Talk to Ino"
+                  style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "#f3f4f6", alignItems: "center", justifyContent: "center" }}
+                >
+                  <Ionicons name="mic-outline" size={19} color="#374151" />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => sendMessage()}
+                  disabled={!canSend}
+                  accessibilityLabel="Send"
+                  style={{
+                    width: 38, height: 38, borderRadius: 19,
+                    backgroundColor: canSend ? BRAND_GREEN : "#e5e7eb",
+                    alignItems: "center", justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="arrow-up" size={20} color={canSend ? "#fff" : "#9ca3af"} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </SafeAreaView>
+      </LinearGradient>
 
       {/* ── Voice Mode ── */}
       <InoVoiceModal
@@ -566,9 +688,58 @@ const InoAssistantScreen = () => {
         missingIngredients={missing_ingredients}
         servings={servings}
         history={messages}
+        onExchange={(userText, reply) => {
+          const now = Date.now();
+          setMessages((prev) => [
+            ...prev,
+            { id: `${now}-voice-user`, role: "user", text: userText },
+            { id: `${now}-voice-ino`, role: "assistant", text: reply },
+          ]);
+        }}
       />
     </KeyboardAvoidingView>
   );
+};
+
+const NOW_COOKING_H = 86;
+const nowCooking = {
+  // Smaller radius, taller card; the photo fills its full height, square.
+  card: {
+    flexDirection: "row" as const,
+    alignItems: "stretch" as const,
+    height: NOW_COOKING_H,
+    marginHorizontal: 16,
+    marginTop: 2,
+    marginBottom: 8,
+    borderRadius: 12,
+    overflow: "hidden" as const,
+    backgroundColor: "rgba(255,255,255,0.78)",
+    borderWidth: 1,
+    borderColor: "rgba(25,65,50,0.08)",
+  },
+  thumb: {
+    width: NOW_COOKING_H,
+    height: "100%" as const,
+    backgroundColor: "#EEF8F5",
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+  },
+  body: { flex: 1, justifyContent: "center" as const, paddingHorizontal: 14 },
+  title: { fontSize: 15.5, fontWeight: "800" as const, color: "#111827" },
+  step: { fontSize: 12.5, color: "#6b7280", marginTop: 2 },
+  segments: { flexDirection: "row" as const, gap: 4, marginTop: 9 },
+  segment: { flex: 1, height: 4, borderRadius: 2 },
+};
+
+const headerButton = {
+  width: 40,
+  height: 40,
+  borderRadius: 20,
+  backgroundColor: "#fff",
+  borderWidth: 1,
+  borderColor: "#e5ebe8",
+  alignItems: "center" as const,
+  justifyContent: "center" as const,
 };
 
 export default InoAssistantScreen;

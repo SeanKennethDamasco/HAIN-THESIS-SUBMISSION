@@ -5,6 +5,11 @@ import { normalizeIngredients } from "../utils/recipeIngredients.js";
 import { createTtlCache } from "../utils/ttlCache.js";
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { hasWordOverlap, isSameIngredient } from "../utils/ingredientMatch.js";
+import {
+  recipeAllergenConflicts,
+  userAllergenFilterValues,
+  wordMatchedAllergens,
+} from "../utils/allergens.js";
 import { Pinecone } from "@pinecone-database/pinecone";
 import {
   getUserTier,
@@ -61,17 +66,15 @@ async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
     pineconeFilter.region = { $eq: filters.region };
   }
 
-  if (filters.difficulty) {
-    pineconeFilter.difficulty = { $eq: filters.difficulty };
-  }
-
   if (filters.cuisine) {
     pineconeFilter.cuisine = { $eq: filters.cuisine };
   }
 
   // Exclude recipes whose indexed allergens overlap the user's allergens —
   // pushed into the vector query so the candidate pool is already safe,
-  // instead of filtering allergens out of a small post-hoc pool.
+  // instead of filtering allergens out of a small post-hoc pool. Records
+  // store canonical keys ("milk", "soybean"…) from utils/allergens.js, and
+  // excludeAllergens carries the same keys (see userAllergenFilterValues).
   if (Array.isArray(filters.excludeAllergens) && filters.excludeAllergens.length > 0) {
     pineconeFilter.allergens = { $nin: filters.excludeAllergens };
   }
@@ -103,55 +106,46 @@ async function searchRecipesPinecone(embedding, limit = 30, filters = {}) {
     return [];
   }
 
-  // Build a map of title → pinecone metadata (English ingredient_names from NER)
-  const pineconeMetaMap = new Map(
-    queryResponse.matches
-      .filter((m) => m.metadata?.title)
-      .map((m) => [
-        m.metadata.title.toLowerCase(),
-        {
-          score: m.score,
-          ingredient_names: Array.isArray(m.metadata.ingredient_names)
-            ? m.metadata.ingredient_names
-            : [],
-        },
-      ]),
-  );
+  // Records embedded from the DB carry the row's recipe_id — joined on that,
+  // so two recipes with the same title ("Cassava Cake" from Visayas and
+  // from Luzon) stay separate. Older records without it fall back to title.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const recipeIdOf = (m) => (UUID_RE.test(m.metadata?.recipe_id || "") ? m.metadata.recipe_id : null);
+  const matches = queryResponse.matches.filter((m) => recipeIdOf(m) || m.metadata?.title);
 
-  const titles = queryResponse.matches
-    .map((m) => m.metadata?.title)
-    .filter(Boolean);
+  const ids = [...new Set(matches.map(recipeIdOf).filter(Boolean))];
+  const titles = [...new Set(matches.filter((m) => !recipeIdOf(m)).map((m) => m.metadata.title))];
 
-  if (titles.length === 0) return [];
+  if (ids.length === 0 && titles.length === 0) return [];
 
-  const placeholders = titles.map((_, i) => `$${i + 1}`).join(",");
   const result = await query(
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
        meal_type, course_type, substitution, food_image
      FROM recipes
-     WHERE title IN (${placeholders})`,
-    titles,
+     WHERE recipe_id = ANY($1::uuid[]) OR title = ANY($2::text[])`,
+    [ids, titles],
   );
 
-  console.log(`DB returned ${result.rows.length} rows for ${titles.length} Pinecone titles`);
+  console.log(`DB returned ${result.rows.length} rows for ${matches.length} Pinecone matches`);
 
-  const recipeMap = new Map(result.rows.map((r) => [r.title.toLowerCase(), r]));
+  const byId = new Map(result.rows.map((r) => [r.recipe_id, r]));
+  const byTitle = new Map(result.rows.map((r) => [r.title.toLowerCase(), r]));
 
   // Return in Pinecone score order, attach English ingredient_names from Pinecone metadata
-  return queryResponse.matches
+  return matches
     .map((match) => {
-      const title = match.metadata?.title;
-      if (!title) return null;
-      const recipe = recipeMap.get(title.toLowerCase());
+      const id = recipeIdOf(match);
+      const recipe = id ? byId.get(id) : byTitle.get(match.metadata.title.toLowerCase());
       if (!recipe) return null;
-      const meta = pineconeMetaMap.get(title.toLowerCase()) || {};
       return {
         ...recipe,
         similarity: match.score,
         // English ingredient names (from NER during embed) — used for accurate pantry matching
-        pinecone_ingredient_names: meta.ingredient_names || [],
+        pinecone_ingredient_names: Array.isArray(match.metadata.ingredient_names)
+          ? match.metadata.ingredient_names
+          : [],
       };
     })
     .filter(Boolean);
@@ -271,7 +265,7 @@ async function getCachedEmbedding(text, cacheKey) {
 }
 
 // Pinecone returns at most 1,000 matches per query when metadata is included.
-// The recipe index is ~565 recipes, so this retrieves the WHOLE index, ranked
+// The recipe index is ~550 recipes, so this retrieves the WHOLE index, ranked
 // by similarity to the pantry. If the dataset ever grows past 1,000 recipes,
 // this becomes "the 1,000 most similar".
 const PINECONE_MAX_TOP_K = 1000;
@@ -654,6 +648,12 @@ router.post("/suggest", async (req, res) => {
       ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
       ...userAllergens,
     ];
+    // Matched word by word; allergen categories ("milk", "soybean") are
+    // matched by meaning instead (recipeAllergenConflicts).
+    const wordMatchAvoid = [
+      ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
+      ...wordMatchedAllergens(userAllergens),
+    ];
 
     // Canonical dietary tag vocabulary — computed up front so it can both
     // filter the Pinecone query (retrieval time) and re-check the DB-verified
@@ -711,7 +711,7 @@ router.post("/suggest", async (req, res) => {
     // both queries so unsafe recipes never enter the pool.
     const filters = {};
     if (region) filters.region = region;
-    if (userAllergens.length > 0) filters.excludeAllergens = userAllergens;
+    if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
     if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
 
     const searchFilipinoAndAll = async (f) =>
@@ -727,8 +727,7 @@ router.post("/suggest", async (req, res) => {
     // A rare combination of restrictions can over-constrain the vector query
     // and starve the pool — fall back to the region filter only. The JS-side
     // safety filter below still runs as a second pass regardless (defense in
-    // depth, since 15 of 565 recipes have no vector_id / may have metadata
-    // that's drifted from the DB).
+    // depth, in case Pinecone metadata has drifted from the DB).
     if (matchedRecipes.length < 5 && (filters.excludeAllergens || filters.requireDietaryTags)) {
       const broadFilters = {};
       if (region) broadFilters.region = region;
@@ -908,13 +907,16 @@ router.post("/suggest", async (req, res) => {
     //     This runs REGARDLESS of whether the ingredient is in the user's pantry.
     //     (Defense-in-depth — the Pinecone query already excludes allergens,
     //     this re-checks the DB-verified rows in case metadata drifted.)
+    //     Allergen categories are also matched by meaning (utils/allergens.js),
+    //     so "Milk" excludes a recipe tagged "dairy" and "Soybean" one using toyo.
     if (userFoodsToAvoid.length > 0) {
       filtered = filtered.filter((s) => {
-        const recipeAllergens = s._allergens.map((a) => a.toLowerCase());
+        const recipeAllergens = s._allergens.map((a) => String(a).toLowerCase());
         const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
         const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
         const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
-        return !userFoodsToAvoid.some((avoid) =>
+        if (recipeAllergenConflicts(userAllergens, allTerms).length > 0) return false;
+        return !wordMatchAvoid.some((avoid) =>
           allTerms.some((term) => hasWordOverlap(term, avoid)),
         );
       });
@@ -1007,10 +1009,13 @@ router.post("/suggest", async (req, res) => {
 
     // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
     const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
-      const allTerms = [...(_allergens.map((a) => a.toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
-      const dislikedFound = userFoodsToAvoid.filter((avoid) =>
-        allTerms.some((term) => hasWordOverlap(term, avoid)),
-      );
+      const allTerms = [...(_allergens.map((a) => String(a).toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
+      const dislikedFound = [...new Set([
+        ...wordMatchAvoid.filter((avoid) =>
+          allTerms.some((term) => hasWordOverlap(term, avoid)),
+        ),
+        ...recipeAllergenConflicts(userAllergens, allTerms),
+      ])];
       return {
         ...rest,
         disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,

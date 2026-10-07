@@ -13,10 +13,12 @@ import { feedApi } from "./src/api/feedApi";
 import NotificationService from "./src/services/notifications/expoNotifications";
 import ConnectionBanner from "./src/components/ConnectionBanner";
 import HainAlertHost from "./src/components/HainAlertHost";
+import DishAddedPopup from "./src/components/DishAddedPopup";
 import SavedLocallyToast from "./src/components/SavedLocallyToast";
 import { initOfflineSync, onOfflineSynced } from "./src/utils/offlineSync";
 import { usePantryStore } from "./src/store/pantryStore";
 import { useGroceryStore } from "./src/store/groceryStore";
+import { useMeasurementStore } from "./src/store/measurementStore";
 import { NotificationToastProvider } from "./src/context/NotificationToastContext";
 import {
   useFonts,
@@ -33,6 +35,8 @@ export default function App() {
   useEffect(() => {
     loadUser();
     initDarkMode();
+    // Decimal vs fraction amounts (0.5 cup / ½ cup), remembered on the phone.
+    useMeasurementStore.getState().init();
     // Offline pantry/grocery changes: sync on reconnect/foreground/sign-in,
     // then refresh the lists that screens read from the stores.
     initOfflineSync();
@@ -50,9 +54,15 @@ export default function App() {
       data: Record<string, any>,
       attempt = 0,
     ) => {
-      if (!rootNavigationRef.isReady()) {
-        if (attempt < 10) {
-          setTimeout(() => openNotificationTarget(data, attempt + 1), 150);
+      // Tapped while the app was closed: wait until the saved login is
+      // restored and the main screens exist (fonts, session check…), then go.
+      const canNavigate =
+        rootNavigationRef.isReady() &&
+        useAuthStore.getState().isAuthenticated &&
+        !!rootNavigationRef.getRootState()?.routeNames?.includes("Main");
+      if (!canNavigate) {
+        if (attempt < 80) {
+          setTimeout(() => openNotificationTarget(data, attempt + 1), 250);
         }
         return;
       }
@@ -81,7 +91,6 @@ export default function App() {
         return;
       }
 
-      const postType = data?.post_type || "standard";
       const type = data?.type || "";
       let commentParams = {};
       if (data?.comment_id) {
@@ -113,27 +122,13 @@ export default function App() {
           };
         }
       }
-      if (postType === "recipe") {
-        rootNavigationRef.navigate("Main", {
-          screen: "FeedTab",
-          params: {
-            screen: "RecipeDetail",
-            params: { postId, directLoad: true, ...commentParams },
-          },
-        });
-        return;
-      }
-
+      // Recipes and normal posts both open the post detail screen, with the
+      // comments showing (and the comment highlighted) for comment activity.
       rootNavigationRef.navigate("Main", {
         screen: "FeedTab",
         params: {
-          screen: "PostFeed",
-          params: {
-            postId,
-            singlePostOnly: true,
-            directLoad: true,
-            ...commentParams,
-          },
+          screen: "RecipeDetail",
+          params: { postId, directLoad: true, ...commentParams },
         },
       });
     };
@@ -166,6 +161,8 @@ export default function App() {
           <RootNavigator />
           {/* HAIN-themed replacement for native Alert.alert (see hainAlert) */}
           <HainAlertHost />
+          {/* "Dish added" popup with photo (Meal Plan recipe picks) */}
+          <DishAddedPopup />
           {/* "Saved on this phone" when a pantry/grocery change is made offline */}
           <SavedLocallyToast />
           <ConnectionBanner />

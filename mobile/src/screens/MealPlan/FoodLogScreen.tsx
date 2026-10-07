@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   TouchableOpacity,
@@ -6,8 +6,9 @@ import {
   TextInput,
   Modal,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform } from "react-native";
+  Platform,
+} from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -33,6 +34,10 @@ import {
 } from "../../utils/foodLogStorage";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import Image from "../../components/CachedImage";
+import { useMealPlanStore } from "../../store/mealPlanStore";
+import { getCookedIds, useCookedMealsStore } from "../../store/cookedMealsStore";
 type RouteProps = RouteProp<MealPlanStackParamList, "FoodLog">;
 
 const getLabelIcon = (label: string): keyof typeof Ionicons.glyphMap => {
@@ -47,12 +52,31 @@ const getLabelIcon = (label: string): keyof typeof Ionicons.glyphMap => {
   return "pricetag-outline";
 };
 
-const FoodLogScreen = () => {
+/**
+ * `embedded`: shown as the Food Log tab inside Meal Plan (no back header or
+ * safe-area top; the Meal Plan header is above it).
+ */
+const FoodLogScreen = ({
+  embedded = false,
+  initialDate,
+  pendingMeal,
+  onPendingHandled,
+  newLabelRequest = 0,
+}: {
+  embedded?: boolean;
+  initialDate?: string;
+  /** A dish just marked cooked in Meal Plan: name a label, then it's logged under it. */
+  pendingMeal?: { name: string; label: string; imageUrl?: string | null; recipeId?: string | null } | null;
+  onPendingHandled?: () => void;
+  /** Bumped by the tab bar's center button: open "New label". */
+  newLabelRequest?: number;
+} = {}) => {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
   const route = useRoute<RouteProps>();
   const [selectedDate, setSelectedDate] = useState(() =>
-    getInitialFoodLogDate(route.params?.initialDate),
+    getInitialFoodLogDate(initialDate ?? (route.params as any)?.initialDate),
   );
+  const Wrapper: any = embedded ? View : SafeAreaView;
   const [foodLog, setFoodLog] = useState<FoodLogData>({});
   const [isLoading, setIsLoading] = useState(true);
 
@@ -63,6 +87,10 @@ const FoodLogScreen = () => {
   const [inputText, setInputText] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [openEntryAfterLabel, setOpenEntryAfterLabel] = useState(false);
+  // Cooked dish waiting to be logged once the user names its label.
+  const pendingMealRef = useRef<string | null>(null);
+  const pendingMealExtraRef = useRef<{ imageUrl?: string | null; recipeId?: string | null }>({});
+  const [loggingMeal, setLoggingMeal] = useState<string | null>(null);
 
   const dateKey = format(selectedDate, "yyyy-MM-dd");
   const todayLog: FoodLogDay = useMemo(
@@ -83,6 +111,20 @@ const FoodLogScreen = () => {
     loadLog();
   }, [loadLog]);
 
+  // Arrived from "Add to Food Log?" in Meal Plan: ask for the label name
+  // (pre-filled with the meal type), then log the cooked dish under it.
+  useEffect(() => {
+    if (isLoading || !pendingMeal) return;
+    pendingMealRef.current = pendingMeal.name;
+    pendingMealExtraRef.current = { imageUrl: pendingMeal.imageUrl, recipeId: pendingMeal.recipeId };
+    setLoggingMeal(pendingMeal.name);
+    setLabelInput(pendingMeal.label);
+    setOpenEntryAfterLabel(false);
+    setShowLabelModal(true);
+    onPendingHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, pendingMeal]);
+
   const persistLog = async (updated: FoodLogData) => {
     setFoodLog(updated);
     try {
@@ -102,10 +144,20 @@ const FoodLogScreen = () => {
     setShowLabelModal(true);
   };
 
+  const lastLabelRequest = useRef(newLabelRequest);
+  useEffect(() => {
+    if (newLabelRequest === lastLabelRequest.current) return;
+    lastLabelRequest.current = newLabelRequest;
+    openCreateLabel(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newLabelRequest]);
+
   const closeLabelModal = () => {
     setShowLabelModal(false);
     setLabelInput("");
     setOpenEntryAfterLabel(false);
+    pendingMealRef.current = null;
+    setLoggingMeal(null);
   };
 
   const handleCreateLabel = async () => {
@@ -115,8 +167,34 @@ const FoodLogScreen = () => {
     const existing = todayLog.labels.find(
       (labelLog) => labelLog.label.toLowerCase() === normalizedLabel.toLowerCase(),
     );
+    // Logging a cooked dish: it goes straight in as the label's entry.
+    const mealName = pendingMealRef.current;
+    const mealEntry: FoodLogEntry | null = mealName
+      ? {
+          id: createFoodLogId(),
+          text: mealName,
+          createdAt: new Date().toISOString(),
+          imageUrl: pendingMealExtraRef.current.imageUrl ?? null,
+          recipeId: pendingMealExtraRef.current.recipeId ?? null,
+        }
+      : null;
 
     if (existing) {
+      if (mealEntry) {
+        await persistLog({
+          ...foodLog,
+          [dateKey]: {
+            ...todayLog,
+            labels: todayLog.labels.map((labelLog) =>
+              labelLog.id === existing.id
+                ? { ...labelLog, entries: [...labelLog.entries, mealEntry] }
+                : labelLog,
+            ),
+          },
+        });
+        closeLabelModal();
+        return;
+      }
       closeLabelModal();
       if (openEntryAfterLabel) openAddEntry(existing.id);
       return;
@@ -126,7 +204,7 @@ const FoodLogScreen = () => {
       id: createFoodLogId(),
       label: normalizedLabel,
       createdAt: new Date().toISOString(),
-      entries: [],
+      entries: mealEntry ? [mealEntry] : [],
     };
 
     const updated: FoodLogData = {
@@ -180,6 +258,87 @@ const FoodLogScreen = () => {
     setInputText("");
   };
 
+  // ── Dishes planned for this day (from the active meal plan) ──────────────
+  const currentMealPlan = useMealPlanStore((s) => s.currentMealPlan);
+  const markCooked = useCookedMealsStore((s) => s.markCooked);
+  const plannedMeals = useMemo(() => {
+    const day = currentMealPlan?.days?.find((d) => d.date === dateKey);
+    if (!day) return [] as { id: string; title: string; image: string | null; meal: string }[];
+    const list = (x: any) => (Array.isArray(x) ? x : x ? [x] : []);
+    const out: { id: string; title: string; image: string | null; meal: string }[] = [];
+    const add = (meal: string, recipes: any) =>
+      list(recipes).forEach((r: any) => {
+        const id = r?.id ?? r?.recipe_id;
+        if (id && r?.title) out.push({ id: String(id), title: r.title, image: r.food_image ?? null, meal });
+      });
+    add("Breakfast", day.breakfast);
+    add("Lunch", day.lunch);
+    add("Dinner", day.dinner);
+    (day.customMeals ?? []).forEach((c: any) => add(c.label, c.recipe));
+    return out;
+  }, [currentMealPlan?.days, dateKey]);
+
+  // Log a planned dish under a label (with its photo).
+  const logPlannedMeal = async (labelId: string, meal: { id: string; title: string; image: string | null }) => {
+    const latest = sanitizeFoodLogDay(foodLog[dateKey]);
+    await persistLog({
+      ...foodLog,
+      [dateKey]: {
+        ...latest,
+        labels: latest.labels.map((labelLog) =>
+          labelLog.id === labelId
+            ? {
+                ...labelLog,
+                entries: [
+                  ...labelLog.entries,
+                  {
+                    id: createFoodLogId(),
+                    text: meal.title,
+                    createdAt: new Date().toISOString(),
+                    imageUrl: meal.image,
+                    recipeId: meal.id,
+                  },
+                ],
+              }
+            : labelLog,
+        ),
+      },
+    });
+  };
+
+  // Tap a planned dish: log it if it's cooked; otherwise ask first and mark
+  // it cooked on the Schedule tab too.
+  const pickPlannedMeal = async (meal: { id: string; title: string; image: string | null }) => {
+    const labelId = addingLabelId;
+    if (!labelId) return;
+    const planId = currentMealPlan?.id;
+    const cooked = planId ? (await getCookedIds(planId, dateKey)).has(meal.id) : false;
+    setShowAddModal(false);
+    setAddingLabelId(null);
+    if (cooked || !planId) {
+      await logPlannedMeal(labelId, meal);
+      return;
+    }
+    // Let the add sheet finish closing first (iOS can't show two at once).
+    setTimeout(() => {
+      hainAlert(
+        "Did you cook it already?",
+        `${meal.title} isn't marked as cooked yet. Log it and mark it cooked?`,
+        [
+          { text: "Not yet", style: "cancel" },
+          {
+            text: "Yes, I cooked it",
+            onPress: async () => {
+              await markCooked(planId, dateKey, meal.id);
+              await logPlannedMeal(labelId, meal);
+            },
+          },
+        ],
+        { variant: "confirm" },
+      );
+    }, 450);
+  };
+
   const handleDeleteEntry = (labelId: string, id: string) => {
     hainAlert("Delete entry?", "This cannot be undone.", [
       { text: "Cancel", style: "cancel" },
@@ -214,46 +373,61 @@ const FoodLogScreen = () => {
   const targetLabel = todayLog.labels.find((labelLog) => labelLog.id === addingLabelId);
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
-      <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
-        <View className="flex-row items-center gap-3">
+    <Wrapper className="flex-1 bg-white" {...(embedded ? {} : { edges: ["top"] })}>
+      {!embedded && (
+        <View className="flex-row items-center gap-3 px-6 pt-2 pb-1">
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={24} color="#194132" />
           </TouchableOpacity>
           <Text className="text-3xl font-bold text-[#194132]">Food Log</Text>
         </View>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("FoodLogHistory", { selectedDate: dateKey })}
-          className="flex-row items-center gap-1 bg-[#EEF8F5] rounded-full px-3 py-1.5"
-        >
-          <Ionicons name="calendar-outline" size={15} color="#194132" />
-          <Text className="text-xs font-semibold text-[#194132]">History</Text>
-        </TouchableOpacity>
-      </View>
+      )}
 
-      <View className="flex-row items-center justify-between mx-6 mt-3 mb-1">
+      {/* ── Date bar: ‹ Today · Tue, Oct 6 › + History ── */}
+      <View style={fl.dateBar}>
         <TouchableOpacity
           onPress={() => setSelectedDate((date) => subDays(date, 1))}
-          className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityLabel="Previous day"
         >
-          <Ionicons name="chevron-back" size={18} color="#194132" />
+          <Ionicons name="chevron-back" size={22} color="#111827" />
         </TouchableOpacity>
-        <View className="items-center">
-          <Text className="text-base font-bold text-[#194132]">
+        <TouchableOpacity
+          onPress={() => navigation.navigate("FoodLogRecord", { dateKey })}
+          activeOpacity={0.7}
+          style={{ flex: 1, alignItems: "center" }}
+          accessibilityLabel="Open full day"
+        >
+          <Text style={fl.dateTitle}>
             {isToday(selectedDate) ? "Today" : format(selectedDate, "EEEE")}
           </Text>
-          <Text className="text-xs text-gray-400">
-            {format(selectedDate, "MMMM d, yyyy")}
+          <Text style={fl.dateSub}>
+            {format(selectedDate, "EEE, MMMM d")}
+            {totalEntries > 0
+              ? `  ·  ${totalEntries} food${totalEntries !== 1 ? "s" : ""} · ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
+              : ""}
           </Text>
-        </View>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setSelectedDate((date) => addDays(date, 1))}
-          className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
           disabled={isToday(selectedDate)}
-          style={{ opacity: isToday(selectedDate) ? 0.3 : 1 }}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={{ opacity: isToday(selectedDate) ? 0.25 : 1 }}
+          accessibilityLabel="Next day"
         >
-          <Ionicons name="chevron-forward" size={18} color="#194132" />
+          <Ionicons name="chevron-forward" size={22} color="#111827" />
         </TouchableOpacity>
+        {/* Inside Meal Plan the header's calendar icon opens History instead. */}
+        {!embedded && (
+          <TouchableOpacity
+            onPress={() => navigation.navigate("FoodLogHistory", { selectedDate: dateKey })}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={{ marginLeft: 18 }}
+            accessibilityLabel="History"
+          >
+            <Ionicons name="calendar-outline" size={22} color="#111827" />
+          </TouchableOpacity>
+        )}
       </View>
 
       {isLoading ? (
@@ -263,119 +437,71 @@ const FoodLogScreen = () => {
       ) : (
         <ScrollView
           className="flex-1"
-          contentContainerStyle={{ paddingBottom: 110 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: embedded ? 140 : 110 }}
           showsVerticalScrollIndicator={false}
         >
-          <View className="mx-5 mt-4 rounded-3xl border border-gray-100 bg-[#F6F8F7] px-5 py-4">
-            <View className="flex-row items-start">
-              <View className="flex-1">
-                <Text className="text-lg font-bold text-gray-900">
-                  {format(selectedDate, "EEEE")}
-                </Text>
-                <Text className="mt-0.5 text-sm text-gray-500">
-                  {format(selectedDate, "MMMM d, yyyy")}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => navigation.navigate("FoodLogRecord", { dateKey })}
-                className="rounded-xl border border-gray-200 bg-white px-3 py-1.5"
-              >
-                <Text className="text-xs font-semibold text-gray-800">Open Day</Text>
-              </TouchableOpacity>
-            </View>
-            <Text className="mt-2 text-sm text-gray-500">
-              {totalEntries > 0
-                ? `${totalEntries} food item${totalEntries !== 1 ? "s" : ""} in ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
-                : "Start building your food record for this day."}
-            </Text>
-          </View>
-
           {todayLog.labels.length === 0 ? (
-            // Empty state owns the only "Add Food Label" button on screen.
-            <View className="mx-5 mt-4 rounded-3xl border border-gray-100 bg-white px-6 py-8 items-center">
-              <View className="w-16 h-16 rounded-2xl bg-[#F1F5F3] items-center justify-center mb-4">
-                <Ionicons name="receipt-outline" size={26} color="#194132" />
-              </View>
-              <Text className="text-lg font-bold text-gray-900 mb-1">
-                No food logged yet
+            <View style={fl.empty}>
+              <Ionicons name="receipt-outline" size={40} color="#194132" />
+              <Text style={fl.emptyTitle}>No food logged yet</Text>
+              <Text style={fl.emptyText}>
+                Create a label like Breakfast or Merienda, then add what you ate.
               </Text>
-              <Text className="text-sm text-gray-500 text-center mb-5 leading-5">
-                Create a label first, then list the food you ate under that label.
-              </Text>
-              <TouchableOpacity
-                onPress={() => openCreateLabel(true)}
-                className="self-stretch flex-row items-center justify-center rounded-2xl bg-[#194132] py-3.5"
-              >
+              <TouchableOpacity onPress={() => openCreateLabel(true)} activeOpacity={0.85} style={fl.primary}>
                 <Ionicons name="add" size={18} color="#fff" />
-                <Text className="ml-2 text-sm font-bold text-white">Add Food Label</Text>
+                <Text style={{ color: "#fff", fontSize: 14.5, fontWeight: "700" }}>New label</Text>
               </TouchableOpacity>
             </View>
           ) : (
             todayLog.labels.map((labelLog) => {
               const entries = labelLog.entries;
-
               return (
-                <View key={labelLog.id} className="mx-5 mt-4">
-                  <View className="flex-row items-center justify-between mb-2">
-                    <View className="flex-row items-center gap-2">
-                      <View className="w-8 h-8 rounded-full bg-[#EEF8F5] items-center justify-center">
-                        <Ionicons
-                          name={getLabelIcon(labelLog.label)}
-                          size={16}
-                          color="#194132"
-                        />
-                      </View>
-                      <Text className="text-base font-bold text-gray-800">
-                        {labelLog.label}
-                      </Text>
-                      <View className="bg-[#194132] rounded-full min-w-[20px] h-5 px-1.5 items-center justify-center">
-                        <Text className="text-[10px] font-bold text-white">
-                          {entries.length}
-                        </Text>
-                      </View>
-                    </View>
+                <View key={labelLog.id} style={fl.card}>
+                  <View style={fl.cardHeader}>
+                    <Ionicons name={getLabelIcon(labelLog.label)} size={19} color="#194132" />
+                    <Text style={fl.cardTitle}>{labelLog.label}</Text>
+                    <Text style={fl.cardCount}>
+                      {entries.length} item{entries.length !== 1 ? "s" : ""}
+                    </Text>
                     <TouchableOpacity
                       onPress={() => openAddEntry(labelLog.id)}
-                      className="flex-row items-center gap-1 bg-[#EEF8F5] rounded-full px-3 py-1"
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      accessibilityLabel={`Add food to ${labelLog.label}`}
+                      style={{ marginLeft: "auto" }}
                     >
-                      <Ionicons name="add" size={16} color="#194132" />
-                      <Text className="text-xs font-semibold text-[#194132]">Add</Text>
+                      <Ionicons name="add" size={24} color="#111827" />
                     </TouchableOpacity>
                   </View>
 
                   {entries.length === 0 ? (
-                    <TouchableOpacity
-                      onPress={() => openAddEntry(labelLog.id)}
-                      className="bg-gray-50 rounded-2xl px-4 py-5 items-center border border-dashed border-gray-200"
-                    >
-                      <Text className="text-sm text-gray-400">
-                        No food listed for {labelLog.label.toLowerCase()} yet. Tap to add.
-                      </Text>
+                    <TouchableOpacity onPress={() => openAddEntry(labelLog.id)} activeOpacity={0.7} style={fl.emptyRow}>
+                      <Text style={{ fontSize: 14, color: "#9ca3af" }}>Nothing logged yet · tap to add</Text>
                     </TouchableOpacity>
                   ) : (
-                    <View className="bg-gray-50 rounded-2xl overflow-hidden border border-gray-100">
-                      {entries.map((entry, idx) => (
-                        <View
-                          key={entry.id}
-                          className={`flex-row items-center px-4 py-3 ${
-                            idx > 0 ? "border-t border-gray-100" : ""
-                          }`}
+                    entries.map((entry) => (
+                      <View key={entry.id} style={fl.entryRow}>
+                        {(() => {
+                          // Older entries had no photo saved: borrow it from the
+                          // day's planned dish with the same name.
+                          const photo =
+                            entry.imageUrl ??
+                            plannedMeals.find(
+                              (m) => m.title.trim().toLowerCase() === entry.text.trim().toLowerCase(),
+                            )?.image;
+                          return photo ? (
+                            <Image source={{ uri: photo }} style={fl.entryThumb} contentFit="cover" />
+                          ) : null;
+                        })()}
+                        <Text style={fl.entryText}>{entry.text}</Text>
+                        <TouchableOpacity
+                          onPress={() => handleDeleteEntry(labelLog.id, entry.id)}
+                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                          accessibilityLabel={`Remove ${entry.text}`}
                         >
-                          <View className="w-2 h-2 rounded-full bg-[#1D9E75] mr-3 flex-shrink-0" />
-                          <Text className="flex-1 text-sm text-gray-700">{entry.text}</Text>
-                          <TouchableOpacity
-                            onPress={() => handleDeleteEntry(labelLog.id, entry.id)}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          >
-                            <Ionicons
-                              name="close-circle-outline"
-                              size={18}
-                              color="#d1d5db"
-                            />
-                          </TouchableOpacity>
-                        </View>
-                      ))}
-                    </View>
+                          <Ionicons name="close" size={18} color="#9ca3af" />
+                        </TouchableOpacity>
+                      </View>
+                    ))
                   )}
                 </View>
               );
@@ -383,42 +509,15 @@ const FoodLogScreen = () => {
           )}
 
           {todayLog.labels.length > 0 && (
-            <View className="mx-5 mt-4">
-              <TouchableOpacity
-                onPress={() => openCreateLabel(true)}
-                className="flex-row items-center justify-center rounded-2xl bg-[#194132] py-3.5"
-              >
-                <Ionicons name="add" size={16} color="#fff" />
-                <Text className="ml-2 text-sm font-bold text-white">Add Food Label</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity onPress={() => openCreateLabel(true)} activeOpacity={0.8} style={fl.secondary}>
+              <Ionicons name="add" size={18} color="#252525" />
+              <Text style={{ color: "#252525", fontSize: 14.5, fontWeight: "700" }}>New label</Text>
+            </TouchableOpacity>
           )}
-
-          <View className="mx-5 mt-4 bg-[#F6F8F7] border border-gray-100 rounded-3xl p-5">
-            <View className="flex-row items-center mb-2">
-              <View className={`w-2.5 h-2.5 rounded-full mr-2 ${totalEntries > 0 ? "bg-[#1D9E75]" : "bg-gray-300"}`} />
-              <Text className="text-xs font-bold tracking-widest text-gray-800">
-                {isToday(selectedDate) ? "TODAY'S SUMMARY" : "DAY SUMMARY"}
-              </Text>
-            </View>
-            {totalEntries === 0 ? (
-              <Text className="text-sm text-gray-600">
-                No food logged yet for {isToday(selectedDate) ? "today" : "this day"}.
-              </Text>
-            ) : (
-              <Text className="text-sm text-gray-600">
-                {totalEntries} food item{totalEntries !== 1 ? "s" : ""} across{" "}
-                {todayLog.labels.length} label{todayLog.labels.length !== 1 ? "s" : ""}.
-              </Text>
-            )}
-            <Text className="mt-2 text-xs text-gray-400 leading-4">
-              Every saved entry is automatically recorded under this date and will appear in history.
-            </Text>
-          </View>
         </ScrollView>
       )}
 
-      <Modal
+      <SheetModal
         visible={showAddModal}
         transparent
         animationType="slide"
@@ -432,16 +531,16 @@ const FoodLogScreen = () => {
             activeOpacity={1}
             onPress={() => setShowAddModal(false)}
             className="flex-1 justify-end"
-            style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+            style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
           >
-            <TouchableOpacity
+            <SheetSlide as={TouchableOpacity}
               activeOpacity={1}
               className="bg-white rounded-t-3xl px-6 pt-5 pb-10"
             >
               <View className="w-10 h-1 rounded-full bg-gray-200 self-center mb-5" />
 
               <View className="flex-row items-center gap-2 mb-1">
-                <View className="w-7 h-7 rounded-full bg-[#EEF8F5] items-center justify-center">
+                <View className="w-7 h-7 items-center justify-center">
                   <Ionicons
                     name={getLabelIcon(targetLabel?.label || "")}
                     size={15}
@@ -453,8 +552,47 @@ const FoodLogScreen = () => {
                 </Text>
               </View>
               <Text className="text-xs text-gray-400 mb-4">
-                Type the food you ate. You can still keep adding even after the day is marked done.
+                {plannedMeals.length > 0
+                  ? "Pick a dish from your plan, or type what you ate."
+                  : "Type the food you ate. You can still keep adding even after the day is marked done."}
               </Text>
+
+              {plannedMeals.length > 0 && (
+                <View style={{ marginBottom: 14 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#6b7280", letterSpacing: 0.6, marginBottom: 8 }}>
+                    FROM YOUR PLAN
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                    {[...plannedMeals]
+                      // Dishes planned for this label's meal come first.
+                      .sort((a, b) =>
+                        Number(b.meal.toLowerCase() === (targetLabel?.label || "").toLowerCase()) -
+                        Number(a.meal.toLowerCase() === (targetLabel?.label || "").toLowerCase()),
+                      )
+                      .map((meal) => (
+                        <TouchableOpacity
+                          key={`${meal.meal}-${meal.id}`}
+                          onPress={() => pickPlannedMeal(meal)}
+                          activeOpacity={0.8}
+                          style={fl.plannedCard}
+                          accessibilityLabel={`Log ${meal.title}`}
+                        >
+                          {meal.image ? (
+                            <Image source={{ uri: meal.image }} style={fl.plannedImg} contentFit="cover" />
+                          ) : (
+                            <View style={[fl.plannedImg, { alignItems: "center", justifyContent: "center" }]}>
+                              <Ionicons name="restaurant-outline" size={22} color="#9ca3af" />
+                            </View>
+                          )}
+                          <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#111827", marginTop: 6 }} numberOfLines={1}>
+                            {meal.title}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: "#9ca3af" }}>{meal.meal}</Text>
+                        </TouchableOpacity>
+                      ))}
+                  </ScrollView>
+                </View>
+              )}
 
               <TextInput
                 className="bg-gray-50 rounded-2xl px-4 py-3 text-sm text-gray-800 border border-gray-200 mb-4"
@@ -463,7 +601,7 @@ const FoodLogScreen = () => {
                 value={inputText}
                 onChangeText={setInputText}
                 multiline
-                autoFocus
+                autoFocus={plannedMeals.length === 0}
                 style={{ minHeight: 80, textAlignVertical: "top" }}
               />
 
@@ -480,10 +618,10 @@ const FoodLogScreen = () => {
                   <Text className="text-white font-bold text-base">Save Entry</Text>
                 )}
               </TouchableOpacity>
-            </TouchableOpacity>
+            </SheetSlide>
           </TouchableOpacity>
         </KeyboardAvoidingView>
-      </Modal>
+      </SheetModal>
 
       <Modal
         visible={showLabelModal}
@@ -495,7 +633,7 @@ const FoodLogScreen = () => {
           activeOpacity={1}
           onPress={closeLabelModal}
           className="flex-1 justify-center items-center px-6"
-          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
         >
           <TouchableOpacity
             activeOpacity={1}
@@ -503,10 +641,12 @@ const FoodLogScreen = () => {
             style={{ maxWidth: 380 }}
           >
             <Text className="text-lg font-extrabold text-gray-900 mb-1">
-              Add label
+              {loggingMeal ? "Name this meal" : "Add label"}
             </Text>
             <Text className="text-sm text-gray-400 mb-4">
-              Use any label you want, like Pre-workout, Midnight Meal, or Merienda.
+              {loggingMeal
+                ? `"${loggingMeal}" will be logged under this label.`
+                : "Use any label you want, like Pre-workout, Midnight Meal, or Merienda."}
             </Text>
             <TextInput
               className="border border-gray-200 rounded-2xl px-4 py-3 text-base text-gray-800 bg-gray-50"
@@ -538,8 +678,70 @@ const FoodLogScreen = () => {
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
-    </SafeAreaView>
+    </Wrapper>
   );
 };
 
 export default FoodLogScreen;
+
+const fl = {
+  dateBar: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    paddingHorizontal: 22,
+    paddingTop: 2,
+    paddingBottom: 12,
+  },
+  dateTitle: { fontSize: 17, fontWeight: "800" as const, color: "#111827" },
+  dateSub: { fontSize: 12.5, color: "#6b7280", marginTop: 2 },
+  card: {
+    backgroundColor: "#fff",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#eceef1",
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 6,
+    marginBottom: 12,
+  },
+  cardHeader: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8, marginBottom: 6 },
+  cardTitle: { fontSize: 16, fontWeight: "800" as const, color: "#111827" },
+  cardCount: { fontSize: 12.5, color: "#9ca3af" },
+  entryRow: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: "#f3f4f6",
+  },
+  entryText: { flex: 1, fontSize: 15, color: "#1f2937" },
+  entryThumb: { width: 40, height: 40, borderRadius: 8, marginRight: 12, backgroundColor: "#f3f4f6" },
+  plannedCard: { width: 108, marginRight: 10 },
+  plannedImg: { width: 108, height: 76, borderRadius: 10, backgroundColor: "#f3f4f6" },
+  emptyRow: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#f3f4f6" },
+  secondary: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 6,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#e5e7eb",
+    marginTop: 2,
+  },
+  empty: { alignItems: "center" as const, paddingVertical: 40, paddingHorizontal: 16 },
+  emptyTitle: { fontSize: 17, fontWeight: "800" as const, color: "#111827", marginTop: 12 },
+  emptyText: { fontSize: 14, color: "#6b7280", textAlign: "center" as const, lineHeight: 20, marginTop: 6 },
+  primary: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 6,
+    height: 50,
+    alignSelf: "stretch" as const,
+    borderRadius: 14,
+    backgroundColor: "#252525",
+    marginTop: 20,
+  },
+};

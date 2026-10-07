@@ -33,6 +33,12 @@ type Props = {
   headerTitle?: string;
   confirmButtonLabel?: string;
   selectedButtonLabel?: string;
+  /** Shown inline under the Meal Plan search bar: no back/title/search box. */
+  embedded?: boolean;
+  /** The selection tray replaces the "N selected" pill. */
+  hideSelectedButton?: boolean;
+  /** Extra space at the bottom of the list (e.g. for the selection tray). */
+  extraBottomPadding?: number;
 };
 
 export default function MealPlanBrowseMealsScreen({
@@ -56,6 +62,9 @@ export default function MealPlanBrowseMealsScreen({
   headerTitle = "Browse meal",
   confirmButtonLabel = "Add to meal plan",
   selectedButtonLabel,
+  embedded = false,
+  hideSelectedButton = false,
+  extraBottomPadding = 0,
 }: Props) {
   return (
     <>
@@ -103,6 +112,21 @@ export default function MealPlanBrowseMealsScreen({
         </Animated.View>
       ) : null}
 
+      {embedded ? (
+        selectedCount > 0 && !hideSelectedButton ? (
+          <View className="px-5 pt-1 flex-row justify-end bg-white">
+            <TouchableOpacity
+              onPress={onOpenSelected}
+              className="rounded-full px-3 py-2 min-w-[92px] items-center border border-[#BFE7D7] bg-[#E1F5EE]"
+              activeOpacity={0.85}
+            >
+              <Text className="text-[11px] font-semibold text-[#085041]">
+                {selectedButtonLabel ?? `${selectedCount} selected`}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null
+      ) : (
       <View className="px-6 pt-2 pb-1 bg-white">
         <View className="flex-row items-center mb-4">
           <TouchableOpacity
@@ -117,6 +141,7 @@ export default function MealPlanBrowseMealsScreen({
               {headerTitle}
             </Text>
           </View>
+          {!hideSelectedButton && (
           <TouchableOpacity
             onPress={onOpenSelected}
             className="rounded-full px-3 py-2 min-w-[92px] items-center border border-[#BFE7D7] bg-[#E1F5EE]"
@@ -133,6 +158,7 @@ export default function MealPlanBrowseMealsScreen({
               {selectedButtonLabel ?? `${selectedCount} selected`}
             </Text>
           </TouchableOpacity>
+          )}
         </View>
 
         <View
@@ -162,6 +188,7 @@ export default function MealPlanBrowseMealsScreen({
           )}
         </View>
       </View>
+      )}
 
       <View className="py-3 bg-white">
         <ScrollView
@@ -223,7 +250,8 @@ export default function MealPlanBrowseMealsScreen({
         <FlatList
           data={displayedRecipes}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ paddingTop: 8, paddingBottom: 120 }}
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: (embedded ? 150 : 120) + extraBottomPadding }}
+          keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => renderRecipeCard(item, true)}
           refreshing={recipesRefreshing}
           onRefresh={refreshRecipes}

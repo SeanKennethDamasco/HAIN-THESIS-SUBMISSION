@@ -4,11 +4,11 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  KeyboardAvoidingView,
   Platform,
   Modal,
   ActivityIndicator,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -37,6 +37,7 @@ import {
 import { DIET_OPTIONS } from "../../constants/dietaryOptions";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
 const TOTAL_STEPS = 6;
 
 // Matches the app's stated scope (see TermsAndPrivacyScreen): international
@@ -420,13 +421,13 @@ const AccountSetupScreen = () => {
           />
         )}
         {showDatePicker && Platform.OS === "ios" && (
-          <Modal transparent animationType="slide">
+          <SheetModal transparent animationType="slide">
             <TouchableOpacity
-              className="flex-1 bg-black/40"
+              className="flex-1 bg-black/65"
               activeOpacity={1}
               onPress={() => setShowDatePicker(false)}
             />
-            <View
+            <SheetSlide
               className="bg-white pb-10 items-center"
               style={{ paddingBottom: 40 }}
             >
@@ -464,8 +465,8 @@ const AccountSetupScreen = () => {
                   }
                 }}
               />
-            </View>
-          </Modal>
+            </SheetSlide>
+          </SheetModal>
         )}
       </View>
 
@@ -647,7 +648,7 @@ const AccountSetupScreen = () => {
               <Ionicons name="camera-outline" size={32} color="#9ca3af" />
             )}
             {isUploadingImage && (
-              <View className="absolute inset-0 bg-black/40 justify-center items-center">
+              <View className="absolute inset-0 bg-black/65 justify-center items-center">
                 <ActivityIndicator color="#fff" />
               </View>
             )}

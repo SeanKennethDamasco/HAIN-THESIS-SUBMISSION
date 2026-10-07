@@ -16,12 +16,14 @@ import {
 } from "@react-navigation/native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { format, parseISO } from "date-fns";
+import Image from "../../components/CachedImage";
 import { MealPlan } from "../../api/mealPlanApi";
 import { Recipe } from "../../api/recipesApi";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
 type RouteProps = RouteProp<MealPlanStackParamList, "MealPlanPlanDetail">;
 
 const MEAL_TYPE_LABELS: Record<string, string> = {
@@ -161,7 +163,7 @@ const MealPlanPlanDetailScreen = () => {
   const dayCards = useMemo(
     () =>
       plan?.days?.map((day) => {
-        const mealEntries: { type: string; names: string[] }[] = [];
+        const mealEntries: { type: string; names: string[]; recipes: Recipe[] }[] = [];
 
         (["breakfast", "lunch", "dinner", "snacks"] as const).forEach((type) => {
           const recipes = normalizeRecipes(day[type]);
@@ -169,23 +171,24 @@ const MealPlanPlanDetailScreen = () => {
             mealEntries.push({
               type: MEAL_TYPE_LABELS[type],
               names: recipes.map((recipe) => recipe.title ?? "Unknown"),
+              recipes,
             });
           }
         });
 
-        const customGroups = (day.customMeals ?? []).reduce<Record<string, string[]>>(
+        const customGroups = (day.customMeals ?? []).reduce<Record<string, Recipe[]>>(
           (acc, meal) => {
             if (!meal?.recipe?.title) return acc;
             const label = meal.label || "Other";
             if (!acc[label]) acc[label] = [];
-            acc[label].push(meal.recipe.title);
+            acc[label].push(meal.recipe as Recipe);
             return acc;
           },
           {},
         );
 
-        Object.entries(customGroups).forEach(([label, names]) => {
-          mealEntries.push({ type: label, names });
+        Object.entries(customGroups).forEach(([label, recipes]) => {
+          mealEntries.push({ type: label, names: recipes.map((r) => r.title ?? "Unknown"), recipes });
         });
 
         let dateLabel = day.date;
@@ -193,9 +196,18 @@ const MealPlanPlanDetailScreen = () => {
           dateLabel = format(parseISO(day.date), "EEE, MMM d");
         } catch {}
 
+        let dayNum = "";
+        let dayName = "";
+        try {
+          dayNum = format(parseISO(day.date), "d");
+          dayName = format(parseISO(day.date), "EEE");
+        } catch {}
+
         return {
           key: day.date,
           dateLabel,
+          dayNum,
+          dayName,
           total: mealEntries.reduce((sum, entry) => sum + entry.names.length, 0),
           entries: mealEntries,
         };
@@ -203,10 +215,36 @@ const MealPlanPlanDetailScreen = () => {
     [plan?.days],
   );
 
+  // One day at a time: today if it's in the plan, else the first day.
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const todayKey = format(new Date(), "yyyy-MM-dd");
+  const activeDay =
+    dayCards.find((d) => d.key === selectedDayKey) ??
+    dayCards.find((d) => d.key === todayKey) ??
+    dayCards[0];
+
   if (isLoading) {
+    // Placeholders with the same sizes as the real content while it loads.
     return (
-      <SafeAreaView className="flex-1 bg-white items-center justify-center" edges={["top"]}>
-        <Text className="text-gray-400">Loading meal plan...</Text>
+      <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+        <View className="px-6 pt-3">
+          <View style={[sk.block, { width: 160, height: 26 }]} />
+          <View style={[sk.block, { width: 220, height: 14, marginTop: 10 }]} />
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 22 }}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <View key={i} style={[sk.block, { width: 56, height: 66, borderRadius: 14 }]} />
+            ))}
+          </View>
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={{ flexDirection: "row", alignItems: "center", marginTop: 22 }}>
+              <View style={[sk.block, { width: 64, height: 64, borderRadius: 12 }]} />
+              <View style={{ marginLeft: 12 }}>
+                <View style={[sk.block, { width: 170, height: 14 }]} />
+                <View style={[sk.block, { width: 90, height: 12, marginTop: 8 }]} />
+              </View>
+            </View>
+          ))}
+        </View>
       </SafeAreaView>
     );
   }
@@ -230,8 +268,9 @@ const MealPlanPlanDetailScreen = () => {
           {plan.title || "Meal Plan"}
         </Text>
         {isActive && (
-          <View className="bg-[#194132] px-3 py-1 rounded-full">
-            <Text className="text-white text-xs font-semibold">Active</Text>
+          <View className="flex-row items-center" style={{ gap: 5 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#2D5A45" }} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: "#2D5A45" }}>Active</Text>
           </View>
         )}
       </View>
@@ -241,64 +280,94 @@ const MealPlanPlanDetailScreen = () => {
         contentContainerStyle={{ paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Info Card */}
-        <View className="mx-5 mt-4 bg-[#EEF8F5] rounded-2xl p-4 gap-3">
-          <View className="flex-row items-center gap-2">
-            <Ionicons name="calendar-outline" size={16} color="#194132" />
-            <Text className="text-sm text-gray-700 font-medium">{formatDateRange()}</Text>
-          </View>
-          <View className="flex-row items-center gap-2">
-            <Ionicons name="layers-outline" size={16} color="#194132" />
-            <Text className="text-sm text-gray-700 font-medium">
-              {plan.days?.length ?? 0} days · {totalMeals} meals
-            </Text>
-          </View>
-        </View>
+        {/* Summary */}
+        <Text style={{ marginHorizontal: 24, marginTop: 2, fontSize: 13.5, color: "#6b7280" }}>
+          {formatDateRange()}  ·  {plan.days?.length ?? 0} days  ·  {totalMeals} meals
+        </Text>
 
-        {/* Day-by-day meals */}
-        <View className="mx-5 mt-5 gap-3">
-          <Text className="text-base font-bold text-[#194132]">Days</Text>
-          {dayCards.length > 0 ? (
-            dayCards.map((day) => (
-                <View
-                  key={day.key}
-                  className="bg-white border border-gray-100 rounded-2xl p-4"
-                  style={{
-                    shadowColor: "#000",
-                    shadowOffset: { width: 0, height: 1 },
-                    shadowOpacity: 0.04,
-                    shadowRadius: 4,
-                    elevation: 1,
-                  }}
-                >
-                  <Text className="text-sm font-bold text-[#194132] mb-2">
-                    {day.dateLabel}
+        {/* Day picker — same look as the Schedule calendar */}
+        {dayCards.length > 0 ? (
+          <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 20, gap: 8, paddingVertical: 16 }}
+            >
+              {dayCards.map((day) => {
+                const on = day.key === activeDay?.key;
+                return (
+                  <TouchableOpacity
+                    key={day.key}
+                    onPress={() => setSelectedDayKey(day.key)}
+                    activeOpacity={0.85}
+                    style={[sk.dayCard, on && { backgroundColor: "#2D5A45" }]}
+                    accessibilityState={{ selected: on }}
+                  >
+                    <Text style={{ fontSize: 19, color: on ? "#fff" : "#1f2328" }}>{day.dayNum}</Text>
+                    <Text style={{ fontSize: 11.5, color: on ? "rgba(255,255,255,0.8)" : "#5b6168" }}>{day.dayName}</Text>
+                    <View
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: 3,
+                        marginTop: 4,
+                        backgroundColor: day.total > 0 ? (on ? "#fff" : "#252525") : "transparent",
+                      }}
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* The selected day's meals, with photos */}
+            {activeDay && (
+              <View style={{ marginHorizontal: 20 }}>
+                <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 6 }}>
+                  <Text style={{ fontSize: 17, fontWeight: "800", color: "#111827" }}>{activeDay.dateLabel}</Text>
+                  <Text style={{ fontSize: 12.5, color: "#9ca3af" }}>
+                    {activeDay.total} dish{activeDay.total === 1 ? "" : "es"}
                   </Text>
-                  <Text className="text-xs text-gray-400 mb-2">
-                    {day.total} dish{day.total === 1 ? "" : "es"} planned
-                  </Text>
-                  {day.entries.length > 0 ? (
-                    day.entries.map((entry) => (
-                      <View key={entry.type} className="mb-1.5">
-                        <Text className="text-xs font-semibold text-gray-500">
-                          {entry.type}
-                        </Text>
-                        {entry.names.map((name, i) => (
-                          <Text key={i} className="text-sm text-gray-700 mt-0.5 ml-2">
-                            • {name}
-                          </Text>
-                        ))}
-                      </View>
-                    ))
-                  ) : (
-                    <Text className="text-sm text-gray-400">No meals</Text>
-                  )}
                 </View>
-              ))
-          ) : (
-            <Text className="text-sm text-gray-400">No days in this plan.</Text>
-          )}
-        </View>
+                {activeDay.entries.length === 0 ? (
+                  <Text style={{ fontSize: 14, color: "#9ca3af", paddingVertical: 20, textAlign: "center" }}>
+                    No meals planned for this day.
+                  </Text>
+                ) : (
+                  activeDay.entries.map((entry) => (
+                    <View key={entry.type} style={{ marginTop: 12 }}>
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: "#6b7280", letterSpacing: 0.6, marginBottom: 6 }}>
+                        {entry.type.toUpperCase()}
+                      </Text>
+                      {entry.recipes.map((recipe, i) => (
+                        <View key={`${recipe.id ?? i}`} style={sk.mealRow}>
+                          {recipe.food_image ? (
+                            <Image source={{ uri: recipe.food_image }} style={sk.mealImg} contentFit="cover" />
+                          ) : (
+                            <View style={[sk.mealImg, { alignItems: "center", justifyContent: "center" }]}>
+                              <Ionicons name="restaurant-outline" size={20} color="#9ca3af" />
+                            </View>
+                          )}
+                          <View style={{ flex: 1, marginLeft: 12 }}>
+                            <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827" }} numberOfLines={2}>
+                              {recipe.title}
+                            </Text>
+                            {!!((recipe as any).cuisine || (recipe as any).region) && (
+                              <Text style={{ fontSize: 12.5, color: "#9ca3af", marginTop: 2 }} numberOfLines={1}>
+                                {(recipe as any).cuisine || (recipe as any).region}
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  ))
+                )}
+              </View>
+            )}
+          </>
+        ) : (
+          <Text style={{ margin: 24, fontSize: 14, color: "#9ca3af" }}>No days in this plan.</Text>
+        )}
       </ScrollView>
 
       {/* Action Buttons */}
@@ -348,18 +417,18 @@ const MealPlanPlanDetailScreen = () => {
       </View>
 
       {/* Reuse Date Picker Modal */}
-      <Modal
+      <SheetModal
         visible={reuseModalVisible}
         transparent
         animationType="slide"
         onRequestClose={() => setReuseModalVisible(false)}
       >
         <TouchableOpacity
-          className="flex-1 justify-end bg-black/40"
+          className="flex-1 justify-end bg-black/65"
           activeOpacity={1}
           onPress={() => setReuseModalVisible(false)}
         >
-          <TouchableOpacity
+          <SheetSlide as={TouchableOpacity}
             activeOpacity={1}
             className="bg-white rounded-t-3xl px-6 pt-6 pb-10"
             onPress={() => {}}
@@ -387,11 +456,25 @@ const MealPlanPlanDetailScreen = () => {
                 {isReusing ? "Reusing…" : "Reuse Plan"}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
     </SafeAreaView>
   );
 };
 
 export default MealPlanPlanDetailScreen;
+
+const sk = {
+  block: { backgroundColor: "#ECEFF1", borderRadius: 8 },
+  dayCard: {
+    width: 56,
+    height: 66,
+    borderRadius: 14,
+    backgroundColor: "#ECEFF1",
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+  },
+  mealRow: { flexDirection: "row" as const, alignItems: "center" as const, paddingVertical: 8 },
+  mealImg: { width: 64, height: 64, borderRadius: 12, backgroundColor: "#f3f4f6" },
+};

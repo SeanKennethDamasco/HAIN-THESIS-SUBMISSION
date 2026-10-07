@@ -328,7 +328,7 @@ export default function MealPlanAssignRouteScreen() {
           activeOpacity={1}
           onPress={closeAddMealTypeModal}
           className="flex-1 justify-center items-center px-6"
-          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
         >
           <TouchableOpacity
             activeOpacity={1}

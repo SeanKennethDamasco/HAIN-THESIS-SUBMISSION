@@ -59,20 +59,20 @@ export default function MealPlanAssignMealsScreen({
   const sortedDates = Object.keys(mealAssignments).sort();
 
   return (
-    <View className="flex-1 bg-[#f8faf9]">
+    <View className="flex-1 bg-white">
       {/* ── Header ── */}
       <View className="bg-white px-5 pt-4 pb-3 border-b border-gray-100">
         <View className="flex-row items-center">
           <TouchableOpacity
             onPress={onBack}
-            className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center mr-3"
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            className="mr-3"
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Ionicons name="chevron-back" size={22} color="#194132" />
+            <Ionicons name="arrow-back" size={24} color="#111111" />
           </TouchableOpacity>
 
           <View className="flex-1">
-            <Text className="text-xl font-bold text-[#194132]">Assign Meals</Text>
+            <Text style={{ fontSize: 22, fontWeight: "800", color: "#111111" }}>Assign Meals</Text>
             <Text className="text-xs text-gray-400 mt-0.5">
               {format(startDate, "MMM d")} – {format(endDate, "MMM d, yyyy")}
             </Text>
@@ -82,14 +82,14 @@ export default function MealPlanAssignMealsScreen({
             <TouchableOpacity
               onPress={onRegenerate}
               disabled={isRegenerating}
-              className="flex-row items-center gap-1.5 bg-[#EEF8F5] rounded-full px-3 py-1.5"
+              className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5 border border-gray-200"
             >
               {isRegenerating ? (
-                <ActivityIndicator size="small" color="#194132" />
+                <ActivityIndicator size="small" color="#111111" />
               ) : (
                 <>
-                  <Ionicons name="refresh-outline" size={15} color="#194132" />
-                  <Text className="text-xs font-semibold text-[#194132]">
+                  <Ionicons name="refresh-outline" size={15} color="#111111" />
+                  <Text className="text-xs font-semibold" style={{ color: "#111111" }}>
                     Regenerate
                   </Text>
                 </>
@@ -123,19 +123,13 @@ export default function MealPlanAssignMealsScreen({
           return (
             <View
               key={dateKey}
-              className="mb-4 rounded-2xl overflow-hidden"
-              style={{
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: 2 },
-                shadowOpacity: 0.06,
-                shadowRadius: 8,
-                elevation: 3,
-              }}
+              className="mb-4 overflow-hidden bg-white"
+              style={{ borderRadius: 14, borderWidth: 1, borderColor: "#eceef1" }}
             >
               {/* Day header */}
               <View
                 className="flex-row items-center px-4 py-3"
-                style={{ backgroundColor: todayFlag ? "#1D9E75" : "#194132" }}
+                style={{ backgroundColor: "#252525" }}
               >
                 <View className="flex-1">
                   <View className="flex-row items-center gap-2">
@@ -143,15 +137,13 @@ export default function MealPlanAssignMealsScreen({
                       {format(date, "EEEE")}
                     </Text>
                     {todayFlag && (
-                      <View className="bg-white/25 rounded-full px-2 py-0.5">
-                        <Text className="text-[9px] font-bold text-white tracking-wide">
-                          TODAY
-                        </Text>
-                      </View>
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: "rgba(255,255,255,0.7)", letterSpacing: 0.6 }}>
+                        · TODAY
+                      </Text>
                     )}
                   </View>
                   <View className="flex-row items-center gap-2 mt-0.5">
-                    <Text className="text-green-200 text-xs">
+                    <Text className="text-xs" style={{ color: "rgba(255,255,255,0.65)" }}>
                       {format(date, "MMMM d, yyyy")}
                     </Text>
                     {filledCount > 0 && (
@@ -173,7 +165,7 @@ export default function MealPlanAssignMealsScreen({
               </View>
 
               {/* Meal type groups */}
-              <View style={{ backgroundColor: "#f7fbf9" }}>
+              <View style={{ backgroundColor: "#ffffff" }}>
                 {groups.map((group, groupIdx) => {
                   const icon = getMealIcon(group.label);
                   const filledEntries = group.entries.filter((e) => e.slot.recipe);
@@ -184,16 +176,13 @@ export default function MealPlanAssignMealsScreen({
                       key={group.label}
                       style={{
                         borderTopWidth: groupIdx === 0 ? 0 : 1,
-                        borderTopColor: "#d4ece5",
+                        borderTopColor: "#f1f2f4",
                       }}
                     >
                       {/* Meal type label row */}
                       <View className="flex-row items-center px-4 pt-3 pb-2">
-                        <View
-                          className="w-7 h-7 rounded-full items-center justify-center mr-2.5"
-                          style={{ backgroundColor: "#d4ece5" }}
-                        >
-                          <Ionicons name={icon} size={14} color="#194132" />
+                        <View className="w-6 items-center justify-center mr-2">
+                          <Ionicons name={icon} size={19} color="#111111" />
                         </View>
                         <Text className="flex-1 text-sm font-bold text-gray-700">
                           {group.label}
@@ -201,9 +190,9 @@ export default function MealPlanAssignMealsScreen({
                         <TouchableOpacity
                           onPress={() => removeMealTypeGroup(dateKey, group.label)}
                           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                          className="w-7 h-7 rounded-full bg-red-50 items-center justify-center"
+                          className="w-7 h-7 items-center justify-center"
                         >
-                          <Ionicons name="trash-outline" size={14} color="#ef4444" />
+                          <Ionicons name="trash-outline" size={17} color="#9ca3af" />
                         </TouchableOpacity>
                       </View>
 
@@ -301,9 +290,9 @@ export default function MealPlanAssignMealsScreen({
                                 <Ionicons
                                   name="copy-outline"
                                   size={14}
-                                  color="#194132"
+                                  color="#111111"
                                 />
-                                <Text className="text-xs font-semibold text-[#194132]">
+                                <Text className="text-xs font-semibold text-gray-900">
                                   Copy
                                 </Text>
                               </TouchableOpacity>
@@ -317,9 +306,9 @@ export default function MealPlanAssignMealsScreen({
                                 <Ionicons
                                   name="swap-horizontal-outline"
                                   size={14}
-                                  color="#194132"
+                                  color="#111111"
                                 />
-                                <Text className="text-xs font-semibold text-[#194132]">
+                                <Text className="text-xs font-semibold text-gray-900">
                                   Replace
                                 </Text>
                               </TouchableOpacity>
@@ -345,18 +334,11 @@ export default function MealPlanAssignMealsScreen({
                       <TouchableOpacity
                         onPress={() => openBrowseMeal(dateKey, group.label)}
                         className="mx-3 mb-3 flex-row items-center justify-center rounded-xl py-3 gap-2"
-                        style={{
-                          backgroundColor: "#EEF8F5",
-                          borderWidth: 1.5,
-                          borderColor: "#BFE7D7",
-                          borderStyle: "dashed",
-                        }}
+                        style={{ backgroundColor: "#F3F4F6" }}
                         activeOpacity={0.7}
                       >
-                        <View className="w-5 h-5 rounded-full bg-[#194132] items-center justify-center">
-                          <Ionicons name="add" size={13} color="#fff" />
-                        </View>
-                        <Text className="text-sm font-semibold text-[#194132]">
+                        <Ionicons name="add" size={18} color="#111111" />
+                        <Text className="text-sm font-semibold" style={{ color: "#111111" }}>
                           {hasEntries ? `Add another ${group.label} dish` : `Tap to add ${group.label} dish`}
                         </Text>
                       </TouchableOpacity>
@@ -369,8 +351,8 @@ export default function MealPlanAssignMealsScreen({
                   onPress={() => addMealSlotToDay(dateKey)}
                   className="flex-row items-center justify-center px-4 py-3 border-t border-gray-100"
                 >
-                  <Ionicons name="add-circle-outline" size={16} color="#6b7280" />
-                  <Text className="text-sm text-gray-500 font-medium ml-1.5">
+                  <Ionicons name="add" size={17} color="#111111" />
+                  <Text className="text-sm font-semibold ml-1" style={{ color: "#111111" }}>
                     Add meal type
                   </Text>
                 </TouchableOpacity>
@@ -394,9 +376,8 @@ export default function MealPlanAssignMealsScreen({
         }}
       >
         <TouchableOpacity
-          className={`rounded-2xl py-4 items-center ${
-            isSaving ? "bg-[#194132]/60" : "bg-[#194132]"
-          }`}
+          className="rounded-2xl py-4 items-center"
+          style={{ backgroundColor: "#194132", opacity: isSaving ? 0.6 : 1 }}
           onPress={handleSaveMealPlan}
           disabled={isSaving}
           activeOpacity={0.85}

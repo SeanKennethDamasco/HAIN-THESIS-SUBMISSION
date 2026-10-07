@@ -5,7 +5,6 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   TextInput,
   ActivityIndicator,
@@ -13,6 +12,7 @@ import {
   Keyboard,
   Animated,
 } from "react-native";
+import KeyboardAvoidingView from "./KeyboardAvoidingView";
 import Image from "./CachedImage";
 import Text from "./Text";
 import * as ImagePicker from "expo-image-picker";
@@ -29,6 +29,7 @@ import { navigateToProfile } from "../utils/navigateToProfile";
 import { useAuthStore } from "../store/authStore";
 import { hainAlert } from "./hainAlert";
 
+import SheetModal, { SheetSlide } from "./SheetModal";
 const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
   { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
   { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
@@ -883,7 +884,7 @@ export default function CommentModal({
 
   return (
     <>
-      <Modal
+      <SheetModal
         visible={visible}
         animationType="slide"
         transparent
@@ -901,7 +902,7 @@ export default function CommentModal({
               onPress={onClose}
             />
 
-            <View style={styles.sheet}>
+            <SheetSlide style={styles.sheet}>
               {/* Handle */}
               <View style={[styles.handle, { marginTop: insets.top + 10 }]} />
 
@@ -1062,24 +1063,24 @@ export default function CommentModal({
                   )}
                 </TouchableOpacity>
               </View>
-            </View>
+            </SheetSlide>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
+      </SheetModal>
 
       {/* Comment Options Bottom Sheet */}
-      <Modal
+      <SheetModal
         visible={!!commentOptions}
         animationType="slide"
         transparent
         onRequestClose={() => setCommentOptions(null)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setCommentOptions(null)}
         >
-          <View style={styles.optionsSheet}>
+          <SheetSlide style={styles.optionsSheet}>
             <View style={styles.optionsHandle} />
             {commentOptions && isOwnComment(commentOptions) ? (
               <>
@@ -1181,19 +1182,19 @@ export default function CommentModal({
             >
               <Text style={styles.cancelBtnText}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* Report Reason Screen (full screen) */}
-      <Modal
+      <SheetModal
         visible={showReportModal}
         animationType="slide"
         transparent={true}
         onRequestClose={() => { setShowReportModal(false); reportTargetRef.current = null; }}
       >
         <View style={[styles.reportModalOverlay, { paddingTop: insets.top }]}>
-          <View style={styles.reportSheet}>
+          <SheetSlide style={styles.reportSheet}>
             <View style={styles.reportHandle} />
             {/* Header */}
             <View style={styles.reportHeader}>
@@ -1278,9 +1279,9 @@ export default function CommentModal({
                 </Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
     </>
   );
@@ -1651,7 +1652,7 @@ const styles = StyleSheet.create({
   // Report modal (full screen)
   reportModalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(0,0,0,0.65)",
   },
   reportSheet: {
     flex: 1,
@@ -1745,7 +1746,7 @@ const styles = StyleSheet.create({
   // Block modal
   blockOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(0,0,0,0.65)",
     alignItems: "center",
     justifyContent: "center",
     padding: 24,

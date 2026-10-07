@@ -3,12 +3,12 @@ import {
   View,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Modal,
   ActivityIndicator,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
@@ -35,6 +35,7 @@ import {
 } from "../../utils/age";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
 interface PasswordRule {
   label: string;
   test: (password: string) => boolean;
@@ -374,13 +375,13 @@ const ImprovedRegisterScreen = () => {
                 />
               )}
               {showBirthdatePicker && Platform.OS === "ios" && (
-                <Modal transparent animationType="slide" onRequestClose={() => setShowBirthdatePicker(false)}>
+                <SheetModal transparent animationType="slide" onRequestClose={() => setShowBirthdatePicker(false)}>
                   <TouchableOpacity
-                    className="flex-1 bg-black/40"
+                    className="flex-1 bg-black/65"
                     activeOpacity={1}
                     onPress={() => setShowBirthdatePicker(false)}
                   />
-                  <View className="bg-white items-center" style={{ paddingBottom: 40 }}>
+                  <SheetSlide className="bg-white items-center" style={{ paddingBottom: 40 }}>
                     <View className="flex-row justify-end w-full px-4 pt-3 pb-1 border-b border-gray-200">
                       <TouchableOpacity
                         onPress={() => {
@@ -404,8 +405,8 @@ const ImprovedRegisterScreen = () => {
                         if (selectedDate) setBirthdate(selectedDate);
                       }}
                     />
-                  </View>
-                </Modal>
+                  </SheetSlide>
+                </SheetModal>
               )}
             </View>
 
@@ -624,7 +625,7 @@ const ImprovedRegisterScreen = () => {
     {/* Loader shown while checking whether this Google account already
         has a HAIN account, before deciding whether to sign them up. */}
     <Modal visible={isVerifyingGoogleAccount} transparent animationType="fade">
-      <View className="flex-1 items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.35)" }}>
+      <View className="flex-1 items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.65)" }}>
         <View className="bg-white rounded-3xl px-8 py-7 items-center" style={{ shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 16, elevation: 8 }}>
           <ActivityIndicator size="large" color="#194132" />
           <Text className="mt-4 text-sm font-montserrat-medium text-gray-700">

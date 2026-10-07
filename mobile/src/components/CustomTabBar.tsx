@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   View,
   TouchableOpacity,
   Dimensions,
@@ -91,6 +93,7 @@ const CustomTabBar = ({
   const isMealPlanSubScreen =
     activeRoute?.name === "MealPlanTab" &&
     (activeNestedRouteName === "MealPlanPlanner" ||
+      activeNestedRouteName === "MealPlanCalendar" ||
       activeNestedRouteName === "MealPlanAssign" ||
       activeNestedRouteName === "MealPlanPlans" ||
       activeNestedRouteName === "MealPlanPlanDetail" ||
@@ -104,6 +107,75 @@ const CustomTabBar = ({
   // Set by full-screen overlays (e.g. the Android media viewer) and a few
   // screens that need the whole height.
   const isTabBarHidden = useUIStore((s) => s.isTabBarHidden);
+
+  // ── Center button: its icon follows the screen, and it hides where it has
+  // nothing to do (Pantry → Meals, Profile). Changes animate smoothly.
+  const pantrySection = useFabStore((s) => s.pantrySection);
+  const mealPlanSection = useFabStore((s) => s.mealPlanSection);
+  const fabIcon: MaterialIconName | null = (() => {
+    switch (activeTabName) {
+      case "FeedTab":
+        return isFabMenuOpen ? "close" : "add";
+      case "RecipesTab":
+        if (pantrySection === "meals") return null;
+        return pantrySection === "shoplist" ? "shopping-cart" : "kitchen";
+      case "MealPlanTab":
+        return mealPlanSection === "foodlog" ? "post-add" : "edit-calendar";
+      case "ProfileTab":
+        return null;
+      default:
+        return "add";
+    }
+  })();
+  const fabVisible = fabIcon !== null;
+  const [shownIcon, setShownIcon] = useState<MaterialIconName>(fabIcon ?? "add");
+  const iconAnim = useRef(new Animated.Value(1)).current;
+  const fabAnim = useRef(new Animated.Value(fabVisible ? 1 : 0)).current;
+  const fabWasVisibleRef = useRef(fabVisible);
+  // Width of the gap between the tabs that the button sits in — closes when
+  // the button hides so the 4 tabs spread out evenly (layout, so JS driver).
+  const gapAnim = useRef(new Animated.Value(fabVisible ? 1 : 0)).current;
+
+  useEffect(() => {
+    const config = {
+      toValue: fabVisible ? 1 : 0,
+      duration: 320,
+      easing: Easing.inOut(Easing.cubic),
+    };
+    Animated.parallel([
+      Animated.timing(fabAnim, { ...config, useNativeDriver: true }),
+      Animated.timing(gapAnim, { ...config, useNativeDriver: false }),
+    ]).start();
+  }, [fabVisible, fabAnim, gapAnim]);
+
+  useEffect(() => {
+    const wasVisible = fabWasVisibleRef.current;
+    fabWasVisibleRef.current = fabVisible;
+    if (!fabIcon || fabIcon === shownIcon) return;
+    // Coming back from hidden: it grows in already showing the new icon.
+    if (!wasVisible) {
+      setShownIcon(fabIcon);
+      iconAnim.setValue(1);
+      return;
+    }
+    // Swap: old icon shrinks/turns away, new one eases in.
+    Animated.timing(iconAnim, {
+      toValue: 0,
+      duration: 130,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      setShownIcon(fabIcon);
+      Animated.timing(iconAnim, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fabIcon]);
   const hideForNotificationDetail =
     activeRoute?.name === "FeedTab" &&
     activeNestedRouteName === "PostFeed" &&
@@ -206,7 +278,7 @@ const CustomTabBar = ({
       >
         <View style={{ flex: 1 }}>
           <Pressable
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)" }}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
             onPress={() => setIsFabMenuOpen(false)}
           />
           <View
@@ -232,7 +304,7 @@ const CustomTabBar = ({
                 }}
               />
               <ActionButton
-                icon="auto-awesome"
+                icon="smart-toy"
                 label="AI Chef"
                 backgroundColor="#E8763A"
                 iconColor="#ffffff"
@@ -263,6 +335,19 @@ const CustomTabBar = ({
         >
           <Path d={path} fill="#194132" />
         </Svg>
+        {/* Fills the notch in while the center button is hidden */}
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: startX - 1,
+            width: curveWidth + 2,
+            height: CURVE_DEPTH + 48,
+            backgroundColor: "#194132",
+            opacity: fabAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+          }}
+        />
 
         <View
           style={{
@@ -276,19 +361,33 @@ const CustomTabBar = ({
           }}
         >
           {tabRoutes.slice(0, 2).map(renderTab)}
-          <View style={{ width: FAB_SIZE + 16 }} />
+          <Animated.View
+            style={{ width: gapAnim.interpolate({ inputRange: [0, 1], outputRange: [0, FAB_SIZE + 16] }) }}
+          />
           {tabRoutes.slice(2).map(renderTab)}
         </View>
 
-        <TouchableOpacity
+        <Animated.View
+          pointerEvents={fabVisible ? "auto" : "none"}
           style={{
             position: "absolute",
             width: FAB_SIZE,
             height: FAB_SIZE,
-            borderRadius: FAB_SIZE / 2,
-            backgroundColor: "#CD6C37",
             left: width / 2 - FAB_SIZE / 2,
             top: -FAB_SIZE / 2 + 6,
+            opacity: fabAnim,
+            transform: [
+              { scale: fabAnim.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) },
+              { translateY: fabAnim.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) },
+            ],
+          }}
+        >
+        <TouchableOpacity
+          style={{
+            width: FAB_SIZE,
+            height: FAB_SIZE,
+            borderRadius: FAB_SIZE / 2,
+            backgroundColor: "#CD6C37",
             justifyContent: "center",
             alignItems: "center",
             shadowColor: "#000",
@@ -310,8 +409,19 @@ const CustomTabBar = ({
             }
           }}
         >
-          <MaterialIcons name={isFabMenuOpen && activeTabName === "FeedTab" ? "close" : "add"} size={32} color="#fff" />
+          <Animated.View
+            style={{
+              opacity: iconAnim,
+              transform: [
+                { scale: iconAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+                { rotate: iconAnim.interpolate({ inputRange: [0, 1], outputRange: ["-90deg", "0deg"] }) },
+              ],
+            }}
+          >
+            <MaterialIcons name={shownIcon} size={shownIcon === "add" || shownIcon === "close" ? 32 : 27} color="#fff" />
+          </Animated.View>
         </TouchableOpacity>
+        </Animated.View>
       </View>
     </>
   );

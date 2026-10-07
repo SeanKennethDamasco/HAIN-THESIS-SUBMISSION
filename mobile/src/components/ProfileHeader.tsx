@@ -1,5 +1,12 @@
-import React, { useState } from "react";
-import { View, TouchableOpacity, Modal, Pressable } from "react-native";
+import React, { useRef, useState } from "react";
+import {
+  Animated,
+  View,
+  TouchableOpacity,
+  Modal,
+  Pressable,
+} from "react-native";
+import * as Haptics from "expo-haptics";
 import { Ionicons } from "@expo/vector-icons";
 import Image from "./CachedImage";
 import Text from "./Text";
@@ -27,6 +34,20 @@ const TOP_PADDING = 8;
 const LINE_Y = TOP_PADDING + AVATAR / 2;
 
 /** Round outlined icon button (back, more, share…). */
+/** Springy press: shrinks a little while held, bounces back on release. */
+function usePressBounce() {
+  const scale = useRef(new Animated.Value(1)).current;
+  const to = (v: number) =>
+    Animated.spring(scale, {
+      toValue: v,
+      useNativeDriver: true,
+      speed: 40,
+      bounciness: v === 1 ? 10 : 0,
+    }).start();
+  return { scale, pressIn: () => to(0.94), pressOut: () => to(1) };
+}
+
+/** Round raised icon button (back, more, share…). */
 export function CircleIconButton({
   icon,
   onPress,
@@ -38,28 +59,45 @@ export function CircleIconButton({
   onPress: () => void;
   label: string;
 }) {
+  const { scale, pressIn, pressOut } = usePressBounce();
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.7}
-      accessibilityLabel={label}
-      style={{
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        borderWidth: 1,
-        borderColor: "#e5e7eb",
-        backgroundColor: "#fff",
-        alignItems: "center",
-        justifyContent: "center",
+    <Pressable
+      onPress={() => {
+        Haptics.selectionAsync();
+        onPress();
       }}
+      onPressIn={pressIn}
+      onPressOut={pressOut}
+      accessibilityRole="button"
+      accessibilityLabel={label}
     >
-      {image ? (
-        <Image source={image} style={{ width: 20, height: 20 }} contentFit="contain" />
-      ) : (
-        <Ionicons name={icon} size={20} color="#111827" />
-      )}
-    </TouchableOpacity>
+      <Animated.View
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 22,
+          backgroundColor: "#fff",
+          alignItems: "center",
+          justifyContent: "center",
+          shadowColor: "#0f172a",
+          shadowOpacity: 0.1,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 3,
+          transform: [{ scale }],
+        }}
+      >
+        {image ? (
+          <Image
+            source={image}
+            style={{ width: 20, height: 20 }}
+            contentFit="contain"
+          />
+        ) : (
+          <Ionicons name={icon} size={20} color="#111827" />
+        )}
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -87,7 +125,13 @@ export function ProfileTopBar({
       <View style={{ width: 52, alignItems: "flex-start" }}>{left}</View>
       <Text
         numberOfLines={1}
-        style={{ flex: 1, textAlign: "center", fontSize: 17, fontWeight: "700", color: "#111827" }}
+        style={{
+          flex: 1,
+          textAlign: "center",
+          fontSize: 17,
+          fontWeight: "700",
+          color: "#111827",
+        }}
       >
         {title}
       </Text>
@@ -125,15 +169,42 @@ export function ProfileInfo({
 }) {
   const AvatarWrap: any = onAvatarPress ? TouchableOpacity : View;
   return (
-    <View style={{ paddingHorizontal: 20, paddingTop: TOP_PADDING, paddingBottom: 18, backgroundColor: PANEL }}>
+    <View
+      style={{
+        paddingHorizontal: 20,
+        paddingTop: TOP_PADDING,
+        paddingBottom: 18,
+        backgroundColor: PANEL,
+      }}
+    >
       {/* White top half, ending at the line through the middle of the avatar */}
-      <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: LINE_Y, backgroundColor: "#fff" }} />
-      <View style={{ position: "absolute", top: LINE_Y, left: 0, right: 0, height: 1, backgroundColor: "#dfe2e6" }} />
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: LINE_Y,
+          backgroundColor: "#fff",
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          top: LINE_Y,
+          left: 0,
+          right: 0,
+          height: 1,
+          backgroundColor: "#dfe2e6",
+        }}
+      />
 
       {/* Avatar + actions, sitting on the line */}
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         <AvatarWrap
-          {...(onAvatarPress ? { onPress: onAvatarPress, activeOpacity: 0.85 } : {})}
+          {...(onAvatarPress
+            ? { onPress: onAvatarPress, activeOpacity: 0.85 }
+            : {})}
           style={{
             width: AVATAR,
             height: AVATAR,
@@ -146,15 +217,33 @@ export function ProfileInfo({
           }}
         >
           {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={{ width: "100%", height: "100%" }} />
+            <Image
+              source={{ uri: avatarUrl }}
+              style={{ width: "100%", height: "100%" }}
+            />
           ) : (
-            <Text style={{ fontSize: 34, fontWeight: "700", color: "#fff", textAlign: "center", lineHeight: 82 }}>
+            <Text
+              style={{
+                fontSize: 34,
+                fontWeight: "700",
+                color: "#fff",
+                textAlign: "center",
+                lineHeight: 82,
+              }}
+            >
               {name.charAt(0).toUpperCase() || "U"}
             </Text>
           )}
         </AvatarWrap>
         <View style={{ flex: 1, height: 44, justifyContent: "center" }}>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "flex-end",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
             {actions}
           </View>
         </View>
@@ -164,20 +253,54 @@ export function ProfileInfo({
           Falls back to the name only if the user has no username. */}
       <View style={{ marginTop: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}>
-            <Text numberOfLines={1} style={{ fontSize: 18, fontWeight: "600", color: "#111827", flexShrink: 1 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              flexShrink: 1,
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 18,
+                fontWeight: "600",
+                color: "#111827",
+                flexShrink: 1,
+              }}
+            >
               {username ? `@${username}` : name}
             </Text>
             <UserBadge subscriptionTier={subscriptionTier} size={18} />
           </View>
+          {/* Instagram-style: small flat grey chip */}
           {followsYou && (
-            <View style={{ backgroundColor: "#fff", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 }}>
-              <Text style={{ fontSize: 11, color: "#6b7280", fontWeight: "600" }}>Follows you</Text>
+            <View
+              style={{
+                backgroundColor: "rgba(0,0,0,0.07)",
+                borderRadius: 6,
+                paddingHorizontal: 7,
+                paddingVertical: 3,
+              }}
+            >
+              <Text
+                style={{ fontSize: 12, color: "#6b7280", fontWeight: "500" }}
+              >
+                Follows you
+              </Text>
             </View>
           )}
         </View>
         {!!bio && (
-          <Text style={{ fontSize: 14, color: "#4b5563", lineHeight: 20, marginTop: 8 }} numberOfLines={4}>
+          <Text
+            style={{
+              fontSize: 14,
+              color: "#4b5563",
+              lineHeight: 20,
+              marginTop: 8,
+            }}
+            numberOfLines={4}
+          >
             {bio}
           </Text>
         )}
@@ -193,8 +316,12 @@ export function ProfileInfo({
             activeOpacity={0.7}
             accessibilityLabel={`${stat.value} ${stat.label}`}
           >
-            <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>{stat.value}</Text>
-            <Text style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>{stat.label}</Text>
+            <Text style={{ fontSize: 20, fontWeight: "700", color: "#111827" }}>
+              {stat.value}
+            </Text>
+            <Text style={{ fontSize: 13, color: "#4b5563", marginTop: 2 }}>
+              {stat.label}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -226,8 +353,24 @@ export function ProfilePostsSectionHeader<T extends string>({
   const current = options.find((o) => o.value === value)?.label ?? "";
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 16 }}>
-      <Text numberOfLines={1} style={{ flex: 1, fontSize: 18, fontWeight: "600", color: "#111827", marginRight: 12 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingTop: 16,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{
+          flex: 1,
+          fontSize: 18,
+          fontWeight: "600",
+          color: "#111827",
+          marginRight: 12,
+        }}
+      >
         {title}
       </Text>
       <TouchableOpacity
@@ -237,13 +380,27 @@ export function ProfilePostsSectionHeader<T extends string>({
         }}
         activeOpacity={0.7}
         accessibilityLabel={`Sort posts: ${current}`}
-        style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4 }}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingVertical: 4,
+        }}
       >
         <Text style={{ fontSize: 15, color: "#111827" }}>{current}</Text>
-        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color="#111827" />
+        <Ionicons
+          name={open ? "chevron-up" : "chevron-down"}
+          size={16}
+          color="#111827"
+        />
       </TouchableOpacity>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}
+      >
         <Pressable style={{ flex: 1 }} onPress={() => setOpen(false)}>
           <View
             style={{
@@ -270,12 +427,26 @@ export function ProfilePostsSectionHeader<T extends string>({
                     onChange(option.value);
                     setOpen(false);
                   }}
-                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 11 }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingHorizontal: 16,
+                    paddingVertical: 11,
+                  }}
                 >
-                  <Text style={{ fontSize: 15, color: selected ? "#E8763A" : "#111827", fontWeight: selected ? "700" : "400" }}>
+                  <Text
+                    style={{
+                      fontSize: 15,
+                      color: selected ? "#E8763A" : "#111827",
+                      fontWeight: selected ? "700" : "400",
+                    }}
+                  >
                     {option.label}
                   </Text>
-                  {selected && <Ionicons name="checkmark" size={16} color="#E8763A" />}
+                  {selected && (
+                    <Ionicons name="checkmark" size={16} color="#E8763A" />
+                  )}
                 </TouchableOpacity>
               );
             })}
@@ -286,12 +457,16 @@ export function ProfilePostsSectionHeader<T extends string>({
   );
 }
 
-/** Pill button next to the avatar (Follow / Edit Profile). */
+/**
+ * Pill button next to the avatar (Follow / Following / Edit Profile).
+ * primary = solid orange with a soft glow; outline = soft grey fill.
+ */
 export function ProfilePillButton({
   label,
   onPress,
   variant = "primary",
   icon,
+  trailingIcon,
   loading,
   disabled,
 }: {
@@ -299,33 +474,62 @@ export function ProfilePillButton({
   onPress: () => void;
   variant?: "primary" | "outline";
   icon?: React.ComponentProps<typeof Ionicons>["name"];
+  trailingIcon?: React.ComponentProps<typeof Ionicons>["name"];
   loading?: React.ReactNode;
   disabled?: boolean;
 }) {
   const primary = variant === "primary";
+  const { scale, pressIn, pressOut } = usePressBounce();
+  const fg = primary ? "#fff" : "#111827";
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      disabled={disabled}
-      activeOpacity={0.85}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        height: 44,
-        paddingHorizontal: 22,
-        borderRadius: 22,
-        backgroundColor: primary ? "#E8763A" : "#fff",
-        borderWidth: primary ? 0 : 1,
-        borderColor: "#e5e7eb",
+    <Pressable
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        onPress();
       }}
+      onPressIn={pressIn}
+      onPressOut={pressOut}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
     >
-      {loading ?? (
-        <>
-          {icon && <Ionicons name={icon} size={16} color={primary ? "#fff" : "#111827"} />}
-          <Text style={{ fontSize: 15, fontWeight: "600", color: primary ? "#fff" : "#111827" }}>{label}</Text>
-        </>
-      )}
-    </TouchableOpacity>
+      <Animated.View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+          height: 44,
+          minWidth: 118,
+          paddingHorizontal: 20,
+          borderRadius: 22,
+          backgroundColor: primary ? "#E8763A" : "#E9ECEF",
+          shadowColor: primary ? "#E8763A" : "#0f172a",
+          shadowOpacity: primary ? 0.35 : 0.06,
+          shadowRadius: primary ? 10 : 6,
+          shadowOffset: { width: 0, height: primary ? 4 : 2 },
+          elevation: primary ? 5 : 1,
+          opacity: disabled && !loading ? 0.6 : 1,
+          transform: [{ scale }],
+        }}
+      >
+        {loading ?? (
+          <>
+            {icon && <Ionicons name={icon} size={17} color={fg} />}
+            <Text style={{ fontSize: 15, fontWeight: "700", color: fg }}>
+              {label}
+            </Text>
+            {trailingIcon && (
+              <Ionicons
+                name={trailingIcon}
+                size={15}
+                color={fg}
+                style={{ marginLeft: -1 }}
+              />
+            )}
+          </>
+        )}
+      </Animated.View>
+    </Pressable>
   );
 }

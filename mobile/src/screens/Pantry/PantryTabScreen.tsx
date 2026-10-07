@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   Animated,
   PanResponder,
@@ -16,6 +15,7 @@ import {
   RefreshControl,
   Keyboard,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 
@@ -53,6 +53,9 @@ import { useTheme } from "../../hooks/useTheme";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
+import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import { useFormatAmount } from "../../utils/formatAmount";
+import AmountInput from "../../components/AmountInput";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -351,6 +354,7 @@ const pantryItemCategoryLabel = (item: PantryItem) =>
   getPantryCategoryDef(item.category ?? "").label;
 
 const PantryTabScreen = () => {
+  const fmtAmount = useFormatAmount();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<TabType>("pantry");
@@ -576,6 +580,11 @@ const PantryTabScreen = () => {
     GROCERY_CATEGORIES[0],
   );
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
+
+  // The tab bar's center button changes icon with the section (pantry / cart / hidden on Meals).
+  useEffect(() => {
+    useFabStore.getState().setPantrySection(activeTab);
+  }, [activeTab]);
 
   const fabTrigger = useFabStore((s) => s.trigger);
   const fabActiveTab = useFabStore((s) => s.activeTab);
@@ -919,9 +928,9 @@ const PantryTabScreen = () => {
     if (meta.servings)
       parts.push(`${meta.servings} serving${meta.servings === "1" ? "" : "s"}`);
     if (item.quantity && item.unit)
-      parts.push(`${parseFloat(String(item.quantity))} ${item.unit}`);
+      parts.push(`${fmtAmount(parseFloat(String(item.quantity)))} ${item.unit}`);
     else if (item.quantity)
-      parts.push(String(parseFloat(String(item.quantity))));
+      parts.push(fmtAmount(parseFloat(String(item.quantity))));
     return parts.join(" | ");
   };
 
@@ -1150,7 +1159,7 @@ const PantryTabScreen = () => {
         <TouchableOpacity
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.45)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             justifyContent: "center",
             alignItems: "center",
           }}
@@ -2159,7 +2168,7 @@ const PantryTabScreen = () => {
           </View>
         ) : !searchQuery.trim() ? (
           <View className="items-center justify-center py-16">
-            <Ionicons name="sparkles-outline" size={64} color="#d1d5db" />
+            <Ionicons name="restaurant-outline" size={64} color="#d1d5db" />
             <Text className="text-base text-gray-400 dark:text-[#8e8e93] mt-4 text-center px-8">
               Pull down to get AI-powered meal suggestions based on your pantry
             </Text>
@@ -2293,12 +2302,15 @@ const PantryTabScreen = () => {
       {activeTab === "shoplist" && renderGroceryList()}
 
       {/* Create Folder Modal */}
-      <Modal visible={showCreateFolderModal} animationType="slide">
+      <SheetModal visible={showCreateFolderModal} animationType="slide"
+        statusBarTranslucent
+      >
+        <SheetPage>
         <View
           style={{
             flex: 1,
             backgroundColor: theme.bg,
-            paddingTop: Platform.OS === "ios" ? 60 : 40,
+            paddingTop: 20,
           }}
         >
           <KeyboardAvoidingView
@@ -2498,12 +2510,13 @@ const PantryTabScreen = () => {
             </View>
           </KeyboardAvoidingView>
         </View>
-      </Modal>
+        </SheetPage>
+      </SheetModal>
 
       {/* Item Detail Modal */}
       <Modal visible={showDetail} transparent animationType="fade" onDismiss={runAfterDetailClose}>
         <TouchableOpacity
-          className="flex-1 bg-black/40 justify-center items-center"
+          className="flex-1 bg-black/65 justify-center items-center"
           activeOpacity={1}
           onPress={() => setShowDetail(false)}
         >
@@ -2590,7 +2603,7 @@ const PantryTabScreen = () => {
                         marginLeft: 4,
                       }}
                     >
-                      {parseFloat(String(selectedItem.quantity))}{" "}
+                      {fmtAmount(parseFloat(String(selectedItem.quantity)))}{" "}
                       {selectedItem.unit || ""}
                     </Text>
                   </View>
@@ -2657,17 +2670,17 @@ const PantryTabScreen = () => {
       </Modal>
 
       {/* Filter Panel Modal */}
-      <Modal visible={showFilterPanel} transparent animationType="slide">
+      <SheetModal visible={showFilterPanel} transparent animationType="slide">
         <TouchableOpacity
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.45)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             justifyContent: "flex-end",
           }}
           activeOpacity={1}
           onPress={() => setShowFilterPanel(false)}
         >
-          <TouchableOpacity
+          <SheetSlide as={TouchableOpacity}
             activeOpacity={1}
             style={{
               backgroundColor: theme.bgCard,
@@ -3111,21 +3124,23 @@ const PantryTabScreen = () => {
                 Apply
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* Add Item Modal */}
-      <Modal
+      <SheetModal
         visible={showAddModal}
         animationType="slide"
         onRequestClose={closeItemForm}
+        statusBarTranslucent
       >
+        <SheetPage onBackdropPress={closeItemForm}>
         <View
           style={{
             flex: 1,
             backgroundColor: theme.bg,
-            paddingTop: Platform.OS === "ios" ? 60 : 40,
+            paddingTop: 20,
           }}
         >
           <KeyboardAvoidingView
@@ -3248,7 +3263,7 @@ const PantryTabScreen = () => {
                           >
                             {[
                               item.quantity
-                                ? `${item.quantity}${item.unit ? ` ${item.unit}` : ""}`
+                                ? `${fmtAmount(item.quantity)}${item.unit ? ` ${item.unit}` : ""}`
                                 : null,
                               item.category,
                             ]
@@ -3351,7 +3366,7 @@ const PantryTabScreen = () => {
                       </Text>
                     </View>
                     <View className="flex-row gap-3">
-                      <TextInput
+                      <AmountInput
                         style={{
                           flex: 1,
                           backgroundColor: theme.bgInput,
@@ -3750,7 +3765,7 @@ const PantryTabScreen = () => {
           </KeyboardAvoidingView>
 
           {Platform.OS === "ios" && (
-            <Modal
+            <SheetModal
               visible={showBestBeforePicker}
               transparent
               animationType="slide"
@@ -3759,7 +3774,7 @@ const PantryTabScreen = () => {
                 style={{
                   flex: 1,
                   justifyContent: "flex-end",
-                  backgroundColor: "rgba(0,0,0,0.3)",
+                  backgroundColor: "rgba(0,0,0,0.65)",
                 }}
               >
                 <TouchableOpacity
@@ -3767,7 +3782,7 @@ const PantryTabScreen = () => {
                   activeOpacity={1}
                   onPress={() => setShowBestBeforePicker(false)}
                 />
-                <View
+                <SheetSlide
                   style={{
                     backgroundColor: theme.bgCard,
                     borderTopLeftRadius: 16,
@@ -3836,12 +3851,13 @@ const PantryTabScreen = () => {
                     }}
                     style={{ alignSelf: "center" }}
                   />
-                </View>
+                </SheetSlide>
               </View>
-            </Modal>
+            </SheetModal>
           )}
         </View>
-      </Modal>
+        </SheetPage>
+      </SheetModal>
     </SafeAreaView>
   );
 };

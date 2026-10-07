@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   backdrop: {
-    backgroundColor: "rgba(9, 24, 18, 0.48)",
+    backgroundColor: "rgba(0,0,0,0.65)",
   },
   card: {
     backgroundColor: "#FFFFFF",

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
@@ -8,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -27,6 +27,7 @@ import {
 import { setProfileCompletionBypass } from "../../utils/profileCompletionBypass";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal from "../../components/SheetModal";
 const TOTAL_STEPS = 8;
 
 const INTEREST_OPTIONS = [
@@ -907,9 +908,9 @@ export default function PrototypeAccountSetupScreen() {
         ) : null}
 
         {showDatePicker && Platform.OS === "ios" ? (
-          <Modal transparent animationType="slide">
+          <SheetModal transparent animationType="slide">
             <TouchableOpacity
-              className="flex-1 bg-black/40"
+              className="flex-1 bg-black/65"
               activeOpacity={1}
               onPress={() => setShowDatePicker(false)}
             />
@@ -938,7 +939,7 @@ export default function PrototypeAccountSetupScreen() {
                 }}
               />
             </View>
-          </Modal>
+          </SheetModal>
         ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>

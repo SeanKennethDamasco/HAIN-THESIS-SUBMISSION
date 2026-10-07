@@ -380,6 +380,18 @@ export const followUser = async (req, res) => {
     );
     console.log(`[FOLLOW] Inserted pending follow request`);
 
+    // A brand-new request (e.g. after an unfollow or a cancelled request):
+    // drop any old follow-request notification for this pair so a fresh one
+    // is created at the top of their list with Accept / Decline — otherwise
+    // the old row is reused and keeps its old date, buried under "Earlier".
+    await query(
+      `DELETE FROM notifications
+       WHERE user_id = $1
+         AND type IN ('follow_request', 'FOLLOW_REQUEST')
+         AND (data->>'sender_id' = $2 OR data->>'follower_id' = $2)`,
+      [followingId, followerId]
+    ).catch((err) => console.error("Clear stale follow request notification (non-fatal):", err));
+
     scheduleFollowNotification({
       fromUserId: followerId,
       toUserId: followingId,

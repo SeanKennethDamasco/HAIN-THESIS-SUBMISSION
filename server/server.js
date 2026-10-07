@@ -19,6 +19,7 @@ import helpRouter from "./src/routes/help.js";
 import inoRouter from "./src/routes/ino.js";
 import paymentRouter from "./src/routes/payment.js";
 import recipeDraftRouter from "./src/routes/recipeDraft.js";
+import foodLogRouter from "./src/routes/foodLog.js";
 import { logger } from "./src/middleware/logger.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
 import { initPendingPaymentsTable, expireSubscriptions } from "./src/routes/payment.js";
@@ -58,6 +59,7 @@ app.use("/help", helpRouter);
 app.use("/ino", inoRouter);
 app.use("/payment", paymentRouter);
 app.use("/recipe-draft", recipeDraftRouter);
+app.use("/food-log", foodLogRouter);
 
 app.get("/", (req, res) => {
   res.json({ message: "HAIN API is running" });

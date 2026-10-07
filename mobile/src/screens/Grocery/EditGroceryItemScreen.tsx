@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   LayoutAnimation,
   UIManager,
@@ -13,6 +12,7 @@ import {
   Animated,
   PanResponder,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -47,6 +47,9 @@ import { containsBlockedWord } from "../../constants/blockedWords";
 import { onOfflineSynced, useOfflineStore } from "../../utils/offlineSync";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
+import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import { useFormatAmount } from "../../utils/formatAmount";
+import AmountInput from "../../components/AmountInput";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -199,6 +202,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
   onEdit,
   showDivider,
 }) => {
+  const fmtAmount = useFormatAmount();
   const translateX = useRef(new Animated.Value(0)).current;
   const isOpenRef = useRef(false);
 
@@ -337,7 +341,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
                   marginRight: 8,
                 }}
               >
-                {formatQty(item.quantity)}{item.unit}
+                {fmtAmount(formatQty(item.quantity))}{item.unit}
               </Text>
             ) : null}
 
@@ -393,6 +397,7 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function EditGroceryItemScreen() {
+  const fmtAmount = useFormatAmount();
   const route      = useRoute<RouteProp<RootStackParamList, "GroceryItem">>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { folderId, folderName, folderCategory } = route.params;
@@ -1019,12 +1024,14 @@ export default function EditGroceryItemScreen() {
   // ─── Add Item Modal ────────────────────────────────────────────────────────
 
   const renderAddItemModal = () => (
-    <Modal
+    <SheetModal
       visible={showAddItemModal}
       animationType="slide"
       onRequestClose={closeAddItemModal}
-    >
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }} edges={["top", "bottom"]}>
+        statusBarTranslucent
+      >
+        <SheetPage onBackdropPress={closeAddItemModal}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }} edges={["bottom"]}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -1085,7 +1092,7 @@ export default function EditGroceryItemScreen() {
                           {q.name}
                         </Text>
                         <Text style={{ fontSize: 12, color: "#9ca3af" }} numberOfLines={1}>
-                          {[q.quantity ? `${q.quantity} ${q.unit}` : null, `× ${q.count}`]
+                          {[q.quantity ? `${fmtAmount(q.quantity)} ${q.unit}` : null, `× ${q.count}`]
                             .filter(Boolean)
                             .join(" · ")}
                         </Text>
@@ -1138,7 +1145,7 @@ export default function EditGroceryItemScreen() {
                 <Text style={{ fontWeight: "400", color: "#9ca3af" }}>(optional)</Text>
               </Text>
               <View style={{ flexDirection: "row", gap: 8 }}>
-                <TextInput
+                <AmountInput
                   style={{
                     flex: 1, backgroundColor: "#f9fafb", borderRadius: 10,
                     borderWidth: 1, borderColor: "#e5e7eb",
@@ -1286,7 +1293,8 @@ export default function EditGroceryItemScreen() {
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </Modal>
+        </SheetPage>
+      </SheetModal>
   );
 
   // ─── Edit Item Modal ──────────────────────────────────────────────────────
@@ -1300,7 +1308,7 @@ export default function EditGroceryItemScreen() {
       statusBarTranslucent
     >
       <TouchableOpacity
-        style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", alignItems: "center" }}
+        style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "center", alignItems: "center" }}
         activeOpacity={1}
         onPress={() => setEditingItem(null)}
       >
@@ -1312,7 +1320,7 @@ export default function EditGroceryItemScreen() {
             Quantity <Text style={{ fontWeight: "400", color: "#9ca3af" }}>(optional)</Text>
           </Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <TextInput
+            <AmountInput
               style={{
                 flex: 1, backgroundColor: "#f9fafb", borderRadius: 10,
                 borderWidth: 1, borderColor: "#e5e7eb",
@@ -1402,12 +1410,14 @@ export default function EditGroceryItemScreen() {
   // ─── Add to Pantry Modal ──────────────────────────────────────────────────
 
   const renderAddToPantryModal = () => (
-    <Modal
+    <SheetModal
       visible={showAddToPantryModal}
       animationType="slide"
       onRequestClose={() => setShowAddToPantryModal(false)}
-    >
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }} edges={["top", "bottom"]}>
+        statusBarTranslucent
+      >
+        <SheetPage onBackdropPress={() => setShowAddToPantryModal(false)}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }} edges={["bottom"]}>
         {/* Header */}
         <View
           style={{
@@ -1542,7 +1552,7 @@ export default function EditGroceryItemScreen() {
 
                 {/* Quantity + Unit */}
                 <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12, gap: 8 }}>
-                  <TextInput
+                  <AmountInput
                     style={{
                       flex: 1, backgroundColor: "#f9fafb", borderRadius: 10,
                       borderWidth: 1, borderColor: "#e5e7eb",
@@ -1661,12 +1671,12 @@ export default function EditGroceryItemScreen() {
 
         {/* iOS date picker modal */}
         {Platform.OS === "ios" && (
-          <Modal
+          <SheetModal
             visible={pantryItems.some((i) => i.showDatePicker)}
             transparent
             animationType="slide"
           >
-            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.3)" }}>
+            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.65)" }}>
               <TouchableOpacity
                 style={{ flex: 1 }}
                 activeOpacity={1}
@@ -1674,7 +1684,7 @@ export default function EditGroceryItemScreen() {
                   setPantryItems((prev) => prev.map((i) => ({ ...i, showDatePicker: false })))
                 }
               />
-              <View
+              <SheetSlide
                 style={{
                   backgroundColor: "#fff",
                   borderTopLeftRadius: 16, borderTopRightRadius: 16,
@@ -1733,9 +1743,9 @@ export default function EditGroceryItemScreen() {
                     />
                   );
                 })()}
-              </View>
+              </SheetSlide>
             </View>
-          </Modal>
+          </SheetModal>
         )}
 
         {/* Add All to Pantry button */}
@@ -1759,7 +1769,8 @@ export default function EditGroceryItemScreen() {
           </TouchableOpacity>
         </View>
       </SafeAreaView>
-    </Modal>
+        </SheetPage>
+      </SheetModal>
   );
 
   // ─── Reset Confirm Modal ──────────────────────────────────────────────────
@@ -1773,7 +1784,7 @@ export default function EditGroceryItemScreen() {
     >
       <View
         style={{
-          flex: 1, backgroundColor: "rgba(0,0,0,0.4)",
+          flex: 1, backgroundColor: "rgba(0,0,0,0.65)",
           justifyContent: "center", alignItems: "center",
         }}
       >

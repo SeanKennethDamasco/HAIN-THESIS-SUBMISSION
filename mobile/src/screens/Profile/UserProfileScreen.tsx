@@ -29,6 +29,7 @@ import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/report
 import { formatTimeAgo } from "../../utils/date";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
 const UserProfileScreen = () => {
@@ -68,6 +69,8 @@ const UserProfileScreen = () => {
   const [expandedCaptions, setExpandedCaptions] = useState<Set<string>>(new Set());
 
   const { user: currentUser } = useAuthStore();
+  // Opened your own profile here (e.g. from a comment): no Follow / report.
+  const isSelf = !!currentUser?.user_id && currentUser.user_id === userId;
 
   // ── Collapsible header animation ──────────────────────────────────────────
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -489,9 +492,11 @@ const UserProfileScreen = () => {
   const displayAvatar = guestProfile?.avatar;
 
   // ── Follow button config ──────────────────────────────────────────────────
+  // Like Instagram: "Follow Back" when they follow you and you don't yet.
   const followLabel =
     followStatus === "accepted" ? "Following" :
-    followStatus === "pending"  ? "Requested" : "Follow";
+    followStatus === "pending"  ? "Requested" :
+    followsYou                  ? "Follow Back" : "Follow";
 
   // ── Post card ─────────────────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
@@ -763,11 +768,13 @@ const UserProfileScreen = () => {
         title={displayName}
         left={<CircleIconButton icon="arrow-back" label="Back" onPress={() => navigation.goBack()} />}
         right={
-          <CircleIconButton
-            icon="ellipsis-vertical"
-            label="More options"
-            onPress={() => setShowOptionsMenu(true)}
-          />
+          isSelf ? undefined : (
+            <CircleIconButton
+              icon="ellipsis-vertical"
+              label="More options"
+              onPress={() => setShowOptionsMenu(true)}
+            />
+          )
         }
       />
 
@@ -796,7 +803,7 @@ const UserProfileScreen = () => {
               username={guestProfile?.username}
               subscriptionTier={guestProfile?.subscription_tier}
               bio={displayBio}
-              followsYou={followsYou}
+              followsYou={!isSelf && followsYou}
               footer={
                 <ProfilePostsSectionHeader
                   title={`Recipes by ${firstName}`}
@@ -806,15 +813,28 @@ const UserProfileScreen = () => {
                 />
               }
               actions={
+                isSelf ? (
+                  <ProfilePillButton
+                    label="Edit Profile"
+                    icon="create-outline"
+                    variant="outline"
+                    onPress={() => (navigation as any).navigate("ProfileTab", { screen: "Update" })}
+                  />
+                ) : (
                 <>
                   <CircleIconButton
-                    image={require("../../../assets/images/share-profile.png")}
+                    icon="paper-plane-outline"
                     label="Share profile"
                     onPress={handleShareProfile}
                   />
                   <ProfilePillButton
                     label={followLabel}
                     variant={followStatus === "none" ? "primary" : "outline"}
+                    icon={
+                      followStatus === "accepted" ? "checkmark" :
+                      followStatus === "pending" ? "time-outline" : "person-add"
+                    }
+                    trailingIcon={followStatus === "accepted" ? "chevron-down" : undefined}
                     onPress={handleFollowToggle}
                     disabled={isFollowLoading}
                     loading={
@@ -824,6 +844,7 @@ const UserProfileScreen = () => {
                     }
                   />
                 </>
+                )
               }
               stats={[
                 {
@@ -879,18 +900,18 @@ const UserProfileScreen = () => {
       </View>
 
       {/* ── Options Menu Modal ── */}
-      <Modal
+      <SheetModal
         visible={showOptionsMenu}
         animationType="slide"
         transparent
         onRequestClose={() => setShowOptionsMenu(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" }}
           activeOpacity={1}
           onPress={() => setShowOptionsMenu(false)}
         >
-          <View style={{ backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+          <SheetSlide style={{ backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
             <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12, marginBottom: 16 }} />
 
             {/* Report User */}
@@ -969,19 +990,19 @@ const UserProfileScreen = () => {
               </View>
             </TouchableOpacity>
 
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Report Modal ── */}
-      <Modal
+      <SheetModal
         visible={showReportModal}
         animationType="slide"
         transparent
         onRequestClose={() => { setShowReportModal(false); setShowOptionsMenu(false); }}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+          <SheetSlide style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             {/* Header */}
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
@@ -995,7 +1016,7 @@ const UserProfileScreen = () => {
               Why are you reporting {displayName}?
             </Text>
             {/* Reasons */}
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
               {USER_REPORT_REASONS.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
@@ -1056,23 +1077,23 @@ const UserProfileScreen = () => {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
       {/* ══ POST OPTIONS BOTTOM SHEET ══ */}
-      <Modal
+      <SheetModal
         visible={!!postOptions}
         animationType="slide"
         transparent
         onRequestClose={() => setPostOptions(null)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setPostOptions(null)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <Text style={{ fontSize: 12, color: "#9ca3af", paddingHorizontal: 20, paddingVertical: 10, textTransform: "uppercase", letterSpacing: 0.8, fontWeight: "600" }}>
               {postOptions?.title || "Post options"}
@@ -1191,9 +1212,9 @@ const UserProfileScreen = () => {
             >
               <Text style={{ fontWeight: "600", color: "#6b7280", fontSize: 15 }}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ══ DELETE CONFIRM ══ */}
       <Modal
@@ -1202,7 +1223,7 @@ const UserProfileScreen = () => {
         transparent
         onRequestClose={() => setShowPostDeleteConfirm(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <View style={{ backgroundColor: "white", borderRadius: 24, padding: 24, width: "100%", alignItems: "center" }}>
             <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: "#fef2f2", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
               <Ionicons name="trash-outline" size={26} color="#ef4444" />
@@ -1234,18 +1255,18 @@ const UserProfileScreen = () => {
       </Modal>
 
       {/* ══ PRIVACY PICKER ══ */}
-      <Modal
+      <SheetModal
         visible={showPrivacyPicker}
         animationType="slide"
         transparent
         onRequestClose={() => setShowPrivacyPicker(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowPrivacyPicker(false)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 36 }}>
             <View style={{ width: 40, height: 4, backgroundColor: "#e5e7eb", borderRadius: 2, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
               <Text style={{ fontSize: 16, fontWeight: "700", color: "#111827" }}>Change Privacy</Text>
@@ -1283,19 +1304,19 @@ const UserProfileScreen = () => {
             >
               <Text style={{ fontWeight: "600", color: "#6b7280", fontSize: 15 }}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ══ REPORT POST SHEET ══ */}
-      <Modal
+      <SheetModal
         visible={showPostReportSheet}
         animationType="slide"
         transparent
         onRequestClose={() => setShowPostReportSheet(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-          <View style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+          <SheetSlide style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
               <TouchableOpacity onPress={() => setShowPostReportSheet(false)}>
@@ -1307,7 +1328,7 @@ const UserProfileScreen = () => {
             <Text style={{ fontSize: 13, color: "#6b7280", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
               Why are you reporting this post?
             </Text>
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
               {POST_REPORT_REASONS.map((r) => (
                 <TouchableOpacity
                   key={r.key}
@@ -1359,9 +1380,9 @@ const UserProfileScreen = () => {
                 }
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
       {/* ── Comment Modal ── */}
       {selectedPost && (
@@ -1403,7 +1424,7 @@ const UserProfileScreen = () => {
         transparent
         onRequestClose={() => setShowBlockConfirm(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <View style={{ backgroundColor: "white", borderRadius: 24, padding: 28, width: "100%", alignItems: "center" }}>
             <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: "#fff7ed", alignItems: "center", justifyContent: "center", marginBottom: 16 }}>
               <Ionicons name="ban-outline" size={28} color="#f97316" />

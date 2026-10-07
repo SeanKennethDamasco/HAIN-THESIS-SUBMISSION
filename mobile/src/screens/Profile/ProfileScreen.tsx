@@ -7,11 +7,11 @@ import {
   ActivityIndicator,
   RefreshControl,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   TextInput,
   Animated,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +33,8 @@ import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import AmountInput from "../../components/AmountInput";
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user, loadUser } = useAuthStore();
@@ -1090,18 +1092,18 @@ const ProfileScreen = () => {
       )}
 
       {/* ── Post Options Bottom Sheet ── */}
-      <Modal
+      <SheetModal
         visible={!!activeDropdown}
         animationType="slide"
         transparent
         onRequestClose={() => setActiveDropdown(null)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setActiveDropdown(null)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-4" />
             {activeDropdown && (
               <Text className="text-xs text-gray-400 dark:text-[#8e8e93] px-5 mb-3 uppercase tracking-widest font-medium">
@@ -1239,23 +1241,23 @@ const ProfileScreen = () => {
             >
               <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Privacy Picker Modal ── */}
-      <Modal
+      <SheetModal
         visible={showPrivacyPicker}
         animationType="slide"
         transparent
         onRequestClose={() => setShowPrivacyPicker(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowPrivacyPicker(false)}
         >
-          <View style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
+          <SheetSlide style={{ position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: theme.bgCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 40 }}>
             <View className="w-10 h-1 bg-gray-200 dark:bg-[#3a3a3c] rounded-full self-center mt-3 mb-2" />
             <View style={{ paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
               <Text style={{ fontSize: 16, fontWeight: "700", color: theme.text }}>Change Privacy</Text>
@@ -1294,9 +1296,9 @@ const ProfileScreen = () => {
             >
               <Text style={{ fontWeight: "600", color: theme.textSecondary }}>Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ── Delete Confirmation Modal ── */}
       <Modal
@@ -1305,7 +1307,7 @@ const ProfileScreen = () => {
         transparent
         onRequestClose={() => setShowDeleteConfirm(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 24, padding: 24, width: "100%" }}>
             <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fef2f2" }}>
               <Image
@@ -1352,7 +1354,7 @@ const ProfileScreen = () => {
         transparent
         onRequestClose={() => setShowBlockConfirm(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 24, padding: 24, width: "100%" }}>
             <View className="w-14 h-14 rounded-full items-center justify-center self-center mb-4" style={{ backgroundColor: "#fff7ed" }}>
               <Image
@@ -1393,12 +1395,14 @@ const ProfileScreen = () => {
       </Modal>
 
       {/* ── Edit Post Modal ── */}
-      <Modal
+      <SheetModal
         visible={showEditModal}
         animationType="slide"
         onRequestClose={() => setShowEditModal(false)}
+        statusBarTranslucent
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: theme.bgCard }} edges={["top"]}>
+        <SheetPage onBackdropPress={() => setShowEditModal(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.bgCard }} edges={[]}>
           <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: theme.border }}>
               <TouchableOpacity onPress={() => setShowEditModal(false)} disabled={savingEdit}>
@@ -1528,7 +1532,7 @@ const ProfileScreen = () => {
                           placeholderTextColor="#d1d5db"
                           style={{ flex: 1, fontSize: 15, color: theme.text, paddingVertical: 6 }}
                         />
-                        <TextInput
+                        <AmountInput
                           value={ing.amount}
                           onChangeText={(v) => setEditIngredients((p) => p.map((x, i) => i === idx ? { ...x, amount: v } : x))}
                           placeholder="Amount"
@@ -1599,17 +1603,18 @@ const ProfileScreen = () => {
             </ScrollView>
           </KeyboardAvoidingView>
         </SafeAreaView>
-      </Modal>
+        </SheetPage>
+      </SheetModal>
 
       {/* ── Report Reason Modal ── */}
-      <Modal
+      <SheetModal
         visible={showReportModal}
         animationType="slide"
         transparent
         onRequestClose={() => { setShowReportModal(false); setActiveDropdown(null); }}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", paddingTop: insets.top }}>
-          <View style={{ flex: 1, backgroundColor: theme.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+          <SheetSlide style={{ flex: 1, backgroundColor: theme.bgCard, borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: theme.border, alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle }}>
               <TouchableOpacity onPress={() => { setShowReportModal(false); setActiveDropdown(null); }}>
@@ -1683,9 +1688,9 @@ const ProfileScreen = () => {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
       {/* ── Share Bottom Sheet ── */}
       <ShareBottomSheet

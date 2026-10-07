@@ -76,7 +76,7 @@ export default function MealPlanPlansDrawerScreen({
     >
       <View style={{ flex: 1, flexDirection: "row" }}>
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={onClose}
         />

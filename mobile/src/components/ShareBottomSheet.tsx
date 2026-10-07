@@ -127,7 +127,7 @@ const ShareBottomSheet: React.FC<ShareBottomSheetProps> = ({
       statusBarTranslucent
     >
       <TouchableWithoutFeedback onPress={onDismiss}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" }}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" }}>
           <TouchableWithoutFeedback>
             <Animated.View
               style={{

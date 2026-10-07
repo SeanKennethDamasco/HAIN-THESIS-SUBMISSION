@@ -92,23 +92,21 @@ export default function MealPlanPlannerScreen(props: Props) {
   return (
     <View className="flex-1">
       <ScrollView
+        automaticallyAdjustKeyboardInsets
         className="flex-1 px-6 pt-4"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 24 }}
       >
         <View className="flex-row items-center justify-between mb-1">
-          <View className="w-8" />
-          <View className="flex-1 items-center">
-            <Text className="text-3xl font-extrabold text-gray-900">
-              {editingPlanId ? "Edit Meal Plan" : "My Planner"}
-            </Text>
-          </View>
-          <TouchableOpacity className="w-8 items-end" onPress={closePlanner}>
-            <Ionicons name="close" size={24} color="#374151" />
+          <Text style={{ fontSize: 26, fontWeight: "800", color: "#111111" }}>
+            {editingPlanId ? "Edit Meal Plan" : "New Meal Plan"}
+          </Text>
+          <TouchableOpacity onPress={closePlanner} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Close">
+            <Ionicons name="close" size={26} color="#111111" />
           </TouchableOpacity>
         </View>
-        <Text className="text-center text-sm text-gray-400 mb-8">
+        <Text className="text-sm text-gray-500 mb-7">
           {editingPlanId
             ? "Rename, adjust dates, and update meal types"
             : "Set up your meal plan details"}
@@ -144,17 +142,23 @@ export default function MealPlanPlannerScreen(props: Props) {
             className="flex-1 bg-gray-50 border border-gray-200 rounded-2xl p-4"
             onPress={() => setShowStartPicker(true)}
           >
-            <Text className="text-xs font-bold text-gray-400 mb-1">FROM</Text>
+            <View className="flex-row items-center mb-1" style={{ gap: 5 }}>
+              <Ionicons name="calendar-outline" size={13} color="#6b7280" />
+              <Text className="text-xs font-bold text-gray-400">FROM</Text>
+            </View>
             <Text className="text-base font-bold text-gray-800">
               {format(startDate, "MMM d, yyyy")}
             </Text>
           </TouchableOpacity>
-          <Ionicons name="arrow-forward" size={18} color="#d1d5db" />
+          <Ionicons name="arrow-forward" size={18} color="#111111" />
           <TouchableOpacity
             className="flex-1 bg-gray-50 border border-gray-200 rounded-2xl p-4"
             onPress={() => setShowEndPicker(true)}
           >
-            <Text className="text-xs font-bold text-gray-400 mb-1">TO</Text>
+            <View className="flex-row items-center mb-1" style={{ gap: 5 }}>
+              <Ionicons name="calendar-outline" size={13} color="#6b7280" />
+              <Text className="text-xs font-bold text-gray-400">TO</Text>
+            </View>
             <Text className="text-base font-bold text-gray-800">
               {format(endDate, "MMM d, yyyy")}
             </Text>
@@ -201,11 +205,9 @@ export default function MealPlanPlannerScreen(props: Props) {
               Meal Types
             </Text>
             {selectedMealTypes.length > 0 && (
-              <View className="bg-amber-500 rounded-full px-2 py-0.5">
-                <Text className="text-white text-xs font-bold">
-                  {selectedMealTypes.length}
-                </Text>
-              </View>
+              <Text className="text-xs font-bold text-gray-500">
+                {selectedMealTypes.length} selected
+              </Text>
             )}
           </View>
           <Ionicons
@@ -225,59 +227,38 @@ export default function MealPlanPlannerScreen(props: Props) {
         {/* Expanded meal type list */}
         {mealTypesExpanded && (
           <>
-            <View className="bg-gray-50 border border-gray-200 rounded-2xl overflow-hidden mb-2">
-              {allMealTypes.map((type, index) => {
+            <View className="flex-row flex-wrap mb-2" style={{ gap: 8 }}>
+              {allMealTypes.map((type) => {
                 const selected = selectedMealTypes.includes(type);
                 const isCustom = !defaultMealTypes.includes(type);
-                const icon = getMealIcon(type);
-                const isLast = index === allMealTypes.length - 1;
                 return (
                   <TouchableOpacity
                     key={type}
-                    className={`flex-row items-center px-4 py-3 ${
-                      !isLast ? "border-b border-gray-100" : ""
-                    } ${selected ? "bg-amber-50" : ""}`}
                     onPress={() => toggleMealType(type)}
-                    activeOpacity={0.7}
+                    activeOpacity={0.8}
+                    accessibilityState={{ selected }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      paddingLeft: 14,
+                      paddingRight: isCustom ? 10 : 16,
+                      paddingVertical: 10,
+                      borderRadius: 999,
+                      backgroundColor: selected ? "#2D5A45" : "#ECEFF1",
+                    }}
                   >
-                    <View
-                      className={`w-8 h-8 rounded-full items-center justify-center mr-3 ${
-                        selected ? "bg-amber-500" : "bg-gray-100"
-                      }`}
-                    >
-                      <Ionicons
-                        name={icon}
-                        size={15}
-                        color={selected ? "#fff" : "#9ca3af"}
-                      />
-                    </View>
-                    <Text
-                      className={`flex-1 text-sm font-semibold ${
-                        selected ? "text-gray-800" : "text-gray-400"
-                      }`}
-                    >
-                      {type}
-                    </Text>
+                    <Ionicons name={getMealIcon(type)} size={16} color={selected ? "#fff" : "#374151"} />
+                    <Text style={{ fontSize: 14, fontWeight: "700", color: selected ? "#fff" : "#374151" }}>{type}</Text>
                     {isCustom && (
                       <TouchableOpacity
-                        className="mr-3"
                         onPress={() => removeCustomMealType(type)}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityLabel={`Remove ${type}`}
                       >
-                        <Ionicons name="trash-outline" size={15} color="#d1d5db" />
+                        <Ionicons name="close" size={15} color={selected ? "rgba(255,255,255,0.8)" : "#9ca3af"} />
                       </TouchableOpacity>
                     )}
-                    <View
-                      className={`w-6 h-6 rounded-full border items-center justify-center ${
-                        selected
-                          ? "bg-amber-500 border-amber-500"
-                          : "border-gray-300 bg-white"
-                      }`}
-                    >
-                      {selected && (
-                        <Ionicons name="checkmark" size={13} color="#fff" />
-                      )}
-                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -305,8 +286,8 @@ export default function MealPlanPlannerScreen(props: Props) {
                   />
                 </View>
                 <TouchableOpacity
-                  className="bg-primary-700 rounded-xl px-4 py-3"
-                  style={{ opacity: mealTypeInputHasBlockedWord ? 0.5 : 1 }}
+                  className="rounded-xl px-4 py-3"
+                  style={{ backgroundColor: "#252525", opacity: mealTypeInputHasBlockedWord ? 0.5 : 1 }}
                   onPress={addCustomMealType}
                   disabled={mealTypeInputHasBlockedWord}
                 >
@@ -334,10 +315,8 @@ export default function MealPlanPlannerScreen(props: Props) {
                 className="flex-row items-center mb-6 mt-2"
                 onPress={() => setShowAddMealType(true)}
               >
-                <View className="w-6 h-6 rounded-full bg-primary-50 border border-primary-200 items-center justify-center mr-2">
-                  <Ionicons name="add" size={14} color="#194132" />
-                </View>
-                <Text className="text-sm text-primary-700 font-medium">Add meal type</Text>
+                <Ionicons name="add" size={18} color="#111111" style={{ marginRight: 6 }} />
+                <Text className="text-sm font-semibold" style={{ color: "#111111" }}>Add meal type</Text>
               </TouchableOpacity>
             )}
           </>
@@ -352,13 +331,13 @@ export default function MealPlanPlannerScreen(props: Props) {
         <View className="bg-gray-50 border border-gray-100 rounded-2xl overflow-hidden mb-4">
           <TouchableOpacity
             className={`flex-row items-center px-4 py-4 border-b ${
-              usePantry ? "bg-emerald-50 border-emerald-100" : "border-gray-100"
+              usePantry ? "bg-white border-gray-100" : "border-gray-100"
             }`}
             onPress={() => setUsePantry(!usePantry)}
             activeOpacity={0.85}
           >
-            <View className="w-10 h-10 rounded-full bg-emerald-100 items-center justify-center mr-3">
-              <Ionicons name="basket-outline" size={18} color="#194132" />
+            <View className="w-8 items-center justify-center mr-3">
+              <Ionicons name="basket-outline" size={22} color="#111111" />
             </View>
             <View className="flex-1 pr-3">
               <Text className="text-sm font-semibold text-gray-800">
@@ -370,7 +349,7 @@ export default function MealPlanPlannerScreen(props: Props) {
             </View>
             <View
               className={`w-7 h-7 rounded-full border items-center justify-center ${
-                usePantry ? "bg-[#194132] border-[#194132]" : "border-gray-300 bg-white"
+                usePantry ? "bg-[#2D5A45] border-[#2D5A45]" : "border-gray-300 bg-white"
               }`}
             >
               {usePantry ? (
@@ -381,13 +360,13 @@ export default function MealPlanPlannerScreen(props: Props) {
 
           <TouchableOpacity
             className={`flex-row items-center px-4 py-4 ${
-              useAI ? "bg-amber-50" : "bg-transparent"
+              useAI ? "bg-white" : "bg-transparent"
             }`}
             onPress={() => setUseAI(!useAI)}
             activeOpacity={0.85}
           >
-            <View className="w-10 h-10 rounded-full bg-amber-100 items-center justify-center mr-3">
-              <Ionicons name="sparkles-outline" size={18} color="#d97706" />
+            <View className="w-8 items-center justify-center mr-3">
+              <Ionicons name="calendar-outline" size={22} color="#111111" />
             </View>
             <View className="flex-1 pr-3">
               <Text className="text-sm font-semibold text-gray-800">
@@ -399,7 +378,7 @@ export default function MealPlanPlannerScreen(props: Props) {
             </View>
             <View
               className={`w-7 h-7 rounded-full border items-center justify-center ${
-                useAI ? "bg-[#d97706] border-[#d97706]" : "border-gray-300 bg-white"
+                useAI ? "bg-[#2D5A45] border-[#2D5A45]" : "border-gray-300 bg-white"
               }`}
             >
               {useAI ? (
@@ -412,7 +391,8 @@ export default function MealPlanPlannerScreen(props: Props) {
 
       <View className="px-6 pt-3 pb-6 bg-white border-t border-gray-100">
         <TouchableOpacity
-          className={`rounded-2xl py-4 items-center ${canProceed ? "bg-amber-500" : "bg-amber-300"}`}
+          className="rounded-2xl py-4 items-center"
+          style={{ backgroundColor: "#194132", opacity: canProceed ? 1 : 0.4 }}
           onPress={handleNext}
           disabled={!canProceed}
         >

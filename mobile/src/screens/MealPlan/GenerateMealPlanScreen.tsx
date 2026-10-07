@@ -9,7 +9,7 @@ const GenerateMealPlanScreen = () => {
     <SafeAreaView className="flex-1 bg-white" edges={["bottom"]}>
       <View className="flex-1 justify-center items-center px-8">
         <View className="w-20 h-20 rounded-full bg-amber-100 justify-center items-center mb-6">
-          <Ionicons name="sparkles" size={40} color="#d97706" />
+          <Ionicons name="calendar-outline" size={40} color="#d97706" />
         </View>
         <Text className="text-2xl font-bold text-gray-800 mb-2">
           Generate Meal Plan

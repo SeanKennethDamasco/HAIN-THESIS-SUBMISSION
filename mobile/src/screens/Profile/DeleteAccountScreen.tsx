@@ -4,10 +4,11 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  KeyboardAvoidingView,
   Platform,
   Modal,
-  ActivityIndicator } from "react-native";
+  ActivityIndicator,
+} from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
@@ -354,7 +355,7 @@ export default function DeleteAccountScreen() {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(0,0,0,0.45)" }}
+          style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(0,0,0,0.65)" }}
         >
           <View style={{ backgroundColor: "#fff", borderRadius: 20, padding: 24, width: "85%", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 10 }}>
             <Text style={{ fontSize: 18, fontWeight: "800", color: "#111827", marginBottom: 6 }}>

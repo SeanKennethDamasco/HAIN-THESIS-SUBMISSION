@@ -8,13 +8,13 @@ import {
   Platform,
   TextInput,
   Dimensions,
-  KeyboardAvoidingView,
   Animated,
   Easing,
   Keyboard,
   PanResponder,
   useWindowDimensions,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import * as ImagePicker from "expo-image-picker";
@@ -40,6 +40,10 @@ import {
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { hainAlert } from "../../components/hainAlert";
 
+import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import { useFormatAmount } from "../../utils/formatAmount";
+import MeasurementToggle from "../../components/MeasurementToggle";
+import AmountInput from "../../components/AmountInput";
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
 
@@ -170,6 +174,7 @@ const HeroVideo = ({ uri, height, paused, onOpen }: { uri: string; height: numbe
 };
 
 const RecipeDetailScreen = () => {
+  const fmtAmount = useFormatAmount();
   const route = useRoute<RecipeDetailRouteProp>();
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
@@ -199,12 +204,18 @@ const RecipeDetailScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [ingredientsOpen, setIngredientsOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
-  // Ingredients | Steps | Comments tabs on recipe posts.
+  // Ingredients | Instructions tabs on recipe posts. "comments" isn't a tab:
+  // the comment button next to the heart shows the comments in the same
+  // area below the tabs (and tapping it again goes back to the last tab).
   const [recipeTab, setRecipeTab] = useState<
     "ingredients" | "instructions" | "comments"
   >("ingredients");
+  const lastRecipeTabRef = useRef<"ingredients" | "instructions">("ingredients");
+  if (recipeTab !== "comments") lastRecipeTabRef.current = recipeTab;
+  const toggleComments = () =>
+    setRecipeTab((tab) => (tab === "comments" ? lastRecipeTabRef.current : "comments"));
   // Sliding highlight behind the active tab + fade-in of the tab's content.
-  const RECIPE_TABS = ["ingredients", "instructions", "comments"] as const;
+  const RECIPE_TABS = ["ingredients", "instructions"] as const;
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const tabSlide = useRef(new Animated.Value(0)).current;
   const tabContentFade = useRef(new Animated.Value(1)).current;
@@ -281,7 +292,8 @@ const RecipeDetailScreen = () => {
   }, []);
   useEffect(() => {
     Animated.spring(tabSlide, {
-      toValue: RECIPE_TABS.indexOf(recipeTab),
+      // Comments open: the highlight stays on the last tab (and is hidden).
+      toValue: RECIPE_TABS.indexOf(lastRecipeTabRef.current),
       useNativeDriver: true,
       damping: 20,
       stiffness: 220,
@@ -1381,6 +1393,7 @@ const RecipeDetailScreen = () => {
                       width: tabBarWidth / RECIPE_TABS.length,
                       borderRadius: 999,
                       backgroundColor: "#CD6C37",
+                      opacity: recipeTab === "comments" ? 0 : 1,
                       transform: [
                         {
                           translateX: tabSlide.interpolate({
@@ -1407,11 +1420,6 @@ const RecipeDetailScreen = () => {
                       key: "instructions",
                       label: "Instructions",
                       icon: "git-commit-outline",
-                    },
-                    {
-                      key: "comments",
-                      label: "Comments",
-                      icon: "chatbubble-ellipses-outline",
                     },
                   ] as const
                 ).map((tab) => {
@@ -1488,6 +1496,14 @@ const RecipeDetailScreen = () => {
                     style={{ flex: 1, marginTop: 16 }}
                     showsVerticalScrollIndicator={false}
                   >
+                    {hasIngredients && (
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                        <Text style={{ fontSize: 13, color: "#9ca3af" }}>
+                          {normalizedIngredients.length} ingredient{normalizedIngredients.length === 1 ? "" : "s"}
+                        </Text>
+                        <MeasurementToggle />
+                      </View>
+                    )}
                     {hasIngredients ? (
                       normalizedIngredients.map((ing, i) => (
                         <View
@@ -1503,7 +1519,7 @@ const RecipeDetailScreen = () => {
                           </Text>
                           {!!ing.amount && (
                             <Text className="text-sm text-gray-400 ml-3">
-                              {ing.amount}
+                              {fmtAmount(ing.amount)}
                             </Text>
                           )}
                         </View>
@@ -1614,6 +1630,29 @@ const RecipeDetailScreen = () => {
             </Text>
           </TouchableOpacity>
 
+          {/* Comments: opens them right below the Ingredients | Instructions tabs */}
+          {isRecipePost && (
+            <TouchableOpacity
+              className="flex-row items-center mr-7"
+              onPress={toggleComments}
+              activeOpacity={0.6}
+              accessibilityLabel={recipeTab === "comments" ? "Hide comments" : "Show comments"}
+              accessibilityState={{ selected: recipeTab === "comments" }}
+            >
+              <Ionicons
+                name={recipeTab === "comments" ? "chatbubble" : "chatbubble-outline"}
+                size={23}
+                color={recipeTab === "comments" ? "#CD6C37" : "#9ca3af"}
+              />
+              <Text
+                className="text-sm ml-1.5"
+                style={{ color: recipeTab === "comments" ? "#CD6C37" : "#9ca3af" }}
+              >
+                {formatCount(post.commentsCount ?? 0)}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <View className="flex-1" />
 
           <TouchableOpacity
@@ -1651,18 +1690,18 @@ const RecipeDetailScreen = () => {
       {/* ══════════════════════════════════════════════════════
           POST OPTIONS BOTTOM SHEET
           ══════════════════════════════════════════════════════ */}
-      <Modal
+      <SheetModal
         visible={showOptions}
         animationType="slide"
         transparent
         onRequestClose={() => setShowOptions(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowOptions(false)}
         >
-          <View className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
+          <SheetSlide className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
             <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-4" />
             <Text className="text-xs text-gray-400 px-5 mb-3 uppercase tracking-widest font-medium">
               {post.title || "Post options"}
@@ -1869,14 +1908,14 @@ const RecipeDetailScreen = () => {
             >
               <Text className="font-semibold text-gray-600">Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ══════════════════════════════════════════════════════
           REPORT REASON BOTTOM SHEET
           ══════════════════════════════════════════════════════ */}
-      <Modal
+      <SheetModal
         visible={showReportSheet}
         animationType="slide"
         transparent
@@ -1885,11 +1924,11 @@ const RecipeDetailScreen = () => {
         <View
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.5)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             paddingTop: insets.top,
           }}
         >
-          <View
+          <SheetSlide
             style={{
               flex: 1,
               backgroundColor: "white",
@@ -2059,9 +2098,9 @@ const RecipeDetailScreen = () => {
                 )}
               </TouchableOpacity>
             </View>
-          </View>
+          </SheetSlide>
         </View>
-      </Modal>
+      </SheetModal>
 
       {/* ══════════════════════════════════════════════════════
           DELETE CONFIRMATION MODAL
@@ -2075,7 +2114,7 @@ const RecipeDetailScreen = () => {
         <View
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.45)",
+            backgroundColor: "rgba(0,0,0,0.65)",
             alignItems: "center",
             justifyContent: "center",
           }}
@@ -2125,18 +2164,18 @@ const RecipeDetailScreen = () => {
       {/* ══════════════════════════════════════════════════════
           PRIVACY PICKER BOTTOM SHEET
           ══════════════════════════════════════════════════════ */}
-      <Modal
+      <SheetModal
         visible={showPrivacyPicker}
         animationType="slide"
         transparent
         onRequestClose={() => setShowPrivacyPicker(false)}
       >
         <TouchableOpacity
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => setShowPrivacyPicker(false)}
         >
-          <View className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
+          <SheetSlide className="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl pb-10">
             <View className="w-10 h-1 bg-gray-200 rounded-full self-center mt-3 mb-2" />
             <View className="px-5 py-3 border-b border-gray-100">
               <Text className="text-base font-bold text-gray-900">
@@ -2208,9 +2247,9 @@ const RecipeDetailScreen = () => {
             >
               <Text className="font-semibold text-gray-600">Cancel</Text>
             </TouchableOpacity>
-          </View>
+          </SheetSlide>
         </TouchableOpacity>
-      </Modal>
+      </SheetModal>
 
       {/* ══════════════════════════════════════════════════════
           COMMENTS MODAL
@@ -2219,11 +2258,13 @@ const RecipeDetailScreen = () => {
       {/* ══════════════════════════════════════════════════════
           EDIT POST MODAL
           ══════════════════════════════════════════════════════ */}
-      <Modal
+      <SheetModal
         visible={showEditModal}
         animationType="slide"
         onRequestClose={() => setShowEditModal(false)}
+        statusBarTranslucent
       >
+        <SheetPage onBackdropPress={() => setShowEditModal(false)}>
         <View style={{ flex: 1, backgroundColor: "white" }}>
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -2613,7 +2654,7 @@ const RecipeDetailScreen = () => {
                             paddingVertical: 6,
                           }}
                         />
-                        <TextInput
+                        <AmountInput
                           value={ing.amount}
                           onChangeText={(v) =>
                             setEditIngredients((p) =>
@@ -2799,7 +2840,8 @@ const RecipeDetailScreen = () => {
             </ScrollView>
           </KeyboardAvoidingView>
         </View>
-      </Modal>
+        </SheetPage>
+      </SheetModal>
     </KeyboardAvoidingView>
   );
 };

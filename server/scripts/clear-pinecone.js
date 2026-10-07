@@ -1,6 +1,8 @@
 /**
- * Delete ALL vectors from the Pinecone index (default namespace),
- * then re-embed from HainDataset.xlsx with full metadata.
+ * Delete ALL vectors from the Pinecone index (default namespace).
+ * Meal suggestions return nothing until the index is refilled with
+ * `node scripts/embed-to-pinecone.js` — which already replaces old records
+ * on its own, so this script is only needed to start completely empty.
  *
  * Usage: node scripts/clear-pinecone.js
  */

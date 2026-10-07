@@ -21,6 +21,17 @@ import type { AudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { usePantryStore } from "../../store/pantryStore";
 
+import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import { LinearGradient } from "expo-linear-gradient";
+import { BlurView } from "expo-blur";
+import Svg, { Circle } from "react-native-svg";
+import { Dimensions } from "react-native";
+
+import { useFormatAmount } from "../../utils/formatAmount";
+const HERO_H = Math.round(Math.min(Dimensions.get("window").height * 0.42, 380));
+const RING = 104;
+const RING_R = (RING - 10) / 2;
+const RING_C = 2 * Math.PI * RING_R;
 const BRAND_GREEN = "#194132";
 const BRAND_BG = "#EEF8F5";
 const ORANGE = "#E8763A";
@@ -56,6 +67,7 @@ function formatTime(secs: number): string {
 }
 
 const CookingAssistantScreen = () => {
+  const fmtAmount = useFormatAmount();
   const navigation = useNavigation();
   const { params } = useRoute<RouteProps>();
   const { name, instructions, food_image, matched_ingredients, missing_ingredients, ingredients, servings } = params ?? {};
@@ -132,10 +144,14 @@ const CookingAssistantScreen = () => {
     }
   };
 
-  // ── Fetch YouTube video ───────────────────────────────────────────────────
+  // ── Ino's tip: hidden until the user opens it (then fetched once per step)
+  const [tipOpen, setTipOpen] = useState(false);
   useEffect(() => {
-    fetchTip(currentStep);
+    setTipOpen(false);
   }, [currentStep]);
+  useEffect(() => {
+    if (tipOpen) fetchTip(currentStep);
+  }, [tipOpen, currentStep]); // eslint-disable-line
 
   // ── Timer: parse on step change ──────────────────────────────────────────
   useEffect(() => {
@@ -198,302 +214,295 @@ const CookingAssistantScreen = () => {
   const currentTip = tipsCache[currentStep];
   const isTipLoading = tipLoading && currentTip === undefined;
 
+  // Ticked sentences of each step's checklist ("stepIndex:sentenceIndex").
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  const toggleTick = (key: string) => {
+    Haptics.selectionAsync();
+    setTicked((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+  const sentences = current
+    ? current.content.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 0)
+    : [];
+  const percentDone = totalSteps ? Math.round((currentStep / totalSteps) * 100) : 0;
+  const isLastStep = currentStep === totalSteps - 1;
+  const timerProgress = timerTotal ? 1 - timeLeft / timerTotal : 0;
+  const askIno = () =>
+    (navigation as any).navigate("InoAssistant", {
+      name,
+      food_image,
+      currentStep,
+      instructions: instructions || [],
+      matched_ingredients: matched_ingredients || [],
+      missing_ingredients: missing_ingredients || [],
+      ingredients: ingredients || [],
+      servings: servings ?? 4,
+    });
+
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <View style={{ flex: 1, backgroundColor: BRAND_BG }}>
-      <StatusBar barStyle="dark-content" backgroundColor={BRAND_BG} />
-      <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
+    <View style={{ flex: 1, backgroundColor: "#fff" }}>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-        {/* ── Header ── */}
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 }}>
-          <TouchableOpacity
-            onPress={() => navigation.goBack()}
-            style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "white", alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 }}
-          >
-            <Ionicons name="chevron-back" size={20} color="#374151" />
-          </TouchableOpacity>
+      {/* ── Hero photo (fixed — only the white sheet below scrolls) ── */}
+        <View style={{ height: HERO_H, backgroundColor: "#d1fae5" }}>
+          {food_image ? (
+            <Image source={{ uri: food_image }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+              <Ionicons name="restaurant-outline" size={56} color={BRAND_GREEN} />
+            </View>
+          )}
+          <LinearGradient
+            colors={["rgba(0,0,0,0.65)", "rgba(0,0,0,0)", "rgba(0,0,0,0.65)"]}
+            locations={[0, 0.35, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+          <SafeAreaView edges={["top"]} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 6 }}>
+            <TouchableOpacity onPress={() => navigation.goBack()} accessibilityLabel="Back" style={styles.heroBtn}>
+              <Ionicons name="chevron-back" size={21} color="#111827" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={askIno} activeOpacity={0.85} accessibilityLabel="Ask Ino" style={styles.askInoWrap}>
+              <BlurView intensity={40} tint="dark" style={styles.askIno}>
+                <View style={styles.askInoAvatar}>
+                  <Image source={require("../../../assets/images/ino.png")} style={{ width: 22, height: 22 }} contentFit="contain" />
+                </View>
+                <View>
+                  <Text style={{ color: "#fff", fontSize: 13.5, fontWeight: "800", lineHeight: 16 }}>Ask Ino</Text>
+                  <Text style={{ color: "rgba(255,255,255,0.75)", fontSize: 10.5, lineHeight: 13 }}>Cooking help</Text>
+                </View>
+              </BlurView>
+            </TouchableOpacity>
+          </SafeAreaView>
+          <View style={{ position: "absolute", left: 20, right: 20, bottom: 44 }}>
+            <Text style={{ color: "#fff", fontSize: 26, lineHeight: 32, fontWeight: "800" }} numberOfLines={2}>
+              {name}
+            </Text>
+          </View>
+        </View>
 
-          <Text style={{ flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700", color: "#111827", marginHorizontal: 8 }} numberOfLines={1}>
-            {name}
-          </Text>
-
-          <TouchableOpacity
-            onPress={() =>
-              (navigation as any).navigate("InoAssistant", {
-                name,
-                food_image,
-                currentStep,
-                instructions: instructions || [],
-                matched_ingredients: matched_ingredients || [],
-                missing_ingredients: missing_ingredients || [],
-                ingredients: ingredients || [],
-                servings: servings ?? 4,
-              })
-            }
-            activeOpacity={0.85}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              backgroundColor: "#194132",
-              borderRadius: 24,
-              paddingVertical: 9,
-              paddingHorizontal: 14,
-              gap: 7,
-            }}
-          >
-            <Image
-              source={require("../../../assets/images/ino.png")}
-              style={{ width: 30, height: 30 }}
-              resizeMode="contain"
-            />
-            <Text style={{ color: "#fff", fontSize: 14, fontWeight: "700" }}>Ask Ino</Text>
-          </TouchableOpacity>
+      {/* ── Sheet: progress stays put, the step content scrolls ── */}
+      <View style={styles.sheetCard}>
+        <View style={{ paddingHorizontal: 20, paddingTop: 22, paddingBottom: 6 }}>
+          {/* Progress */}
+          <View style={{ flexDirection: "row", gap: 4 }}>
+            {steps.map((_, i) => (
+              <TouchableOpacity
+                key={i}
+                onPress={() => setCurrentStep(i)}
+                accessibilityLabel={`Go to step ${i + 1}`}
+                style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= currentStep ? ORANGE : "#f1ece6" }}
+              />
+            ))}
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10 }}>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: ORANGE }}>
+              Step {currentStep + 1} of {totalSteps}
+            </Text>
+            <Text style={{ fontSize: 13, color: "#9ca3af" }}>{percentDone}% done</Text>
+          </View>
         </View>
 
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: 20 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
         >
-          {/* ── Food image ── */}
-          <View style={{ marginHorizontal: 16, borderRadius: 20, overflow: "hidden", height: 220, backgroundColor: "#d1fae5" }}>
-            {food_image ? (
-              <Image source={{ uri: food_image }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
-            ) : (
-              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                <Ionicons name="restaurant-outline" size={56} color={BRAND_GREEN} />
-              </View>
-            )}
-          </View>
 
-          {/* ── Instructions heading ── */}
-          <Text style={{ color: BRAND_GREEN, fontSize: 22, fontWeight: "800", marginHorizontal: 16, marginTop: 20, marginBottom: 12 }}>
-            Instructions
-          </Text>
-
-          {/* ── Step card ── */}
+          {/* Current step */}
           {current ? (
-            <View style={{ marginHorizontal: 16, backgroundColor: "white", borderRadius: 20, padding: 20, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 }}>
-
-              {/* Step title */}
-              {current.label ? (
-                <Text style={{ fontSize: 18, fontWeight: "700", color: "#111827", marginBottom: 16 }}>
-                  {current.label}
-                </Text>
-              ) : null}
-
-              {/* Bullet sentences */}
-              {current.content
-                .split(/(?<=[.!?])\s+/)
-                .filter((s) => s.trim().length > 0)
-                .map((sentence, i) => (
-                  <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 14 }}>
-                    <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ORANGE, marginTop: 6, marginRight: 12, flexShrink: 0 }} />
-                    <Text style={{ flex: 1, fontSize: 15, color: "#374151", lineHeight: 24 }}>
+            <View style={{ marginTop: 18 }}>
+              <Text style={{ fontSize: 22, fontWeight: "800", color: "#111827", marginBottom: 14 }}>
+                {current.label || `Step ${currentStep + 1}`}
+              </Text>
+              {sentences.map((sentence, i) => {
+                const key = `${currentStep}:${i}`;
+                const done = !!ticked[key];
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    onPress={() => toggleTick(key)}
+                    activeOpacity={0.7}
+                    style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 14 }}
+                  >
+                    <View
+                      style={{
+                        width: 24, height: 24, borderRadius: 12, marginTop: 2, marginRight: 12,
+                        borderWidth: 2, borderColor: done ? ORANGE : "#e5ded6",
+                        backgroundColor: done ? ORANGE : "#fff",
+                        alignItems: "center", justifyContent: "center",
+                      }}
+                    >
+                      {done && <Ionicons name="checkmark" size={15} color="#fff" />}
+                    </View>
+                    <Text
+                      style={{
+                        flex: 1, fontSize: 16.5, lineHeight: 26,
+                        color: done ? "#9ca3af" : "#374151",
+                        textDecorationLine: done ? "line-through" : "none",
+                      }}
+                    >
                       {sentence.trim()}
                     </Text>
-                  </View>
-                ))}
-
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           ) : (
-            <View style={{ marginHorizontal: 16, backgroundColor: "white", borderRadius: 20, padding: 24, alignItems: "center" }}>
+            <View style={{ alignItems: "center", paddingVertical: 30 }}>
               <Ionicons name="document-text-outline" size={40} color="#d1d5db" />
               <Text style={{ color: "#9ca3af", marginTop: 10, fontSize: 14 }}>No instructions available.</Text>
             </View>
           )}
 
-          {/* ── Timer widget ── */}
+          {/* Timer */}
           {timerTotal !== null && (
-            <View style={{
-              marginHorizontal: 16,
-              marginTop: 14,
-              borderRadius: 24,
-              backgroundColor: timerDone ? "#14532d" : BRAND_GREEN,
-              padding: 20,
-              shadowColor: BRAND_GREEN,
-              shadowOpacity: 0.3,
-              shadowRadius: 12,
-              shadowOffset: { width: 0, height: 6 },
-              elevation: 6,
-            }}>
-              {/* Widget header */}
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Ionicons name="timer-outline" size={15} color="rgba(255,255,255,0.5)" />
-                  <Text style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, fontWeight: "700", letterSpacing: 1, textTransform: "uppercase" }}>
-                    Cooking Timer
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  onPress={resetTimer}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.1)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}
-                >
-                  <Ionicons name="refresh" size={12} color="rgba(255,255,255,0.5)" />
-                  <Text style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, fontWeight: "600" }}>Reset</Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Time display + play button */}
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={{
-                  color: "white",
-                  fontSize: 52,
-                  fontWeight: "300",
-                  letterSpacing: 2,
-                  fontVariant: ["tabular-nums"],
-                }}>
+            <View style={[styles.timerCard, timerDone && { backgroundColor: "#ecfdf3", borderColor: "#bbf7d0" }]}>
+              <View style={{ width: RING, height: RING, alignItems: "center", justifyContent: "center" }}>
+                <Svg width={RING} height={RING} style={{ position: "absolute" }}>
+                  <Circle cx={RING / 2} cy={RING / 2} r={RING_R} stroke={timerDone ? "#bbf7d0" : "#f6e3d6"} strokeWidth={8} fill="none" />
+                  <Circle
+                    cx={RING / 2}
+                    cy={RING / 2}
+                    r={RING_R}
+                    stroke={timerDone ? "#16a34a" : ORANGE}
+                    strokeWidth={8}
+                    strokeLinecap="round"
+                    fill="none"
+                    strokeDasharray={`${RING_C} ${RING_C}`}
+                    strokeDashoffset={RING_C * (1 - (timerDone ? 1 : timerProgress))}
+                    transform={`rotate(-90 ${RING / 2} ${RING / 2})`}
+                  />
+                </Svg>
+                <Text style={{ fontSize: timerDone ? 20 : 24, fontWeight: "800", color: timerDone ? "#15803d" : "#111827", fontVariant: ["tabular-nums"] }}>
                   {timerDone ? "Done!" : formatTime(timeLeft)}
                 </Text>
-
-                <TouchableOpacity
-                  onPress={() => {
-                    if (timerDone) { resetTimer(); return; }
-                    setTimerRunning((r) => !r);
-                  }}
-                  style={{
-                    width: 60,
-                    height: 60,
-                    borderRadius: 30,
-                    backgroundColor: timerDone ? "#4ade80" : "white",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    shadowColor: "#000",
-                    shadowOpacity: 0.2,
-                    shadowRadius: 6,
-                    elevation: 4,
-                  }}
-                >
-                  <Ionicons
-                    name={timerRunning ? "pause" : "play"}
-                    size={26}
-                    color={timerDone ? "#14532d" : BRAND_GREEN}
-                    style={{ marginLeft: timerRunning ? 0 : 3 }}
-                  />
-                </TouchableOpacity>
               </View>
-
-              {/* Progress bar */}
-              <View style={{ marginTop: 16, height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.15)" }}>
-                <View style={{
-                  height: 3,
-                  borderRadius: 2,
-                  backgroundColor: timerDone ? "#4ade80" : "rgba(255,255,255,0.6)",
-                  width: `${timerTotal ? (1 - timeLeft / timerTotal) * 100 : 0}%`,
-                }} />
+              <View style={{ flex: 1, marginLeft: 18 }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: "#b45309", letterSpacing: 0.8, textTransform: "uppercase" }}>
+                  Cooking timer
+                </Text>
+                <Text style={{ fontSize: 13.5, color: "#6b7280", marginTop: 4, lineHeight: 19 }}>
+                  {timerDone ? "Time's up — check your dish." : timerRunning ? "Counting down…" : `This step takes about ${formatTime(timerTotal)}.`}
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (timerDone) { resetTimer(); return; }
+                      setTimerRunning((r) => !r);
+                    }}
+                    style={[styles.timerPlay, timerDone && { backgroundColor: "#16a34a" }]}
+                    accessibilityLabel={timerRunning ? "Pause timer" : "Start timer"}
+                  >
+                    <Ionicons name={timerDone ? "refresh" : timerRunning ? "pause" : "play"} size={18} color="#fff" style={{ marginLeft: timerRunning || timerDone ? 0 : 2 }} />
+                    <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13.5 }}>
+                      {timerDone ? "Again" : timerRunning ? "Pause" : "Start"}
+                    </Text>
+                  </TouchableOpacity>
+                  {!timerDone && (
+                    <TouchableOpacity onPress={resetTimer} style={styles.timerReset} accessibilityLabel="Reset timer">
+                      <Ionicons name="refresh" size={16} color="#6b7280" />
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
             </View>
           )}
 
-          {/* ── AI tip card ── */}
-          <View style={{
-            marginHorizontal: 16, marginTop: 14, marginBottom: 8,
-            borderRadius: 20, overflow: "hidden",
-            shadowColor: "#E8763A", shadowOpacity: 0.12, shadowRadius: 10,
-            shadowOffset: { width: 0, height: 4 }, elevation: 4,
-          }}>
-            {/* Orange gradient header bar */}
-            <View style={{ backgroundColor: ORANGE, paddingHorizontal: 16, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Ionicons name="sparkles" size={16} color="white" />
-              <Text style={{ color: "white", fontSize: 12, fontWeight: "800", letterSpacing: 1.2, textTransform: "uppercase" }}>
-                Enhanced Step Guide
-              </Text>
-            </View>
+          {/* Ino's tip — hidden until opened */}
+          <View style={styles.tipCard}>
+            <TouchableOpacity
+              onPress={() => { Haptics.selectionAsync(); setTipOpen((o) => !o); }}
+              activeOpacity={0.75}
+              accessibilityLabel={tipOpen ? "Hide Ino's tip" : "Show Ino's tip"}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+            >
+              <View style={styles.tipAvatar}>
+                <Image source={require("../../../assets/images/ino.png")} style={{ width: 26, height: 26 }} contentFit="contain" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 15, fontWeight: "800", color: BRAND_GREEN }}>
+                  {tipOpen ? "Ino's tip" : "Show Ino's tip"}
+                </Text>
+                <Text style={{ fontSize: 12, color: "#6b7280" }}>
+                  {tipOpen ? "For this step" : "A quick pointer for this step"}
+                </Text>
+              </View>
+              <Ionicons name={tipOpen ? "chevron-up" : "chevron-down"} size={20} color={BRAND_GREEN} />
+            </TouchableOpacity>
 
-            {/* Body */}
-            <View style={{ backgroundColor: "#fffdf9", padding: 16 }}>
-              {isTipLoading ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
-                  <ActivityIndicator size="small" color={ORANGE} />
-                  <Text style={{ color: "#9ca3af", fontSize: 14 }}>Ino is thinking...</Text>
-                </View>
-              ) : currentTip ? (
-                // Parse the tip into sentences and render each as a styled bullet
-                currentTip
-                  .split(/(?<=[.!?])\s+/)
-                  .filter((s) => s.trim().length > 0)
-                  .map((sentence, i) => {
-                    // Parse **bold** within each sentence
-                    const parts = sentence.split(/(\*\*[^*]+\*\*)/g);
-                    return (
-                      <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: i < currentTip.split(/(?<=[.!?])\s+/).filter(s => s.trim()).length - 1 ? 10 : 0 }}>
-                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: ORANGE, marginTop: 7, marginRight: 10, flexShrink: 0 }} />
-                        <Text style={{ flex: 1, fontSize: 14, color: "#374151", lineHeight: 22 }}>
-                          {parts.map((part, j) =>
-                            part.startsWith("**") && part.endsWith("**") ? (
-                              <Text key={j} style={{ fontWeight: "700", color: "#1f2937" }}>
-                                {part.slice(2, -2)}
-                              </Text>
-                            ) : (
-                              <Text key={j}>{part}</Text>
-                            )
-                          )}
-                        </Text>
-                      </View>
-                    );
-                  })
-              ) : (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
-                  <Ionicons name="information-circle-outline" size={18} color="#d1d5db" />
-                  <Text style={{ color: "#d1d5db", fontSize: 14 }}>No tip for this step.</Text>
-                </View>
-              )}
-            </View>
-          </View>
-        </ScrollView>
-
-        {/* ── Bottom navigation ── */}
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingBottom: 16, paddingTop: 10 }}>
-          <TouchableOpacity
-            onPress={goPrev}
-            disabled={currentStep === 0}
-            style={{
-              paddingHorizontal: 28, paddingVertical: 14, borderRadius: 50,
-              backgroundColor: currentStep === 0 ? "#e5e7eb" : "#d1d5db",
-            }}
-          >
-            <Text style={{ fontWeight: "600", fontSize: 15, color: currentStep === 0 ? "#9ca3af" : "#374151" }}>
-              Previous
-            </Text>
-          </TouchableOpacity>
-
-          {/* Dots */}
-          <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-            {steps.slice(0, 7).map((_, i) => (
-              <TouchableOpacity key={i} onPress={() => setCurrentStep(i)}>
-                <View style={{ width: i === currentStep ? 10 : 7, height: i === currentStep ? 10 : 7, borderRadius: 5, backgroundColor: i === currentStep ? "#9ca3af" : "#d1d5db" }} />
-              </TouchableOpacity>
-            ))}
-            {totalSteps > 7 && (
-              <Text style={{ color: "#9ca3af", fontSize: 12 }}>{currentStep + 1}/{totalSteps}</Text>
+            {tipOpen && (
+              <View style={{ marginTop: 12 }}>
+                {isTipLoading || currentTip === undefined ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
+                    <ActivityIndicator size="small" color={BRAND_GREEN} />
+                    <Text style={{ color: "#6b7280", fontSize: 14 }}>Ino is thinking…</Text>
+                  </View>
+                ) : currentTip ? (
+                  currentTip
+                    .split(/(?<=[.!?])\s+/)
+                    .filter((x) => x.trim().length > 0)
+                    .map((sentence, i) => {
+                      const parts = sentence.split(/(\*\*[^*]+\*\*)/g);
+                      return (
+                        <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", marginTop: i ? 8 : 0 }}>
+                          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#2d6a4f", marginTop: 8, marginRight: 10 }} />
+                          <Text style={{ flex: 1, fontSize: 14.5, color: "#1f2937", lineHeight: 22 }}>
+                            {parts.map((part, j) =>
+                              part.startsWith("**") && part.endsWith("**") ? (
+                                <Text key={j} style={{ fontWeight: "700" }}>{part.slice(2, -2)}</Text>
+                              ) : (
+                                <Text key={j}>{part}</Text>
+                              ),
+                            )}
+                          </Text>
+                        </View>
+                      );
+                    })
+                ) : (
+                  <Text style={{ color: "#9ca3af", fontSize: 14 }}>No tip for this step.</Text>
+                )}
+                <TouchableOpacity onPress={askIno} style={styles.tipAsk} accessibilityLabel="Ask Ino about this step">
+                  <Text style={{ fontSize: 13.5, fontWeight: "700", color: BRAND_GREEN }}>Ask more</Text>
+                  <Ionicons name="chevron-forward" size={15} color={BRAND_GREEN} />
+                </TouchableOpacity>
+              </View>
             )}
           </View>
+        </ScrollView>
+      </View>
 
-          <TouchableOpacity
-            onPress={goNext}
-            style={{ paddingHorizontal: 28, paddingVertical: 14, borderRadius: 50, backgroundColor: BRAND_GREEN }}
-          >
-            <Text style={{ fontWeight: "600", fontSize: 15, color: "white" }}>
-              {currentStep === totalSteps - 1 ? "Done" : "Next"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
+      {/* ── Bottom bar ── */}
+      <SafeAreaView edges={["bottom"]} style={styles.bottomBar}>
+        <TouchableOpacity
+          onPress={goPrev}
+          disabled={currentStep === 0}
+          accessibilityLabel="Previous step"
+          style={[styles.prevBtn, currentStep === 0 && { opacity: 0.4 }]}
+        >
+          <Ionicons name="arrow-back" size={22} color="#111827" />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={goNext} activeOpacity={0.85} style={[styles.nextBtn, isLastStep && { backgroundColor: BRAND_GREEN }]}>
+          <Text style={{ color: "#fff", fontSize: 16, fontWeight: "800" }}>
+            {isLastStep ? "Finish cooking" : "Next step"}
+          </Text>
+          <Ionicons name={isLastStep ? "checkmark-circle" : "arrow-forward"} size={20} color="#fff" />
+        </TouchableOpacity>
+      </SafeAreaView>
 
         {/* ── Done modal ── */}
-        <Modal
+        <SheetModal
           visible={showDoneModal}
           transparent
           animationType="slide"
           onRequestClose={() => { setShowDoneModal(false); setDoneStep("complete"); }}
         >
           <TouchableOpacity
-            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)" }}
+            style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)" }}
             activeOpacity={1}
             onPress={() => setShowDoneModal(false)}
           />
 
-          <View style={{
+          <SheetSlide style={{
             position: "absolute",
             bottom: 0, left: 0, right: 0,
             backgroundColor: "white",
@@ -639,7 +648,7 @@ const CookingAssistantScreen = () => {
                           <View style={{ flex: 1 }}>
                             <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>{item.ingredient_name}</Text>
                             {item.quantity ? (
-                              <Text style={{ fontSize: 12, color: "#9ca3af" }}>{item.quantity} {item.unit || ""}</Text>
+                              <Text style={{ fontSize: 12, color: "#9ca3af" }}>{fmtAmount(item.quantity)} {item.unit || ""}</Text>
                             ) : null}
                           </View>
                           <View style={{ backgroundColor: "#fee2e2", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
@@ -676,10 +685,9 @@ const CookingAssistantScreen = () => {
                 </View>
               </>
             )}
-          </View>
-        </Modal>
+          </SheetSlide>
+        </SheetModal>
 
-      </SafeAreaView>
     </View>
   );
 };
@@ -811,6 +819,67 @@ const styles = StyleSheet.create({
   // Action Sheet Modal
   overlay: {
     flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end",
+  },
+  heroBtn: {
+    width: 42, height: 42, borderRadius: 21, backgroundColor: "rgba(255,255,255,0.95)",
+    alignItems: "center", justifyContent: "center",
+  },
+  askInoWrap: {
+    borderRadius: 999, overflow: "hidden",
+    borderWidth: 1, borderColor: "rgba(255,255,255,0.35)",
+  },
+  askIno: {
+    flexDirection: "row", alignItems: "center", gap: 8,
+    paddingLeft: 5, paddingRight: 14, paddingVertical: 5,
+    backgroundColor: "rgba(25,65,50,0.35)",
+  },
+  askInoAvatar: {
+    width: 32, height: 32, borderRadius: 16, backgroundColor: "#fff",
+    alignItems: "center", justifyContent: "center",
+  },
+  sheetCard: {
+    flex: 1, marginTop: -28, backgroundColor: "#fff",
+    borderTopLeftRadius: 28, borderTopRightRadius: 28,
+    overflow: "hidden",
+  },
+  timerCard: {
+    flexDirection: "row", alignItems: "center", marginTop: 8,
+    backgroundColor: "#fff7f0", borderRadius: 22, padding: 16,
+    borderWidth: 1, borderColor: "#fde3cf",
+  },
+  timerPlay: {
+    flexDirection: "row", alignItems: "center", gap: 6,
+    backgroundColor: ORANGE, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9,
+  },
+  timerReset: {
+    width: 38, height: 38, borderRadius: 19, backgroundColor: "#fff",
+    borderWidth: 1, borderColor: "#f1e4d8", alignItems: "center", justifyContent: "center",
+  },
+  tipCard: {
+    marginTop: 14, backgroundColor: BRAND_BG, borderRadius: 22, padding: 16,
+    borderWidth: 1, borderColor: "#d4ece5",
+  },
+  tipAvatar: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: "#fff",
+    alignItems: "center", justifyContent: "center",
+  },
+  tipAsk: {
+    flexDirection: "row", alignItems: "center", gap: 2,
+    alignSelf: "flex-start", marginTop: 12, paddingVertical: 2,
+  },
+  bottomBar: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 6,
+    backgroundColor: "#fff", borderTopWidth: 1, borderTopColor: "#f3f4f6",
+  },
+  prevBtn: {
+    width: 54, height: 54, borderRadius: 27, borderWidth: 1.5, borderColor: "#e5e7eb",
+    alignItems: "center", justifyContent: "center", backgroundColor: "#fff",
+  },
+  nextBtn: {
+    flex: 1, height: 54, borderRadius: 27, backgroundColor: ORANGE,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    shadowColor: ORANGE, shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4,
   },
   sheet: {
     backgroundColor: "#fff",

@@ -495,7 +495,7 @@ export default function MealPlanDishDetailScreen({
       >
         <TouchableOpacity
           className="flex-1 items-center justify-center px-8"
-          style={{ backgroundColor: "rgba(0,0,0,0.45)" }}
+          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
           activeOpacity={1}
           onPress={() => { if (!ingredientActionLoading) setShowIngredientModal(false); }}
         >
