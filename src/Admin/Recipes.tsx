@@ -174,7 +174,27 @@ const formatList = (value: unknown): string[] => {
     .filter(Boolean);
 };
 
-const formatMultilineField = (value: unknown) => formatList(value).join("\n");
+/** Recipe instructions are one step per line; commas are sentence punctuation. */
+const formatInstructions = (value: unknown): string[] => {
+  const parsed = parseData(value);
+  if (!parsed) return [];
+
+  if (Array.isArray(parsed)) {
+    return parsed.flatMap((item) => formatInstructions(item));
+  }
+
+  if (typeof parsed === "object") {
+    return Object.values(parsed as Record<string, unknown>)
+      .flatMap((item) => formatInstructions(item));
+  }
+
+  return String(parsed)
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+};
+
+const formatMultilineInstructions = (value: unknown) => formatInstructions(value).join("\n");
 
 const stringifyJsonField = (value: unknown, fallback: string) => {
   if (value === null || value === undefined || value === "") {
@@ -229,7 +249,7 @@ const formFromRecipe = (recipe: RecipeDetail): RecipeFormState => ({
   userPostId: recipe.user_post_id || "",
   rejectionReason: recipe.rejection_reason || "",
   ingredientsJson: stringifyJsonField(recipe.ingredients, "[]"),
-  instructions: formatMultilineField(recipe.instructions),
+  instructions: formatMultilineInstructions(recipe.instructions),
   allergensJson: stringifyJsonField(recipe.allergens, "[]"),
   dietaryTagsJson: stringifyJsonField(recipe.dietary_tags, "[]"),
   mealTypeJson: stringifyJsonField(recipe.meal_type, "[]"),
@@ -588,7 +608,7 @@ const Recipes = () => {
   const detailLists = useMemo(
     () => ({
       ingredients: formatList(selectedRecipe?.ingredients),
-      instructions: formatList(selectedRecipe?.instructions),
+      instructions: formatInstructions(selectedRecipe?.instructions),
       allergens: formatList(selectedRecipe?.allergens),
       dietaryTags: formatList(selectedRecipe?.dietary_tags),
       mealType: formatList(selectedRecipe?.meal_type),
