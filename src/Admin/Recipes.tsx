@@ -62,6 +62,20 @@ interface RecipeDetailResponse {
   recipe: RecipeDetail;
 }
 
+interface RecipeAutomationStatus {
+  automation: { enabled: boolean; override: boolean | null; canManage: boolean };
+  totals: { recipes: number; imported: number };
+  lastRun: {
+    imported_count: number; duplicate_count: number; failed_count: number;
+    status: string; import_target?: string | null; completed_at: string | null; started_at: string | null;
+  } | null;
+  recentEvents: Array<{ import_event_id: number; outcome: string; reason: string | null; created_at: string; external_recipe_id: string | null; title: string | null }>;
+  vectorSync: {
+    synced: number; pending: number; failed: number;
+    failedJobs: Array<{ recipe_id: string; title: string | null; attempts: number; last_error: string; last_error_at: string | null; next_attempt_at: string | null }>;
+  };
+}
+
 interface RecipeFormState {
   title: string;
   cuisine: string;
@@ -298,6 +312,10 @@ const Recipes = () => {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [automation, setAutomation] = useState<RecipeAutomationStatus | null>(null);
+  const [automationLoading, setAutomationLoading] = useState(true);
+  const [automationError, setAutomationError] = useState("");
+  const [automationBusy, setAutomationBusy] = useState(false);
 
   useEffect(() => {
     setPage(1);
@@ -353,6 +371,22 @@ const Recipes = () => {
     }
   }, [token, page, pagination.limit, search, status, source, cuisine, selectedRecipeId]);
 
+  const fetchAutomation = useCallback(async () => {
+    if (!token) return;
+    setAutomationLoading(true);
+    setAutomationError("");
+    try {
+      const response = await fetch(`${API_URL}/api/recipe-automation`, { headers: authHeaders(token) });
+      if (!response.ok) throw new Error("Unable to load recipe automation.");
+      setAutomation(await response.json());
+    } catch (automationFetchError) {
+      console.error(automationFetchError);
+      setAutomationError("Automation data is currently unavailable.");
+    } finally {
+      setAutomationLoading(false);
+    }
+  }, [token]);
+
   const fetchRecipeDetail = useCallback(
     async (recipeId: string) => {
       if (!token) return;
@@ -382,6 +416,10 @@ const Recipes = () => {
   useEffect(() => {
     fetchRecipes();
   }, [fetchRecipes]);
+
+  useEffect(() => {
+    fetchAutomation();
+  }, [fetchAutomation]);
 
   useEffect(() => {
     if (selectedRecipeId) {
@@ -509,6 +547,42 @@ const Recipes = () => {
     }
   };
 
+  const updateAutomation = async (enabled: boolean) => {
+    if (!token || !automation?.automation.canManage) return;
+    setAutomationBusy(true);
+    setAutomationError("");
+    try {
+      const response = await fetch(`${API_URL}/api/recipe-automation/settings`, {
+        method: "PATCH", headers: authHeaders(token, true), body: JSON.stringify({ enabled }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message || "Unable to update automation.");
+      await fetchAutomation();
+    } catch (automationUpdateError) {
+      setAutomationError(automationUpdateError instanceof Error ? automationUpdateError.message : "Unable to update automation.");
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
+  const runManualImport = async () => {
+    if (!token || !automation?.automation.canManage) return;
+    setAutomationBusy(true);
+    setAutomationError("");
+    try {
+      const response = await fetch(`${API_URL}/api/recipe-automation/import`, {
+        method: "POST", headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message || "Unable to run recipe import.");
+      await Promise.all([fetchAutomation(), fetchRecipes()]);
+    } catch (manualImportError) {
+      setAutomationError(manualImportError instanceof Error ? manualImportError.message : "Unable to run recipe import.");
+    } finally {
+      setAutomationBusy(false);
+    }
+  };
+
   const safePage = Math.min(page, pagination.totalPages || 1);
 
   const detailLists = useMemo(
@@ -573,6 +647,85 @@ const Recipes = () => {
                 </div>
               ))}
             </div>
+          </MotionPanel>
+
+          <MotionPanel
+            delayMs={85}
+            className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+          >
+            <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-primary">Recipe Automation</p>
+                <p className="mt-1 text-sm text-slate-500">TheMealDB imports and Pinecone synchronization.</p>
+              </div>
+              {automation?.automation.canManage ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => updateAutomation(!automation.automation.enabled)}
+                    disabled={automationBusy || automationLoading}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {automation.automation.enabled ? "Disable schedule" : "Enable schedule"}
+                  </button>
+                  <button
+                    onClick={runManualImport}
+                    disabled={automationBusy || automationLoading}
+                    className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {automationBusy ? "Working..." : "Run small import"}
+                  </button>
+                </div>
+              ) : (
+                <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">Read-only for administrators</span>
+              )}
+            </div>
+
+            {automationLoading ? (
+              <div className="mt-4 grid gap-3 md:grid-cols-4"><SkeletonBlock className="h-20 rounded-xl" /><SkeletonBlock className="h-20 rounded-xl" /><SkeletonBlock className="h-20 rounded-xl" /><SkeletonBlock className="h-20 rounded-xl" /></div>
+            ) : automation ? (
+              <>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                  {[
+                    { label: "Total recipes", value: automation.totals.recipes },
+                    { label: "Imported", value: automation.totals.imported },
+                    { label: "Last import", value: formatDateTime(automation.lastRun?.completed_at || automation.lastRun?.started_at) },
+                    { label: "Last run", value: automation.lastRun ? `${automation.lastRun.import_target || "standard"}: ${automation.lastRun.imported_count} imported / ${automation.lastRun.duplicate_count} duplicates / ${automation.lastRun.failed_count} failed` : "No runs yet" },
+                    { label: "Pinecone sync", value: `${automation.vectorSync.synced} synced · ${automation.vectorSync.pending} pending · ${automation.vectorSync.failed} failed` },
+                  ].map((card) => (
+                    <div key={card.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{card.label}</p>
+                      <p className="mt-1 break-words text-sm font-bold text-slate-700">{card.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 grid gap-4 xl:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200">
+                    <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500">Recent import logs</div>
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {automation.recentEvents.length ? automation.recentEvents.map((event) => (
+                        <div key={event.import_event_id} className="px-4 py-3 text-sm">
+                          <div className="flex justify-between gap-3"><span className="font-semibold text-slate-700">{event.title || event.external_recipe_id || "Recipe"}</span><span className="text-xs text-slate-400">{formatDateTime(event.created_at)}</span></div>
+                          <p className="mt-1 text-xs text-slate-500"><span className="font-bold uppercase">{event.outcome}</span>{event.reason ? ` · ${event.reason}` : ""}</p>
+                        </div>
+                      )) : <p className="px-4 py-8 text-sm text-slate-400">No import activity yet.</p>}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-200">
+                    <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500">Failed Pinecone sync jobs</div>
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {automation.vectorSync.failedJobs.length ? automation.vectorSync.failedJobs.map((job) => (
+                        <div key={job.recipe_id} className="px-4 py-3 text-sm">
+                          <div className="flex justify-between gap-3"><span className="font-semibold text-slate-700">{job.title || job.recipe_id}</span><span className="text-xs text-slate-400">Attempt {job.attempts}</span></div>
+                          <p className="mt-1 line-clamp-2 text-xs text-red-600">{job.last_error}</p>
+                        </div>
+                      )) : <p className="px-4 py-8 text-sm text-slate-400">No failed sync jobs.</p>}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : null}
+            {automationError ? <p className="mt-3 text-sm text-red-600">{automationError}</p> : null}
           </MotionPanel>
 
           <MotionPanel
