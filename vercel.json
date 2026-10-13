@@ -7,5 +7,15 @@
       ]
     }
   ],
-  "rewrites": [{ "source": "/(.*)", "destination": "/" }]
+  "rewrites": [
+    {
+      "source": "/health",
+      "destination": "https://hain-admin-server.onrender.com/health"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://hain-admin-server.onrender.com/api/:path*"
+    },
+    { "source": "/(.*)", "destination": "/" }
+  ]
 }
