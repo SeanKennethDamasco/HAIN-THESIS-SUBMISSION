@@ -12,6 +12,44 @@
  * Reading these in SQL (jsonb_array_elements / ::numeric) threw errors, which
  * the app showed as "Recipe not found".
  */
+import { isSameIngredient } from "./ingredientMatch.js";
+import { TAGALOG_TO_ENGLISH } from "./tagalogIngredients.js";
+
+const cleanIngredientName = (value) => String(value ?? "")
+  .normalize("NFKD")
+  .replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase()
+  .replace(/\([^)]*\)/g, " ")
+  .replace(/[^a-z0-9]+/g, " ")
+  .trim()
+  .replace(/\s+/g, " ");
+
+/** A matching-only identity; callers must continue displaying the raw name. */
+export function canonicalIngredientName(value) {
+  const cleaned = cleanIngredientName(value);
+  return TAGALOG_TO_ENGLISH[cleaned] || cleaned;
+}
+
+export function canonicalIngredientAliases(value) {
+  const canonical = canonicalIngredientName(value);
+  return [...new Set([
+    cleanIngredientName(value),
+    canonical,
+    ...Object.keys(TAGALOG_TO_ENGLISH).filter((alias) => canonicalIngredientName(alias) === canonical),
+  ].filter(Boolean))];
+}
+
+/** Canonical aliases are intentionally still checked with strict product matching. */
+export function areCanonicalIngredientsSame(left, right) {
+  return isSameIngredient(canonicalIngredientName(left), canonicalIngredientName(right));
+}
+
+/** Finds an equivalent existing catalog entry without collapsing distinct products. */
+export function findCanonicalIngredientMatch(candidates, requestedName) {
+  return (candidates || []).find((candidate) =>
+    candidate?.name && areCanonicalIngredientsSame(candidate.name, requestedName),
+  ) || null;
+}
 
 /** "2" → 2, "0.5" → 0.5, "1/2" → 0.5, "1 1/2" → 1.5; anything else → null. */
 export function parseQuantity(value) {
@@ -68,7 +106,7 @@ export function normalizeIngredients(raw) {
     .map((ing) => {
       if (typeof ing === "string") {
         const name = ing.trim();
-        return name ? { name, amount: 1, unit: "pc" } : null;
+        return name ? { name, amount: null, unit: null } : null;
       }
       if (!ing || typeof ing !== "object") return null;
       const name = String(ing.name ?? ing.ingredient ?? "").trim();
@@ -78,8 +116,8 @@ export function normalizeIngredients(raw) {
       return {
         name,
         // Keep text like "a pinch" when it isn't a number.
-        amount: quantity ?? (rawQuantity || 1),
-        unit: ing.unit || "pc",
+        amount: quantity ?? (rawQuantity || null),
+        unit: typeof ing.unit === "string" && ing.unit.trim() ? ing.unit.trim() : null,
         preparation: ing.preparation || undefined,
       };
     })

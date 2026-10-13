@@ -7,7 +7,7 @@ import {
   checkMonthlyLimit,
   trackUsage,
 } from "../utils/subscriptionLimits.js";
-import { normalizeIngredients } from "../utils/recipeIngredients.js";
+import { canonicalIngredientName, normalizeIngredients } from "../utils/recipeIngredients.js";
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { isSameIngredient } from "../utils/ingredientMatch.js";
 import { recipeAllergenConflicts, wordMatchedAllergens } from "../utils/allergens.js";
@@ -77,7 +77,7 @@ function tokenizeIngredientText(value) {
 
 function getIngredientVariants(value) {
   const normalized = normalizeIngredientText(value);
-  const variants = new Set([normalized]);
+  const variants = new Set([normalized, canonicalIngredientName(value)]);
 
   for (const group of INGREDIENT_SYNONYM_GROUPS) {
     const normalizedGroup = group.map(normalizeIngredientText);
