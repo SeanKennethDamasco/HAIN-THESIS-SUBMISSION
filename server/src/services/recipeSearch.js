@@ -18,7 +18,7 @@ const pineconeIndex = pinecone.index(
 
 // ─── Helpers ───
 
-async function getEmbedding(text) {
+export async function getMistralEmbedding(text) {
   const res = await fetch("https://api.mistral.ai/v1/embeddings", {
     method: "POST",
     headers: {
@@ -128,6 +128,9 @@ export async function searchRecipesPinecone(embedding, limit = 30, filters = {})
         pinecone_ingredient_names: Array.isArray(match.metadata.ingredient_names)
           ? match.metadata.ingredient_names
           : [],
+        pinecone_canonical_ingredient_names: Array.isArray(match.metadata.canonical_ingredient_names)
+          ? match.metadata.canonical_ingredient_names
+          : [],
       };
     })
     .filter(Boolean);
@@ -152,7 +155,7 @@ export async function getCachedEmbedding(text, cacheKey) {
     return cached.embedding;
   }
 
-  const embedding = await getEmbedding(text);
+  const embedding = await getMistralEmbedding(text);
 
   if (embeddingCache.size >= EMBEDDING_CACHE_MAX_ENTRIES) {
     const oldestKey = embeddingCache.keys().next().value;

@@ -1,4 +1,5 @@
 import pool from "../../db.js";
+import { enqueueRecipeVectorSync } from "./recipeVectorQueue.js";
 
 const normalizeInstructionText = (value) =>
   String(value ?? "")
@@ -252,7 +253,7 @@ export async function approvePost(post_id) {
 
     // Insert into recipes table only upon approval
     if (post.post_type === "recipe") {
-      await client.query(
+      const recipeResult = await client.query(
         `INSERT INTO recipes (
           recipe_id, user_post_id, title,
           food_image, cuisine, cooking_time, servings,
@@ -283,7 +284,8 @@ export async function approvePost(post_id) {
           dietary_tags  = EXCLUDED.dietary_tags,
           substitutions = EXCLUDED.substitutions,
           status        = 'approved',
-          reviewed_at   = NOW()`,
+          reviewed_at   = NOW()
+        RETURNING recipe_id`,
         [
           post.id,
           post.title || post.description || "Untitled Recipe",
@@ -301,6 +303,7 @@ export async function approvePost(post_id) {
           JSON.stringify(post.substitutions ?? []),
         ]
       );
+      await enqueueRecipeVectorSync(recipeResult.rows[0].recipe_id, client);
     }
 
     await client.query("COMMIT");
