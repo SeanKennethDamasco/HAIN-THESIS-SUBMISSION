@@ -1,6 +1,7 @@
 import { query } from "../../db.js";
 import { RECIPE_OPTIONS } from "../utils/recipeOptions.js";
 import { createPost as createPostService, resubmitPost as resubmitPostService } from "../services/postService.js";
+import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import {
   NotificationType,
@@ -505,7 +506,8 @@ export async function deletePost(req, res) {
     }
 
     // Cascade delete from recipes table if this was a recipe post
-    await query(`DELETE FROM recipes WHERE user_post_id = $1`, [postId]);
+    const deletedRecipe = await query(`DELETE FROM recipes WHERE user_post_id = $1 RETURNING recipe_id`, [postId]);
+    for (const recipe of deletedRecipe.rows) await enqueueRecipeVectorSync(recipe.recipe_id);
 
     return res.json({ message: "Post deleted." });
   } catch (err) {

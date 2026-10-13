@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { idempotent } from "../utils/idempotency.js";
+import { canonicalIngredientAliases, findCanonicalIngredientMatch } from "../utils/recipeIngredients.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -48,14 +49,22 @@ router.post("/", idempotent("grocery"), async (req, res) => {
       return res.status(400).json({ error: "Ingredient name is required." });
     }
 
-    // 1. Find or create ingredient by name (case-insensitive)
+    // 1. Reuse a safely equivalent catalog ingredient (e.g. bawang/garlic).
+    // Grocery rows remain independent; distinct products such as fish/fish sauce
+    // never share an ingredient identity.
+    const aliases = canonicalIngredientAliases(name);
     let ingredientResult = await query(
-      `SELECT ingredient_id FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
-      [name.trim()]
+      `SELECT ingredient_id, name_en FROM ingredients
+       WHERE LOWER(REGEXP_REPLACE(name_en, '\\s*\\([^)]*\\)', '', 'g')) = ANY($1::text[])`,
+      [aliases]
     );
 
     let ingredientId;
-    if (ingredientResult.rows.length === 0) {
+    const existing = findCanonicalIngredientMatch(
+      ingredientResult.rows.map((row) => ({ id: row.ingredient_id, name: row.name_en })),
+      name,
+    );
+    if (!existing) {
       const inserted = await query(
         `INSERT INTO ingredients (ingredient_id, name_en, category)
          VALUES (gen_random_uuid(), $1, 'other')
@@ -64,7 +73,7 @@ router.post("/", idempotent("grocery"), async (req, res) => {
       );
       ingredientId = inserted.rows[0].ingredient_id;
     } else {
-      ingredientId = ingredientResult.rows[0].ingredient_id;
+      ingredientId = existing.id;
     }
 
     // 2. Always insert a new grocery row — never update an existing one.

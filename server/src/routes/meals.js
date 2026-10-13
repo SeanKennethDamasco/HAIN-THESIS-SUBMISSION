@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
-import { normalizeIngredients } from "../utils/recipeIngredients.js";
+import { areCanonicalIngredientsSame, canonicalIngredientName, normalizeIngredients } from "../utils/recipeIngredients.js";
 import { createTtlCache } from "../utils/ttlCache.js";
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { hasWordOverlap, isSameIngredient } from "../utils/ingredientMatch.js";
@@ -251,17 +251,21 @@ router.post("/suggest", async (req, res) => {
         const variants = [
           p,
           tagalogToEnglish[p] || p,
+          canonicalIngredientName(p),
           ...Object.keys(tagalogToEnglish).filter((tag) => tagalogToEnglish[tag] === p),
         ];
 
         return recipeEnglishIngs.some((ri) =>
-          variants.some((v) => isSameIngredient(ri, v)),
+          variants.some((v) => areCanonicalIngredientsSame(ri, v)),
         );
       });
 
       // Missing: recipe English ingredients not covered by any pantry item
-      const missing = recipeEnglishIngs.filter((ri) =>
-        !Array.from(pantryEnglishSet).some((p) => isSameIngredient(ri, p)),
+      const recipeCanonicalIngs = r.pinecone_canonical_ingredient_names.length
+        ? r.pinecone_canonical_ingredient_names
+        : recipeEnglishIngs.map(canonicalIngredientName);
+      const missing = recipeEnglishIngs.filter((ri, index) =>
+        !Array.from(pantryEnglishSet).some((p) => areCanonicalIngredientsSame(recipeCanonicalIngs[index] || ri, p)),
       );
 
       const totalIngs = recipeEnglishIngs.length || 1;

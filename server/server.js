@@ -27,6 +27,7 @@ import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
 import { initPendingPaymentsTable } from "./src/routes/payment.js";
 import { runScheduledJobs } from "./src/utils/scheduledJobs.js";
 import { runMigrations } from "./src/utils/migrations.js";
+import { startRecipeVectorWorker } from "./src/services/recipeVectorWorker.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, ".env") });
@@ -162,4 +163,5 @@ app.listen(PORT, "0.0.0.0", async () => {
   // (after the columns exist), then every hour — see utils/scheduledJobs.js.
   runScheduledJobs();
   setInterval(runScheduledJobs, 60 * 60 * 1000);
+  await startRecipeVectorWorker();
 });
