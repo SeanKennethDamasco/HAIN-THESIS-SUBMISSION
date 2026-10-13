@@ -3,6 +3,7 @@ import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue";
 import {
   getOptionalAllowedValue,
   normalizeString,
@@ -429,6 +430,7 @@ router.post("/", verifyToken, recipeManagementAccess, async (req: Request, res: 
       },
       client,
     );
+    await enqueueRecipeVectorSync(client, createdRecipe.recipe_id);
 
     await client.query("COMMIT");
     res.status(201).json({ recipe: createdRecipe });
@@ -527,6 +529,7 @@ router.patch("/:recipeId", verifyToken, recipeManagementAccess, async (req: Requ
       },
       client,
     );
+    await enqueueRecipeVectorSync(client, updatedRecipe.recipe_id);
 
     await client.query("COMMIT");
     res.json({ recipe: updatedRecipe });
@@ -619,6 +622,7 @@ router.patch("/:recipeId/archive", verifyToken, recipeManagementAccess, async (r
       },
       client,
     );
+    await enqueueRecipeVectorSync(client, existingRecipe.recipe_id);
 
     await client.query("COMMIT");
     res.json({ success: true });

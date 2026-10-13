@@ -10,11 +10,13 @@ import reportsRoutes from "./routes/reports";
 import settingsRoutes from "./routes/settings";
 import auditLogsRoutes from "./routes/auditLogs";
 import recipesRoutes from "./routes/recipes";
+import recipeAutomationRoutes from "./routes/recipeAutomation";
 import moderationRoutes from "./routes/moderation";
 import adminsRoutes from "./routes/admins";
 import pool from "./db/neon";
 import { maintenanceMode } from "./middleware/maintenanceMode";
 import { startPendingPostPoller } from "./moderation/pendingPostPoller";
+import { startRecipeImportScheduler } from "./services/recipeImportScheduler";
 
 dotenv.config();
 
@@ -85,6 +87,7 @@ app.use("/api/users", usersRoutes);
 app.use("/api/posts", postsRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/recipes", recipesRoutes);
+app.use("/api/recipe-automation", recipeAutomationRoutes);
 app.use("/api/audit-logs", auditLogsRoutes);
 app.use("/api/moderation", moderationRoutes);
 app.use("/api/admins", adminsRoutes);
@@ -110,6 +113,7 @@ initDb()
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
       startPendingPostPoller();
+      startRecipeImportScheduler();
     });
   })
   .catch((err) => {

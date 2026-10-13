@@ -1,0 +1,121 @@
+import { Request, Response, Router } from "express";
+import pool from "../db/neon";
+import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import { requireRole } from "../middleware/requireRole";
+import { verifyToken } from "../middleware/verifyToken";
+import { runTheMealDbImport } from "../services/recipeImport";
+import { getRecipeImportAutomation, setRecipeImportAutomation } from "../services/recipeAutomationSettings";
+
+const router = Router();
+const recipeReaders = requireRole(["super_admin", "admin"]);
+const superAdminOnly = requireRole(["super_admin"]);
+
+const numberValue = (value: unknown) => Number(value || 0);
+
+router.get("/", verifyToken, recipeReaders, async (req: Request, res: Response) => {
+  try {
+    const [automation, totals, latestRun, events, sync] = await Promise.all([
+      getRecipeImportAutomation(),
+      pool.query(`SELECT COUNT(*)::int AS total_recipes,
+                         COUNT(s.recipe_id)::int AS imported_recipes
+                    FROM recipes r LEFT JOIN recipe_import_sources s ON s.recipe_id = r.recipe_id`),
+      pool.query(`SELECT import_run_id, provider, trigger_type, import_target, requested_batch_size, fetched_count,
+                         imported_count, skipped_count, duplicate_count, failed_count, status,
+                         error_message, started_at, completed_at
+                    FROM recipe_import_runs
+                   ORDER BY started_at DESC LIMIT 1`),
+      pool.query(`SELECT e.import_event_id, e.outcome, e.reason, e.created_at, e.external_recipe_id,
+                         r.title
+                    FROM recipe_import_events e
+                    LEFT JOIN recipes r ON r.recipe_id = e.recipe_id
+                   ORDER BY e.created_at DESC LIMIT 12`),
+      pool.query(`SELECT
+                    COUNT(*) FILTER (WHERE completed_generation = generation)::int AS synced,
+                    COUNT(*) FILTER (WHERE completed_generation < generation AND last_error IS NULL)::int AS pending,
+                    COUNT(*) FILTER (WHERE completed_generation < generation AND last_error IS NOT NULL)::int AS failed,
+                    (SELECT COALESCE(json_agg(failed_job), '[]'::json)
+                       FROM (
+                         SELECT j.recipe_id, j.attempts, j.last_error, j.last_error_at, j.next_attempt_at, r.title,
+                                j.generation, j.completed_generation
+                           FROM recipe_vector_sync_jobs j
+                           LEFT JOIN recipes r ON r.recipe_id = j.recipe_id
+                          WHERE j.completed_generation < j.generation AND j.last_error IS NOT NULL
+                          ORDER BY j.last_error_at DESC NULLS LAST LIMIT 10
+                       ) failed_job) AS failed_jobs
+                    FROM recipe_vector_sync_jobs`),
+    ]);
+
+    const totalsRow = totals.rows[0] || {};
+    const syncRow = sync.rows[0] || {};
+    res.json({
+      automation: { ...automation, canManage: (req as any).user?.role === "super_admin" },
+      totals: {
+        recipes: numberValue(totalsRow.total_recipes),
+        imported: numberValue(totalsRow.imported_recipes),
+      },
+      lastRun: latestRun.rows[0] || null,
+      recentEvents: events.rows,
+      vectorSync: {
+        synced: numberValue(syncRow.synced),
+        pending: numberValue(syncRow.pending),
+        failed: numberValue(syncRow.failed),
+        failedJobs: syncRow.failed_jobs || [],
+      },
+    });
+  } catch (error) {
+    console.error("Recipe automation status failed:", error);
+    res.status(503).json({ message: "Recipe automation data is unavailable. Apply the recipe automation migrations first." });
+  }
+});
+
+router.patch("/settings", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
+  if (typeof req.body?.enabled !== "boolean") {
+    res.status(400).json({ message: "enabled must be a boolean." });
+    return;
+  }
+  try {
+    const adminId = Number((req as any).user?.id) || null;
+    const automation = await setRecipeImportAutomation(req.body.enabled, adminId);
+    await logAdminAction({
+      adminId,
+      module: "recipes",
+      action: "update_recipe_import_automation",
+      description: `Scheduled TheMealDB imports ${automation.enabled ? "enabled" : "disabled"}.`,
+      entityType: "recipe_automation",
+      entityId: "themealdb",
+      metadata: automation,
+      ...getAuditRequestDetails(req),
+    });
+    res.json({ automation });
+  } catch (error) {
+    console.error("Recipe automation setting update failed:", error);
+    res.status(503).json({ message: "Unable to update recipe automation settings." });
+  }
+});
+
+router.post("/import", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
+  try {
+    const result = await runTheMealDbImport("manual");
+    if (!result) {
+      res.status(409).json({ message: "A recipe import is already running." });
+      return;
+    }
+    const adminId = Number((req as any).user?.id) || null;
+    await logAdminAction({
+      adminId,
+      module: "recipes",
+      action: "run_recipe_import",
+      description: "Ran a manual TheMealDB recipe import.",
+      entityType: "recipe_import_run",
+      entityId: result.runId,
+      metadata: { ...result },
+      ...getAuditRequestDetails(req),
+    });
+    res.status(201).json({ result });
+  } catch (error) {
+    console.error("Manual TheMealDB import failed:", error);
+    res.status(502).json({ message: error instanceof Error ? error.message : "Recipe import failed." });
+  }
+});
+
+export default router;

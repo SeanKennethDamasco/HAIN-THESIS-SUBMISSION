@@ -1,0 +1,266 @@
+import { PoolClient } from "pg";
+import pool from "../db/neon";
+import { enqueueRecipeVectorSync } from "./recipeVectorQueue";
+import {
+  ingredientSimilarity,
+  normalizeTheMealDbMeal,
+  validateImportedRecipe,
+} from "./theMealDbNormalizer";
+import {
+  fetchTargetedMealBatch,
+  RECIPE_IMPORT_TARGETS,
+  type RecipeImportTarget,
+} from "./recipeImportTargets";
+
+const PROVIDER = "themealdb";
+const SIMILARITY_THRESHOLD = 0.8;
+
+export interface RecipeImportResult {
+  runId: string;
+  fetched: number;
+  imported: number;
+  skipped: number;
+  duplicates: number;
+  failed: number;
+  target: RecipeImportTarget;
+}
+
+type TargetState = { cursor_offset: number };
+
+const configuredBaseUrl = () =>
+  (process.env.THEMEALDB_BASE_URL || "https://www.themealdb.com/api/json/v1/1").replace(/\/+$/, "");
+
+export const configuredImportBatchSize = () => {
+  const parsed = Number.parseInt(process.env.RECIPE_IMPORT_BATCH_SIZE || "5", 10);
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(parsed, 25)) : 5;
+};
+
+/** Runtime-compatible parser for legacy array, JSON-text, and grouped ingredients. */
+export const parseIngredients = (value: unknown): Array<{ name?: unknown }> => {
+  const parseText = (text: string): unknown => {
+    try { return JSON.parse(text); } catch {
+      const repaired = text.replace(/("quantity"\s*:\s*)([0-9][0-9./ ]*[0-9]|[0-9])(\s*[,}])/g, '$1"$2"$3');
+      try { return JSON.parse(repaired); } catch { return []; }
+    }
+  };
+  const flatten = (raw: unknown): unknown[] => {
+    if (typeof raw === "string") return flatten(parseText(raw));
+    if (Array.isArray(raw)) {
+      return raw.flatMap((entry) =>
+        entry && typeof entry === "object" && !Array.isArray(entry) && Array.isArray((entry as any).items) && !(entry as any).name
+          ? (entry as any).items
+          : [entry],
+      );
+    }
+    if (raw && typeof raw === "object") {
+      return Object.values(raw as Record<string, unknown>).flatMap((section) => Array.isArray(section) ? section : []);
+    }
+    return [];
+  };
+  return flatten(value).filter((ingredient): ingredient is { name?: unknown } => Boolean(ingredient && typeof ingredient === "object"));
+};
+
+const logEvent = async (
+  client: PoolClient,
+  runId: string,
+  externalId: string | null,
+  recipeId: string | null,
+  outcome: "imported" | "skipped" | "duplicate" | "failed",
+  reason: string | null,
+  details: Record<string, unknown> = {},
+) => {
+  await client.query(
+    `INSERT INTO recipe_import_events
+       (import_run_id, provider, external_recipe_id, recipe_id, outcome, reason, details)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+    [runId, PROVIDER, externalId, recipeId, outcome, reason, JSON.stringify(details)],
+  );
+};
+
+const getTargetState = async (client: PoolClient, target: RecipeImportTarget): Promise<TargetState> => {
+  await client.query(
+    `INSERT INTO recipe_import_target_state (provider, target) VALUES ($1, $2) ON CONFLICT (provider, target) DO NOTHING`,
+    [PROVIDER, target],
+  );
+  const result = await client.query<TargetState>(
+    `SELECT cursor_offset FROM recipe_import_target_state WHERE provider = $1 AND target = $2`,
+    [PROVIDER, target],
+  );
+  return result.rows[0] || { cursor_offset: 0 };
+};
+
+const getRotationTarget = async (client: PoolClient): Promise<{ target: RecipeImportTarget; index: number }> => {
+  await client.query(
+    `INSERT INTO recipe_import_rotation_state (provider) VALUES ($1) ON CONFLICT (provider) DO NOTHING`,
+    [PROVIDER],
+  );
+  const result = await client.query<{ next_target_index: number }>(
+    `SELECT next_target_index FROM recipe_import_rotation_state WHERE provider = $1`, [PROVIDER],
+  );
+  const index = Math.abs(Number(result.rows[0]?.next_target_index || 0)) % RECIPE_IMPORT_TARGETS.length;
+  return { target: RECIPE_IMPORT_TARGETS[index], index };
+};
+
+const importedExternalIds = async (client: PoolClient) => {
+  const result = await client.query<{ external_recipe_id: string }>(
+    `SELECT external_recipe_id FROM recipe_import_sources WHERE provider = $1`, [PROVIDER],
+  );
+  return new Set(result.rows.map((row) => row.external_recipe_id));
+};
+
+const findSimilarRecipe = async (client: PoolClient, title: string, ingredients: Array<{ name?: unknown }>) => {
+  const result = await client.query<{ recipe_id: string; title: string; ingredients: unknown }>(
+    `SELECT recipe_id, title, ingredients
+     FROM recipes
+     WHERE TRIM(REGEXP_REPLACE(LOWER(COALESCE(title, '')), '[^a-z0-9]+', ' ', 'g'))
+       = TRIM(REGEXP_REPLACE(LOWER($1), '[^a-z0-9]+', ' ', 'g'))`,
+    [title],
+  );
+
+  return result.rows.find((candidate) =>
+    ingredientSimilarity(ingredients, parseIngredients(candidate.ingredients)) >= SIMILARITY_THRESHOLD,
+  ) || null;
+};
+
+export const importOne = async (client: PoolClient, runId: string, rawMeal: Record<string, unknown>) => {
+  const recipe = normalizeTheMealDbMeal(rawMeal);
+  const validationError = validateImportedRecipe(recipe);
+  if (validationError) {
+    await logEvent(client, runId, recipe.externalId || null, null, "skipped", validationError);
+    return "skipped" as const;
+  }
+
+  const alreadyImported = await client.query<{ recipe_id: string }>(
+    `SELECT recipe_id FROM recipe_import_sources WHERE provider = $1 AND external_recipe_id = $2`,
+    [PROVIDER, recipe.externalId],
+  );
+  if (alreadyImported.rows[0]) {
+    await logEvent(client, runId, recipe.externalId, alreadyImported.rows[0].recipe_id, "duplicate", "External ID already imported.");
+    return "duplicate" as const;
+  }
+
+  const similar = await findSimilarRecipe(client, recipe.title, recipe.ingredients);
+  if (similar) {
+    await logEvent(client, runId, recipe.externalId, similar.recipe_id, "duplicate", "Title and ingredient similarity match.", {
+      matched_title: similar.title,
+    });
+    return "duplicate" as const;
+  }
+
+  const inserted = await client.query<{ recipe_id: string }>(
+    `INSERT INTO recipes (
+       title, cuisine, region, ingredients, instructions, cooking_time, servings,
+       allergens, dietary_tags, meal_type, course_type, food_category,
+       source, food_image, recipe_no, ner, status, substitutions, created_at
+     ) VALUES (
+       $1, $2, $3, $4::jsonb, $5::text[], NULL, NULL,
+       '[]'::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
+       'official', $10, NULL, NULL, 'approved', '[]'::jsonb, NOW()
+     ) RETURNING recipe_id`,
+    [
+      recipe.title,
+      recipe.cuisine,
+      recipe.region,
+      JSON.stringify(recipe.ingredients),
+      recipe.instructions,
+      JSON.stringify(recipe.dietaryTags),
+      JSON.stringify(recipe.mealType),
+      JSON.stringify(recipe.courseType),
+      JSON.stringify(recipe.foodCategory),
+      recipe.foodImage,
+    ],
+  );
+  const recipeId = inserted.rows[0].recipe_id;
+
+  await client.query(
+    `INSERT INTO recipe_import_sources
+       (provider, external_recipe_id, recipe_id, source_url, external_metadata)
+     VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [PROVIDER, recipe.externalId, recipeId, recipe.sourceUrl, JSON.stringify(recipe.externalMetadata)],
+  );
+  await enqueueRecipeVectorSync(client, recipeId);
+  await logEvent(client, runId, recipe.externalId, recipeId, "imported", null, { title: recipe.title });
+  return "imported" as const;
+};
+
+export const runTheMealDbImport = async (triggerType: "scheduled" | "manual" = "scheduled"): Promise<RecipeImportResult | null> => {
+  const client = await pool.connect();
+  let runId: string | null = null;
+  let locked = false;
+  const batchSize = configuredImportBatchSize();
+  const counts = { fetched: 0, imported: 0, skipped: 0, duplicates: 0, failed: 0 };
+
+  try {
+    const lock = await client.query<{ locked: boolean }>(
+      `SELECT pg_try_advisory_lock(hashtext($1)) AS locked`,
+      ["hain:recipe-import:themealdb"],
+    );
+    locked = Boolean(lock.rows[0]?.locked);
+    if (!locked) return null;
+
+    const rotation = await getRotationTarget(client);
+    const run = await client.query<{ import_run_id: string }>(
+      `INSERT INTO recipe_import_runs (provider, trigger_type, requested_batch_size, import_target)
+       VALUES ($1, $2, $3, $4) RETURNING import_run_id`,
+      [PROVIDER, triggerType, batchSize, rotation.target],
+    );
+    runId = run.rows[0].import_run_id;
+
+    const state = await getTargetState(client, rotation.target);
+    const batch = await fetchTargetedMealBatch(
+      configuredBaseUrl(), rotation.target, state.cursor_offset, batchSize,
+      await importedExternalIds(client),
+    );
+    counts.fetched = batch.meals.length;
+
+    for (const rawMeal of batch.meals) {
+      try {
+        const outcome = await importOne(client, runId, rawMeal);
+        if (outcome === "imported") counts.imported += 1;
+        if (outcome === "skipped") counts.skipped += 1;
+        if (outcome === "duplicate") counts.duplicates += 1;
+      } catch (error) {
+        counts.failed += 1;
+        const externalId = typeof rawMeal.idMeal === "string" ? rawMeal.idMeal : null;
+        await logEvent(client, runId, externalId, null, "failed", error instanceof Error ? error.message : "Unknown import error.");
+      }
+    }
+
+    await client.query(
+      `UPDATE recipe_import_target_state
+          SET cursor_offset = $3, updated_at = NOW()
+        WHERE provider = $1 AND target = $2`,
+      [PROVIDER, rotation.target, batch.nextOffset],
+    );
+    await client.query(
+      `UPDATE recipe_import_rotation_state
+          SET next_target_index = $2, updated_at = NOW()
+        WHERE provider = $1`,
+      [PROVIDER, (rotation.index + 1) % RECIPE_IMPORT_TARGETS.length],
+    );
+    await client.query(
+      `UPDATE recipe_import_runs
+       SET fetched_count = $2, imported_count = $3, skipped_count = $4,
+           duplicate_count = $5, failed_count = $6, status = 'completed', completed_at = NOW()
+       WHERE import_run_id = $1`,
+      [runId, counts.fetched, counts.imported, counts.skipped, counts.duplicates, counts.failed],
+    );
+    return { runId, target: rotation.target, ...counts };
+  } catch (error) {
+    if (runId) {
+      await client.query(
+        `UPDATE recipe_import_runs
+         SET fetched_count = $2, imported_count = $3, skipped_count = $4,
+             duplicate_count = $5, failed_count = $6, status = 'failed',
+             error_message = $7, completed_at = NOW()
+         WHERE import_run_id = $1`,
+        [runId, counts.fetched, counts.imported, counts.skipped, counts.duplicates, counts.failed + 1,
+          error instanceof Error ? error.message : "Unknown import failure."],
+      ).catch(() => {});
+    }
+    throw error;
+  } finally {
+    if (locked) await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, ["hain:recipe-import:themealdb"]);
+    client.release();
+  }
+};

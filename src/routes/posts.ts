@@ -4,6 +4,7 @@ import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue";
 
 const router = Router();
 const moderationAccess = requireRole(["super_admin", "admin", "moderator"]);
@@ -196,7 +197,8 @@ export const approvePendingPost = async (
   );
 
   if (post.post_type === "recipe") {
-    await syncApprovedRecipe(client, post);
+    const recipeId = await syncApprovedRecipe(client, post);
+    if (recipeId) await enqueueRecipeVectorSync(client, recipeId);
   }
 };
 
@@ -257,7 +259,7 @@ const syncApprovedRecipe = async (
 
   const payloadEntries = Object.entries(recipePayload);
   if (payloadEntries.length === 0) {
-    return;
+    return null;
   }
 
   const hasUserPostId = hasColumn(recipeColumns, "user_post_id");
@@ -285,7 +287,7 @@ const syncApprovedRecipe = async (
       `UPDATE recipes SET ${assignments.join(", ")} WHERE recipe_id = $1`,
       values,
     );
-    return;
+    return String(existingRecipeId);
   }
 
   const fieldNames: string[] = [];
@@ -302,10 +304,11 @@ const syncApprovedRecipe = async (
     }
   }
 
-  await client.query(
-    `INSERT INTO recipes (${fieldNames.join(", ")}) VALUES (${placeholders.join(", ")})`,
+  const inserted = await client.query<{ recipe_id: string }>(
+    `INSERT INTO recipes (${fieldNames.join(", ")}) VALUES (${placeholders.join(", ")}) RETURNING recipe_id`,
     values,
   );
+  return inserted.rows[0]?.recipe_id || null;
 };
 
 // GET: Lightweight pending queue version for auto-refresh checks
