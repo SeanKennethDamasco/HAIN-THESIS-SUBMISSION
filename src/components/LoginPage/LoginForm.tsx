@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import axios from "axios";
@@ -6,6 +6,7 @@ import logo from "../../assets/hain_logo.png";
 
 const LOGOUT_REASON_KEY = "auth_logout_reason";
 const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
+const HEALTH_CHECK_TIMEOUT_MS = 75000;
 
 const getLoginErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message === "Missing VITE_API_URL") {
@@ -37,6 +38,7 @@ const LoginForm = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [serverState, setServerState] = useState<"checking" | "ready" | "failed">("checking");
   const [rememberMe, setRememberMe] = useState(false);
   const [sessionNotice, setSessionNotice] = useState("");
   const loginRequestIdRef = useRef(0);
@@ -46,6 +48,20 @@ const LoginForm = () => {
   const navigate = useNavigate();
   const hasError = Boolean(error);
 
+  const checkServerReadiness = useCallback(async () => {
+    setServerState("checking");
+    try {
+      if (!API_URL) throw new Error("Missing VITE_API_URL");
+      const response = await axios.get<{ status: string }>(`${API_URL}/health`, {
+        timeout: HEALTH_CHECK_TIMEOUT_MS,
+      });
+      if (response.data?.status !== "ok") throw new Error("Admin server is not ready.");
+      setServerState("ready");
+    } catch {
+      setServerState("failed");
+    }
+  }, []);
+
   useEffect(() => {
     const notice = sessionStorage.getItem(LOGOUT_REASON_KEY);
     if (!notice) return;
@@ -54,9 +70,13 @@ const LoginForm = () => {
     sessionStorage.removeItem(LOGOUT_REASON_KEY);
   }, []);
 
+  useEffect(() => {
+    void checkServerReadiness();
+  }, [checkServerReadiness]);
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (isSubmittingRef.current) return;
+    if (isSubmittingRef.current || serverState !== "ready") return;
 
     const requestId = loginRequestIdRef.current + 1;
     loginRequestIdRef.current = requestId;
@@ -75,7 +95,7 @@ const LoginForm = () => {
           email: email.trim(),
           password,
         },
-        { timeout: 8000 },
+        { timeout: 75000 },
       );
       if (loginRequestIdRef.current !== requestId) return;
       login(res.data.token, rememberMe);
@@ -278,6 +298,27 @@ const LoginForm = () => {
           <div className="text-sm"></div>
         </div>
 
+        {serverState === "checking" && (
+          <div role="status" className="flex items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-left">
+            <span className="material-icons animate-spin text-base text-sky-600">progress_activity</span>
+            <p className="text-sm font-medium text-sky-800">Waking HAIN server...</p>
+          </div>
+        )}
+
+        {serverState === "failed" && (
+          <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left">
+            <p className="text-sm font-bold text-amber-800">The login server is unavailable.</p>
+            <p className="mt-0.5 text-xs leading-5 text-amber-700">Check your connection, then retry the server check.</p>
+            <button
+              type="button"
+              onClick={() => void checkServerReadiness()}
+              className="mt-2 text-sm font-semibold text-[#194132] hover:text-[#359A6F] focus:outline-none focus:underline"
+            >
+              Retry server check
+            </button>
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -296,10 +337,10 @@ const LoginForm = () => {
         <div>
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || serverState !== "ready"}
             className="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#194132] hover:bg-[#359A6F] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#194132] transition-all transform active:scale-[0.98] disabled:opacity-60"
           >
-            {loading ? "Logging in..." : "Log In to Dashboard"}
+            {loading ? "Logging in..." : serverState === "checking" ? "Waking HAIN server..." : "Log In to Dashboard"}
           </button>
         </div>
       </form>
