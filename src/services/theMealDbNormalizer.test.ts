@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ingredientSimilarity, normalizeTheMealDbMeal, validateImportedRecipe } from "./theMealDbNormalizer";
+import { ingredientSimilarity, normalizeInstructions, normalizeTheMealDbMeal, validateImportedRecipe } from "./theMealDbNormalizer";
 
 const normalized = normalizeTheMealDbMeal({
   idMeal: "52772", strMeal: "Teriyaki Chicken Casserole", strArea: "Japanese", strCategory: "Chicken",
@@ -18,6 +18,20 @@ assert.deepEqual(normalizeTheMealDbMeal({
   { name: "Salt", amount: null, unit: null, preparation: null },
 ]);
 assert.equal(normalized.instructions.length, 2);
+assert.deepEqual(normalizeInstructions(`STEP 1
+Heat oven to 180C/fan 160C/gas 4. Remove the tough central stalk from the cabbage leaves. Bring a large pan of salted water to the boil, add the cabbage, then cook for just 1-2 mins until the leaves are starting to wilt.
+STEP 2
+Heat the oil in a pan, add the onion, then fry for 5 mins until slightly browned. Add the rosemary and celery, then cook for 8 mins more.
+STEP 3
+Spoon a little stuffing onto a cabbage leaf, roll up and fold in the sides to enclose the filling.`), [
+  "Heat oven to 180C/fan 160C/gas 4. Remove the tough central stalk from the cabbage leaves. Bring a large pan of salted water to the boil, add the cabbage, then cook for just 1-2 mins until the leaves are starting to wilt.",
+  "Heat the oil in a pan, add the onion, then fry for 5 mins until slightly browned. Add the rosemary and celery, then cook for 8 mins more.",
+  "Spoon a little stuffing onto a cabbage leaf, roll up and fold in the sides to enclose the filling.",
+]);
+assert.deepEqual(normalizeInstructions("1. Toss cabbage, onion, and salt. 2. Cook until tender, then serve."), [
+  "Toss cabbage, onion, and salt.",
+  "Cook until tender, then serve.",
+]);
 assert.equal(ingredientSimilarity(normalized.ingredients, [{ name: "chicken" }, { name: "broccoli" }]), 1);
 assert.equal(validateImportedRecipe({ ...normalized, instructions: ["Only one step"] }), "Recipe needs at least two instruction steps.");
 assert.equal(validateImportedRecipe({ ...normalized, ingredients: [] }), "Recipe needs at least one ingredient.");

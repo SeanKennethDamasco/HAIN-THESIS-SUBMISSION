@@ -48,11 +48,46 @@ export const normalizeMeasure = (value: unknown) => {
   return { amount: match[1], unit: cleanText(match[2]) };
 };
 
+const standaloneStepLabel = /^\s*(?:step\s*)?\d+\s*[:.)-]?\s*$/i;
+const numberedStepPrefix = /^\s*(?:step\s*)?\d+\s*[.)]\s*/i;
+
+/**
+ * TheMealDB uses both paragraph-separated prose and STEP 1 / STEP 2 labels.
+ * Keep commas within a sentence intact; only paragraph boundaries and explicit
+ * numbered markers define separate HAIN TEXT[] steps.
+ */
 export const normalizeInstructions = (value: unknown) =>
   String(value ?? "")
     .replace(/\r\n?/g, "\n")
-    .split(/\n+/)
-    .map((line) => line.replace(/^\s*(?:step\s*)?\d+[.)]\s*/i, "").trim())
+    // A blank line is a source paragraph boundary. A single newline can be a
+    // visual line wrap, so it is joined unless an explicit step marker says
+    // otherwise.
+    .split(/\n\s*\n+/)
+    .flatMap((paragraph) => {
+      const steps: string[] = [];
+      let current = "";
+      const flush = () => {
+        if (current) steps.push(current);
+        current = "";
+      };
+
+      for (const rawLine of paragraph.split("\n")) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (standaloneStepLabel.test(line)) {
+          flush();
+          continue;
+        }
+
+        const withoutPrefix = line.replace(numberedStepPrefix, "").trim();
+        if (withoutPrefix !== line) flush();
+        current = current ? `${current} ${withoutPrefix}` : withoutPrefix;
+      }
+      flush();
+      return steps;
+    })
+    .flatMap((step) => step.split(/(?<=[.!?])\s+(?=(?:step\s*)?\d+[.)]\s+)/i))
+    .map((step) => step.replace(numberedStepPrefix, "").trim())
     .filter(Boolean);
 
 const categoryToCourse = (category: string | null) => {
