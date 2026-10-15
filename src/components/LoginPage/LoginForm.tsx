@@ -298,13 +298,6 @@ const LoginForm = () => {
           <div className="text-sm"></div>
         </div>
 
-        {serverState === "checking" && (
-          <div role="status" className="flex items-center gap-3 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-left">
-            <span className="material-icons animate-spin text-base text-sky-600">progress_activity</span>
-            <p className="text-sm font-medium text-sky-800">Waking HAIN server...</p>
-          </div>
-        )}
-
         {serverState === "failed" && (
           <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left">
             <p className="text-sm font-bold text-amber-800">The login server is unavailable.</p>
@@ -338,9 +331,12 @@ const LoginForm = () => {
           <button
             type="submit"
             disabled={loading || serverState !== "ready"}
-            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#194132] hover:bg-[#359A6F] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#194132] transition-all transform active:scale-[0.98] disabled:opacity-60"
+            className="w-full flex items-center justify-center gap-2 py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-[#194132] hover:bg-[#359A6F] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#194132] transition-all transform active:scale-[0.98] disabled:opacity-60"
           >
-            {loading ? "Logging in..." : serverState === "checking" ? "Waking HAIN server..." : "Log In to Dashboard"}
+            {serverState === "checking" && (
+              <span aria-hidden="true" className="material-icons animate-spin text-base">progress_activity</span>
+            )}
+            {loading ? "Logging in..." : serverState === "checking" ? "Preparing secure login..." : "Log In to Dashboard"}
           </button>
         </div>
       </form>
