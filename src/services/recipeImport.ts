@@ -150,12 +150,12 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
   const inserted = await client.query<{ recipe_id: string }>(
     `INSERT INTO recipes (
        title, cuisine, region, ingredients, instructions, cooking_time, servings,
-       allergens, dietary_tags, meal_type, course_type, food_category,
+       allergens, allergen_status, dietary_tags, meal_type, course_type, food_category,
        source, food_image, recipe_no, ner, status, substitutions, created_at
      ) VALUES (
        $1, $2, $3, $4::jsonb, $5::text[], NULL, NULL,
-       '[]'::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
-       'official', $10, NULL, NULL, 'approved', '[]'::jsonb, NOW()
+       $6::jsonb, $7, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb,
+       'official', $12, NULL, NULL, 'approved', '[]'::jsonb, NOW()
      ) RETURNING recipe_id`,
     [
       recipe.title,
@@ -163,6 +163,8 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
       recipe.region,
       JSON.stringify(recipe.ingredients),
       recipe.instructions,
+      JSON.stringify(recipe.allergens),
+      recipe.allergenStatus,
       JSON.stringify(recipe.dietaryTags),
       JSON.stringify(recipe.mealType),
       JSON.stringify(recipe.courseType),
