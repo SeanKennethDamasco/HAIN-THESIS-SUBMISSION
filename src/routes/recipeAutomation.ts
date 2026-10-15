@@ -5,12 +5,45 @@ import { requireRole } from "../middleware/requireRole";
 import { verifyToken } from "../middleware/verifyToken";
 import { runTheMealDbImport } from "../services/recipeImport";
 import { getRecipeImportAutomation, setRecipeImportAutomation } from "../services/recipeAutomationSettings";
+import { hasValidRecipeAutomationCronAuthorization } from "../services/recipeAutomationCronAuth";
 
 const router = Router();
 const recipeReaders = requireRole(["super_admin", "admin"]);
 const superAdminOnly = requireRole(["super_admin"]);
 
 const numberValue = (value: unknown) => Number(value || 0);
+
+/**
+ * External scheduler entrypoint. This deliberately does not use admin JWT
+ * authentication: GitHub Actions has a dedicated secret with no dashboard
+ * privileges. The importer retains its PostgreSQL advisory lock, so a manual
+ * run and a scheduler invocation cannot run two imports concurrently.
+ */
+router.post("/scheduled-import", async (req: Request, res: Response) => {
+  if (!hasValidRecipeAutomationCronAuthorization(req.header("authorization"))) {
+    res.status(401).json({ message: "Invalid recipe automation scheduler credential." });
+    return;
+  }
+
+  try {
+    const automation = await getRecipeImportAutomation();
+    if (!automation.enabled) {
+      res.status(202).json({ skipped: true, reason: "Automatic recipe ingestion is disabled." });
+      return;
+    }
+
+    const result = await runTheMealDbImport("scheduled");
+    if (!result) {
+      res.status(409).json({ message: "A recipe import is already running." });
+      return;
+    }
+
+    res.status(201).json({ result });
+  } catch (error) {
+    console.error("Scheduled TheMealDB import failed:", error);
+    res.status(502).json({ message: error instanceof Error ? error.message : "Scheduled recipe import failed." });
+  }
+});
 
 router.get("/", verifyToken, recipeReaders, async (req: Request, res: Response) => {
   try {

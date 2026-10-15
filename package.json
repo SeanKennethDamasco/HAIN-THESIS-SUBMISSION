@@ -18,6 +18,7 @@
     "test:recipe-import": "ts-node src/services/theMealDbNormalizer.test.ts",
     "test:recipe-import-integration": "ts-node src/services/recipeImport.integration.test.ts",
     "test:recipe-import-targets": "ts-node src/services/recipeImportTargets.test.ts",
+    "test:recipe-automation-cron-auth": "ts-node src/services/recipeAutomationCronAuth.test.ts",
     "test:security": "ts-node src/security.test.ts"
   },
   "keywords": [],
