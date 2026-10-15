@@ -1,0 +1,31 @@
+name: Trigger recipe automation
+
+on:
+  schedule:
+    # GitHub Actions schedules are UTC. This runs at 00:00, 06:00, 12:00, and 18:00 UTC.
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  trigger-import:
+    # Scheduled production runs remain off until this repository variable is set to true.
+    if: github.event_name == 'workflow_dispatch' || vars.RECIPE_AUTOMATION_SCHEDULING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Trigger protected recipe import
+        env:
+          RECIPE_AUTOMATION_URL: ${{ secrets.RECIPE_AUTOMATION_URL }}
+          RECIPE_AUTOMATION_CRON_TOKEN: ${{ secrets.RECIPE_AUTOMATION_CRON_TOKEN }}
+        run: |
+          test -n "$RECIPE_AUTOMATION_URL"
+          test -n "$RECIPE_AUTOMATION_CRON_TOKEN"
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 20 \
+            --max-time 300 \
+            --header "Authorization: Bearer $RECIPE_AUTOMATION_CRON_TOKEN" \
+            --header "Content-Type: application/json" \
+            --request POST \
+            "$RECIPE_AUTOMATION_URL/api/recipe-automation/scheduled-import"

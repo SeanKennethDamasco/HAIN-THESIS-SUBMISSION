@@ -16,7 +16,6 @@ import adminsRoutes from "./routes/admins";
 import pool from "./db/neon";
 import { maintenanceMode } from "./middleware/maintenanceMode";
 import { startPendingPostPoller } from "./moderation/pendingPostPoller";
-import { startRecipeImportScheduler } from "./services/recipeImportScheduler";
 
 dotenv.config();
 
@@ -113,7 +112,6 @@ initDb()
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
       startPendingPostPoller();
-      startRecipeImportScheduler();
     });
   })
   .catch((err) => {
