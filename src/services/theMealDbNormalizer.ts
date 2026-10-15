@@ -1,3 +1,11 @@
+import {
+  type AllergenStatus,
+  normalizeDietaryTags,
+  normalizeFoodCategory,
+  normalizeKnownAllergens,
+  normalizeMealTypes,
+} from "./recipeMetadataTaxonomy";
+
 export interface NormalizedIngredient {
   name: string;
   amount: string | null;
@@ -17,6 +25,8 @@ export interface NormalizedExternalRecipe {
   courseType: string[];
   dietaryTags: string[];
   mealType: string[];
+  allergens: string[];
+  allergenStatus: AllergenStatus;
   foodImage: string | null;
   sourceUrl: string;
   externalMetadata: Record<string, unknown>;
@@ -101,20 +111,6 @@ const categoryToCourse = (category: string | null) => {
   return ["Main Course"];
 };
 
-const sourceMealTypes = (category: string | null, tags: string[]) => {
-  const types = new Set<string>();
-  if (category?.toLowerCase() === "breakfast") types.add("Breakfast");
-  for (const tag of tags) {
-    const normalized = tag.trim().toLowerCase();
-    if (normalized === "breakfast") types.add("Breakfast");
-    if (normalized === "brunch") types.add("Brunch");
-    if (normalized === "lunch") types.add("Lunch");
-    if (normalized === "dinner") types.add("Dinner");
-    if (normalized === "snack") types.add("Snack");
-  }
-  return [...types];
-};
-
 export const normalizeTheMealDbMeal = (meal: TheMealDbMeal): NormalizedExternalRecipe => {
   const externalId = cleanText(meal.idMeal) || "";
   const title = cleanText(meal.strMeal) || "";
@@ -142,10 +138,12 @@ export const normalizeTheMealDbMeal = (meal: TheMealDbMeal): NormalizedExternalR
     // TheMealDB's area is preserved verbatim instead of guessing a HAIN region.
     cuisine: area,
     region: area,
-    foodCategory: category ? [category] : [],
+    foodCategory: normalizeFoodCategory(category),
     courseType: categoryToCourse(category),
-    dietaryTags: tags,
-    mealType: sourceMealTypes(category, tags),
+    dietaryTags: normalizeDietaryTags(tags, category),
+    mealType: normalizeMealTypes(tags, category),
+    allergens: normalizeKnownAllergens(tags),
+    allergenStatus: "unknown",
     foodImage: cleanText(meal.strMealThumb),
     sourceUrl: `https://www.themealdb.com/meal/${encodeURIComponent(externalId)}`,
     externalMetadata: {

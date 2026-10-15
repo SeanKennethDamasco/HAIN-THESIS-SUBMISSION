@@ -8,6 +8,9 @@ const normalized = normalizeTheMealDbMeal({
 });
 
 assert.equal(validateImportedRecipe(normalized), null);
+assert.deepEqual(normalized.dietaryTags, []);
+assert.deepEqual(normalized.allergens, []);
+assert.equal(normalized.allergenStatus, "unknown");
 assert.deepEqual(normalized.ingredients[0], { name: "Chicken", amount: "3/4", unit: "cup", preparation: null });
 assert.deepEqual(normalized.ingredients[1], { name: "Broccoli", amount: null, unit: "to taste", preparation: null });
 assert.deepEqual(normalizeTheMealDbMeal({
@@ -35,4 +38,14 @@ assert.deepEqual(normalizeInstructions("1. Toss cabbage, onion, and salt. 2. Coo
 assert.equal(ingredientSimilarity(normalized.ingredients, [{ name: "chicken" }, { name: "broccoli" }]), 1);
 assert.equal(validateImportedRecipe({ ...normalized, instructions: ["Only one step"] }), "Recipe needs at least two instruction steps.");
 assert.equal(validateImportedRecipe({ ...normalized, ingredients: [] }), "Recipe needs at least one ingredient.");
+const normalizedMetadata = normalizeTheMealDbMeal({
+  idMeal: "metadata", strMeal: "Vegan breakfast", strCategory: "Vegan",
+  strInstructions: "1. Mix.\n2. Serve.", strIngredient1: "Tofu", strMeasure1: "1 cup",
+  strTags: "Vegan,Greasy,Gluten-Free,HangoverFood,Brunch",
+});
+assert.deepEqual(normalizedMetadata.dietaryTags, ["Vegan", "Gluten-Free", "Vegetarian"]);
+assert.deepEqual(normalizedMetadata.mealType, ["Brunch"]);
+assert.deepEqual(normalizedMetadata.foodCategory, []);
+assert.deepEqual(normalizedMetadata.allergens, []);
+assert.equal(normalizedMetadata.allergenStatus, "unknown");
 console.log("TheMealDB normalization tests passed.");
