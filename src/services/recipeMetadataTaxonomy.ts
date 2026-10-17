@@ -24,6 +24,17 @@ export const RECIPE_MEAL_TYPES = [
   "Midnight Snack",
 ] as const;
 
+export const RECIPE_COURSE_TYPES = [
+  "Appetizer",
+  "Starch",
+  "Main Course",
+  "Side Course",
+  "Palate Cleanser",
+  "Dessert",
+  "Soup",
+  "Salad",
+] as const;
+
 export const RECIPE_FOOD_CATEGORIES = [
   "Legumes",
   "Bread",

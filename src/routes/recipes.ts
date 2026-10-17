@@ -4,6 +4,11 @@ import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue";
+import { getRecipeDatasetAnalytics } from "../services/recipeDatasetAnalytics";
+import {
+  getRecipeMetadataReview,
+  parseRecipeMetadataReviewFilters,
+} from "../services/recipeMetadataReview";
 import {
   getOptionalAllowedValue,
   normalizeString,
@@ -222,6 +227,31 @@ const getRecipeSortExpression = (columns: Set<string>) =>
   hasColumn(columns, "updated_at")
     ? "COALESCE(r.updated_at, r.created_at) DESC NULLS LAST, r.recipe_id DESC"
     : "r.created_at DESC NULLS LAST, r.recipe_id DESC";
+
+router.get("/dataset/analytics", verifyToken, recipeManagementAccess, async (_req: Request, res: Response) => {
+  try {
+    res.json(await getRecipeDatasetAnalytics());
+  } catch (err) {
+    console.error("Error loading recipe dataset analytics:", err);
+    res.status(503).json({ message: "Recipe dataset analytics are unavailable. Verify the recipe import and vector-sync schemas are applied." });
+  }
+});
+
+router.get("/metadata-review", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  let filters;
+  try {
+    filters = parseRecipeMetadataReviewFilters(req.query as Record<string, unknown>);
+  } catch (err) {
+    return res.status(400).json({ message: err instanceof Error ? err.message : "Invalid metadata review filters." });
+  }
+
+  try {
+    return res.json(await getRecipeMetadataReview(filters));
+  } catch (err) {
+    console.error("Error loading recipe metadata review:", err);
+    return res.status(503).json({ message: "Recipe metadata review is unavailable. Verify the recipe import schema is applied." });
+  }
+});
 
 router.get("/", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
   try {
