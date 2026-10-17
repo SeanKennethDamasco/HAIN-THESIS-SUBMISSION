@@ -8,6 +8,7 @@ import {
   fadeUpStyle,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
+import { RecipeDatasetAnalytics, RecipeMetadataReview } from "./RecipeDatasetPanels";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -352,6 +353,8 @@ const Recipes = () => {
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [detailReadOnly, setDetailReadOnly] = useState(false);
+  const [activeRecipePanel, setActiveRecipePanel] = useState<"recipes" | "analytics" | "review">("recipes");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [form, setForm] = useState<RecipeFormState>(emptyForm);
@@ -505,8 +508,9 @@ const Recipes = () => {
     }
   }, [selectedRecipeId, fetchRecipeDetail]);
 
-  const openDetailModal = (recipeId: string) => {
+  const openDetailModal = (recipeId: string, readOnly = false) => {
     setSelectedRecipeId(recipeId);
+    setDetailReadOnly(readOnly);
     setDetailModalOpen(true);
   };
 
@@ -984,6 +988,26 @@ const Recipes = () => {
             {automationError ? <p className="mt-3 text-sm text-red-600">{automationError}</p> : null}
           </MotionPanel>
 
+          <nav aria-label="Recipe module sections" className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+            {([
+              ["recipes", "Recipe Records"],
+              ["analytics", "Dataset Analytics"],
+              ["review", "Metadata Review"],
+            ] as const).map(([panel, label]) => (
+              <button
+                key={panel}
+                type="button"
+                onClick={() => setActiveRecipePanel(panel)}
+                aria-current={activeRecipePanel === panel ? "page" : undefined}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${activeRecipePanel === panel ? "bg-primary text-white" : "text-slate-600 hover:bg-slate-50"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {activeRecipePanel === "recipes" ? (
+          <>
           <MotionPanel
             delayMs={110}
             className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
@@ -1181,6 +1205,12 @@ const Recipes = () => {
           </div>
 
           {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
+          </>
+          ) : activeRecipePanel === "analytics" ? (
+            <RecipeDatasetAnalytics token={token} />
+          ) : (
+            <RecipeMetadataReview token={token} onInspect={(recipeId) => openDetailModal(recipeId, true)} />
+          )}
         </div>
       </main>
 
@@ -1189,13 +1219,13 @@ const Recipes = () => {
           <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
               <div>
-                <h2 className="text-lg font-bold text-primary">Recipe Record Detail</h2>
+                <h2 className="text-lg font-bold text-primary">{detailReadOnly ? "Recipe Record Inspection" : "Recipe Record Detail"}</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Inspect the selected database record before editing metadata or archiving it.
+                  {detailReadOnly ? "Read-only inspection from Metadata Review." : "Inspect the selected database record before editing metadata or archiving it."}
                 </p>
               </div>
               <button
-                onClick={() => setDetailModalOpen(false)}
+                onClick={() => { setDetailModalOpen(false); setDetailReadOnly(false); }}
                 className="rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
                 aria-label="Close recipe detail"
               >
@@ -1311,21 +1341,23 @@ const Recipes = () => {
                     </pre>
                   </div>
 
-                  <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-5">
-                    <button
-                      onClick={() => openEditEditor(selectedRecipe)}
-                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 transition-colors hover:bg-slate-50"
-                    >
-                      Edit Metadata
-                    </button>
-                    <button
-                      onClick={() => handleArchiveRecipe(selectedRecipe)}
-                      disabled={Boolean(selectedRecipe.archived_at)}
-                      className="rounded-lg border border-red-200 px-4 py-2 text-sm font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      Archive Recipe
-                    </button>
-                  </div>
+                  {!detailReadOnly ? (
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-5">
+                      <button
+                        onClick={() => openEditEditor(selectedRecipe)}
+                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 transition-colors hover:bg-slate-50"
+                      >
+                        Edit Metadata
+                      </button>
+                      <button
+                        onClick={() => handleArchiveRecipe(selectedRecipe)}
+                        disabled={Boolean(selectedRecipe.archived_at)}
+                        className="rounded-lg border border-red-200 px-4 py-2 text-sm font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Archive Recipe
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <div className="py-16 text-center text-sm text-slate-400">
