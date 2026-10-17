@@ -64,6 +64,7 @@ interface RecipeDetailResponse {
 
 interface RecipeAutomationStatus {
   automation: { enabled: boolean; override: boolean | null; canManage: boolean };
+  targetConfiguration?: RecipeImportConfiguration;
   totals: { recipes: number; imported: number };
   lastRun: {
     imported_count: number; duplicate_count: number; failed_count: number;
@@ -75,6 +76,28 @@ interface RecipeAutomationStatus {
     failedJobs: Array<{ recipe_id: string; title: string | null; attempts: number; last_error: string; last_error_at: string | null; next_attempt_at: string | null }>;
   };
 }
+
+type RecipeImportTarget = "breakfast" | "vegetarian" | "vegan" | "filipino";
+
+interface RecipeImportTargetConfiguration {
+  target: RecipeImportTarget;
+  enabled: boolean;
+  priority: number;
+  batchSize: number | null;
+}
+
+interface RecipeImportConfiguration {
+  defaultBatchSize: number;
+  defaultBatchSizeOverride: number | null;
+  targets: RecipeImportTargetConfiguration[];
+}
+
+const importTargetLabels: Record<RecipeImportTarget, string> = {
+  breakfast: "Breakfast",
+  vegetarian: "Vegetarian",
+  vegan: "Vegan",
+  filipino: "Filipino",
+};
 
 interface RecipeFormState {
   title: string;
@@ -233,6 +256,9 @@ const toPrettyJson = (value: unknown) => {
   }
 };
 
+const targetsByPriority = (targets: RecipeImportTargetConfiguration[]) =>
+  [...targets].sort((left, right) => left.priority - right.priority || left.target.localeCompare(right.target));
+
 const formFromRecipe = (recipe: RecipeDetail): RecipeFormState => ({
   title: recipe.title || "",
   cuisine: recipe.cuisine || "",
@@ -336,6 +362,13 @@ const Recipes = () => {
   const [automationLoading, setAutomationLoading] = useState(true);
   const [automationError, setAutomationError] = useState("");
   const [automationBusy, setAutomationBusy] = useState(false);
+  const [configurationOpen, setConfigurationOpen] = useState(false);
+  const [importConfiguration, setImportConfiguration] = useState<RecipeImportConfiguration | null>(null);
+  const [configurationLoading, setConfigurationLoading] = useState(false);
+  const [configurationSaving, setConfigurationSaving] = useState(false);
+  const [configurationError, setConfigurationError] = useState("");
+  const [configurationSuccess, setConfigurationSuccess] = useState("");
+  const [manualImportTarget, setManualImportTarget] = useState<RecipeImportTarget | "">("");
 
   useEffect(() => {
     setPage(1);
@@ -404,6 +437,31 @@ const Recipes = () => {
       setAutomationError("Automation data is currently unavailable.");
     } finally {
       setAutomationLoading(false);
+    }
+  }, [token]);
+
+  const fetchImportConfiguration = useCallback(async () => {
+    if (!token) return;
+    setConfigurationLoading(true);
+    setConfigurationError("");
+    try {
+      const response = await fetch(`${API_URL}/api/recipe-automation/configuration`, {
+        headers: authHeaders(token),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.configuration) {
+        throw new Error(data?.message || "Recipe import configuration is not available yet.");
+      }
+      setImportConfiguration(data.configuration as RecipeImportConfiguration);
+    } catch (configurationFetchError) {
+      console.error(configurationFetchError);
+      setConfigurationError(
+        configurationFetchError instanceof Error
+          ? `${configurationFetchError.message} Deploy the Phase 2A Admin Server update and migration 018 first.`
+          : "Recipe import configuration is unavailable. Deploy the Phase 2A Admin Server update and migration 018 first.",
+      );
+    } finally {
+      setConfigurationLoading(false);
     }
   }, [token]);
 
@@ -591,7 +649,9 @@ const Recipes = () => {
     setAutomationError("");
     try {
       const response = await fetch(`${API_URL}/api/recipe-automation/import`, {
-        method: "POST", headers: authHeaders(token),
+        method: "POST",
+        headers: authHeaders(token, true),
+        body: JSON.stringify(manualImportTarget ? { target: manualImportTarget } : {}),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) throw new Error(data?.message || "Unable to run recipe import.");
@@ -600,6 +660,78 @@ const Recipes = () => {
       setAutomationError(manualImportError instanceof Error ? manualImportError.message : "Unable to run recipe import.");
     } finally {
       setAutomationBusy(false);
+    }
+  };
+
+  const openConfiguration = async () => {
+    setConfigurationOpen(true);
+    setConfigurationSuccess("");
+    await fetchImportConfiguration();
+  };
+
+  const updateConfiguredTarget = (
+    targetName: RecipeImportTarget,
+    update: Partial<RecipeImportTargetConfiguration>,
+  ) => {
+    setImportConfiguration((current) => current ? {
+      ...current,
+      targets: current.targets.map((target) => target.target === targetName ? { ...target, ...update } : target),
+    } : current);
+  };
+
+  const moveConfiguredTarget = (targetName: RecipeImportTarget, direction: -1 | 1) => {
+    setImportConfiguration((current) => {
+      if (!current) return current;
+      const ordered = targetsByPriority(current.targets);
+      const index = ordered.findIndex((target) => target.target === targetName);
+      const swapIndex = index + direction;
+      if (index < 0 || swapIndex < 0 || swapIndex >= ordered.length) return current;
+      const moved = [...ordered];
+      [moved[index], moved[swapIndex]] = [moved[swapIndex], moved[index]];
+      const targets = current.targets.map((target) => {
+        const position = moved.findIndex((item) => item.target === target.target);
+        return { ...target, priority: (position + 1) * 10 };
+      });
+      return { ...current, targets };
+    });
+  };
+
+  const saveImportConfiguration = async () => {
+    if (!token || !automation?.automation.canManage || !importConfiguration) return;
+    const targets = importConfiguration.targets;
+    const validBatchSize = (value: number | null) => value === null || (Number.isInteger(value) && value >= 1 && value <= 25);
+    if (!Number.isInteger(importConfiguration.defaultBatchSize) || importConfiguration.defaultBatchSize < 1 || importConfiguration.defaultBatchSize > 25) {
+      setConfigurationError("Global default batch size must be an integer from 1 to 25.");
+      return;
+    }
+    if (targets.length !== 4 || new Set(targets.map((target) => target.target)).size !== 4 || new Set(targets.map((target) => target.priority)).size !== 4 || targets.some((target) => !validBatchSize(target.batchSize))) {
+      setConfigurationError("Each category needs a unique order and an optional batch size from 1 to 25.");
+      return;
+    }
+
+    setConfigurationSaving(true);
+    setConfigurationError("");
+    setConfigurationSuccess("");
+    try {
+      const response = await fetch(`${API_URL}/api/recipe-automation/configuration`, {
+        method: "PATCH",
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          defaultBatchSize: importConfiguration.defaultBatchSize,
+          targets: importConfiguration.targets,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.configuration) {
+        throw new Error(data?.message || "Unable to save recipe import configuration.");
+      }
+      setImportConfiguration(data.configuration as RecipeImportConfiguration);
+      setConfigurationSuccess("Import configuration saved.");
+      await fetchAutomation();
+    } catch (configurationSaveError) {
+      setConfigurationError(configurationSaveError instanceof Error ? configurationSaveError.message : "Unable to save recipe import configuration.");
+    } finally {
+      setConfigurationSaving(false);
     }
   };
 
@@ -688,6 +820,25 @@ const Recipes = () => {
                     {automation.automation.enabled ? "Disable schedule" : "Enable schedule"}
                   </button>
                   <button
+                    onClick={openConfiguration}
+                    disabled={automationBusy || automationLoading}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Configure imports
+                  </button>
+                  <select
+                    value={manualImportTarget}
+                    onChange={(event) => setManualImportTarget(event.target.value as RecipeImportTarget | "")}
+                    disabled={automationBusy || automationLoading}
+                    aria-label="Manual import category"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">Next scheduled category</option>
+                    {(importConfiguration?.targets || automation.targetConfiguration?.targets || []).filter((target) => target.enabled).map((target) => (
+                      <option key={target.target} value={target.target}>{importTargetLabels[target.target]}</option>
+                    ))}
+                  </select>
+                  <button
                     onClick={runManualImport}
                     disabled={automationBusy || automationLoading}
                     className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
@@ -718,6 +869,91 @@ const Recipes = () => {
                     </div>
                   ))}
                 </div>
+
+                {configurationOpen ? (
+                  <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Import configuration</p>
+                        <p className="mt-1 text-sm text-slate-500">Changes apply to future imports only. Reorder categories to set rotation priority.</p>
+                      </div>
+                      <button
+                        onClick={() => setConfigurationOpen(false)}
+                        disabled={configurationSaving}
+                        className="self-start rounded-lg px-2 py-1 text-xs font-bold text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-700 disabled:opacity-50"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    {configurationLoading ? (
+                      <div className="mt-4 grid gap-3 md:grid-cols-2"><SkeletonBlock className="h-20 rounded-lg" /><SkeletonBlock className="h-20 rounded-lg" /></div>
+                    ) : importConfiguration ? (
+                      <div className="mt-4 space-y-4">
+                        <div className="max-w-xs">
+                          <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">Global default batch size</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="25"
+                            value={importConfiguration.defaultBatchSize}
+                            onChange={(event) => setImportConfiguration((current) => current ? { ...current, defaultBatchSize: Number(event.target.value) } : current)}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none"
+                          />
+                          <p className="mt-1 text-xs text-slate-400">Used when a category has no custom batch size.</p>
+                        </div>
+
+                        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                          <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
+                            <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                              <tr><th className="px-3 py-3">Category</th><th className="px-3 py-3">Enabled</th><th className="px-3 py-3">Rotation order</th><th className="px-3 py-3">Custom batch</th></tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {targetsByPriority(importConfiguration.targets).map((target, index, ordered) => (
+                                <tr key={target.target} className="text-slate-700">
+                                  <td className="px-3 py-3 font-semibold">{importTargetLabels[target.target]}</td>
+                                  <td className="px-3 py-3">
+                                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+                                      <input type="checkbox" checked={target.enabled} onChange={(event) => updateConfiguredTarget(target.target, { enabled: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary" />
+                                      {target.enabled ? "Enabled" : "Disabled"}
+                                    </label>
+                                  </td>
+                                  <td className="px-3 py-3">
+                                    <div className="flex items-center gap-2"><span className="w-5 text-xs font-bold text-slate-500">{index + 1}</span><button type="button" onClick={() => moveConfiguredTarget(target.target, -1)} disabled={index === 0} aria-label={`Move ${importTargetLabels[target.target]} earlier`} className="rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40">↑</button><button type="button" onClick={() => moveConfiguredTarget(target.target, 1)} disabled={index === ordered.length - 1} aria-label={`Move ${importTargetLabels[target.target]} later`} className="rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40">↓</button></div>
+                                  </td>
+                                  <td className="px-3 py-3">
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      max="25"
+                                      value={target.batchSize ?? ""}
+                                      placeholder={`Default (${importConfiguration.defaultBatchSize})`}
+                                      onChange={(event) => updateConfiguredTarget(target.target, { batchSize: event.target.value === "" ? null : Number(event.target.value) })}
+                                      className="w-36 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none"
+                                    />
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {importConfiguration.targets.every((target) => !target.enabled) ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">All categories are disabled. Scheduled imports will safely skip until one is enabled.</p> : null}
+                        {configurationError ? <p className="text-sm text-red-600" role="alert">{configurationError}</p> : null}
+                        {configurationSuccess ? <p className="text-sm text-emerald-700" role="status">{configurationSuccess}</p> : null}
+                        <div className="flex justify-end gap-2">
+                          <button onClick={fetchImportConfiguration} disabled={configurationSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-white disabled:opacity-50">Reset</button>
+                          <button onClick={saveImportConfiguration} disabled={configurationSaving} className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50">{configurationSaving ? "Saving..." : "Save import configuration"}</button>
+                        </div>
+                      </div>
+                    ) : configurationError ? (
+                      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800" role="alert">
+                        {configurationError}
+                        <button onClick={fetchImportConfiguration} className="ml-3 font-bold underline">Retry</button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="mt-4 grid gap-4 xl:grid-cols-2">
                   <div className="rounded-lg border border-slate-200">
