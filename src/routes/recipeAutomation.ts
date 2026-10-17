@@ -6,6 +6,12 @@ import { verifyToken } from "../middleware/verifyToken";
 import { runTheMealDbImport } from "../services/recipeImport";
 import { getRecipeImportAutomation, setRecipeImportAutomation } from "../services/recipeAutomationSettings";
 import { hasValidRecipeAutomationCronAuthorization } from "../services/recipeAutomationCronAuth";
+import {
+  getRecipeImportConfiguration,
+  isRecipeImportTarget,
+  setRecipeImportConfiguration,
+  validateRecipeImportConfigurationUpdate,
+} from "../services/recipeImportConfiguration";
 
 const router = Router();
 const recipeReaders = requireRole(["super_admin", "admin"]);
@@ -37,6 +43,10 @@ router.post("/scheduled-import", async (req: Request, res: Response) => {
       res.status(409).json({ message: "A recipe import is already running." });
       return;
     }
+    if ("reason" in result) {
+      res.status(202).json({ skipped: true, reason: "No import categories are enabled." });
+      return;
+    }
 
     res.status(201).json({ result });
   } catch (error) {
@@ -47,8 +57,9 @@ router.post("/scheduled-import", async (req: Request, res: Response) => {
 
 router.get("/", verifyToken, recipeReaders, async (req: Request, res: Response) => {
   try {
-    const [automation, totals, latestRun, events, sync] = await Promise.all([
+    const [automation, configuration, totals, latestRun, events, sync] = await Promise.all([
       getRecipeImportAutomation(),
+      getRecipeImportConfiguration(),
       pool.query(`SELECT COUNT(*)::int AS total_recipes,
                          COUNT(s.recipe_id)::int AS imported_recipes
                     FROM recipes r LEFT JOIN recipe_import_sources s ON s.recipe_id = r.recipe_id`),
@@ -82,6 +93,7 @@ router.get("/", verifyToken, recipeReaders, async (req: Request, res: Response) 
     const syncRow = sync.rows[0] || {};
     res.json({
       automation: { ...automation, canManage: (req as any).user?.role === "super_admin" },
+      targetConfiguration: configuration,
       totals: {
         recipes: numberValue(totalsRow.total_recipes),
         imported: numberValue(totalsRow.imported_recipes),
@@ -98,6 +110,45 @@ router.get("/", verifyToken, recipeReaders, async (req: Request, res: Response) 
   } catch (error) {
     console.error("Recipe automation status failed:", error);
     res.status(503).json({ message: "Recipe automation data is unavailable. Apply the recipe automation migrations first." });
+  }
+});
+
+router.get("/configuration", verifyToken, recipeReaders, async (_req: Request, res: Response) => {
+  try {
+    res.json({ configuration: await getRecipeImportConfiguration() });
+  } catch (error) {
+    console.error("Recipe import configuration read failed:", error);
+    res.status(503).json({ message: "Recipe import configuration is unavailable. Apply migration 018 first." });
+  }
+});
+
+router.patch("/configuration", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
+  const client = await pool.connect();
+  try {
+    const update = validateRecipeImportConfigurationUpdate(req.body);
+    const adminId = Number((req as any).user?.id) || null;
+    await client.query("BEGIN");
+    const configuration = await setRecipeImportConfiguration(update, adminId, client);
+    await logAdminAction({
+      adminId,
+      module: "recipes",
+      action: "update_recipe_import_target_configuration",
+      description: "Updated TheMealDB import target configuration.",
+      entityType: "recipe_automation",
+      entityId: "themealdb",
+      metadata: configuration,
+      ...getAuditRequestDetails(req),
+    }, client);
+    await client.query("COMMIT");
+    res.json({ configuration });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    const message = error instanceof Error ? error.message : "Unable to update recipe import configuration.";
+    const status = /must |Unknown |Configuration payload|targets /.test(message) ? 400 : 503;
+    if (status === 503) console.error("Recipe import configuration update failed:", error);
+    res.status(status).json({ message });
+  } finally {
+    client.release();
   }
 });
 
@@ -127,10 +178,19 @@ router.patch("/settings", verifyToken, superAdminOnly, async (req: Request, res:
 });
 
 router.post("/import", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
+  const requestedTarget = req.body?.target;
+  if (requestedTarget !== undefined && !isRecipeImportTarget(requestedTarget)) {
+    res.status(400).json({ message: "target must be breakfast, vegetarian, vegan, or filipino." });
+    return;
+  }
   try {
-    const result = await runTheMealDbImport("manual");
+    const result = await runTheMealDbImport("manual", requestedTarget);
     if (!result) {
       res.status(409).json({ message: "A recipe import is already running." });
+      return;
+    }
+    if ("reason" in result) {
+      res.status(409).json({ skipped: true, reason: result.reason, target: result.target || null, message: "The requested import category is disabled or no categories are enabled." });
       return;
     }
     const adminId = Number((req as any).user?.id) || null;

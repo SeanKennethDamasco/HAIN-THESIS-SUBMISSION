@@ -8,9 +8,14 @@ import {
 } from "./theMealDbNormalizer";
 import {
   fetchTargetedMealBatch,
-  RECIPE_IMPORT_TARGETS,
   type RecipeImportTarget,
 } from "./recipeImportTargets";
+import {
+  batchSizeForTarget,
+  configuredImportBatchSize,
+  getRecipeImportConfiguration,
+  selectConfiguredTarget,
+} from "./recipeImportConfiguration";
 
 const PROVIDER = "themealdb";
 const SIMILARITY_THRESHOLD = 0.8;
@@ -25,15 +30,18 @@ export interface RecipeImportResult {
   target: RecipeImportTarget;
 }
 
+export interface RecipeImportSkippedResult {
+  skipped: true;
+  reason: "no_enabled_targets" | "target_disabled";
+  target?: RecipeImportTarget;
+}
+
 type TargetState = { cursor_offset: number };
 
 const configuredBaseUrl = () =>
   (process.env.THEMEALDB_BASE_URL || "https://www.themealdb.com/api/json/v1/1").replace(/\/+$/, "");
 
-export const configuredImportBatchSize = () => {
-  const parsed = Number.parseInt(process.env.RECIPE_IMPORT_BATCH_SIZE || "5", 10);
-  return Number.isFinite(parsed) ? Math.max(1, Math.min(parsed, 25)) : 5;
-};
+export { configuredImportBatchSize } from "./recipeImportConfiguration";
 
 /** Runtime-compatible parser for legacy array, JSON-text, and grouped ingredients. */
 export const parseIngredients = (value: unknown): Array<{ name?: unknown }> => {
@@ -89,7 +97,7 @@ const getTargetState = async (client: PoolClient, target: RecipeImportTarget): P
   return result.rows[0] || { cursor_offset: 0 };
 };
 
-const getRotationTarget = async (client: PoolClient): Promise<{ target: RecipeImportTarget; index: number }> => {
+const getRotationIndex = async (client: PoolClient): Promise<number> => {
   await client.query(
     `INSERT INTO recipe_import_rotation_state (provider) VALUES ($1) ON CONFLICT (provider) DO NOTHING`,
     [PROVIDER],
@@ -97,8 +105,7 @@ const getRotationTarget = async (client: PoolClient): Promise<{ target: RecipeIm
   const result = await client.query<{ next_target_index: number }>(
     `SELECT next_target_index FROM recipe_import_rotation_state WHERE provider = $1`, [PROVIDER],
   );
-  const index = Math.abs(Number(result.rows[0]?.next_target_index || 0)) % RECIPE_IMPORT_TARGETS.length;
-  return { target: RECIPE_IMPORT_TARGETS[index], index };
+  return Math.abs(Number(result.rows[0]?.next_target_index || 0));
 };
 
 const importedExternalIds = async (client: PoolClient) => {
@@ -185,11 +192,13 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
   return "imported" as const;
 };
 
-export const runTheMealDbImport = async (triggerType: "scheduled" | "manual" = "scheduled"): Promise<RecipeImportResult | null> => {
+export const runTheMealDbImport = async (
+  triggerType: "scheduled" | "manual" = "scheduled",
+  requestedTarget?: RecipeImportTarget,
+): Promise<RecipeImportResult | RecipeImportSkippedResult | null> => {
   const client = await pool.connect();
   let runId: string | null = null;
   let locked = false;
-  const batchSize = configuredImportBatchSize();
   const counts = { fetched: 0, imported: 0, skipped: 0, duplicates: 0, failed: 0 };
 
   try {
@@ -200,17 +209,28 @@ export const runTheMealDbImport = async (triggerType: "scheduled" | "manual" = "
     locked = Boolean(lock.rows[0]?.locked);
     if (!locked) return null;
 
-    const rotation = await getRotationTarget(client);
+    const configuration = await getRecipeImportConfiguration(client);
+    const rotationIndex = await getRotationIndex(client);
+    const selection = selectConfiguredTarget(configuration.targets, rotationIndex, requestedTarget);
+    if (!selection.target) {
+      return {
+        skipped: true,
+        reason: requestedTarget ? "target_disabled" : "no_enabled_targets",
+        ...(requestedTarget ? { target: requestedTarget } : {}),
+      };
+    }
+    const target = selection.target;
+    const batchSize = batchSizeForTarget(target, configuration.defaultBatchSize);
     const run = await client.query<{ import_run_id: string }>(
       `INSERT INTO recipe_import_runs (provider, trigger_type, requested_batch_size, import_target)
        VALUES ($1, $2, $3, $4) RETURNING import_run_id`,
-      [PROVIDER, triggerType, batchSize, rotation.target],
+      [PROVIDER, triggerType, batchSize, target.target],
     );
     runId = run.rows[0].import_run_id;
 
-    const state = await getTargetState(client, rotation.target);
+    const state = await getTargetState(client, target.target);
     const batch = await fetchTargetedMealBatch(
-      configuredBaseUrl(), rotation.target, state.cursor_offset, batchSize,
+      configuredBaseUrl(), target.target, state.cursor_offset, batchSize,
       await importedExternalIds(client),
     );
     counts.fetched = batch.meals.length;
@@ -232,14 +252,16 @@ export const runTheMealDbImport = async (triggerType: "scheduled" | "manual" = "
       `UPDATE recipe_import_target_state
           SET cursor_offset = $3, updated_at = NOW()
         WHERE provider = $1 AND target = $2`,
-      [PROVIDER, rotation.target, batch.nextOffset],
+      [PROVIDER, target.target, batch.nextOffset],
     );
-    await client.query(
-      `UPDATE recipe_import_rotation_state
-          SET next_target_index = $2, updated_at = NOW()
-        WHERE provider = $1`,
-      [PROVIDER, (rotation.index + 1) % RECIPE_IMPORT_TARGETS.length],
-    );
+    if (selection.index !== null) {
+      await client.query(
+        `UPDATE recipe_import_rotation_state
+            SET next_target_index = $2, updated_at = NOW()
+          WHERE provider = $1`,
+        [PROVIDER, (selection.index + 1) % selection.enabled.length],
+      );
+    }
     await client.query(
       `UPDATE recipe_import_runs
        SET fetched_count = $2, imported_count = $3, skipped_count = $4,
@@ -247,7 +269,7 @@ export const runTheMealDbImport = async (triggerType: "scheduled" | "manual" = "
        WHERE import_run_id = $1`,
       [runId, counts.fetched, counts.imported, counts.skipped, counts.duplicates, counts.failed],
     );
-    return { runId, target: rotation.target, ...counts };
+    return { runId, target: target.target, ...counts };
   } catch (error) {
     if (runId) {
       await client.query(
