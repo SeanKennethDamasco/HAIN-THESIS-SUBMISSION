@@ -23,6 +23,8 @@
     "test:recipe-import-integration": "ts-node src/services/recipeImport.integration.test.ts",
     "test:recipe-import-targets": "ts-node src/services/recipeImportTargets.test.ts",
     "test:recipe-import-configuration": "ts-node src/services/recipeImportConfiguration.test.ts",
+    "test:recipe-dataset-analytics": "ts-node src/services/recipeDatasetAnalytics.test.ts",
+    "test:recipe-metadata-review": "ts-node src/services/recipeMetadataReview.test.ts",
     "test:recipe-automation-cron-auth": "ts-node src/services/recipeAutomationCronAuth.test.ts",
     "test:security": "ts-node src/security.test.ts"
   },
