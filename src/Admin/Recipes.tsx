@@ -9,6 +9,7 @@ import {
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
 import { RecipeDatasetAnalytics, RecipeMetadataReview } from "./RecipeDatasetPanels";
+import { MetadataSuggestionReview } from "./MetadataSuggestionReview";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -1331,6 +1332,13 @@ const Recipes = () => {
                       </div>
                     ))}
                   </div>
+
+                  <MetadataSuggestionReview
+                    token={token}
+                    recipeId={selectedRecipe.recipe_id}
+                    currentValues={selectedRecipe as unknown as Record<string, unknown>}
+                    onReviewed={() => { void fetchRecipeDetail(selectedRecipe.recipe_id); }}
+                  />
 
                   <div className="rounded-lg border border-slate-200 bg-slate-950 p-4">
                     <p className="text-xs font-bold uppercase tracking-widest text-slate-400">

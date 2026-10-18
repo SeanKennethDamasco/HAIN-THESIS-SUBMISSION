@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Pagination from "../components/Pagination";
 import { SkeletonBlock } from "../components/DashboardOverview/DashboardMotion";
+import { MetadataSuggestionReview } from "./MetadataSuggestionReview";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const authHeaders = (token: string | null): HeadersInit =>
@@ -358,6 +359,8 @@ export const RecipeMetadataReview = ({ token, onInspect }: { token: string | nul
   const clearFilters = () => { setSearch(""); setMissing(""); setNoncanonical(""); setUnknownAllergens(false); setLegacyIngredients(false); setImportedOnly(false); setPage(1); };
 
   return (
+    <div className="space-y-5">
+    <MetadataSuggestionReview token={token} />
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="text-base font-bold text-primary">Metadata Review</h2><p className="mt-1 text-sm text-slate-500">Read-only quality review. Open a recipe to inspect its existing detail record; this panel does not change metadata.</p></div>
       <div className="grid gap-3 border-b border-slate-100 bg-slate-50/70 p-4 md:grid-cols-2 xl:grid-cols-4">
@@ -393,5 +396,6 @@ export const RecipeMetadataReview = ({ token, onInspect }: { token: string | nul
         </>
       )}
     </section>
+    </div>
   );
 };
