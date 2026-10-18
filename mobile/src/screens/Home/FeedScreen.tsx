@@ -318,9 +318,41 @@ const FeedScreen = () => {
   }, [fabTrigger, fabActiveTab, navigation]);
 
   const onRefresh = useCallback(async () => {
-    // New posts go on top; posts already loaded stay below as you scroll.
-    await Promise.all([refreshFeed(), fetchSuggestedUsers()]);
-  }, [refreshFeed, fetchSuggestedUsers]);
+    // Same as tapping Feed: a fresh shuffle with unseen posts first, so the
+    // newest post doesn't sit on top every time.
+    await loadData(true, { randomize: true });
+  }, [loadData]);
+
+  // Posts scrolled past are reported (batched) as seen, so the next shuffle
+  // puts unseen ones first.
+  const pendingSeenIds = useRef(new Set<string>());
+  const seenFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushSeen = useCallback(() => {
+    seenFlushTimer.current = null;
+    const ids = [...pendingSeenIds.current];
+    pendingSeenIds.current.clear();
+    feedApi.markSeen(ids).catch(() => {});
+  }, []);
+  useEffect(
+    () => () => {
+      if (seenFlushTimer.current) clearTimeout(seenFlushTimer.current);
+      if (pendingSeenIds.current.size) flushSeen();
+    },
+    [flushSeen],
+  );
+  const seenViewabilityConfig = useRef({ itemVisiblePercentThreshold: 60, minimumViewTime: 800 }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ item: FeedPost; isViewable: boolean }> }) => {
+      for (const v of viewableItems) {
+        if (v.isViewable && v.item?.id) pendingSeenIds.current.add(v.item.id);
+      }
+      if (pendingSeenIds.current.size && !seenFlushTimer.current) {
+        seenFlushTimer.current = setTimeout(() => flushSeenRef.current(), 3000);
+      }
+    },
+  ).current;
+  const flushSeenRef = useRef(flushSeen);
+  flushSeenRef.current = flushSeen;
 
   const saveRecentSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
@@ -1913,6 +1945,8 @@ const FeedScreen = () => {
         data={posts}
         renderItem={renderPostCard}
         keyExtractor={(item) => item.id}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={seenViewabilityConfig}
         contentContainerStyle={{ paddingBottom: 110 }}
         showsVerticalScrollIndicator={false}
         refreshControl={

@@ -24,6 +24,7 @@ import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
 import { pantryApi } from "../../api/pantryApi";
 import { hainAlert } from "../../components/hainAlert";
+import { addIngredientToGrocery } from "../../utils/addToGrocery";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
@@ -430,8 +431,7 @@ const SuggestionDetailScreen = () => {
       if (target === "pantry") {
         await addItem({ name: ingName });
         setAddedIngredients((prev) => new Set(prev).add(ingName));
-      } else {
-        await groceryApi.addGroceryItem({ name: ingName });
+      } else if (await addIngredientToGrocery(ingName)) {
         setGroceryAddedIngredients((prev) => new Set(prev).add(ingName));
       }
     } catch {

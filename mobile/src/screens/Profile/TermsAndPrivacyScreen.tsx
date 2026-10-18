@@ -1,5 +1,5 @@
 import React from "react";
-import { View, TouchableOpacity, ScrollView } from "react-native";
+import { View, TouchableOpacity, ScrollView, Linking } from "react-native";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, NavigationProp, ParamListBase } from "@react-navigation/native";
@@ -19,6 +19,18 @@ function Body({ text }: { text: string }) {
   return (
     <Text style={{ fontSize: 14, color: "#374151", lineHeight: 22 }}>
       {text}
+    </Text>
+  );
+}
+
+function LinkText({ label, url }: { label: string; url: string }) {
+  return (
+    <Text
+      onPress={() => Linking.openURL(url).catch(() => {})}
+      style={{ fontSize: 14, color: "#C2622A", lineHeight: 22, textDecorationLine: "underline" }}
+      accessibilityRole="link"
+    >
+      {label}
     </Text>
   );
 }
@@ -379,6 +391,20 @@ export function PrivacyPolicyScreen() {
             <SectionHeading text="7.3 Rights Under CCPA" />
             <Body text="California residents covered by the California Consumer Privacy Act (CCPA) have the right to know what personal information we collect, request the deletion of their personal information, opt out of the sale of personal data, and receive equal service regardless of whether they choose to exercise these rights. HAIN does not sell personal information." />
 
+            <SectionHeading text="7.4 How to Use Your Rights in HAIN" />
+            <BulletList
+              items={[
+                "Access and portability: Profile → Settings → Privacy → Download My Data exports your account, profile, pantry, meal plans, grocery lists, food logs, saved recipes, posts, comments and likes as a JSON file.",
+                "Correction: Profile → Settings → Update Profile lets you change your name, bio, preferences and allergens at any time.",
+                "Erasure: Profile → Settings → Privacy → Delete Account starts a 30-day grace period. Log in or tap Cancel Deletion within 30 days to keep your account.",
+                "Objection: Profile → Settings → Privacy → Share Anonymous Analytics can be turned off to stop counting you in usage statistics such as daily active users.",
+                "Complaints: contact us at the email below, or file a complaint with the National Privacy Commission (see Section 11).",
+              ]}
+            />
+
+            <SectionHeading text="7.5 Equal Service (Non-Discrimination)" />
+            <Body text="Using any of these privacy rights will never reduce your service. We will not deny you features, charge you a different price, or give you a lower quality of service because you downloaded your data, corrected it, turned off analytics, or asked us to delete your account." />
+
             <SectionHeading text="8. AGE REQUIREMENT" />
             <Body text="HAIN is intended only for individuals who are 18 years of age or older. During registration, we verify your birthdate to confirm that you meet this requirement." />
             <Body text="If we discover that an account has been created by someone under the required age, we will remove the account and any related personal information. Parents or legal guardians who believe a minor has registered may contact us so we can investigate and take appropriate action." />
@@ -393,8 +419,13 @@ export function PrivacyPolicyScreen() {
 
             <SectionHeading text="11. CONTACT US" />
             <Body text="If you have questions, concerns, or requests regarding this Privacy Policy or how we handle your personal information, you may contact us at:" />
-            <Body text={"\nEmail: hainprivacy@gmail.com"} />
-            <Body text={"\nIf you are located in the Philippines and believe your privacy rights have been violated, you may also contact the National Privacy Commission (NPC) through its official website or available contact channels."} />
+            <Text style={{ fontSize: 14, color: "#374151", lineHeight: 22, marginTop: 8 }}>
+              Email: <LinkText label="hainprivacy@gmail.com" url="mailto:hainprivacy@gmail.com" />
+            </Text>
+            <Body text={"\nIf you are located in the Philippines and believe your privacy rights have been violated, you may also file a complaint with the National Privacy Commission (NPC):"} />
+            <Text style={{ fontSize: 14, color: "#374151", lineHeight: 22, marginTop: 4 }}>
+              Website: <LinkText label="www.privacy.gov.ph" url="https://www.privacy.gov.ph" />
+            </Text>
 
           </View>
         </View>

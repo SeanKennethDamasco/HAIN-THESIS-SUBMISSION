@@ -226,18 +226,24 @@ async function generateMealPlanDraft({
     : [];
 
   const userProfileResult = await query(
-    `SELECT allergen_profile, dietary_restrictions FROM users WHERE user_id = $1`,
+    `SELECT allergen_profile, dietary_restrictions, disliked_foods, food_preferences FROM users WHERE user_id = $1`,
     [userId],
   );
-  const userAllergens = (() => {
-    const raw = userProfileResult.rows[0]?.allergen_profile;
+  const asList = (raw) => {
     if (!raw) return [];
     if (Array.isArray(raw)) return raw;
     try { const p = typeof raw === "string" ? JSON.parse(raw) : raw; return Array.isArray(p) ? p : []; } catch { return []; }
-  })();
+  };
+  const userAllergens = asList(userProfileResult.rows[0]?.allergen_profile);
+  // "Not to my liking" foods are left out like allergens (same rule as
+  // /meals/suggest). food_preferences is the older field for the same list.
+  const dislikedRaw = asList(userProfileResult.rows[0]?.disliked_foods);
+  const userDislikes = (dislikedRaw.length > 0 ? dislikedRaw : asList(userProfileResult.rows[0]?.food_preferences))
+    .map((f) => String(f).trim().toLowerCase())
+    .filter(Boolean);
 
   const allRecipes = recipesResult.rows;
-  const recipes = userAllergens.length > 0
+  const recipes = userAllergens.length > 0 || userDislikes.length > 0
     ? allRecipes.filter((recipe) => {
         const recipeIngredients = getRecipeIngredients(recipe);
         // Allergen categories by meaning too — "Milk" vs a "dairy" tag,
@@ -246,8 +252,8 @@ async function generateMealPlanDraft({
         if (recipeAllergenConflicts(userAllergens, [...recipeAllergens, ...recipeIngredients]).length > 0) {
           return false;
         }
-        return !wordMatchedAllergens(userAllergens).some((allergen) =>
-          ingredientMatchesPantry(allergen, recipeIngredients),
+        return ![...wordMatchedAllergens(userAllergens), ...userDislikes].some((avoid) =>
+          ingredientMatchesPantry(avoid, recipeIngredients),
         );
       })
     : allRecipes;

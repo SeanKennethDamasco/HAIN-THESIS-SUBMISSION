@@ -27,6 +27,7 @@ import MealPlanDishDetailScreen from "./MealPlanDishDetailScreen";
 import MealPlanSelectedDishesScreen from "./MealPlanSelectedDishesScreen";
 
 import { showDishAdded } from "../../components/DishAddedPopup";
+import { matchesFoodSearch } from "../../utils/foodSearch";
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const MEAL_SELECTION_CARD_THEMES = [
@@ -323,7 +324,7 @@ const BrowseRecipeScreen = ({
 
     const search = searchQuery.trim().toLowerCase();
     if (search) {
-      result = result.filter((r) => r.title?.toLowerCase().includes(search));
+      result = result.filter((r) => matchesFoodSearch(r.title, search));
     }
 
     if (activeCuisineFilter) {
@@ -485,7 +486,7 @@ const BrowseRecipeScreen = ({
         onPress={() => toggleRecipeSelection(recipe.id)}
         activeOpacity={0.8}
       >
-        <View className={`rounded-2xl overflow-hidden border-2 ${isSelected ? "border-amber-500" : "border-gray-100"}`}>
+        <View className={`rounded-2xl overflow-hidden border-2 ${isSelected ? "border-[#2F6B52]" : "border-gray-100"}`}>
           <View className="h-40 bg-gray-200">
             {recipe.food_image ? (
               <Image source={{ uri: recipe.food_image }} className="w-full h-full" resizeMode="cover" />
@@ -496,7 +497,7 @@ const BrowseRecipeScreen = ({
             )}
             <View className="absolute top-2 right-2">
               {isSelected ? (
-                <View className="w-7 h-7 rounded-full bg-amber-500 items-center justify-center">
+                <View className="w-7 h-7 rounded-full bg-[#2F6B52] items-center justify-center">
                   <Ionicons name="checkmark" size={18} color="#fff" />
                 </View>
               ) : (
@@ -865,7 +866,7 @@ const trayStyles = {
   tray: {
     flexDirection: "row" as const,
     alignItems: "center" as const,
-    backgroundColor: "#252525",
+    backgroundColor: "#2F6B52",
     borderRadius: 20,
     paddingVertical: 10,
     paddingLeft: 12,
@@ -883,7 +884,7 @@ const trayStyles = {
     overflow: "hidden" as const,
     backgroundColor: "#f3f4f6",
     borderWidth: 2,
-    borderColor: "#252525",
+    borderColor: "#2F6B52",
     alignItems: "center" as const,
     justifyContent: "center" as const,
   },
@@ -909,16 +910,16 @@ const trayStyles = {
   sheetSub: { fontSize: 13.5, color: "#6b7280", marginTop: 3, marginBottom: 14 },
   label: { fontSize: 12, fontWeight: "700" as const, color: "#6b7280", letterSpacing: 0.6, marginTop: 6, marginBottom: 8, textTransform: "uppercase" as const },
   dayCard: { width: 56, height: 62, borderRadius: 14, backgroundColor: "#ECEFF1", alignItems: "center" as const, justifyContent: "center" as const },
-  dayCardOn: { backgroundColor: "#2D5A45" },
+  dayCardOn: { backgroundColor: "#2F6B52" },
   dayNum: { fontSize: 19, color: "#1f2328" },
   dayName: { fontSize: 11.5, color: "#5b6168", marginTop: 1 },
   mealChip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, backgroundColor: "#ECEFF1" },
-  mealChipOn: { backgroundColor: "#2D5A45" },
+  mealChipOn: { backgroundColor: "#2F6B52" },
   primary: {
     marginTop: 20,
     height: 52,
     borderRadius: 26,
-    backgroundColor: "#252525",
+    backgroundColor: "#2F6B52",
     flexDirection: "row" as const,
     alignItems: "center" as const,
     justifyContent: "center" as const,

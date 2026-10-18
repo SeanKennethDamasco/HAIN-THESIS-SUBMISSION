@@ -24,6 +24,7 @@ import { formatTimeAgo } from "../../utils/date";
 import { useTheme } from "../../hooks/useTheme";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { hainAlert } from "../../components/hainAlert";
+import { FilterChip } from "../../components/filters/FilterControls";
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
 
@@ -537,6 +538,16 @@ const NotificationsScreen = () => {
     feedApi.markNotificationRead(id)
       .then(() => NotificationService.syncBadge())
       .catch(() => {});
+  }, []);
+
+  const markUnread = useCallback((id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: false } : n)));
+    feedApi.markNotificationUnread(id)
+      .then(() => NotificationService.syncBadge())
+      .catch(() => {
+        // Put it back so the list matches the server.
+        setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      });
   }, []);
 
   const removeNotification = useCallback((notif: AppNotification) => {
@@ -1224,7 +1235,10 @@ const NotificationsScreen = () => {
               onPress={(event) => {
                 event.stopPropagation();
                 hainAlert("Notification", "", [
-                  { text: item.isRead ? "Already read" : "Mark as read", onPress: () => !item.isRead && markRead(item.id) },
+                  // The read option matches the notification's state.
+                  item.isRead
+                    ? { text: "Mark as unread", onPress: () => markUnread(item.id) }
+                    : { text: "Mark as read", onPress: () => markRead(item.id) },
                   { text: "Delete", style: "destructive", onPress: () => deleteNotification(item) },
                   { text: "Cancel", style: "cancel" },
                 ]);
@@ -1330,44 +1344,15 @@ const NotificationsScreen = () => {
               : notifications.filter(
                   (n) => !n.isRead && (n.category || getCategory(n.type)) === tab.key
                 ).length;
-            const isActive = activeTab === tab.key;
             return (
-              <TouchableOpacity
+              <FilterChip
                 key={tab.key}
+                compact
+                label={tab.label}
+                selected={activeTab === tab.key}
                 onPress={() => setActiveTab(tab.key)}
-                activeOpacity={0.75}
-                style={{
-                  flexDirection: "row", alignItems: "center", gap: 6,
-                  height: 36, paddingHorizontal: 16,
-                  borderRadius: 999,
-                  backgroundColor: isActive ? palette.green : palette.card,
-                  borderWidth: 1,
-                  borderColor: isActive ? palette.green : palette.hairline,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 13, fontWeight: "700",
-                    color: isActive ? "#ffffff" : theme.textSecondary,
-                  }}
-                >
-                  {tab.label}
-                </Text>
-                {tabUnread > 0 && (
-                  <View
-                    style={{
-                      minWidth: 18, height: 18, borderRadius: 9,
-                      backgroundColor: isActive ? "rgba(255,255,255,0.22)" : palette.orange,
-                      alignItems: "center", justifyContent: "center",
-                      paddingHorizontal: 5,
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: "800", color: "#ffffff" }}>
-                      {tabUnread}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+                count={tabUnread}
+              />
             );
           })}
         </ScrollView>

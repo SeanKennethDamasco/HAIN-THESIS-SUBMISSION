@@ -19,3 +19,4 @@
 #
 # Example row (replace with real results):  C1,Chicken Adobo,yes,yes
 case,recipe,suggested,relevant
+C1,Adobong Utong,yes,yes

@@ -12,8 +12,14 @@ import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
+import {
+  RecentSearch,
+  loadRecentSearches as readRecentSearches,
+  recentSearchKey,
+  saveRecentSearches,
+  withRecentSearch,
+} from "../../utils/recentSearches";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import { useAuthStore } from "../../store/authStore";
@@ -33,13 +39,12 @@ import { hainAlert } from "../../components/hainAlert";
 const BRAND      = "#1B4332";
 const BRAND_LIGHT = "#e8f5f0";
 const ACCENT     = "#D97706";
-const RECENT_KEY = "hain_recent_searches";
 
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
 
 // ─── Section / Item types ─────────────────────────────────────────────────────
 type SectionItem =
-  | { kind: "recent";   text: string }
+  | { kind: "recent";   entry: RecentSearch }
   | { kind: "user";     data: SearchUser; suggested?: boolean }
   | { kind: "recipe";   data: SearchPost }
   | { kind: "official"; data: OfficialRecipe }
@@ -93,7 +98,9 @@ const SearchScreen = () => {
   const [results, setResults]         = useState<SearchResults | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [recentSearches, setRecentSearches] = useState<RecentSearch[]>([]);
+  // Key of the recent entry being checked/opened (shows a spinner on it).
+  const [openingRecent, setOpeningRecent] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [discoveredUsers, setDiscoveredUsers]   = useState<SearchUser[]>([]);
   const [discoveredPosts, setDiscoveredPosts]   = useState<SearchPost[]>([]);
@@ -127,41 +134,71 @@ const SearchScreen = () => {
 
   // ── 5. Load recent searches (declared with useCallback before any early return) ──
   const loadRecentSearches = useCallback(async () => {
-    try {
-      const raw = await AsyncStorage.getItem(RECENT_KEY);
-      if (raw) setRecentSearches(JSON.parse(raw));
-    } catch {}
+    setRecentSearches(await readRecentSearches());
   }, []);
 
   useEffect(() => {
-    loadRecentSearches();
     const t = setTimeout(() => inputRef.current?.focus(), 100);
     return () => clearTimeout(t);
-  }, [loadRecentSearches]);
+  }, []);
+
+  // Reload on focus: "View All" can add entries while this screen is open.
+  useFocusEffect(
+    useCallback(() => {
+      loadRecentSearches();
+    }, [loadRecentSearches]),
+  );
 
   // ── Recent search persistence ─────────────────────────────────────────────
-  const saveRecentSearch = useCallback((q: string) => {
-    const trimmed = q.trim();
-    if (!trimmed) return;
+  const rememberRecent = useCallback((entry: RecentSearch) => {
     setRecentSearches((prev) => {
-      const next = [trimmed, ...prev.filter((s) => s !== trimmed)].slice(0, 8);
-      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      const next = withRecentSearch(prev, entry);
+      saveRecentSearches(next);
       return next;
     });
   }, []);
 
-  const removeRecentSearch = useCallback((q: string) => {
+  const saveRecentSearch = useCallback((q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    rememberRecent({ type: "query", text: trimmed });
+  }, [rememberRecent]);
+
+  const removeRecentSearch = useCallback((entry: RecentSearch) => {
+    const key = recentSearchKey(entry);
     setRecentSearches((prev) => {
-      const next = prev.filter((s) => s !== q);
-      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      const next = prev.filter((e) => recentSearchKey(e) !== key);
+      saveRecentSearches(next);
       return next;
     });
   }, []);
 
   const clearAllRecentSearches = useCallback(() => {
     setRecentSearches([]);
-    AsyncStorage.removeItem(RECENT_KEY).catch(() => {});
+    saveRecentSearches([]);
   }, []);
+
+  // Opening a profile/post/recipe from search adds it to Recent Searches.
+  const openUser = useCallback((u: SearchUser) => {
+    rememberRecent({ type: "user", id: u.id, name: u.name, avatar: u.avatar ?? null });
+    navigateToProfile(navigation, u.id, useAuthStore.getState().user?.user_id);
+  }, [navigation, rememberRecent]);
+
+  const openPost = useCallback((p: SearchPost) => {
+    rememberRecent({
+      type: "post",
+      id: p.id,
+      title: (p.isRecipePost ? p.title : p.description || p.title) || `Post by ${p.user.name}`,
+      image: p.isRecipePost ? p.image ?? null : p.user.avatar ?? null,
+      isRecipePost: p.isRecipePost,
+    });
+    navigation.navigate("RecipeDetail", { postId: p.id });
+  }, [navigation, rememberRecent]);
+
+  const openOfficial = useCallback((r: OfficialRecipe) => {
+    rememberRecent({ type: "official", id: r.id, title: r.title, image: r.image ?? null });
+    navigation.navigate("OfficialRecipeDetail", { recipeId: r.id, title: r.title });
+  }, [navigation, rememberRecent]);
 
   // ── Run full search → API ─────────────────────────────────────────────────
   const runSearch = useCallback(async (q: string) => {
@@ -261,6 +298,51 @@ const SearchScreen = () => {
     runSearch(term);
   }, [runSearch]);
 
+  // Reopens a profile/post/recipe from Recent Searches. Checks it still
+  // exists first, so a deleted one shows "No longer available" instead of
+  // a blank screen.
+  const openRecentEntry = useCallback(async (entry: RecentSearch) => {
+    if (entry.type === "query") {
+      handleRecentPress(entry.text);
+      return;
+    }
+    const key = recentSearchKey(entry);
+    if (openingRecent) return;
+    setOpeningRecent(key);
+    try {
+      if (entry.type === "user") await feedApi.getUserProfile(entry.id);
+      else if (entry.type === "post") await feedApi.getPostById(entry.id);
+      else await feedApi.getOfficialRecipe(entry.id);
+    } catch (err: any) {
+      setOpeningRecent(null);
+      const status = err?.response?.status;
+      if (status === 404 || status === 410 || status === 403) {
+        hainAlert(
+          "No Longer Available",
+          entry.type === "user"
+            ? "This account no longer exists or isn't available to you."
+            : "This post or recipe has been removed or is no longer available.",
+          [
+            { text: "Keep", style: "cancel" },
+            { text: "Remove from Recent", style: "destructive", onPress: () => removeRecentSearch(entry) },
+          ],
+        );
+      } else {
+        hainAlert("Connection Problem", "Couldn't open this right now. Please try again.");
+      }
+      return;
+    }
+    setOpeningRecent(null);
+    rememberRecent(entry);
+    if (entry.type === "user") {
+      navigateToProfile(navigation, entry.id, useAuthStore.getState().user?.user_id);
+    } else if (entry.type === "post") {
+      navigation.navigate("RecipeDetail", { postId: entry.id });
+    } else {
+      navigation.navigate("OfficialRecipeDetail", { recipeId: entry.id, title: entry.title });
+    }
+  }, [handleRecentPress, navigation, openingRecent, rememberRecent, removeRecentSearch]);
+
   const handleClearInput = useCallback(() => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
     setQuery("");
@@ -326,7 +408,7 @@ const SearchScreen = () => {
       return [{
         title: "Recent Searches",
         key: "recent",
-        data: recentSearches.map((text) => ({ kind: "recent" as const, text })),
+        data: recentSearches.map((entry) => ({ kind: "recent" as const, entry })),
         totalCount: recentSearches.length,
       }];
     }
@@ -422,27 +504,56 @@ const SearchScreen = () => {
 
     // ── Recent ──────────────────────────────────────────────────────────────
     if (item.kind === "recent") {
+      const entry = item.entry;
+      const isQuery = entry.type === "query";
+      const label = entry.type === "query" ? entry.text : entry.type === "user" ? entry.name : entry.title;
+      const image = entry.type === "query" ? null : entry.type === "user" ? entry.avatar : entry.image;
+      const typeLabel =
+        entry.type === "user" ? "Profile"
+        : entry.type === "official" ? "HAIN Recipe"
+        : entry.type === "post" ? (entry.isRecipePost ? "Recipe Post" : "Post")
+        : "";
+      const isRound = entry.type === "user" || (entry.type === "post" && !entry.isRecipePost);
+      const fallbackIcon =
+        entry.type === "user" ? "person" : entry.type === "official" ? "leaf-outline" : "restaurant-outline";
       return (
         <TouchableOpacity
           style={styles.recentRow}
           activeOpacity={0.7}
-          onPress={() => handleRecentPress(item.text)}
+          onPress={() => openRecentEntry(entry)}
         >
-          <View style={[styles.iconCircle, { backgroundColor: theme.bgInput }]}>
-            <Ionicons name="time-outline" size={18} color={theme.textMuted} />
-          </View>
-          <Text style={[styles.recentText, { color: theme.textSecondary }]} numberOfLines={1}>{item.text}</Text>
-          <TouchableOpacity
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            onPress={() => removeRecentSearch(item.text)}
-          >
-            <Ionicons
-              name="arrow-up-outline"
-              size={18}
-              color={theme.textFaint}
-              style={{ transform: [{ rotate: "45deg" }] }}
+          {isQuery ? (
+            <View style={[styles.iconCircle, { backgroundColor: theme.bgInput }]}>
+              <Ionicons name="time-outline" size={18} color={theme.textMuted} />
+            </View>
+          ) : image ? (
+            <Image
+              source={{ uri: image }}
+              style={[styles.recentThumb, isRound && { borderRadius: 21 }]}
+              resizeMode="cover"
             />
-          </TouchableOpacity>
+          ) : (
+            <View style={[styles.recentThumb, styles.avatarFallback, isRound && { borderRadius: 21 }, { backgroundColor: theme.bgInput }]}>
+              <Ionicons name={fallbackIcon} size={18} color={theme.textFaint} />
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.recentText, { color: theme.textSecondary }]} numberOfLines={1}>{label}</Text>
+            {!isQuery && (
+              <Text style={[styles.recentType, { color: theme.textFaint }]}>{typeLabel}</Text>
+            )}
+          </View>
+          {openingRecent === recentSearchKey(entry) ? (
+            <ActivityIndicator size="small" color={BRAND} />
+          ) : (
+            <TouchableOpacity
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              onPress={() => removeRecentSearch(entry)}
+              accessibilityLabel={`Remove ${label} from recent searches`}
+            >
+              <Ionicons name="close" size={20} color={theme.textFaint} />
+            </TouchableOpacity>
+          )}
         </TouchableOpacity>
       );
     }
@@ -529,9 +640,7 @@ const SearchScreen = () => {
         <TouchableOpacity
           style={[styles.userCard]}
           activeOpacity={0.75}
-          onPress={() => {
-            navigateToProfile(navigation, u.id, useAuthStore.getState().user?.user_id);
-          }}
+          onPress={() => openUser(u)}
         >
           {/* Avatar */}
           {u.avatar ? (
@@ -606,7 +715,7 @@ const SearchScreen = () => {
           <TouchableOpacity
             style={styles.recipeCard}
             activeOpacity={0.75}
-            onPress={() => navigation.navigate("RecipeDetail", { postId: p.id })}
+            onPress={() => openPost(p)}
           >
             <View style={[styles.avatarThumb, { backgroundColor: theme.bgInput }]}>
               {p.user.avatar ? (
@@ -641,7 +750,7 @@ const SearchScreen = () => {
         <TouchableOpacity
           style={styles.recipeCard}
           activeOpacity={0.75}
-          onPress={() => navigation.navigate("RecipeDetail", { postId: p.id })}
+          onPress={() => openPost(p)}
         >
           <View style={[styles.thumb, { backgroundColor: theme.bgInput }]}>
             {p.image ? (
@@ -672,7 +781,7 @@ const SearchScreen = () => {
         <TouchableOpacity
           style={styles.recipeCard}
           activeOpacity={0.75}
-          onPress={() => navigation.navigate("OfficialRecipeDetail", { recipeId: r.id, title: r.title })}
+          onPress={() => openOfficial(r)}
         >
           <View style={[styles.thumb, { backgroundColor: BRAND_LIGHT }]}>
             {r.image ? (
@@ -708,7 +817,7 @@ const SearchScreen = () => {
     }
 
     return null;
-  }, [query, navigation, me, followMap, handleFollow, handleRecentPress, removeRecentSearch]);
+  }, [query, me, followMap, handleFollow, handleRecentPress, removeRecentSearch, openRecentEntry, openingRecent, openUser, openPost, openOfficial, theme]);
 
   // ── Section header ────────────────────────────────────────────────────────
   const renderSectionHeader = useCallback(({ section }: { section: SearchSection }) => {
@@ -723,6 +832,11 @@ const SearchScreen = () => {
         {section.key === "recent" && (
           <TouchableOpacity onPress={clearAllRecentSearches}>
             <Text style={styles.accentBtn}>Clear All</Text>
+          </TouchableOpacity>
+        )}
+        {section.key === "people" && section.totalCount > 3 && (
+          <TouchableOpacity onPress={() => navigation.navigate("SearchAllPosts", { query, tab: "people" })}>
+            <Text style={styles.accentBtn}>View All ({section.totalCount})</Text>
           </TouchableOpacity>
         )}
         {canViewAll && section.key === "recipes" && (
@@ -798,7 +912,7 @@ const SearchScreen = () => {
         <SectionList<SectionItem, SearchSection>
           sections={sections}
           keyExtractor={(item, index) => {
-            if (item.kind === "recent")   return `recent-${item.text}`;
+            if (item.kind === "recent")   return `recent-${recentSearchKey(item.entry)}`;
             if (item.kind === "empty")    return "empty";
             if (item.kind === "user")     return `user-${item.data.id}`;
             if (item.kind === "recipe")   return `recipe-${item.data.id}`;
@@ -886,7 +1000,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  recentText: { flex: 1, fontSize: 15, color: "#374151" },
+  recentText: { fontSize: 15, color: "#374151" },
+  recentType: { fontSize: 12, marginTop: 1 },
+  recentThumb: { width: 42, height: 42, borderRadius: 10 },
 
   // People card
   userCard: {

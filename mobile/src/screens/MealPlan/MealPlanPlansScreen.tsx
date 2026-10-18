@@ -75,7 +75,7 @@ const MealPlanPlansScreen = ({ embedded = false, onCreate }: { embedded?: boolea
             onPress={handleCreateMealPlan}
             activeOpacity={0.85}
             className="py-3.5 rounded-2xl flex-row items-center justify-center gap-2"
-            style={{ backgroundColor: "#252525" }}
+            style={{ backgroundColor: "#2F6B52" }}
           >
             <Ionicons name="add-circle-outline" size={20} color="#fff" />
             <Text className="text-white font-semibold text-sm">Create Meal Plan</Text>
@@ -185,7 +185,7 @@ const MealPlanPlansScreen = ({ embedded = false, onCreate }: { embedded?: boolea
         <TouchableOpacity
           onPress={handleCreateMealPlan}
           className="py-4 rounded-2xl flex-row items-center justify-center gap-2"
-          style={{ backgroundColor: "#252525" }}
+          style={{ backgroundColor: "#2F6B52" }}
         >
           <Ionicons name="add-circle-outline" size={20} color="#fff" />
           <Text className="text-white font-semibold text-sm">Create Meal Plan</Text>

@@ -3,6 +3,7 @@ import { RECIPE_OPTIONS } from "../utils/recipeOptions.js";
 import { createPost as createPostService, resubmitPost as resubmitPostService } from "../services/postService.js";
 import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
+import { foodSearchKeySql, foodSearchPattern } from "../utils/foodSearch.js";
 import {
   NotificationType,
   createNotification,
@@ -16,6 +17,53 @@ import {
   scheduleLikeNotification,
   cancelLikeNotification,
 } from "./feedHelpers.js";
+
+// post_views comes from migration 0003. Checked once; until it exists the
+// shuffled feed is plain random and markPostsSeen is a no-op.
+let postViewsTableReady = false;
+async function hasPostViewsTable() {
+  if (postViewsTableReady) return true;
+  try {
+    const result = await query(`SELECT to_regclass('public.post_views') AS name`);
+    postViewsTableReady = Boolean(result.rows[0]?.name);
+  } catch {
+    postViewsTableReady = false;
+  }
+  return postViewsTableReady;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * POST /feed/seen  { postIds: string[] }
+ * Records feed posts the user scrolled past, so the next shuffle shows
+ * unseen ones first. Also prunes views older than 7 days.
+ */
+export async function markPostsSeen(req, res) {
+  try {
+    const userId = req.user.user_id;
+    const postIds = Array.isArray(req.body?.postIds)
+      ? [...new Set(req.body.postIds.filter((id) => typeof id === "string" && UUID_RE.test(id)))].slice(0, 100)
+      : [];
+    if (postIds.length === 0 || !(await hasPostViewsTable())) {
+      return res.json({ recorded: 0 });
+    }
+    await query(
+      `INSERT INTO post_views (user_id, post_id, seen_at)
+       SELECT $1, UNNEST($2::uuid[]), NOW()
+       ON CONFLICT (user_id, post_id) DO UPDATE SET seen_at = NOW()`,
+      [userId, postIds],
+    );
+    await query(
+      `DELETE FROM post_views WHERE user_id = $1 AND seen_at < NOW() - INTERVAL '7 days'`,
+      [userId],
+    );
+    return res.json({ recorded: postIds.length });
+  } catch (err) {
+    console.error("Mark posts seen error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+}
 
 /**
  * GET /feed
@@ -33,10 +81,31 @@ export async function getFeed(req, res) {
     const beforeClause = before ? `AND p.created_at < $3::timestamptz` : "";
     if (before) params.push(before);
 
+    // Shuffled loads (Home tap, pull-to-refresh): posts from the last 7 days
+    // that the user hasn't seen in the last 7 days come first, in random
+    // order. Once those run out, the whole pool (seen + older) is shuffled.
+    // Views older than 7 days count as unseen again. post_views may be
+    // missing until its migration runs, so that case falls back to random.
+    let feedTierSql = "0";
+    if (shouldRandomize && (await hasPostViewsTable())) {
+      feedTierSql = `
+        CASE WHEN p.created_at >= NOW() - INTERVAL '7 days'
+              AND NOT EXISTS (
+                SELECT 1 FROM post_views pv
+                WHERE pv.user_id = $1 AND pv.post_id = p.id
+                  AND pv.seen_at >= NOW() - INTERVAL '7 days'
+              )
+             THEN 0 ELSE 1 END`;
+    }
+    const shuffleColumnsSql = shouldRandomize
+      ? `${feedTierSql} AS feed_tier, RANDOM() AS feed_rand,`
+      : "";
+
     const result = await query(
       `
       WITH latest_posts AS (
       SELECT
+        ${shuffleColumnsSql}
         p.id,
         p.title,
         p.description,
@@ -90,11 +159,11 @@ export async function getFeed(req, res) {
             )
           )
         )
-      ORDER BY ${shouldRandomize ? "RANDOM()" : "p.created_at DESC"}
+      ORDER BY ${shouldRandomize ? "feed_tier, feed_rand" : "p.created_at DESC"}
       LIMIT $2
       )
       SELECT * FROM latest_posts
-      ORDER BY ${shouldRandomize ? "RANDOM()" : "created_at DESC"}
+      ORDER BY ${shouldRandomize ? "feed_tier, feed_rand" : "created_at DESC"}
       `,
       params
     );
@@ -1466,6 +1535,7 @@ export async function searchSuggestions(req, res) {
     const term  = q.trim().toLowerCase();
     const like  = `%${escapeLike(term)}%`;
     const starts = `${escapeLike(term)}%`;
+    const fuzzy = foodSearchPattern(term);
 
     // Tags + ingredient names from public recipe posts + official recipe titles
     const [tagResult, ingredientResult, recipeResult] = await Promise.all([
@@ -1484,16 +1554,19 @@ export async function searchSuggestions(req, res) {
          WHERE p.is_active = TRUE
            AND COALESCE(p.visibility, 'public') = 'public'
            AND jsonb_array_length(COALESCE(p.ingredients, '[]'::jsonb)) > 0
-           AND LOWER(ing->>'name') LIKE $1
+           AND (LOWER(ing->>'name') LIKE $1
+                OR ($2::text IS NOT NULL AND ${foodSearchKeySql("ing->>'name'")} ~ $2))
          LIMIT 5`,
-        [like]
+        [like, fuzzy]
       ),
       query(
         `SELECT DISTINCT LOWER(title) AS suggestion
          FROM recipes
-         WHERE source = 'official' AND LOWER(title) LIKE $1
+         WHERE source = 'official'
+           AND (LOWER(title) LIKE $1
+                OR ($2::text IS NOT NULL AND ${foodSearchKeySql("title")} ~ $2))
          LIMIT 5`,
-        [starts]
+        [starts, fuzzy]
       ),
     ]);
 
@@ -1539,6 +1612,9 @@ export async function search(req, res) {
     const escapedRe = escapeRegex(term);
     const match  = term.length < 3 ? `(^|[^a-z0-9])${escapedRe}` : escapedRe;
     const starts = `${escapeLike(term)}%`;
+    // Spelling-tolerant food match ("letson" finds "Lechon", "baboy" finds
+    // "pork"); null for 1-2 letter queries. See utils/foodSearch.js.
+    const fuzzy = foodSearchPattern(term);
 
     // ── Users (with latest recipe post preview) ───────────────────────────
     const userResult = await query(
@@ -1655,7 +1731,9 @@ export async function search(req, res) {
             WHEN LOWER(p.title) = $2 THEN 20
             WHEN LOWER(p.title) LIKE $4 THEN 12
             WHEN LOWER(p.title) ~ $3 THEN 6
+            WHEN $5::text IS NOT NULL AND ${foodSearchKeySql("p.title")} ~ $5 THEN 5
             WHEN LOWER(p.description) ~ $3 THEN 3
+            WHEN $5::text IS NOT NULL AND ${foodSearchKeySql("p.description")} ~ $5 THEN 2
             ELSE 0
           END
         ) AS score
@@ -1684,12 +1762,16 @@ export async function search(req, res) {
         AND (
           LOWER(p.title) ~ $3
           OR LOWER(p.description) ~ $3
+          OR ($5::text IS NOT NULL AND (
+            ${foodSearchKeySql("p.title")} ~ $5
+            OR ${foodSearchKeySql("p.description")} ~ $5
+          ))
         )
       -- 4. Popularity: sort by score DESC, then likes (trending) DESC, then recency
       ORDER BY score DESC, p.likes_count DESC, p.created_at DESC
       LIMIT 30
       `,
-      [userId, term, match, starts]
+      [userId, term, match, starts, fuzzy]
     );
 
     // ── Official Recipes from recipes table ───────────────────────────────
@@ -1710,12 +1792,14 @@ export async function search(req, res) {
           WHEN LOWER(title) = $1 THEN 10
           WHEN LOWER(title) LIKE $3 THEN 6
           WHEN LOWER(title) ~ $2 THEN 3
+          WHEN $5::text IS NOT NULL AND ${foodSearchKeySql("title")} ~ $5 THEN 2
           ELSE 1
         END AS score
       FROM recipes
       WHERE source = 'official'
         AND (
           LOWER(title) ~ $2
+          OR ($5::text IS NOT NULL AND ${foodSearchKeySql("title")} ~ $5)
           -- Tag / cuisine / meal-type matches ("korean", "breakfast") only for
           -- full words — for 1-2 letters they'd pull in unrelated recipes.
           OR ($4::boolean AND (
@@ -1735,7 +1819,7 @@ export async function search(req, res) {
       ORDER BY score DESC, title
       LIMIT 8
       `,
-      [term, match, starts, term.length >= 3]
+      [term, match, starts, term.length >= 3, fuzzy]
     );
 
     const users = userResult.rows.map((row) => ({

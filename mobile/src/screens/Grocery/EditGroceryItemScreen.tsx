@@ -49,6 +49,7 @@ import PendingSyncBadge from "../../components/PendingSyncBadge";
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import AmountInput from "../../components/AmountInput";
+import { QUANTITY_UNITS, QuantityUnit, amountKeyboardFor, validateAmountForUnit } from "../../constants/units";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -60,10 +61,9 @@ if (
 
 type ItemState = "unchecked" | "checked" | "added";
 
-const UNIT_OPTIONS = [
-  "kg", "g", "ml", "L", "cups", "tbsp", "tsp", "oz", "lbs",
-] as const;
-type UnitType = (typeof UNIT_OPTIONS)[number];
+// Shared with the pantry and recipe forms (constants/units).
+const UNIT_OPTIONS = QUANTITY_UNITS;
+type UnitType = QuantityUnit;
 
 type GroceryItem = {
   id: string;
@@ -233,6 +233,8 @@ const SwipeableGroceryItem: React.FC<SwipeableGroceryItemProps> = ({
         // explicit tap on the trash button, never from a full swipe.
         snapTo(current < -ITEM_ACTIONS_WIDTH / 2);
       },
+      // Once the swipe has started, don't let the list scroll take it over.
+      onPanResponderTerminationRequest: () => false,
       onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
@@ -446,6 +448,8 @@ export default function EditGroceryItemScreen() {
 
   // ── Edit Item modal state ──────────────────────────────────────────────────
   const [editingItem,        setEditingItem]        = useState<GroceryItem | null>(null);
+  const [editItemName,       setEditItemName]       = useState("");
+  const [editItemNameError,  setEditItemNameError]  = useState("");
   const [editItemQuantity,   setEditItemQuantity]   = useState("");
   const [editItemUnit,       setEditItemUnit]       = useState<UnitType>("g");
   const [showEditUnitPicker, setShowEditUnitPicker] = useState(false);
@@ -629,6 +633,8 @@ export default function EditGroceryItemScreen() {
 
   const handleEditItem = (item: GroceryItem) => {
     setEditingItem(item);
+    setEditItemName(item.name);
+    setEditItemNameError("");
     setEditItemQuantity(item.quantity || "");
     setEditItemUnit(item.unit || "g");
     setShowEditUnitPicker(false);
@@ -636,16 +642,36 @@ export default function EditGroceryItemScreen() {
 
   const handleConfirmEditItem = async () => {
     if (!editingItem) return;
+    const trimmedName = editItemName.trim();
+    const renamed = trimmedName !== editingItem.name;
+    if (renamed) {
+      const nameError = validateGroceryItemName(trimmedName);
+      if (nameError) {
+        setEditItemNameError(nameError);
+        return;
+      }
+    }
+    const quantityError = validateAmountForUnit(editItemQuantity, editItemUnit);
+    if (quantityError) {
+      hainAlert("Check the Quantity", quantityError);
+      return;
+    }
     setIsSavingEdit(true);
     try {
-      await groceryApi.updateGroceryItem(editingItem.id, {
+      const updated = await groceryApi.updateGroceryItem(editingItem.id, {
+        ...(renamed ? { name: trimmedName } : {}),
         quantity: editItemQuantity.trim(),
         unit: editItemUnit,
       });
       setItems((prev) =>
         prev.map((i) =>
           i.id === editingItem.id
-            ? { ...i, quantity: editItemQuantity.trim(), unit: editItemUnit }
+            ? {
+                ...i,
+                name: renamed ? updated?.ingredient_name || trimmedName : i.name,
+                quantity: editItemQuantity.trim(),
+                unit: editItemUnit,
+              }
             : i,
         ),
       );
@@ -688,6 +714,12 @@ export default function EditGroceryItemScreen() {
   };
 
   const handleConfirmAddToPantry = async () => {
+    const badAmount = pantryItems.find((i) => validateAmountForUnit(i.quantity, i.unit));
+    if (badAmount) {
+      hainAlert("Check the Quantity", `${badAmount.name}: ${validateAmountForUnit(badAmount.quantity, badAmount.unit)}`);
+      return;
+    }
+
     // Validate: every item must have a pantry category selected.
     const missing = pantryItems.find((i) => !i.category);
     if (missing) {
@@ -848,6 +880,11 @@ export default function EditGroceryItemScreen() {
       setNewItemNameError(error);
       return;
     }
+    const amountError = validateAmountForUnit(newItemQuantity, newItemUnit);
+    if (amountError) {
+      hainAlert("Check the Quantity", amountError);
+      return;
+    }
     if (queuedItems.some((q) => q.name.toLowerCase() === trimmed.toLowerCase())) {
       setNewItemNameError(`"${trimmed}" is already in this list.`);
       return;
@@ -884,6 +921,11 @@ export default function EditGroceryItemScreen() {
     const nameError = validateGroceryItemName(trimmed);
     if (nameError) {
       setNewItemNameError(nameError);
+      return;
+    }
+    const amountError = validateAmountForUnit(newItemQuantity, newItemUnit);
+    if (amountError) {
+      hainAlert("Check the Quantity", amountError);
       return;
     }
     if (!editingItemId) {
@@ -983,14 +1025,24 @@ export default function EditGroceryItemScreen() {
     if (sectionItems.length === 0) return null;
     return (
       <View key={label} style={{ marginTop: isFirst ? 0 : 20 }}>
-        <Text
-          style={{
-            fontSize: 11, fontWeight: "700", color: "#9ca3af",
-            letterSpacing: 0.8, marginBottom: 6, textTransform: "uppercase",
-          }}
-        >
-          {label}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+          <Text
+            style={{
+              fontSize: 11, fontWeight: "700", color: "#9ca3af",
+              letterSpacing: 0.8, textTransform: "uppercase",
+            }}
+          >
+            {label}
+          </Text>
+          {isFirst && (
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Ionicons name="swap-horizontal" size={12} color="#9ca3af" />
+              <Text style={{ fontSize: 11, color: "#9ca3af", marginLeft: 4 }}>
+                Swipe to edit/remove an item
+              </Text>
+            </View>
+          )}
+        </View>
         <View style={{ height: 1, backgroundColor: "#e5e7eb", marginBottom: 12 }} />
         <View
           style={{
@@ -1079,12 +1131,10 @@ export default function EditGroceryItemScreen() {
                         paddingVertical: 10, paddingLeft: 12, paddingRight: 8,
                       }}
                     >
+                      {/* Neutral icon: a folder can hold any kind of
+                          ingredient, so its category icon would mislabel them. */}
                       <View style={{ marginRight: 10 }}>
-                        <CategoryIcon
-                          label={folderCategory}
-                          size={22}
-                          color={FOLDER_ICON_COLOR}
-                        />
+                        <CategoryIcon label="No Category" size={22} color={FOLDER_ICON_COLOR} />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={{ fontSize: 14, fontWeight: "600", color: "#1f2937" }} numberOfLines={1}>
@@ -1154,7 +1204,7 @@ export default function EditGroceryItemScreen() {
                   placeholderTextColor="#9ca3af"
                   value={newItemQuantity}
                   onChangeText={setNewItemQuantity}
-                  keyboardType="numeric"
+                  keyboardType={amountKeyboardFor(newItemUnit)}
                   returnKeyType="done"
                 />
                 <TouchableOpacity
@@ -1313,8 +1363,30 @@ export default function EditGroceryItemScreen() {
       >
         <TouchableOpacity activeOpacity={1} style={{ backgroundColor: "#fff", borderRadius: 20, padding: 24, width: "85%", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 16, elevation: 10 }}>
           <Text style={{ fontSize: 18, fontWeight: "800", color: "#1f2937", marginBottom: 4 }} numberOfLines={1}>
-            Edit {editingItem?.name}
+            Edit Item
           </Text>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginTop: 16, marginBottom: 6 }}>
+            Item Name
+          </Text>
+          <TextInput
+            style={{
+              backgroundColor: "#f9fafb", borderRadius: 10,
+              borderWidth: 1, borderColor: editItemNameError ? "#DC2626" : "#e5e7eb",
+              paddingHorizontal: 12, height: 42, fontSize: 14, color: "#1f2937",
+            }}
+            placeholder="e.g. Garlic"
+            placeholderTextColor="#9ca3af"
+            value={editItemName}
+            onChangeText={(t) => {
+              setEditItemName(t);
+              if (editItemNameError) setEditItemNameError("");
+            }}
+            maxLength={60}
+            returnKeyType="done"
+          />
+          {!!editItemNameError && (
+            <Text style={{ fontSize: 12, color: "#DC2626", marginTop: 4 }}>{editItemNameError}</Text>
+          )}
           <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginTop: 16, marginBottom: 6 }}>
             Quantity <Text style={{ fontWeight: "400", color: "#9ca3af" }}>(optional)</Text>
           </Text>
@@ -1329,7 +1401,7 @@ export default function EditGroceryItemScreen() {
               placeholderTextColor="#9ca3af"
               value={editItemQuantity}
               onChangeText={setEditItemQuantity}
-              keyboardType="numeric"
+              keyboardType={amountKeyboardFor(editItemUnit)}
               returnKeyType="done"
             />
             <TouchableOpacity
@@ -1561,7 +1633,7 @@ export default function EditGroceryItemScreen() {
                     placeholderTextColor="#9ca3af"
                     value={pItem.quantity}
                     onChangeText={(v) => updatePantryItem(pItem.id, { quantity: v })}
-                    keyboardType="numeric"
+                    keyboardType={amountKeyboardFor(pItem.unit)}
                   />
                   <TouchableOpacity
                     style={{

@@ -245,7 +245,7 @@ export default function MealPlanPlannerScreen(props: Props) {
                       paddingRight: isCustom ? 10 : 16,
                       paddingVertical: 10,
                       borderRadius: 999,
-                      backgroundColor: selected ? "#2D5A45" : "#ECEFF1",
+                      backgroundColor: selected ? "#2F6B52" : "#ECEFF1",
                     }}
                   >
                     <Ionicons name={getMealIcon(type)} size={16} color={selected ? "#fff" : "#374151"} />
@@ -287,7 +287,7 @@ export default function MealPlanPlannerScreen(props: Props) {
                 </View>
                 <TouchableOpacity
                   className="rounded-xl px-4 py-3"
-                  style={{ backgroundColor: "#252525", opacity: mealTypeInputHasBlockedWord ? 0.5 : 1 }}
+                  style={{ backgroundColor: "#2F6B52", opacity: mealTypeInputHasBlockedWord ? 0.5 : 1 }}
                   onPress={addCustomMealType}
                   disabled={mealTypeInputHasBlockedWord}
                 >
@@ -349,7 +349,7 @@ export default function MealPlanPlannerScreen(props: Props) {
             </View>
             <View
               className={`w-7 h-7 rounded-full border items-center justify-center ${
-                usePantry ? "bg-[#2D5A45] border-[#2D5A45]" : "border-gray-300 bg-white"
+                usePantry ? "bg-[#2F6B52] border-[#2F6B52]" : "border-gray-300 bg-white"
               }`}
             >
               {usePantry ? (
@@ -378,7 +378,7 @@ export default function MealPlanPlannerScreen(props: Props) {
             </View>
             <View
               className={`w-7 h-7 rounded-full border items-center justify-center ${
-                useAI ? "bg-[#2D5A45] border-[#2D5A45]" : "border-gray-300 bg-white"
+                useAI ? "bg-[#2F6B52] border-[#2F6B52]" : "border-gray-300 bg-white"
               }`}
             >
               {useAI ? (

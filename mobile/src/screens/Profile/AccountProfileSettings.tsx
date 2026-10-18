@@ -1,9 +1,9 @@
-import React, { useLayoutEffect } from "react";
+import React, { useLayoutEffect, useState } from "react";
 import {
   View,
   ScrollView,
+  Switch,
   TouchableOpacity,
-  Platform,
 } from "react-native";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
@@ -17,14 +17,12 @@ import FryingPan from "../../../assets/images/frying_pan.png";
 import { confirmLogout } from "../../utils/confirmLogout";
 import MeasurementToggle from "../../components/MeasurementToggle";
 import Constants from "expo-constants";
+import { authApi } from "../../api/authApi";
+import { hainAlert } from "../../components/hainAlert";
 
-// Shown under Logout. Comes from app.json ("version" + iOS buildNumber /
-// Android versionCode), so bumping it there updates this line too.
+// Shown under Logout. Comes from app.json ("version"), so bumping it there
+// updates this line too.
 const APP_VERSION = Constants.expoConfig?.version ?? "";
-const APP_BUILD =
-  Platform.OS === "ios"
-    ? Constants.expoConfig?.ios?.buildNumber
-    : Constants.expoConfig?.android?.versionCode?.toString();
 
 
 const AccountProfileSettings = () => {
@@ -36,6 +34,25 @@ const AccountProfileSettings = () => {
   useLayoutEffect(() => {
     navigation.setOptions({ headerShown: false });
   }, [navigation]);
+
+  // Share Anonymous Analytics (daily activity counts). Optional — no
+  // feature depends on it.
+  const [shareAnalytics, setShareAnalytics] = useState(user?.share_analytics !== false);
+  const [savingAnalytics, setSavingAnalytics] = useState(false);
+  const toggleAnalytics = async (value: boolean) => {
+    setShareAnalytics(value);
+    setSavingAnalytics(true);
+    try {
+      await authApi.updatePrivacy(value);
+      const current = useAuthStore.getState().user;
+      if (current) useAuthStore.setState({ user: { ...current, share_analytics: value } });
+    } catch {
+      setShareAnalytics(!value);
+      hainAlert("Couldn't Save", "Your analytics setting wasn't changed. Please try again.");
+    } finally {
+      setSavingAnalytics(false);
+    }
+  };
 
   const accountSettings = [
     {
@@ -88,6 +105,15 @@ const AccountProfileSettings = () => {
       icon: "document-text-outline" as const,
       title: "Terms and Privacy",
       onPress: () => navigation.navigate("TermsAndPrivacy" as never),
+    },
+  ];
+
+  // Privacy rights (RA 10173 / GDPR / CCPA): access & portability, erasure.
+  const privacy = [
+    {
+      icon: "download-outline" as const,
+      title: "Download My Data",
+      onPress: () => navigation.navigate("DataExport" as never),
     },
     {
       icon: "trash-bin-outline" as const,
@@ -252,6 +278,46 @@ const AccountProfileSettings = () => {
           </View>
         </View>
 
+        {/* Privacy */}
+        <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 12 }}>
+            Privacy
+          </Text>
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
+            <View style={{
+              flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+              paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: theme.borderSubtle,
+            }}>
+              <View style={{ flexDirection: "row", alignItems: "center", flex: 1, paddingRight: 12 }}>
+                <View style={{
+                  width: 40, height: 40, borderRadius: 20,
+                  backgroundColor: theme.bgSubtle,
+                  justifyContent: "center", alignItems: "center", marginRight: 12,
+                }}>
+                  <Ionicons name="analytics-outline" size={20} color={theme.textMuted} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 16, color: theme.text }}>Share Anonymous Analytics</Text>
+                  <Text style={{ fontSize: 12, color: theme.textFaint, marginTop: 1 }}>
+                    Counts like daily active users help us improve HAIN. Turning this off doesn't change any feature.
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={shareAnalytics}
+                onValueChange={toggleAnalytics}
+                disabled={savingAnalytics}
+                trackColor={{ false: theme.bgMuted, true: "#194132" }}
+                thumbColor="#ffffff"
+                accessibilityLabel="Share anonymous analytics"
+              />
+            </View>
+            {privacy.map((item, index) =>
+              renderMenuItem(item, index, index === privacy.length - 1),
+            )}
+          </View>
+        </View>
+
         {/* Help & Support */}
         <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
           <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 12 }}>
@@ -288,7 +354,6 @@ const AccountProfileSettings = () => {
             accessibilityLabel={`HAIN version ${APP_VERSION}`}
           >
             HAIN · Version {APP_VERSION}
-            {APP_BUILD ? ` (${APP_BUILD})` : ""}
           </Text>
         )}
       </ScrollView>

@@ -29,7 +29,7 @@ import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
 import { CircleIconButton, ProfileTopBar, ProfileInfo, PROFILE_PANEL } from "../../components/ProfileHeader";
 import CoverCropper, { CropSource } from "../../components/CoverCropper";
-import { BlurView } from "expo-blur";
+import { BlurTargetView, BlurView } from "expo-blur";
 import { ProfilePhotoSheet, ProfilePhotoViewer } from "../../components/ProfilePhotoSheet";
 import ProfilePostGridCard, { GRID_SIDE_PADDING, GRID_GAP } from "../../components/ProfilePostGridCard";
 import { POST_REPORT_REASONS, USER_REPORT_REASONS } from "../../constants/reportReasons";
@@ -156,6 +156,7 @@ const ProfileScreen = () => {
 
   const insets = useSafeAreaInsets();
   const scrollY = useRef(new Animated.Value(0)).current;
+  const blurTargetRef = useRef<View>(null);
   const flatListRef = useRef<any>(null);
   // avatar + name + bio + stats — measured on layout so a long name or bio
   // never pushes the stats row past the header and clips "Following".
@@ -984,6 +985,8 @@ const ProfileScreen = () => {
       <BlurView
         intensity={55}
         tint="dark"
+        blurTarget={blurTargetRef}
+        blurMethod="dimezisBlurViewSdk31Plus"
         style={{ paddingTop: insets.top, backgroundColor: "rgba(10,20,15,0.35)" }}
       >
         <ProfileTopBar
@@ -1051,7 +1054,9 @@ const ProfileScreen = () => {
       {TopBar}
 
       {/* Scrollable area with absolute header overlays */}
-      <View style={{ flex: 1, overflow: "hidden", backgroundColor: PROFILE_PANEL }}>
+      {/* Blur target: the frosted top bar blurs this content on Android too
+          (iOS blurs whatever is behind it). */}
+      <BlurTargetView ref={blurTargetRef} style={{ flex: 1, overflow: "hidden", backgroundColor: PROFILE_PANEL }}>
         {/* Collapsible profile info — slides up and fades as you scroll */}
         <Animated.View
           style={{
@@ -1172,7 +1177,7 @@ const ProfileScreen = () => {
             </View>
           }
         />
-      </View>
+      </BlurTargetView>
 
       {/* ── Comments Modal ── */}
       {selectedPost && (

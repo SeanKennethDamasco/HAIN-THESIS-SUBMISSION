@@ -75,7 +75,8 @@ export const pantryApi = {
 
   updatePantryItem: async (
     pantryId: string,
-    data: Omit<CreatePantryItemData, "name">,
+    // `name` renames the item (fixing a typo).
+    data: Omit<CreatePantryItemData, "name"> & { name?: string },
   ): Promise<PantryItem> =>
     offlineWrite({
       entity: "pantry",

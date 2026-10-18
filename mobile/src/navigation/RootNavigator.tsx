@@ -22,6 +22,9 @@ import { getProfileCompletionBypass } from "../utils/profileCompletionBypass";
 
 // Import modal screens
 import EditPantryItemScreen from "../screens/Pantry/EditPantryItemScreen";
+import AllergensScreen from "../screens/Profile/AllergensScreen";
+import DislikedFoodsScreen from "../screens/Profile/DislikedFoodsScreen";
+import DietaryChoicesScreen from "../screens/Profile/DietaryChoicesScreen";
 import GroceryListScreen from "../screens/Grocery/GroceryListScreen";
 import EditGroceryItemScreen from "../screens/Grocery/EditGroceryItemScreen";
 import GenerateMealPlanScreen from "../screens/MealPlan/GenerateMealPlanScreen";
@@ -169,6 +172,13 @@ export const RootNavigator = () => {
         ) : (
           <>
             <Stack.Screen name="Main" component={Main_Navigator} />
+
+            {/* Food preference shortcuts from the Meals filter. The same
+                screens as Settings → Food Restrictions / Dietary Choices,
+                opened here so Back returns to Meals, not the Profile tab. */}
+            <Stack.Screen name="MealPrefAllergens" component={AllergensScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="MealPrefDislikedFoods" component={DislikedFoodsScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="MealPrefDietaryChoices" component={DietaryChoicesScreen} options={{ headerShown: false }} />
 
             {/* Modal screens */}
             <Stack.Group screenOptions={{ presentation: "modal" }}>

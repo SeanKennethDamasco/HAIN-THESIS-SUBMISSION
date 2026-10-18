@@ -63,20 +63,10 @@ export default function ForgotPasswordScreen() {
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
         <View className="pt-16 pb-8 px-6 items-center">
           <Image
-            source={require("../../../assets/images/hain_logov2.png")}
-            className="w-16 h-16 rounded-2xl mb-2"
+            source={require("../../../assets/images/hain_logo_smile.png")}
+            style={{ width: 168, height: 88, marginBottom: 12 }}
             resizeMode="contain"
           />
-          <Text
-            className="text-5xl font-bold text-white tracking-widest mb-2"
-            style={{
-              textShadowColor: "rgba(0,0,0,0.35)",
-              textShadowOffset: { width: 0, height: 2 },
-              textShadowRadius: 8,
-            }}
-          >
-            HAIN
-          </Text>
           <Text className="text-sm text-primary-100 italic text-center px-6">
             Reset your password to get back into your account
           </Text>

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { idempotent } from "../utils/idempotency.js";
+import { validateQuantityForUnit } from "../utils/units.js";
 import { canonicalIngredientAliases, findCanonicalIngredientMatch } from "../utils/recipeIngredients.js";
 
 const router = Router();
@@ -37,6 +38,33 @@ router.get("/", async (req, res) => {
   }
 });
 
+/**
+ * Catalog ingredient for a grocery item name: reuses a safely equivalent
+ * one (e.g. bawang/garlic) or creates it. Grocery rows remain independent;
+ * distinct products such as fish/fish sauce never share an ingredient
+ * identity.
+ */
+async function findOrCreateGroceryIngredient(name) {
+  const aliases = canonicalIngredientAliases(name);
+  const ingredientResult = await query(
+    `SELECT ingredient_id, name_en FROM ingredients
+     WHERE LOWER(REGEXP_REPLACE(name_en, '\\s*\\([^)]*\\)', '', 'g')) = ANY($1::text[])`,
+    [aliases]
+  );
+  const existing = findCanonicalIngredientMatch(
+    ingredientResult.rows.map((row) => ({ id: row.ingredient_id, name: row.name_en })),
+    name,
+  );
+  if (existing) return existing.id;
+  const inserted = await query(
+    `INSERT INTO ingredients (ingredient_id, name_en, category)
+     VALUES (gen_random_uuid(), $1, 'other')
+     RETURNING ingredient_id`,
+    [name.trim()]
+  );
+  return inserted.rows[0].ingredient_id;
+}
+
 // POST /grocery — add item to grocery list
 // Each addition always creates a new row with a unique grocery_item_id.
 // Duplicate ingredient names are fully supported — two "Soy" entries get
@@ -49,32 +77,13 @@ router.post("/", idempotent("grocery"), async (req, res) => {
       return res.status(400).json({ error: "Ingredient name is required." });
     }
 
-    // 1. Reuse a safely equivalent catalog ingredient (e.g. bawang/garlic).
-    // Grocery rows remain independent; distinct products such as fish/fish sauce
-    // never share an ingredient identity.
-    const aliases = canonicalIngredientAliases(name);
-    let ingredientResult = await query(
-      `SELECT ingredient_id, name_en FROM ingredients
-       WHERE LOWER(REGEXP_REPLACE(name_en, '\\s*\\([^)]*\\)', '', 'g')) = ANY($1::text[])`,
-      [aliases]
-    );
-
-    let ingredientId;
-    const existing = findCanonicalIngredientMatch(
-      ingredientResult.rows.map((row) => ({ id: row.ingredient_id, name: row.name_en })),
-      name,
-    );
-    if (!existing) {
-      const inserted = await query(
-        `INSERT INTO ingredients (ingredient_id, name_en, category)
-         VALUES (gen_random_uuid(), $1, 'other')
-         RETURNING ingredient_id`,
-        [name.trim()]
-      );
-      ingredientId = inserted.rows[0].ingredient_id;
-    } else {
-      ingredientId = existing.id;
+    const quantityError = validateQuantityForUnit(quantity, unit);
+    if (quantityError) {
+      return res.status(400).json({ error: quantityError });
     }
+
+    // 1. Reuse a safely equivalent catalog ingredient (e.g. bawang/garlic).
+    const ingredientId = await findOrCreateGroceryIngredient(name);
 
     // 2. Always insert a new grocery row — never update an existing one.
     //    This guarantees every item gets its own unique grocery_item_id,
@@ -142,17 +151,35 @@ router.delete("/:id", async (req, res) => {
 // isn't editable here — add a new item instead if the ingredient is wrong)
 router.patch("/:id", async (req, res) => {
   try {
-    const { quantity, unit, notes } = req.body;
+    const { name, quantity, unit, notes } = req.body;
+
+    const quantityError = validateQuantityForUnit(quantity, unit);
+    if (quantityError) {
+      return res.status(400).json({ error: quantityError });
+    }
+
+    // Renaming (fixing a typo) points the row at the right catalog ingredient.
+    let ingredientId = null;
+    if (typeof name === "string") {
+      if (!name.trim()) {
+        return res.status(400).json({ error: "Ingredient name is required." });
+      }
+      if (name.trim().length > 60 || /[,;\n]/.test(name)) {
+        return res.status(400).json({ error: "Use one item name, up to 60 characters.", field: "name" });
+      }
+      ingredientId = await findOrCreateGroceryIngredient(name);
+    }
 
     const result = await query(
       `UPDATE grocery_lists SET
-         quantity   = COALESCE($1, quantity),
-         unit       = COALESCE($2, unit),
-         notes      = COALESCE($3, notes),
-         updated_at = NOW()
+         quantity      = COALESCE($1, quantity),
+         unit          = COALESCE($2, unit),
+         notes         = COALESCE($3, notes),
+         ingredient_id = COALESCE($6, ingredient_id),
+         updated_at    = NOW()
        WHERE grocery_item_id = $4 AND user_id = $5
        RETURNING grocery_item_id`,
-      [quantity ?? null, unit ?? null, notes ?? null, req.params.id, req.user.user_id]
+      [quantity ?? null, unit ?? null, notes ?? null, req.params.id, req.user.user_id, ingredientId]
     );
 
     if (result.rows.length === 0) {

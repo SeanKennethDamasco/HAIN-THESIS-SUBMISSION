@@ -80,7 +80,9 @@ export const useFeedStore = create<FeedState>((set, get) => ({
     set({ isLoading: !refresh, isRefreshing: refresh, feedCursor: null, error: null });
     try {
       const posts = await feedApi.getFeed(PAGE_SIZE, null, options);
-      const nextCursor = getOldestCreatedAt(posts);
+      // A shuffled page mixes new and old posts, so scrolling down restarts
+      // from the newest post and skips the ones already shown.
+      const nextCursor = options?.randomize ? new Date().toISOString() : getOldestCreatedAt(posts);
       // Merge with current store state: prefer the store's isLiked/isBookmarked
       // over the server snapshot, which may have been captured before the user's
       // most recent like/bookmark action completed on the DB.
@@ -112,7 +114,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
       set({
         posts: merged,
         feedCursor: nextCursor,
-        hasMore: posts.length === PAGE_SIZE,
+        hasMore: options?.randomize ? posts.length > 0 : posts.length === PAGE_SIZE,
         isLoading: false,
         isRefreshing: false,
       });
@@ -210,7 +212,16 @@ export const useFeedStore = create<FeedState>((set, get) => ({
 
     set({ isLoadingMore: true });
     try {
-      const newPosts = await feedApi.getFeed(PAGE_SIZE, feedCursor);
+      // After a shuffle, the next chronological pages can be entirely posts
+      // already on screen; skip ahead (a few pages max) to reach new ones.
+      let cursor: string | null = feedCursor;
+      let newPosts: FeedPost[] = [];
+      for (let attempt = 0; attempt < 4 && cursor; attempt++) {
+        newPosts = await feedApi.getFeed(PAGE_SIZE, cursor);
+        const shownIds = new Set(get().posts.map((p) => p.id));
+        if (newPosts.length < PAGE_SIZE || newPosts.some((p) => !shownIds.has(p.id))) break;
+        cursor = getOldestCreatedAt(newPosts);
+      }
       set((state) => {
         const existingIds = new Set(state.posts.map((p) => p.id));
         const uniqueNew = newPosts
@@ -231,7 +242,7 @@ export const useFeedStore = create<FeedState>((set, get) => ({
                 }
               : p;
           });
-        const nextCursor = getOldestCreatedAt(newPosts) || state.feedCursor;
+        const nextCursor = getOldestCreatedAt(newPosts) || cursor || state.feedCursor;
         return {
           posts: [...state.posts, ...uniqueNew],
           feedCursor: nextCursor,

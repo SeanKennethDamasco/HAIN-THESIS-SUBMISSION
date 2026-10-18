@@ -87,6 +87,9 @@ const FoodLogScreen = ({
   const [inputText, setInputText] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [openEntryAfterLabel, setOpenEntryAfterLabel] = useState(false);
+  // Editing an existing entry / renaming an existing label (null = adding new).
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
+  const [renamingLabelId, setRenamingLabelId] = useState<string | null>(null);
   // Cooked dish waiting to be logged once the user names its label.
   const pendingMealRef = useRef<string | null>(null);
   const pendingMealExtraRef = useRef<{ imageUrl?: string | null; recipeId?: string | null }>({});
@@ -134,8 +137,55 @@ const FoodLogScreen = ({
 
   const openAddEntry = (labelId: string) => {
     setAddingLabelId(labelId);
+    setEditingEntryId(null);
     setInputText("");
     setShowAddModal(true);
+  };
+
+  // Tap a logged food to fix its name/contents.
+  const openEditEntry = (labelId: string, entry: FoodLogEntry) => {
+    setAddingLabelId(labelId);
+    setEditingEntryId(entry.id);
+    setInputText(entry.text);
+    setShowAddModal(true);
+  };
+
+  const openRenameLabel = (labelLog: FoodLogLabel) => {
+    setRenamingLabelId(labelLog.id);
+    setLabelInput(labelLog.label);
+    setOpenEntryAfterLabel(false);
+    setShowLabelModal(true);
+  };
+
+  const handleDeleteLabel = (labelLog: FoodLogLabel) => {
+    hainAlert(
+      "Delete label?",
+      labelLog.entries.length > 0
+        ? `"${labelLog.label}" and its ${labelLog.entries.length} logged food${labelLog.entries.length !== 1 ? "s" : ""} will be removed.`
+        : `"${labelLog.label}" will be removed.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            const latest = sanitizeFoodLogDay(foodLog[dateKey]);
+            await persistLog({
+              ...foodLog,
+              [dateKey]: { ...latest, labels: latest.labels.filter((l) => l.id !== labelLog.id) },
+            });
+          },
+        },
+      ],
+    );
+  };
+
+  const openLabelMenu = (labelLog: FoodLogLabel) => {
+    hainAlert(labelLog.label, "", [
+      { text: "Rename label", onPress: () => openRenameLabel(labelLog) },
+      { text: "Delete label", style: "destructive", onPress: () => handleDeleteLabel(labelLog) },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   const openCreateLabel = (shouldOpenEntryAfterCreate = false) => {
@@ -156,6 +206,7 @@ const FoodLogScreen = ({
     setShowLabelModal(false);
     setLabelInput("");
     setOpenEntryAfterLabel(false);
+    setRenamingLabelId(null);
     pendingMealRef.current = null;
     setLoggingMeal(null);
   };
@@ -163,6 +214,25 @@ const FoodLogScreen = ({
   const handleCreateLabel = async () => {
     const normalizedLabel = normalizeFoodLogLabel(labelInput);
     if (!normalizedLabel) return;
+
+    if (renamingLabelId) {
+      const clash = todayLog.labels.find(
+        (l) => l.id !== renamingLabelId && l.label.toLowerCase() === normalizedLabel.toLowerCase(),
+      );
+      if (clash) {
+        hainAlert("Label already exists", `You already have "${clash.label}" for this day.`);
+        return;
+      }
+      await persistLog({
+        ...foodLog,
+        [dateKey]: {
+          ...todayLog,
+          labels: todayLog.labels.map((l) => (l.id === renamingLabelId ? { ...l, label: normalizedLabel } : l)),
+        },
+      });
+      closeLabelModal();
+      return;
+    }
 
     const existing = todayLog.labels.find(
       (labelLog) => labelLog.label.toLowerCase() === normalizedLabel.toLowerCase(),
@@ -244,7 +314,20 @@ const FoodLogScreen = ({
           labelLog.id === addingLabelId
             ? {
                 ...labelLog,
-                entries: [...labelLog.entries, entry],
+                entries: editingEntryId
+                  ? labelLog.entries.map((e) =>
+                      e.id === editingEntryId
+                        ? {
+                            ...e,
+                            text,
+                            // A renamed dish no longer matches its recipe/photo.
+                            ...(e.text.trim().toLowerCase() !== text.toLowerCase()
+                              ? { recipeId: null, imageUrl: null }
+                              : {}),
+                          }
+                        : e,
+                    )
+                  : [...labelLog.entries, entry],
               }
             : labelLog,
         ),
@@ -255,6 +338,7 @@ const FoodLogScreen = ({
     setIsSaving(false);
     setShowAddModal(false);
     setAddingLabelId(null);
+    setEditingEntryId(null);
     setInputText("");
   };
 
@@ -471,6 +555,14 @@ const FoodLogScreen = ({
                     >
                       <Ionicons name="add" size={24} color="#111827" />
                     </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => openLabelMenu(labelLog)}
+                      hitSlop={{ top: 10, bottom: 10, left: 6, right: 10 }}
+                      accessibilityLabel={`Options for ${labelLog.label}`}
+                      style={{ marginLeft: 10 }}
+                    >
+                      <Ionicons name="ellipsis-horizontal" size={20} color="#6b7280" />
+                    </TouchableOpacity>
                   </View>
 
                   {entries.length === 0 ? (
@@ -492,7 +584,15 @@ const FoodLogScreen = ({
                             <Image source={{ uri: photo }} style={fl.entryThumb} contentFit="cover" />
                           ) : null;
                         })()}
-                        <Text style={fl.entryText}>{entry.text}</Text>
+                        <TouchableOpacity
+                          style={{ flex: 1, flexDirection: "row", alignItems: "center" }}
+                          activeOpacity={0.6}
+                          onPress={() => openEditEntry(labelLog.id, entry)}
+                          accessibilityLabel={`Edit ${entry.text}`}
+                        >
+                          <Text style={fl.entryText}>{entry.text}</Text>
+                          <Ionicons name="pencil-outline" size={15} color="#c4c8cf" style={{ marginRight: 14 }} />
+                        </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => handleDeleteEntry(labelLog.id, entry.id)}
                           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -510,8 +610,8 @@ const FoodLogScreen = ({
 
           {todayLog.labels.length > 0 && (
             <TouchableOpacity onPress={() => openCreateLabel(true)} activeOpacity={0.8} style={fl.secondary}>
-              <Ionicons name="add" size={18} color="#252525" />
-              <Text style={{ color: "#252525", fontSize: 14.5, fontWeight: "700" }}>New label</Text>
+              <Ionicons name="add" size={18} color="#2F6B52" />
+              <Text style={{ color: "#2F6B52", fontSize: 14.5, fontWeight: "700" }}>New label</Text>
             </TouchableOpacity>
           )}
         </ScrollView>
@@ -548,16 +648,18 @@ const FoodLogScreen = ({
                   />
                 </View>
                 <Text className="text-lg font-bold text-gray-900">
-                  Add to {targetLabel?.label || "Label"}
+                  {editingEntryId ? "Edit food" : `Add to ${targetLabel?.label || "Label"}`}
                 </Text>
               </View>
               <Text className="text-xs text-gray-400 mb-4">
-                {plannedMeals.length > 0
-                  ? "Pick a dish from your plan, or type what you ate."
-                  : "Type the food you ate. You can still keep adding even after the day is marked done."}
+                {editingEntryId
+                  ? "Fix the name or what you ate."
+                  : plannedMeals.length > 0
+                    ? "Pick a dish from your plan, or type what you ate."
+                    : "Type the food you ate. You can still keep adding even after the day is marked done."}
               </Text>
 
-              {plannedMeals.length > 0 && (
+              {!editingEntryId && plannedMeals.length > 0 && (
                 <View style={{ marginBottom: 14 }}>
                   <Text style={{ fontSize: 11.5, fontWeight: "700", color: "#6b7280", letterSpacing: 0.6, marginBottom: 8 }}>
                     FROM YOUR PLAN
@@ -601,7 +703,7 @@ const FoodLogScreen = ({
                 value={inputText}
                 onChangeText={setInputText}
                 multiline
-                autoFocus={plannedMeals.length === 0}
+                autoFocus={!!editingEntryId || plannedMeals.length === 0}
                 style={{ minHeight: 80, textAlignVertical: "top" }}
               />
 
@@ -615,7 +717,7 @@ const FoodLogScreen = ({
                 {isSaving ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
-                  <Text className="text-white font-bold text-base">Save Entry</Text>
+                  <Text className="text-white font-bold text-base">{editingEntryId ? "Save Changes" : "Save Entry"}</Text>
                 )}
               </TouchableOpacity>
             </SheetSlide>
@@ -641,7 +743,7 @@ const FoodLogScreen = ({
             style={{ maxWidth: 380 }}
           >
             <Text className="text-lg font-extrabold text-gray-900 mb-1">
-              {loggingMeal ? "Name this meal" : "Add label"}
+              {loggingMeal ? "Name this meal" : renamingLabelId ? "Rename label" : "Add label"}
             </Text>
             <Text className="text-sm text-gray-400 mb-4">
               {loggingMeal
@@ -741,7 +843,7 @@ const fl = {
     height: 50,
     alignSelf: "stretch" as const,
     borderRadius: 14,
-    backgroundColor: "#252525",
+    backgroundColor: "#2F6B52",
     marginTop: 20,
   },
 };

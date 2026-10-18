@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   TextInput,
@@ -26,6 +26,7 @@ import { googleSignin } from "../../utils/googleSignin";
 import { getApiErrorMessage, getGoogleSignInErrorMessage } from "../../api/errorMessage";
 import { isNetworkError } from "../../api/client";
 import { hainAlert } from "../../components/hainAlert";
+import { getLoginPreference, saveLoginPreference } from "../../api/tokenStorage";
 
 const ImprovedLoginScreen = () => {
   const navigation = useNavigation();
@@ -35,9 +36,21 @@ const ImprovedLoginScreen = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  // On by default so closing the app (or swiping it from recents) doesn't
-  // log you out — untick it on a shared phone.
-  const [rememberMe, setRememberMe] = useState(true);
+  // Off by default. The last choice is restored on the next visit; when it
+  // was on, the email is filled in too. Unchecked sessions are never saved
+  // to disk, so the next app launch asks for a login again.
+  const [rememberMe, setRememberMe] = useState(false);
+  useEffect(() => {
+    let active = true;
+    getLoginPreference().then((pref) => {
+      if (!active) return;
+      setRememberMe(pref.rememberMe);
+      if (pref.email) setEmail((current) => current || pref.email);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [fontsLoaded] = useFonts({
     Montserrat_400Regular,
@@ -64,6 +77,7 @@ const ImprovedLoginScreen = () => {
 
     try {
       await login({ email: normalizedEmail, password, rememberMe });
+      await saveLoginPreference(rememberMe, normalizedEmail);
       if (useAuthStore.getState().accountReactivated) {
         clearAccountReactivated();
         hainAlert(
@@ -138,8 +152,8 @@ const ImprovedLoginScreen = () => {
         {/* Green Header */}
         <View className=" pt-20 pb-5 items-center">
           <Image
-            source={require("../../../assets/images/hain_logov2.png")}
-            className="w-20 h-20 rounded-2xl"
+            source={require("../../../assets/images/hain_logo_smile.png")}
+            style={{ width: 168, height: 88, marginBottom: 12 }}
             resizeMode="contain"
           />
           <Text className=" text-white font-montserrat-bold-italic">
@@ -182,6 +196,8 @@ const ImprovedLoginScreen = () => {
                   onChangeText={setEmail}
                   autoCapitalize="none"
                   keyboardType="email-address"
+                  autoComplete="email"
+                  textContentType="username"
                   editable={!isLoading}
                 />
               </View>
@@ -206,6 +222,8 @@ const ImprovedLoginScreen = () => {
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!showPassword}
+                  autoComplete="current-password"
+                  textContentType="password"
                   editable={!isLoading}
                 />
                 <TouchableOpacity

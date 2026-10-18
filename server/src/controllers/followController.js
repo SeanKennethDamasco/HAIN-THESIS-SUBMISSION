@@ -872,6 +872,26 @@ export const markRead = async (req, res) => {
 };
 
 /**
+ * PATCH /feed/notifications/:id/unread
+ * Puts a read notification back to unread (three-dot menu "Mark as unread").
+ */
+export const markUnread = async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const notifId = req.params.id;
+    await query(
+      `UPDATE notifications SET is_read = FALSE, read_at = NULL
+       WHERE notification_id = $1 AND user_id = $2`,
+      [notifId, userId]
+    );
+    return res.json({ message: "Notification marked as unread." });
+  } catch (err) {
+    console.error("Mark unread error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+};
+
+/**
  * POST /feed/notifications/push-token
  */
 export const registerPushToken = async (req, res) => {

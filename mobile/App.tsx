@@ -13,6 +13,7 @@ import { feedApi } from "./src/api/feedApi";
 import NotificationService from "./src/services/notifications/expoNotifications";
 import ConnectionBanner from "./src/components/ConnectionBanner";
 import HainAlertHost from "./src/components/HainAlertHost";
+import GroceryFolderPickerHost from "./src/components/GroceryFolderPickerHost";
 import DishAddedPopup from "./src/components/DishAddedPopup";
 import SavedLocallyToast from "./src/components/SavedLocallyToast";
 import { initOfflineSync, onOfflineSynced } from "./src/utils/offlineSync";
@@ -161,6 +162,8 @@ export default function App() {
           <RootNavigator />
           {/* HAIN-themed replacement for native Alert.alert (see hainAlert) */}
           <HainAlertHost />
+          {/* "Which grocery folder?" sheet (see utils/addToGrocery) */}
+          <GroceryFolderPickerHost />
           {/* "Dish added" popup with photo (Meal Plan recipe picks) */}
           <DishAddedPopup />
           {/* "Saved on this phone" when a pantry/grocery change is made offline */}

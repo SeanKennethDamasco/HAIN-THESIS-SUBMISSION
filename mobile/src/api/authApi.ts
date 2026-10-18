@@ -35,6 +35,8 @@ export interface User {
   address: string | null;
   interests: string[] | null;
   disliked_foods: string[];
+  /** Settings → Privacy → Share Anonymous Analytics (on unless turned off). */
+  share_analytics?: boolean;
   allergens: string[];
   dietary_restrictions: string[] | null;
   bio: string | null;
@@ -206,6 +208,12 @@ export const authApi = {
    */
   changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
     await ApiClient.patch("/auth/change-password", { currentPassword, newPassword });
+  },
+
+  /** Settings → Privacy. Turning analytics off doesn't change any feature. */
+  updatePrivacy: async (shareAnalytics: boolean): Promise<{ shareAnalytics: boolean }> => {
+    const response = await ApiClient.patch<{ shareAnalytics: boolean }>("/auth/privacy", { shareAnalytics });
+    return response.data;
   },
 
   /**
