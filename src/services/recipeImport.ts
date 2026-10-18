@@ -1,6 +1,8 @@
 import { PoolClient } from "pg";
 import pool from "../db/neon";
 import { enqueueRecipeVectorSync } from "./recipeVectorQueue";
+import { createRecipeMissingMetadataSuggestion } from "./recipeMetadataSuggestions";
+import { suggestRecipeMetadataFromRules } from "./recipeRuleBasedMetadata";
 import {
   ingredientSimilarity,
   normalizeTheMealDbMeal,
@@ -129,6 +131,69 @@ const findSimilarRecipe = async (client: PoolClient, title: string, ingredients:
   ) || null;
 };
 
+export const withRecipeImportTransaction = async <T>(client: PoolClient, operation: () => Promise<T>): Promise<T> => {
+  await client.query("BEGIN");
+  try {
+    const result = await operation();
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+};
+
+type MetadataEnrichmentStatus =
+  | { status: "created"; fields: string[] }
+  | { status: "already_pending" }
+  | { status: "no_suggestions" }
+  | { status: "already_present" }
+  | { status: "failed"; message: string };
+
+const enrichImportedRecipe = async (client: PoolClient, recipeId: string, recipe: ReturnType<typeof normalizeTheMealDbMeal>): Promise<MetadataEnrichmentStatus> => {
+  let savepointActive = false;
+  try {
+    await client.query("SAVEPOINT recipe_metadata_enrichment");
+    savepointActive = true;
+
+    const generated = suggestRecipeMetadataFromRules({
+      title: recipe.title,
+      ingredients: recipe.ingredients,
+      instructions: recipe.instructions,
+      cuisine: recipe.cuisine,
+      region: recipe.region,
+      dietary_tags: recipe.dietaryTags,
+      meal_type: recipe.mealType,
+      food_category: recipe.foodCategory,
+      allergens: recipe.allergens,
+    });
+
+    if (!Object.keys(generated.suggestions).length) {
+      await client.query("RELEASE SAVEPOINT recipe_metadata_enrichment");
+      savepointActive = false;
+      return { status: "no_suggestions" };
+    }
+
+    const stored = await createRecipeMissingMetadataSuggestion(
+      client, recipeId, null, "rule_based", generated.suggestions, generated.evidence,
+    );
+    await client.query("RELEASE SAVEPOINT recipe_metadata_enrichment");
+    savepointActive = false;
+    if (stored.kind === "created") return { status: "created", fields: Object.keys(stored.suggestion.suggestions || generated.suggestions) };
+    if (stored.kind === "already_pending") return { status: "already_pending" };
+    if (stored.kind === "already_present") return { status: "already_present" };
+    if (stored.kind === "empty") return { status: "no_suggestions" };
+    throw new Error("Recipe disappeared while recording metadata suggestions.");
+  } catch {
+    if (savepointActive) {
+      await client.query("ROLLBACK TO SAVEPOINT recipe_metadata_enrichment");
+      await client.query("RELEASE SAVEPOINT recipe_metadata_enrichment");
+    }
+    // Keep this event detail deliberately generic; database errors may contain sensitive values.
+    return { status: "failed", message: "Rule-based metadata enrichment failed; the recipe was imported without automatic suggestions." };
+  }
+};
+
 export const importOne = async (client: PoolClient, runId: string, rawMeal: Record<string, unknown>) => {
   const recipe = normalizeTheMealDbMeal(rawMeal);
   const validationError = validateImportedRecipe(recipe);
@@ -187,8 +252,10 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
      VALUES ($1, $2, $3, $4, $5::jsonb)`,
     [PROVIDER, recipe.externalId, recipeId, recipe.sourceUrl, JSON.stringify(recipe.externalMetadata)],
   );
+
+  const metadataEnrichment = await enrichImportedRecipe(client, recipeId, recipe);
   await enqueueRecipeVectorSync(client, recipeId);
-  await logEvent(client, runId, recipe.externalId, recipeId, "imported", null, { title: recipe.title });
+  await logEvent(client, runId, recipe.externalId, recipeId, "imported", null, { title: recipe.title, metadata_enrichment: metadataEnrichment });
   return "imported" as const;
 };
 
@@ -237,7 +304,7 @@ export const runTheMealDbImport = async (
 
     for (const rawMeal of batch.meals) {
       try {
-        const outcome = await importOne(client, runId, rawMeal);
+        const outcome = await withRecipeImportTransaction(client, () => importOne(client, runId!, rawMeal));
         if (outcome === "imported") counts.imported += 1;
         if (outcome === "skipped") counts.skipped += 1;
         if (outcome === "duplicate") counts.duplicates += 1;
