@@ -9,6 +9,9 @@ import {
   getRecipeMetadataReview,
   parseRecipeMetadataReviewFilters,
 } from "../services/recipeMetadataReview";
+import { createRecipeAiMetadataSuggestion, createRecipeMetadataSuggestion, createRecipeMissingMetadataSuggestion, reviewRecipeMetadataSuggestion, validateMetadataSuggestion } from "../services/recipeMetadataSuggestions";
+import { generateRecipeMetadataSuggestions, isMetadataAiEnabled, MistralGenerationError } from "../services/mistralMetadataGenerator";
+import { suggestRecipeMetadataFromRules } from "../services/recipeRuleBasedMetadata";
 import {
   getOptionalAllowedValue,
   normalizeString,
@@ -56,6 +59,7 @@ const ADMIN_MANAGED_RECIPE_FIELDS = new Set<RecipeField>([
 
 const recipeStatusFilters = new Set(["active", "archived", "all"] as const);
 const recipeIdRegex = /^[A-Za-z0-9_-]{1,100}$/;
+const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const hasColumn = (columns: Set<string>, column: string) => columns.has(column);
 
@@ -251,6 +255,139 @@ router.get("/metadata-review", verifyToken, recipeManagementAccess, async (req: 
     console.error("Error loading recipe metadata review:", err);
     return res.status(503).json({ message: "Recipe metadata review is unavailable. Verify the recipe import schema is applied." });
   }
+});
+
+router.post("/:recipeId/metadata-suggestions", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const recipeId = req.params.recipeId as string;
+  if (!uuidRegex.test(recipeId)) return res.status(400).json({ message: "Invalid recipeId" });
+  let suggestions;
+  try { suggestions = validateMetadataSuggestion(req.body?.suggestions); }
+  catch (err) { return res.status(400).json({ message: err instanceof Error ? err.message : "Invalid metadata suggestions." }); }
+  const source = typeof req.body?.source === "string" ? req.body.source.trim() : "manual";
+  if (!/^(manual|ai_assisted|imported)$/.test(source)) return res.status(400).json({ message: "Invalid suggestion source." });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const suggestion = await createRecipeMetadataSuggestion(client, recipeId, (req as any).user.id, source, suggestions);
+    if (!suggestion) { await client.query("ROLLBACK"); return res.status(404).json({ message: "Recipe not found" }); }
+    await logAdminAction({ adminId: (req as any).user.id, module: "recipes", action: "submit_metadata_suggestion", entityType: "recipe", entityId: recipeId, description: "Submitted recipe metadata suggestions.", metadata: { suggestionId: suggestion.suggestion_id, fields: Object.keys(suggestions), source }, ...getAuditRequestDetails(req) }, client);
+    await client.query("COMMIT");
+    return res.status(201).json({ suggestion });
+  } catch (err) { await client.query("ROLLBACK"); console.error("Error submitting recipe metadata suggestion:", err); return res.status(500).json({ message: "Unable to submit metadata suggestion." }); }
+  finally { client.release(); }
+});
+
+router.post("/:recipeId/metadata-suggestions/generate", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const recipeId = req.params.recipeId as string;
+  if (!uuidRegex.test(recipeId)) return res.status(400).json({ message: "Invalid recipeId" });
+  if (!isMetadataAiEnabled()) return res.status(503).json({ message: "AI metadata generation is disabled." });
+  try {
+    const recipeResult = await pool.query(`SELECT recipe_id, title, ingredients, instructions, cuisine, region, dietary_tags, meal_type, food_category, allergens FROM recipes WHERE recipe_id = $1`, [recipeId]);
+    const recipe = recipeResult.rows[0];
+    if (!recipe) return res.status(404).json({ message: "Recipe not found" });
+    const generated = await generateRecipeMetadataSuggestions(recipe);
+    if (!Object.keys(generated.suggestions).length) return res.status(409).json({ message: "No missing metadata fields were eligible for suggestions." });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await createRecipeAiMetadataSuggestion(client, recipeId, (req as any).user.id, generated.suggestions, generated.evidence);
+      if (result.kind !== "created") {
+        await client.query("ROLLBACK");
+        if (result.kind === "not_found") return res.status(404).json({ message: "Recipe not found" });
+        return res.status(409).json({ message: "The eligible metadata was filled while suggestions were being generated. No suggestion was stored." });
+      }
+      await logAdminAction({ adminId: (req as any).user.id, module: "recipes", action: "generate_metadata_suggestion", entityType: "recipe", entityId: recipeId, description: "Generated recipe metadata suggestions for human review.", metadata: { suggestionId: result.suggestion.suggestion_id, fields: Object.keys(generated.suggestions), model: process.env.MISTRAL_MODEL || "mistral-small-latest" }, ...getAuditRequestDetails(req) }, client);
+      await client.query("COMMIT");
+      return res.status(201).json({ suggestion: result.suggestion });
+    } catch (err) { await client.query("ROLLBACK"); throw err; }
+    finally { client.release(); }
+  } catch (err) {
+    if (err instanceof MistralGenerationError) {
+      const statuses = { disabled: 503, not_configured: 503, timeout: 504, rate_limited: 429, upstream: 502, invalid_response: 502 } as const;
+      const status = statuses[err.kind];
+      return res.status(status).json({ message: err.kind === "disabled" ? "AI metadata generation is disabled." : err.kind === "not_configured" ? "AI metadata suggestions are not configured." : err.kind === "timeout" ? "The AI suggestion request timed out. Try again." : err.kind === "rate_limited" ? "The AI service is rate limited. Try again shortly." : "The AI service could not return valid metadata suggestions." });
+    }
+    console.error("Error generating recipe metadata suggestions.");
+    return res.status(500).json({ message: "Unable to generate metadata suggestions." });
+  }
+});
+
+router.post("/:recipeId/metadata-suggestions/generate-rule-based", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const recipeId = req.params.recipeId as string;
+  if (!uuidRegex.test(recipeId)) return res.status(400).json({ message: "Invalid recipeId" });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const recipeResult = await client.query(`SELECT recipe_id, title, ingredients, instructions, cuisine, region, dietary_tags, meal_type, food_category, allergens FROM recipes WHERE recipe_id = $1 FOR UPDATE`, [recipeId]);
+    const recipe = recipeResult.rows[0];
+    if (!recipe) { await client.query("ROLLBACK"); return res.status(404).json({ message: "Recipe not found" }); }
+    const generated = suggestRecipeMetadataFromRules(recipe);
+    if (!Object.keys(generated.suggestions).length) {
+      await client.query("ROLLBACK");
+      return res.json({ suggestion: null, message: "No metadata suggestions were supported by clear local evidence." });
+    }
+    const stored = await createRecipeMissingMetadataSuggestion(client, recipeId, (req as any).user.id, "rule_based", generated.suggestions, generated.evidence);
+    if (stored.kind === "already_pending") {
+      await client.query("COMMIT");
+      return res.status(200).json({ suggestion: stored.suggestion, reused: true });
+    }
+    if (stored.kind !== "created") {
+      await client.query("ROLLBACK");
+      if (stored.kind === "not_found") return res.status(404).json({ message: "Recipe not found" });
+      return res.status(409).json({ message: "Recipe metadata changed while suggestions were being generated." });
+    }
+    await logAdminAction({ adminId: (req as any).user.id, module: "recipes", action: "generate_rule_based_metadata_suggestion", entityType: "recipe", entityId: recipeId, description: "Generated local rule-based metadata suggestions for human review.", metadata: { suggestionId: stored.suggestion.suggestion_id, fields: Object.keys(generated.suggestions) }, ...getAuditRequestDetails(req) }, client);
+    await client.query("COMMIT");
+    return res.status(201).json({ suggestion: stored.suggestion });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Error generating rule-based metadata suggestions:", err);
+    return res.status(500).json({ message: "Unable to generate rule-based metadata suggestions." });
+  } finally { client.release(); }
+});
+
+router.get("/metadata-suggestions", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const status = req.query.status === undefined ? "pending" : req.query.status;
+  if (!['pending', 'approved', 'rejected', 'all'].includes(String(status))) return res.status(400).json({ message: "Invalid suggestion status." });
+  try {
+    const result = await pool.query(`SELECT s.*, r.title FROM recipe_metadata_suggestions s JOIN recipes r USING (recipe_id) ${status === "all" ? "" : "WHERE s.status = $1"} ORDER BY s.created_at DESC LIMIT 100`, status === "all" ? [] : [status]);
+    return res.json({ suggestions: result.rows });
+  } catch (err) { console.error("Error loading metadata suggestions:", err); return res.status(503).json({ message: "Metadata suggestions are unavailable. Verify the recipe metadata suggestion migration is applied." }); }
+});
+
+router.get("/metadata-suggestions/:suggestionId/history", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  if (!uuidRegex.test(req.params.suggestionId as string)) return res.status(400).json({ message: "Invalid suggestionId" });
+  try {
+    const result = await pool.query("SELECT * FROM recipe_metadata_suggestion_history WHERE suggestion_id = $1 ORDER BY created_at, history_id", [req.params.suggestionId]);
+    return res.json({ history: result.rows });
+  } catch (err) { console.error("Error loading metadata suggestion history:", err); return res.status(503).json({ message: "Metadata suggestion history is unavailable." }); }
+});
+
+router.post("/metadata-suggestions/:suggestionId/:decision", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const suggestionId = req.params.suggestionId as string;
+  const decision = req.params.decision as string;
+  if (!uuidRegex.test(suggestionId)) return res.status(400).json({ message: "Invalid suggestionId" });
+  if (decision !== "approve" && decision !== "reject") return res.status(404).json({ message: "Review action not found." });
+  const actor = (req as any).user;
+  const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 1000) || null : null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const suggestionFields = await client.query("SELECT suggestions FROM recipe_metadata_suggestions WHERE suggestion_id = $1", [suggestionId]);
+    if (!suggestionFields.rows[0]) { await client.query("ROLLBACK"); return res.status(404).json({ message: "Suggestion not found" }); }
+    const fields = Object.keys(validateMetadataSuggestion(suggestionFields.rows[0].suggestions));
+    if (decision === "approve" && fields.includes("allergens") && actor.role !== "super_admin") {
+      await client.query("ROLLBACK"); return res.status(403).json({ message: "Only a Super Admin can verify allergen metadata." });
+    }
+    const outcome = await reviewRecipeMetadataSuggestion(client, suggestionId, actor.id, decision === "approve" ? "approved" : "rejected", note);
+    if (outcome.kind === "not_found") { await client.query("ROLLBACK"); return res.status(404).json({ message: "Suggestion not found" }); }
+    if (outcome.kind === "conflict") { await client.query("ROLLBACK"); return res.status(409).json({ message: `Suggestion is already ${outcome.status}.` }); }
+    if (outcome.kind === "stale") { await client.query("ROLLBACK"); return res.status(409).json({ message: "Recipe metadata changed since this suggestion was created.", staleFields: outcome.fields }); }
+    await logAdminAction({ adminId: actor.id, module: "recipes", action: `${decision}_metadata_suggestion`, entityType: "recipe", entityId: outcome.recipeId, description: `${decision === "approve" ? "Approved" : "Rejected"} recipe metadata suggestion for ${getRecipeTitle({ recipe_id: outcome.recipeId, title: outcome.title })}.`, metadata: { suggestionId, fields: outcome.fields, note }, ...getAuditRequestDetails(req) }, client);
+    await client.query("COMMIT");
+    return res.json({ success: true, status: decision === "approve" ? "approved" : "rejected" });
+  } catch (err) { await client.query("ROLLBACK"); console.error("Error reviewing metadata suggestion:", err); return res.status(500).json({ message: "Unable to review metadata suggestion." }); }
+  finally { client.release(); }
 });
 
 router.get("/", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
