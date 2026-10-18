@@ -104,14 +104,14 @@ export const reviewRecipeMetadataSuggestion = async (
   const expected = row.expected_values as Record<string, unknown>;
   const fields = Object.keys(suggestions);
   if (decision === "approved") {
-    const current = await client.query(`SELECT ${fields.map((field) => `\"${field}\"`).join(", ")}, to_jsonb(r)->'updated_at' AS updated_at, to_jsonb(r)->'reviewed_at' AS reviewed_at FROM recipes r WHERE recipe_id = $1`, [row.recipe_id]);
+    const current = await client.query(`SELECT ${fields.map((field) => `\"${field}\"`).join(", ")}, (to_jsonb(r) ? 'updated_at') AS has_updated_at, (to_jsonb(r) ? 'reviewed_at') AS has_reviewed_at FROM recipes r WHERE recipe_id = $1`, [row.recipe_id]);
     const now = current.rows[0];
     const stale = fields.filter((field) => JSON.stringify(now[field] ?? null) !== JSON.stringify(expected[field] ?? null));
     if (stale.length) return { kind: "stale" as const, fields: stale };
     const assignments = fields.map((field, index) => `\"${field}\" = $${index + 2}${arrayFields.has(field) ? "::jsonb" : ""}`);
     const values = [row.recipe_id, ...fields.map((field) => arrayFields.has(field) ? JSON.stringify(suggestions[field]) : suggestions[field])];
     const allergenVerified = fields.includes("allergens");
-    await client.query(`UPDATE recipes SET ${assignments.join(", ")}${allergenVerified ? ", allergen_status = 'reviewed'" : ""}${fields.includes("allergens") && now.reviewed_at !== undefined ? ", reviewed_at = NOW()" : ""}${now.updated_at !== undefined ? ", updated_at = NOW()" : ""} WHERE recipe_id = $1`, values);
+    await client.query(`UPDATE recipes SET ${assignments.join(", ")}${allergenVerified ? ", allergen_status = 'reviewed'" : ""}${fields.includes("allergens") && now.has_reviewed_at === true ? ", reviewed_at = NOW()" : ""}${now.has_updated_at === true ? ", updated_at = NOW()" : ""} WHERE recipe_id = $1`, values);
     // Every approved metadata field may be copied into Pinecone metadata.
     const { enqueueRecipeVectorSync } = await import("./recipeVectorQueue");
     await enqueueRecipeVectorSync(client, row.recipe_id);
