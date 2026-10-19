@@ -24,6 +24,53 @@ export const RECIPE_MEAL_TYPES = [
   "Midnight Snack",
 ] as const;
 
+/** Controlled values used by local enrichment when a source supports cuisine. */
+export const RECIPE_CUISINES = [
+  "American",
+  "British",
+  "Canadian",
+  "Chinese",
+  "Croatian",
+  "Dutch",
+  "Egyptian",
+  "Filipino",
+  "French",
+  "Greek",
+  "Indian",
+  "Irish",
+  "Italian",
+  "Jamaican",
+  "Japanese",
+  "Korean",
+  "Kenyan",
+  "Malaysian",
+  "Mexican",
+  "Moroccan",
+  "Polish",
+  "Portuguese",
+  "Russian",
+  "Spanish",
+  "Thai",
+  "Tunisian",
+  "Turkish",
+  "Ukrainian",
+  "Vietnamese",
+] as const;
+
+/** Controlled values used by local enrichment for explicitly named regions. */
+export const RECIPE_REGIONS = [
+  "Bicol Region",
+  "Calabarzon",
+  "Central Luzon",
+  "Central Visayas",
+  "Davao Region",
+  "Ilocos Region",
+  "Luzon",
+  "Mindanao",
+  "Visayas",
+  "Western Visayas",
+] as const;
+
 export const RECIPE_COURSE_TYPES = [
   "Appetizer",
   "Starch",
@@ -34,6 +81,53 @@ export const RECIPE_COURSE_TYPES = [
   "Soup",
   "Salad",
 ] as const;
+
+const normalizedTaxonomyLabel = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+
+const courseTypeByExplicitSourceCategory: Record<string, (typeof RECIPE_COURSE_TYPES)[number]> = {
+  appetizer: "Appetizer",
+  starter: "Appetizer",
+  starch: "Starch",
+  "main course": "Main Course",
+  entree: "Main Course",
+  "side course": "Side Course",
+  "side dish": "Side Course",
+  side: "Side Course",
+  "palate cleanser": "Palate Cleanser",
+  dessert: "Dessert",
+  soup: "Soup",
+  salad: "Salad",
+};
+
+/** Map only source labels whose course meaning is explicit; unknown categories stay unmapped. */
+export const normalizeCourseTypeFromSourceCategory = (category: string | null | undefined) => {
+  if (!category) return null;
+  return courseTypeByExplicitSourceCategory[normalizedTaxonomyLabel(category)] ?? null;
+};
+
+const cuisineByExplicitAreaAlias: Record<string, (typeof RECIPE_CUISINES)[number]> = {
+  "united states": "American",
+  "united states of america": "American",
+  england: "British",
+  scotland: "British",
+  "united kingdom": "British",
+  japan: "Japanese",
+  korea: "Korean",
+  philippines: "Filipino",
+  vietnam: "Vietnamese",
+  turkey: "Turkish",
+  "the netherlands": "Dutch",
+};
+const cuisineByCanonicalArea = new Map<string, (typeof RECIPE_CUISINES)[number]>(
+  RECIPE_CUISINES.map((cuisine) => [normalizedTaxonomyLabel(cuisine), cuisine]),
+);
+
+/** TheMealDB area is retained as evidence; only known exact area labels become cuisine values. */
+export const normalizeCuisineFromSourceArea = (area: string | null | undefined) => {
+  if (!area) return null;
+  const normalized = normalizedTaxonomyLabel(area);
+  return cuisineByCanonicalArea.get(normalized) ?? cuisineByExplicitAreaAlias[normalized] ?? null;
+};
 
 export const RECIPE_FOOD_CATEGORIES = [
   "Legumes",

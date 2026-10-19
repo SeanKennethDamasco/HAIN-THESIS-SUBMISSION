@@ -43,6 +43,15 @@ router.post("/scheduled-import", async (req: Request, res: Response) => {
       res.status(409).json({ message: "A recipe import is already running." });
       return;
     }
+    if ("exhausted" in result) {
+      res.status(202).json({
+        skipped: true,
+        reason: result.reason,
+        message: result.message,
+        result,
+      });
+      return;
+    }
     if ("reason" in result) {
       res.status(202).json({ skipped: true, reason: "No import categories are enabled." });
       return;
@@ -187,6 +196,26 @@ router.post("/import", verifyToken, superAdminOnly, async (req: Request, res: Re
     const result = await runTheMealDbImport("manual", requestedTarget);
     if (!result) {
       res.status(409).json({ message: "A recipe import is already running." });
+      return;
+    }
+    if ("exhausted" in result) {
+      const adminId = Number((req as any).user?.id) || null;
+      await logAdminAction({
+        adminId,
+        module: "recipes",
+        action: "run_recipe_import",
+        description: "Ran a manual TheMealDB import with no remaining candidates.",
+        entityType: "recipe_import_run",
+        entityId: result.runId,
+        metadata: { ...result },
+        ...getAuditRequestDetails(req),
+      });
+      res.status(409).json({
+        skipped: true,
+        reason: result.reason,
+        message: result.message,
+        result,
+      });
       return;
     }
     if ("reason" in result) {

@@ -1,5 +1,6 @@
 import {
-  CANONICAL_ALLERGENS, RECIPE_FOOD_CATEGORIES, RECIPE_MEAL_TYPES, RECOMMENDATION_DIETARY_TAGS,
+  CANONICAL_ALLERGENS, RECIPE_CUISINES, RECIPE_FOOD_CATEGORIES, RECIPE_MEAL_TYPES,
+  RECIPE_REGIONS, RECOMMENDATION_DIETARY_TAGS,
 } from "./recipeMetadataTaxonomy";
 import { MetadataSuggestion, validateMetadataSuggestion } from "./recipeMetadataSuggestions";
 
@@ -30,6 +31,8 @@ const valuesFor: Record<string, readonly string[]> = {
   meal_type: RECIPE_MEAL_TYPES,
   food_category: RECIPE_FOOD_CATEGORIES,
   allergens: CANONICAL_ALLERGENS,
+  cuisine: RECIPE_CUISINES,
+  region: RECIPE_REGIONS,
 };
 const fields = ["dietary_tags", "meal_type", "food_category", "cuisine", "region", "allergens"] as const;
 const hasValue = (value: unknown) => {

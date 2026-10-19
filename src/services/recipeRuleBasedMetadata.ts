@@ -1,21 +1,32 @@
-import { CANONICAL_ALLERGENS } from "./recipeMetadataTaxonomy";
+import {
+  CANONICAL_ALLERGENS,
+  normalizeCuisineFromSourceArea,
+  normalizeCourseTypeFromSourceCategory,
+  RECIPE_CUISINES,
+  RECIPE_COURSE_TYPES,
+  RECIPE_REGIONS,
+} from "./recipeMetadataTaxonomy";
 import { MetadataSuggestion, MetadataSuggestionEvidence, validateMetadataSuggestion } from "./recipeMetadataSuggestions";
 
 export interface RuleBasedRecipeInput {
   title?: unknown;
   ingredients?: unknown;
   instructions?: unknown;
+  sourceCategory?: unknown;
+  sourceTags?: unknown;
+  sourceArea?: unknown;
   cuisine?: unknown;
   region?: unknown;
   dietary_tags?: unknown;
   meal_type?: unknown;
+  course_type?: unknown;
   food_category?: unknown;
   allergens?: unknown;
+  allergen_status?: unknown;
 }
 
 const textFields = ["cuisine", "region"] as const;
-const arrayFields = ["dietary_tags", "meal_type", "food_category", "allergens"] as const;
-const allMetadataFields = [...textFields, ...arrayFields] as const;
+const arrayFields = ["dietary_tags", "meal_type", "food_category", "course_type", "allergens"] as const;
 
 const normalizeWords = (value: string) => value
   .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
@@ -112,8 +123,8 @@ const categoryRules: Array<{ category: string; aliases: string[] }> = [
   { category: "Beverage", aliases: ["coffee", "kape", "tea", "juice", "cocoa", "chocolate drink"] },
 ];
 
-const cuisineRules = [
-  { value: "Filipino", aliases: ["filipino", "pilipino", "pinoy", "filipino style", "lutong pinoy"] },
+const cuisineRules: Array<{ value: (typeof RECIPE_CUISINES)[number]; aliases: string[] }> = [
+  { value: "Filipino", aliases: ["filipino", "pilipino", "pinoy", "filipino style", "lutong pinoy", "adobo", "sinigang", "pinakbet", "pancit", "kare kare", "sisig", "lumpia", "lechon", "halo halo"] },
   { value: "Chinese", aliases: ["chinese", "sichuan", "cantonese", "szechuan"] },
   { value: "Japanese", aliases: ["japanese", "japan"] },
   { value: "Korean", aliases: ["korean", "korea"] },
@@ -125,20 +136,53 @@ const cuisineRules = [
   { value: "Spanish", aliases: ["spanish", "spain"] },
   { value: "American", aliases: ["american", "united states"] },
   { value: "French", aliases: ["french", "france"] },
+  { value: "British", aliases: ["british", "english", "england", "scottish", "scotland"] },
+  { value: "Canadian", aliases: ["canadian", "canada"] },
+  { value: "Croatian", aliases: ["croatian", "croatia"] },
+  { value: "Dutch", aliases: ["dutch", "netherlands"] },
+  { value: "Egyptian", aliases: ["egyptian", "egypt"] },
+  { value: "Greek", aliases: ["greek", "greece"] },
+  { value: "Irish", aliases: ["irish", "ireland"] },
+  { value: "Jamaican", aliases: ["jamaican", "jamaica"] },
+  { value: "Kenyan", aliases: ["kenyan", "kenya"] },
+  { value: "Malaysian", aliases: ["malaysian", "malaysia"] },
+  { value: "Moroccan", aliases: ["moroccan", "morocco"] },
+  { value: "Polish", aliases: ["polish", "poland"] },
+  { value: "Portuguese", aliases: ["portuguese", "portugal"] },
+  { value: "Russian", aliases: ["russian", "russia"] },
+  { value: "Tunisian", aliases: ["tunisian", "tunisia"] },
+  { value: "Turkish", aliases: ["turkish", "turkey"] },
+  { value: "Ukrainian", aliases: ["ukrainian", "ukraine"] },
 ];
-const regionRules = [
+const cuisineNameCollisions: Record<string, string[]> = {
+  French: ["french toast"],
+  British: ["english muffin"],
+};
+const regionRules: Array<{ value: (typeof RECIPE_REGIONS)[number]; aliases: string[] }> = [
   { value: "Ilocos Region", aliases: ["ilocos", "ilocano", "vigan"] },
   { value: "Bicol Region", aliases: ["bicol", "bicolano", "bicolana"] },
-  { value: "Central Luzon", aliases: ["pampanga", "kapampangan"] },
+  { value: "Central Luzon", aliases: ["central luzon", "pampanga", "kapampangan"] },
   { value: "Central Visayas", aliases: ["cebu", "cebuano", "sugbo"] },
   { value: "Western Visayas", aliases: ["iloilo", "ilonggo", "hiligaynon"] },
-  { value: "Calabarzon", aliases: ["batangas", "batangueño", "batangueno", "taal"] },
+  { value: "Calabarzon", aliases: ["calabarzon", "cavite", "laguna", "batangas", "batangueño", "batangueno", "taal"] },
   { value: "Davao Region", aliases: ["davao"] },
   { value: "Visayas", aliases: ["visayan", "visayas"] },
   { value: "Mindanao", aliases: ["mindanao"] },
   { value: "Luzon", aliases: ["luzon"] },
 ];
+const courseRules: Array<{ value: (typeof RECIPE_COURSE_TYPES)[number]; aliases: string[] }> = [
+  { value: "Appetizer", aliases: ["appetizer", "starter", "hors d oeuvres"] },
+  { value: "Starch", aliases: ["starch course"] },
+  { value: "Main Course", aliases: ["main course", "entree"] },
+  { value: "Side Course", aliases: ["side course", "side dish"] },
+  { value: "Palate Cleanser", aliases: ["palate cleanser"] },
+  { value: "Dessert", aliases: ["dessert", "halo halo", "leche flan", "buko pandan", "ube halaya"] },
+  { value: "Soup", aliases: ["soup", "sinigang", "tinola", "bulalo", "nilaga"] },
+  { value: "Salad", aliases: ["salad"] },
+  { value: "Main Course", aliases: ["adobo", "kare kare"] },
+];
 const mealRules = [
+  { value: "All Day", aliases: ["all day"] },
   { value: "Midnight Snack", aliases: ["midnight snack", "late night snack"] },
   { value: "Breakfast", aliases: ["breakfast", "almusal"] },
   { value: "Brunch", aliases: ["brunch"] },
@@ -176,17 +220,52 @@ const explicitlyFreeFrom = (ingredient: string, allergen: AllergenRule["allergen
   };
   return claims[allergen].some((claim) => matchesPhrase(normalized, claim));
 };
-const textSources = (recipe: RuleBasedRecipeInput) => [
-  ...(typeof recipe.title === "string" ? [recipe.title] : []),
-  ...extractRecipeIngredientNames(recipe.instructions),
-  ...(typeof recipe.instructions === "string" && parseJson(recipe.instructions) === null ? [recipe.instructions] : []),
-];
+const textList = (value: unknown): string[] => {
+  if (typeof value === "string") return value.split(",").map((item) => item.trim()).filter(Boolean);
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
+  return [];
+};
+const textSources = (recipe: RuleBasedRecipeInput) => {
+  const parsedInstructions = typeof recipe.instructions === "string" ? parseJson(recipe.instructions) : null;
+  const instructions = typeof recipe.instructions === "string"
+    ? (parsedInstructions === null ? [recipe.instructions] : textList(parsedInstructions))
+    : textList(recipe.instructions);
+  const identitySources = [
+    ...(typeof recipe.title === "string" ? [recipe.title] : []),
+    ...instructions,
+    ...textList(recipe.sourceCategory),
+    ...textList(recipe.sourceTags),
+  ];
+  const classificationSources = [
+    ...(typeof recipe.title === "string" ? [recipe.title] : []),
+    ...textList(recipe.sourceCategory),
+    ...textList(recipe.sourceTags),
+  ];
+  const withoutArea = [
+    ...(typeof recipe.title === "string" ? [recipe.title] : []),
+    ...extractRecipeIngredientNames(recipe.ingredients),
+    ...instructions,
+    ...textList(recipe.sourceCategory),
+    ...textList(recipe.sourceTags),
+  ];
+  return { all: withoutArea, identity: identitySources, classification: classificationSources };
+};
 const firstTextEvidence = (sources: string[], aliasesToMatch: string[]) => {
   for (const source of sources) for (const alias of aliasesToMatch) {
     if (matchesPhrase(source, alias)) return source.trim().slice(0, 500);
   }
   return undefined;
 };
+const hasNegatedClaim = (source: string, aliasesToMatch: string[]) => aliasesToMatch.some((alias) => {
+  const normalized = normalizeWords(source);
+  const phrase = normalizeWords(alias);
+  const index = normalized.indexOf(phrase);
+  if (index < 0) return false;
+  const preceding = normalized.slice(Math.max(0, index - 64), index);
+  return /(?:^|\s)(?:not|no|never|without|non|isnt)(?:\s+\w+){0,6}\s*$/u.test(preceding);
+});
+const hasPositiveClaim = (source: string, aliasesToMatch: string[]) =>
+  aliasesToMatch.some((alias) => matchesPhrase(source, alias)) && !hasNegatedClaim(source, aliasesToMatch);
 const isMissing = (value: unknown) => value === null || value === undefined || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0) || (typeof value === "object" && !Array.isArray(value) && Object.keys(value as object).length === 0);
 const addArraySuggestion = (suggestions: MetadataSuggestion, evidence: MetadataSuggestionEvidence, field: string, values: string[], reasoning: string, quotes: string[]) => {
   if (!values.length) return;
@@ -196,11 +275,11 @@ const addArraySuggestion = (suggestions: MetadataSuggestion, evidence: MetadataS
 
 export const suggestRecipeMetadataFromRules = (recipe: RuleBasedRecipeInput) => {
   const ingredients = extractRecipeIngredientNames(recipe.ingredients);
-  const sources = textSources(recipe);
+  const { all: sources, identity: identitySources, classification: classificationSources } = textSources(recipe);
   const suggestions: MetadataSuggestion = {};
   const evidence: MetadataSuggestionEvidence = {};
 
-  if (isMissing(recipe.allergens)) {
+  if (isMissing(recipe.allergens) && recipe.allergen_status !== "reviewed") {
     const warnings = allergenRules.flatMap((rule) => {
       const matched = ingredients.filter((ingredient) => !explicitlyFreeFrom(ingredient, rule.allergen))
         .flatMap((ingredient) => ingredientMatches([ingredient], rule.aliases));
@@ -225,37 +304,65 @@ export const suggestRecipeMetadataFromRules = (recipe: RuleBasedRecipeInput) => 
     const matched = mealRules.filter((rule) => sources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
     if (matched.length === 1) {
       const quote = firstTextEvidence(sources, matched[0].aliases)!;
-      addArraySuggestion(suggestions, evidence, "meal_type", [matched[0].value], "The recipe text explicitly identifies a meal occasion.", [quote]);
+      addArraySuggestion(suggestions, evidence, "meal_type", [matched[0].value], "The recipe title, named ingredients, instructions, source category, or source tags explicitly identify one meal occasion.", [quote]);
+    }
+  }
+
+  if (isMissing(recipe.course_type)) {
+    const sourceCategories = textList(recipe.sourceCategory);
+    const explicitSourceCourses = sourceCategories.flatMap((category) => {
+      const course = normalizeCourseTypeFromSourceCategory(category);
+      return course ? [course] : [];
+    });
+    const textMatched = courseRules.filter((rule) => classificationSources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
+    const matches = [...new Set([...explicitSourceCourses, ...textMatched.map((rule) => rule.value)])];
+    if (matches.length === 1) {
+      const course = matches[0];
+      const quote = explicitSourceCourses.includes(course)
+        ? sourceCategories.find((category) => normalizeCourseTypeFromSourceCategory(category) === course)!
+        : firstTextEvidence(classificationSources, courseRules.filter((rule) => rule.value === course).flatMap((rule) => rule.aliases));
+      if (quote) addArraySuggestion(suggestions, evidence, "course_type", [course],
+        "Course type is supported by an explicit source category or an unambiguous dish/course name in the recipe title, instructions, or source tags.", [quote]);
     }
   }
 
   if (isMissing(recipe.dietary_tags)) {
-    const matched = explicitDietRules.filter((rule) => sources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
-    const positive = matched.filter((rule) => sources.some((source) => rule.aliases.some((alias) => {
-      const normalized = normalizeWords(source);
-      const phrase = normalizeWords(alias);
-      const index = normalized.indexOf(phrase);
-      const before = normalized.slice(Math.max(0, index - 12), index).trim().split(" ").pop();
-      return index >= 0 && !["not", "no", "never", "without", "isnt", "isn t"].includes(before || "");
-    })));
+    const matched = explicitDietRules.filter((rule) => identitySources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
+    const positive = matched.filter((rule) =>
+      identitySources.some((source) => hasPositiveClaim(source, rule.aliases))
+      && !identitySources.some((source) => hasNegatedClaim(source, rule.aliases)));
     if (positive.length) addArraySuggestion(suggestions, evidence, "dietary_tags", positive.map((rule) => rule.value),
-      "These tags are quoted from the recipe text and have not been independently verified. Absence of an ingredient was not used as evidence.",
-      positive.map((rule) => firstTextEvidence(sources, rule.aliases)!).filter(Boolean));
+      "These tags are explicitly stated in recipe text or source metadata and have not been independently verified. Absence of an ingredient was not used as evidence.",
+      positive.map((rule) => firstTextEvidence(identitySources, rule.aliases)!).filter(Boolean));
   }
 
   if (isMissing(recipe.cuisine)) {
-    const matched = cuisineRules.filter((rule) => sources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
-    if (matched.length === 1) {
-      suggestions.cuisine = matched[0].value;
-      evidence.cuisine = { reasoning: "Cuisine is explicitly named in the recipe text.", evidence: [firstTextEvidence(sources, matched[0].aliases)!] };
+    const title = typeof recipe.title === "string" ? normalizeWords(recipe.title) : "";
+    const sourceArea = typeof recipe.sourceArea === "string" ? recipe.sourceArea : null;
+    const areaCuisine = normalizeCuisineFromSourceArea(sourceArea);
+    const matched = cuisineRules.filter((rule) =>
+      !((cuisineNameCollisions[rule.value] || []).some((name) => matchesPhrase(title, name)))
+      && classificationSources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
+    const cuisines = [...new Set([...matched.map((rule) => rule.value), ...(areaCuisine ? [areaCuisine] : [])])];
+    if (cuisines.length === 1) {
+      const cuisine = cuisines[0];
+      const quote = areaCuisine === cuisine && sourceArea
+        ? sourceArea
+        : firstTextEvidence(classificationSources, cuisineRules.filter((rule) => rule.value === cuisine).flatMap((rule) => rule.aliases));
+      if (quote) {
+        suggestions.cuisine = cuisine;
+        evidence.cuisine = { reasoning: areaCuisine === cuisine && sourceArea
+          ? "TheMealDB source area exactly maps to a supported canonical cuisine; the raw area is retained as evidence."
+          : "Cuisine is explicitly named by a supported dish or cuisine label in the recipe title, source category, or source tags.", evidence: [quote] };
+      }
     }
   }
 
   if (isMissing(recipe.region)) {
-    const matched = regionRules.filter((rule) => sources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
+    const matched = regionRules.filter((rule) => classificationSources.some((source) => rule.aliases.some((alias) => matchesPhrase(source, alias))));
     if (matched.length === 1) {
       suggestions.region = matched[0].value;
-      evidence.region = { reasoning: "Region is explicitly named in the recipe text; no ingredient-based region guess was made.", evidence: [firstTextEvidence(sources, matched[0].aliases)!] };
+      evidence.region = { reasoning: "Region is explicitly named in the recipe title, source category, or source tags; TheMealDB area is not treated as a region.", evidence: [firstTextEvidence(classificationSources, matched[0].aliases)!] };
     }
   }
 

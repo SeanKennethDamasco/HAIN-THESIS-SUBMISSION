@@ -1,6 +1,8 @@
 import {
   type AllergenStatus,
   normalizeDietaryTags,
+  normalizeCuisineFromSourceArea,
+  normalizeCourseTypeFromSourceCategory,
   normalizeFoodCategory,
   normalizeKnownAllergens,
   normalizeMealTypes,
@@ -100,17 +102,6 @@ export const normalizeInstructions = (value: unknown) =>
     .map((step) => step.replace(numberedStepPrefix, "").trim())
     .filter(Boolean);
 
-const categoryToCourse = (category: string | null) => {
-  if (!category) return [];
-  const lower = category.toLowerCase();
-  if (lower === "dessert") return ["Dessert"];
-  if (lower === "starter") return ["Appetizer"];
-  if (lower === "side") return ["Side Course"];
-  if (lower === "breakfast") return ["Breakfast"];
-  if (lower === "miscellaneous") return [];
-  return ["Main Course"];
-};
-
 export const normalizeTheMealDbMeal = (meal: TheMealDbMeal): NormalizedExternalRecipe => {
   const externalId = cleanText(meal.idMeal) || "";
   const title = cleanText(meal.strMeal) || "";
@@ -128,6 +119,7 @@ export const normalizeTheMealDbMeal = (meal: TheMealDbMeal): NormalizedExternalR
     .split(",")
     .map((tag) => tag.trim())
     .filter(Boolean);
+  const courseType = normalizeCourseTypeFromSourceCategory(category);
 
   return {
     externalId,
@@ -135,11 +127,11 @@ export const normalizeTheMealDbMeal = (meal: TheMealDbMeal): NormalizedExternalR
     normalizedTitle: normalizeRecipeTitle(title),
     ingredients,
     instructions: normalizeInstructions(meal.strInstructions),
-    // TheMealDB's area is preserved verbatim instead of guessing a HAIN region.
-    cuisine: area,
-    region: area,
+    // Keep TheMealDB's country/cuisine area separate from the Philippine region field.
+    cuisine: normalizeCuisineFromSourceArea(area),
+    region: null,
     foodCategory: normalizeFoodCategory(category),
-    courseType: categoryToCourse(category),
+    courseType: courseType ? [courseType] : [],
     dietaryTags: normalizeDietaryTags(tags, category),
     mealType: normalizeMealTypes(tags, category),
     allergens: normalizeKnownAllergens(tags),

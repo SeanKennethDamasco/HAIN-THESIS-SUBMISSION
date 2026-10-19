@@ -1,11 +1,11 @@
 import { PoolClient } from "pg";
 import {
-  CANONICAL_ALLERGENS, RECIPE_COURSE_TYPES, RECIPE_FOOD_CATEGORIES,
+  CANONICAL_ALLERGENS, RECIPE_COURSE_TYPES, RECIPE_CUISINES, RECIPE_FOOD_CATEGORIES, RECIPE_REGIONS,
   RECIPE_MEAL_TYPES, RECOMMENDATION_DIETARY_TAGS,
 } from "./recipeMetadataTaxonomy";
 
 const allowedValues: Record<string, readonly string[] | null> = {
-  cuisine: null, region: null,
+  cuisine: RECIPE_CUISINES, region: RECIPE_REGIONS,
   dietary_tags: RECOMMENDATION_DIETARY_TAGS,
   meal_type: RECIPE_MEAL_TYPES,
   food_category: RECIPE_FOOD_CATEGORIES,
@@ -35,7 +35,10 @@ export const validateMetadataSuggestion = (value: unknown): MetadataSuggestion =
       result[field] = values;
     } else {
       if (typeof raw !== "string" || raw.trim().length < 1 || raw.trim().length > 100) throw new Error(`${field} must be a string up to 100 characters.`);
-      result[field] = raw.trim();
+      const normalized = raw.trim();
+      const valid = allowedValues[field];
+      if (valid && !valid.includes(normalized)) throw new Error(`Unsupported ${field} value: ${normalized}.`);
+      result[field] = normalized;
     }
   }
   return result;
@@ -68,19 +71,31 @@ export const createRecipeMissingMetadataSuggestion = async (
   if (!columns.length) return { kind: "empty" as const };
   const current = await client.query(`SELECT ${columns.map((field) => `\"${field}\"`).join(", ")} FROM recipes WHERE recipe_id = $1 FOR UPDATE`, [recipeId]);
   if (!current.rows[0]) return { kind: "not_found" as const };
-  if (source === "rule_based") {
-    // The recipe row lock serializes this check with manual and automatic rule generation.
-    const pending = await client.query(
-      `SELECT * FROM recipe_metadata_suggestions
-        WHERE recipe_id = $1 AND source = 'rule_based' AND status = 'pending'
-        ORDER BY created_at DESC LIMIT 1`,
-      [recipeId],
-    );
-    if (pending.rows[0]) return { kind: "already_pending" as const, suggestion: pending.rows[0] };
-  }
   const isEmpty = (value: unknown) => value === null || value === undefined || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && !value.length) || (typeof value === "object" && !Array.isArray(value) && !Object.keys(value as object).length);
-  const stillMissing = Object.fromEntries(columns.filter((field) => isEmpty(current.rows[0][field])).map((field) => [field, suggestions[field]]));
-  if (!Object.keys(stillMissing).length) return { kind: "already_present" as const };
+  const candidateFields = columns.filter((field) => isEmpty(current.rows[0][field]));
+  if (!candidateFields.length) return { kind: "already_present" as const };
+  // The recipe row lock serializes this field-level de-duplication with manual,
+  // AI-assisted, and batch rule generation.
+  const pending = await client.query(
+    `SELECT suggestion_id, suggestions FROM recipe_metadata_suggestions
+      WHERE recipe_id = $1 AND status = 'pending'
+      ORDER BY created_at DESC`,
+    [recipeId],
+  );
+  const pendingFields = new Set(pending.rows.flatMap((row) =>
+    row.suggestions && typeof row.suggestions === "object" && !Array.isArray(row.suggestions)
+      ? Object.keys(row.suggestions as Record<string, unknown>)
+      : [],
+  ));
+  const stillMissing = Object.fromEntries(candidateFields.filter((field) => !pendingFields.has(field)).map((field) => [field, suggestions[field]]));
+  if (!Object.keys(stillMissing).length) {
+    const matchingPending = pending.rows.find((row) =>
+      row.suggestions && typeof row.suggestions === "object" && columns.some((field) => Object.prototype.hasOwnProperty.call(row.suggestions, field)),
+    );
+    return matchingPending
+      ? { kind: "already_pending" as const, suggestion: matchingPending }
+      : { kind: "already_present" as const };
+  }
   const filteredEvidence = Object.fromEntries(Object.keys(stillMissing).map((field) => [field, evidence[field]]));
   const suggestion = await createRecipeMetadataSuggestion(client, recipeId, actorId, source, stillMissing, filteredEvidence);
   return suggestion ? { kind: "created" as const, suggestion } : { kind: "not_found" as const };

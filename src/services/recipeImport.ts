@@ -10,6 +10,7 @@ import {
 } from "./theMealDbNormalizer";
 import {
   fetchTargetedMealBatch,
+  hasNoNewRecipeCandidates,
   type RecipeImportTarget,
 } from "./recipeImportTargets";
 import {
@@ -24,6 +25,7 @@ const SIMILARITY_THRESHOLD = 0.8;
 
 export interface RecipeImportResult {
   runId: string;
+  status: "completed";
   fetched: number;
   imported: number;
   skipped: number;
@@ -31,6 +33,23 @@ export interface RecipeImportResult {
   failed: number;
   target: RecipeImportTarget;
 }
+
+export interface RecipeImportExhaustedResult {
+  runId: string;
+  status: "exhausted";
+  exhausted: true;
+  reason: "no_new_candidates";
+  message: string;
+  fetched: 0;
+  imported: 0;
+  skipped: 0;
+  duplicates: 0;
+  failed: 0;
+  target: RecipeImportTarget;
+}
+
+export const noNewRecipeCandidatesMessage = (target: RecipeImportTarget) =>
+  `No new candidates remain for the ${target} target. No recipes were fetched or changed.`;
 
 export interface RecipeImportSkippedResult {
   skipped: true;
@@ -75,7 +94,7 @@ const logEvent = async (
   runId: string,
   externalId: string | null,
   recipeId: string | null,
-  outcome: "imported" | "skipped" | "duplicate" | "failed",
+  outcome: "imported" | "skipped" | "duplicate" | "failed" | "exhausted",
   reason: string | null,
   details: Record<string, unknown> = {},
 ) => {
@@ -85,6 +104,39 @@ const logEvent = async (
      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
     [runId, PROVIDER, externalId, recipeId, outcome, reason, JSON.stringify(details)],
   );
+};
+
+export const recordExhaustedImport = async (
+  client: PoolClient,
+  runId: string,
+  target: RecipeImportTarget,
+): Promise<RecipeImportExhaustedResult> => {
+  const message = noNewRecipeCandidatesMessage(target);
+  await client.query(
+    `UPDATE recipe_import_runs
+        SET fetched_count = 0, imported_count = 0, skipped_count = 0,
+            duplicate_count = 0, failed_count = 0, status = 'exhausted',
+            completed_at = NOW()
+      WHERE import_run_id = $1`,
+    [runId],
+  );
+  await logEvent(client, runId, null, null, "exhausted", message, {
+    target,
+    reason: "no_new_candidates",
+  });
+  return {
+    runId,
+    target,
+    status: "exhausted",
+    exhausted: true,
+    reason: "no_new_candidates",
+    message,
+    fetched: 0,
+    imported: 0,
+    skipped: 0,
+    duplicates: 0,
+    failed: 0,
+  };
 };
 
 const getTargetState = async (client: PoolClient, target: RecipeImportTarget): Promise<TargetState> => {
@@ -160,6 +212,9 @@ const enrichImportedRecipe = async (client: PoolClient, recipeId: string, recipe
       title: recipe.title,
       ingredients: recipe.ingredients,
       instructions: recipe.instructions,
+      sourceArea: recipe.externalMetadata.area,
+      sourceCategory: recipe.externalMetadata.category,
+      sourceTags: recipe.externalMetadata.tags,
       cuisine: recipe.cuisine,
       region: recipe.region,
       dietary_tags: recipe.dietaryTags,
@@ -262,7 +317,7 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
 export const runTheMealDbImport = async (
   triggerType: "scheduled" | "manual" = "scheduled",
   requestedTarget?: RecipeImportTarget,
-): Promise<RecipeImportResult | RecipeImportSkippedResult | null> => {
+): Promise<RecipeImportResult | RecipeImportExhaustedResult | RecipeImportSkippedResult | null> => {
   const client = await pool.connect();
   let runId: string | null = null;
   let locked = false;
@@ -329,6 +384,9 @@ export const runTheMealDbImport = async (
         [PROVIDER, (selection.index + 1) % selection.enabled.length],
       );
     }
+    if (hasNoNewRecipeCandidates(batch)) {
+      return await recordExhaustedImport(client, runId, target.target);
+    }
     await client.query(
       `UPDATE recipe_import_runs
        SET fetched_count = $2, imported_count = $3, skipped_count = $4,
@@ -336,7 +394,7 @@ export const runTheMealDbImport = async (
        WHERE import_run_id = $1`,
       [runId, counts.fetched, counts.imported, counts.skipped, counts.duplicates, counts.failed],
     );
-    return { runId, target: target.target, ...counts };
+    return { runId, target: target.target, status: "completed", ...counts };
   } catch (error) {
     if (runId) {
       await client.query(
