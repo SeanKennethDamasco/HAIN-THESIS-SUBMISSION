@@ -221,7 +221,27 @@ const run = async () => {
   const service = fs.readFileSync(path.resolve(__dirname, "./recipeMetadataEnrichmentBatch.ts"), "utf8");
   assert.match(service, /r\.source = 'official'/i);
   assert.match(service, /r\.status::text = 'approved'/i);
-  assert.match(service, /r\.archived_at IS NULL/i);
+  const productionRecipeColumns = new Set([
+    "recipe_id", "title", "created_at", "source", "status", "ingredients", "instructions",
+    "cuisine", "region", "dietary_tags", "meal_type", "course_type", "food_category", "allergens", "allergen_status",
+  ]);
+  assert.equal(productionRecipeColumns.has("archived_at"), false, "the production recipes schema has no archived_at column");
+  const sqlTemplates = Array.from(service.matchAll(/`([\s\S]*?)`/g), (match) => match[1]);
+  const recipeQueries = sqlTemplates.filter((sql) => /\bFROM\s+recipes\s+r\b/i.test(sql));
+  assert.equal(recipeQueries.length, 2, "snapshot selection and worker revalidation both use the production recipes schema");
+  for (const sql of recipeQueries) {
+    for (const [, column] of sql.matchAll(/\br\.([a-z_][a-z0-9_]*)/gi)) {
+      assert.ok(productionRecipeColumns.has(column), `batch eligibility query references missing production recipes column r.${column}`);
+    }
+    assert.match(sql, /r\.source\s*=\s*'official'/i);
+    assert.match(sql, /r\.status::text\s*=\s*'approved'/i, "archived rows are excluded by the existing status column");
+    assert.doesNotMatch(sql, /archived_at/i);
+  }
+  const itemQueries = sqlTemplates.filter((sql) => /recipe_metadata_enrichment_items/i.test(sql));
+  assert.ok(itemQueries.length > 0);
+  for (const sql of itemQueries) {
+    assert.doesNotMatch(sql, /\bupdated_at\b/i, "the production enrichment item table has no updated_at column");
+  }
   assert.match(service, /LIMIT \$2\s+ON CONFLICT/i, "snapshot selection is capped in PostgreSQL before processing");
   assert.match(service, /"23505"/);
   assert.match(service, /throw new ActiveMetadataEnrichmentRunError\(\)/);
