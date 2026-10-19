@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Pagination from "../components/Pagination";
 import { SkeletonBlock } from "../components/DashboardOverview/DashboardMotion";
 import { MetadataSuggestionReview } from "./MetadataSuggestionReview";
+import { RecipeMetadataEnrichmentBatch } from "./RecipeMetadataEnrichmentBatch";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const authHeaders = (token: string | null): HeadersInit =>
@@ -316,6 +317,12 @@ export const RecipeMetadataReview = ({ token, onInspect }: { token: string | nul
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [suggestionRefreshKey, setSuggestionRefreshKey] = useState(0);
+
+  const handleBatchCompleted = useCallback(() => {
+    setRetry((value) => value + 1);
+    setSuggestionRefreshKey((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setDelayedSearch(search.trim()), 300);
@@ -360,7 +367,8 @@ export const RecipeMetadataReview = ({ token, onInspect }: { token: string | nul
 
   return (
     <div className="space-y-5">
-    <MetadataSuggestionReview token={token} />
+    <RecipeMetadataEnrichmentBatch token={token} onRunCompleted={handleBatchCompleted} />
+    <MetadataSuggestionReview token={token} refreshKey={suggestionRefreshKey} />
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-5 py-4"><h2 className="text-base font-bold text-primary">Metadata Review</h2><p className="mt-1 text-sm text-slate-500">Read-only quality review. Open a recipe to inspect its existing detail record; this panel does not change metadata.</p></div>
       <div className="grid gap-3 border-b border-slate-100 bg-slate-50/70 p-4 md:grid-cols-2 xl:grid-cols-4">

@@ -69,7 +69,8 @@ interface RecipeAutomationStatus {
   targetConfiguration?: RecipeImportConfiguration;
   totals: { recipes: number; imported: number };
   lastRun: {
-    imported_count: number; duplicate_count: number; failed_count: number;
+    fetched_count: number; imported_count: number; skipped_count: number;
+    duplicate_count: number; failed_count: number;
     status: string; import_target?: string | null; completed_at: string | null; started_at: string | null;
   } | null;
   recentEvents: Array<{ import_event_id: number; outcome: string; reason: string | null; created_at: string; external_recipe_id: string | null; title: string | null }>;
@@ -80,6 +81,12 @@ interface RecipeAutomationStatus {
 }
 
 type RecipeImportTarget = "breakfast" | "vegetarian" | "vegan" | "filipino";
+
+interface ManualImportFeedback {
+  kind: "completed" | "exhausted";
+  message: string;
+  counts: { fetched: number; imported: number; skipped: number; duplicates: number; failed: number };
+}
 
 interface RecipeImportTargetConfiguration {
   target: RecipeImportTarget;
@@ -365,6 +372,7 @@ const Recipes = () => {
   const [automation, setAutomation] = useState<RecipeAutomationStatus | null>(null);
   const [automationLoading, setAutomationLoading] = useState(true);
   const [automationError, setAutomationError] = useState("");
+  const [manualImportFeedback, setManualImportFeedback] = useState<ManualImportFeedback | null>(null);
   const [automationBusy, setAutomationBusy] = useState(false);
   const [configurationOpen, setConfigurationOpen] = useState(false);
   const [importConfiguration, setImportConfiguration] = useState<RecipeImportConfiguration | null>(null);
@@ -652,6 +660,7 @@ const Recipes = () => {
     if (!token || !automation?.automation.canManage) return;
     setAutomationBusy(true);
     setAutomationError("");
+    setManualImportFeedback(null);
     try {
       const response = await fetch(`${API_URL}/api/recipe-automation/import`, {
         method: "POST",
@@ -659,15 +668,29 @@ const Recipes = () => {
         body: JSON.stringify(manualImportTarget ? { target: manualImportTarget } : {}),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.message || "Unable to run recipe import.");
-      await Promise.all([fetchAutomation(), fetchRecipes()]);
+      const result = data?.result;
+      const exhausted = response.status === 409 && (data?.reason === "no_new_candidates" || result?.status === "exhausted");
+      if (!response.ok && !exhausted) throw new Error(data?.message || "Unable to run recipe import.");
+      const counts = {
+        fetched: Number(result?.fetched ?? 0),
+        imported: Number(result?.imported ?? 0),
+        skipped: Number(result?.skipped ?? 0),
+        duplicates: Number(result?.duplicates ?? 0),
+        failed: Number(result?.failed ?? 0),
+      };
+      await fetchAutomation();
+      if (!exhausted) await fetchRecipes();
+      setManualImportFeedback({
+        kind: exhausted ? "exhausted" : "completed",
+        message: data?.message || result?.message || (exhausted ? "This category has no new candidates remaining." : "Import run completed."),
+        counts,
+      });
     } catch (manualImportError) {
       setAutomationError(manualImportError instanceof Error ? manualImportError.message : "Unable to run recipe import.");
     } finally {
       setAutomationBusy(false);
     }
   };
-
   const openConfiguration = async () => {
     setConfigurationOpen(true);
     setConfigurationSuccess("");
@@ -865,7 +888,7 @@ const Recipes = () => {
                     { label: "Total recipes", value: automation.totals.recipes },
                     { label: "Imported", value: automation.totals.imported },
                     { label: "Last import", value: formatDateTime(automation.lastRun?.completed_at || automation.lastRun?.started_at) },
-                    { label: "Last run", value: automation.lastRun ? `${automation.lastRun.import_target || "standard"}: ${automation.lastRun.imported_count} imported / ${automation.lastRun.duplicate_count} duplicates / ${automation.lastRun.failed_count} failed` : "No runs yet" },
+                    { label: "Last run", value: automation.lastRun ? `${automation.lastRun.import_target || "standard"}: ${automation.lastRun.fetched_count} fetched / ${automation.lastRun.imported_count} imported / ${automation.lastRun.skipped_count} skipped / ${automation.lastRun.duplicate_count} duplicates / ${automation.lastRun.failed_count} failed` : "No runs yet" },
                     { label: "Pinecone sync", value: `${automation.vectorSync.synced} synced · ${automation.vectorSync.pending} pending · ${automation.vectorSync.failed} failed` },
                   ].map((card) => (
                     <div key={card.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -986,7 +1009,19 @@ const Recipes = () => {
                 </div>
               </>
             ) : null}
-            {automationError ? <p className="mt-3 text-sm text-red-600">{automationError}</p> : null}
+            {manualImportFeedback ? (
+              <div className={`mt-3 rounded-lg border px-4 py-3 ${manualImportFeedback.kind === "exhausted" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`} role="status">
+                <p className="text-sm font-semibold">{manualImportFeedback.message}</p>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium">
+                  <span>Fetched: {manualImportFeedback.counts.fetched}</span>
+                  <span>Imported: {manualImportFeedback.counts.imported}</span>
+                  <span>Skipped: {manualImportFeedback.counts.skipped}</span>
+                  <span>Duplicates: {manualImportFeedback.counts.duplicates}</span>
+                  <span>Failed: {manualImportFeedback.counts.failed}</span>
+                </div>
+              </div>
+            ) : null}
+            {automationError ? <p className="mt-3 text-sm text-red-600" role="alert">{automationError}</p> : null}
           </MotionPanel>
 
           <nav aria-label="Recipe module sections" className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
