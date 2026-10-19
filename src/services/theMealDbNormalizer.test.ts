@@ -11,6 +11,28 @@ assert.equal(validateImportedRecipe(normalized), null);
 assert.deepEqual(normalized.dietaryTags, []);
 assert.deepEqual(normalized.allergens, []);
 assert.equal(normalized.allergenStatus, "unknown");
+assert.equal(normalized.cuisine, "Japanese", "TheMealDB area is retained as cuisine");
+assert.equal(normalized.region, null, "TheMealDB area is not copied into region");
+assert.equal(normalized.externalMetadata.area, "Japanese", "raw area metadata remains preserved");
+const unsupportedArea = normalizeTheMealDbMeal({
+  idMeal: "unsupported-area", strMeal: "Test Dish", strArea: "East Asia", strCategory: "Chicken",
+  strInstructions: "1. Cook.\n2. Serve.", strIngredient1: "Chicken",
+});
+assert.equal(unsupportedArea.cuisine, null, "unmapped source areas do not enter the cuisine taxonomy");
+assert.equal(unsupportedArea.externalMetadata.area, "East Asia", "unmapped source area remains available as evidence");
+assert.deepEqual(unsupportedArea.courseType, [], "protein category is not enough to infer Main Course");
+assert.deepEqual(normalizeTheMealDbMeal({
+  idMeal: "mapped-area", strMeal: "Test Dish", strArea: "Philippines", strCategory: "Dessert",
+  strInstructions: "1. Cook.\n2. Serve.", strIngredient1: "Rice",
+}).cuisine, "Filipino", "explicitly supported source area aliases map to canonical cuisine");
+assert.deepEqual(normalizeTheMealDbMeal({
+  idMeal: "unsupported-course", strMeal: "Test Dish", strCategory: "Vegan",
+  strInstructions: "1. Cook.\n2. Serve.", strIngredient1: "Rice",
+}).courseType, [], "dietary categories are not mapped to a course");
+assert.deepEqual(normalizeTheMealDbMeal({
+  idMeal: "explicit-courses", strMeal: "Test Dish", strCategory: "Starter",
+  strInstructions: "1. Cook.\n2. Serve.", strIngredient1: "Rice",
+}).courseType, ["Appetizer"]);
 assert.deepEqual(normalized.ingredients[0], { name: "Chicken", amount: "3/4", unit: "cup", preparation: null });
 assert.deepEqual(normalized.ingredients[1], { name: "Broccoli", amount: null, unit: "to taste", preparation: null });
 assert.deepEqual(normalizeTheMealDbMeal({

@@ -6,6 +6,11 @@ import { createRecipeAiMetadataSuggestion, reviewRecipeMetadataSuggestion, valid
 assert.deepEqual(validateMetadataSuggestion({ cuisine: "  Filipino  ", dietary_tags: ["Vegan", "Vegan"], allergens: ["milk"] }), {
   cuisine: "Filipino", dietary_tags: ["Vegan"], allergens: ["milk"],
 });
+assert.deepEqual(validateMetadataSuggestion({ region: "Bicol Region", course_type: ["Soup"] }), {
+  region: "Bicol Region", course_type: ["Soup"],
+});
+assert.throws(() => validateMetadataSuggestion({ cuisine: "Tokyo" }), /Unsupported cuisine value/);
+assert.throws(() => validateMetadataSuggestion({ region: "Batangas" }), /Unsupported region value/);
 assert.throws(() => validateMetadataSuggestion({ allergens: [] , surprise: true }), /Unsupported metadata field/);
 assert.throws(() => validateMetadataSuggestion({ allergens: ["pollen"] }), /Unsupported allergens value/);
 assert.throws(() => validateMetadataSuggestion({ region: "" }), /region must be a string/);
@@ -40,7 +45,7 @@ const makeCustomReviewClient = (
 const run = async () => {
   const presentCalls: string[] = [];
   const presentClient = { query: async (sql: string) => { presentCalls.push(sql); return { rows: [{ cuisine: "Filipino" }] }; } } as any;
-  const present = await createRecipeAiMetadataSuggestion(presentClient, "r1", 5, { cuisine: "Bicolano" }, { cuisine: { reasoning: "test", evidence: [] } });
+  const present = await createRecipeAiMetadataSuggestion(presentClient, "r1", 5, { cuisine: "Filipino" }, { cuisine: { reasoning: "test", evidence: [] } });
   assert.deepEqual(present, { kind: "already_present" });
   assert.equal(presentCalls.length, 1, "AI generation must not submit if a field became populated");
   const staleClient = makeClient("Thai");

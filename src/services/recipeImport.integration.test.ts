@@ -46,7 +46,7 @@ const main = async () => {
       { name: "Sugar", amount: null, unit: "to taste", preparation: null },
     ]);
     assert.deepEqual(inserted.rows[0].instructions, ["Combine the ingredients.", "Serve the recipe."]);
-    assert.deepEqual(inserted.rows[0].food_category, ["Dessert"]);
+    assert.deepEqual(inserted.rows[0].food_category, []);
     assert.deepEqual(inserted.rows[0].course_type, ["Dessert"]);
     assert.equal(String(inserted.rows[0].generation), "1");
     assert.equal(String(inserted.rows[0].completed_generation), "0");

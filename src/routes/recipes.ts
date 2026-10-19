@@ -318,10 +318,18 @@ router.post("/:recipeId/metadata-suggestions/generate-rule-based", verifyToken, 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const recipeResult = await client.query(`SELECT recipe_id, title, ingredients, instructions, cuisine, region, dietary_tags, meal_type, food_category, allergens FROM recipes WHERE recipe_id = $1 FOR UPDATE`, [recipeId]);
+    const recipeResult = await client.query(`SELECT recipe_id, title, ingredients, instructions, cuisine, region, dietary_tags, meal_type, food_category, course_type, allergens, allergen_status,
+        (SELECT external_metadata FROM recipe_import_sources WHERE recipe_id = recipes.recipe_id AND provider = 'themealdb' ORDER BY imported_at DESC LIMIT 1) AS source_metadata
+      FROM recipes WHERE recipe_id = $1 FOR UPDATE`, [recipeId]);
     const recipe = recipeResult.rows[0];
     if (!recipe) { await client.query("ROLLBACK"); return res.status(404).json({ message: "Recipe not found" }); }
-    const generated = suggestRecipeMetadataFromRules(recipe);
+    const sourceMetadata = recipe.source_metadata && typeof recipe.source_metadata === "object" ? recipe.source_metadata : {};
+    const generated = suggestRecipeMetadataFromRules({
+      ...recipe,
+      sourceArea: sourceMetadata.area,
+      sourceCategory: sourceMetadata.category,
+      sourceTags: sourceMetadata.tags,
+    });
     if (!Object.keys(generated.suggestions).length) {
       await client.query("ROLLBACK");
       return res.json({ suggestion: null, message: "No metadata suggestions were supported by clear local evidence." });

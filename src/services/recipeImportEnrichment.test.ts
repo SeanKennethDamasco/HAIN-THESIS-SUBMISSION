@@ -77,6 +77,9 @@ const run = async () => {
   const suggestions = JSON.parse(String(suggestionInsert.values[2]));
   const evidence = JSON.parse(String(suggestionInsert.values[4]));
   assert.deepEqual(suggestions.allergens, ["fish", "shellfish"]);
+  assert.deepEqual(suggestions.meal_type, ["Dinner"]);
+  assert.equal(suggestions.cuisine, "Filipino");
+  assert.equal(suggestions.region, "Ilocos Region");
   assert.match(evidence.allergens.reasoning, /unverified suggestion/i);
   assert.ok(evidence.allergens.evidence.some((item: string) => item.includes("patis")));
   const historyInsert = successfulClient.calls.find(({ sql }) => sql.includes("INSERT INTO recipe_metadata_suggestion_history"));
@@ -144,7 +147,7 @@ const run = async () => {
   const pendingCheckCalls: string[] = [];
   const pendingSuggestionClient = { query: async (statement: string) => {
     pendingCheckCalls.push(statement);
-    if (statement.includes("FROM recipe_metadata_suggestions")) return { rows: [{ suggestion_id: "existing", status: "pending" }] };
+    if (statement.includes("FROM recipe_metadata_suggestions")) return { rows: [{ suggestion_id: "existing", status: "pending", suggestions: { allergens: ["fish"] } }] };
     return { rows: [{ allergens: [] }] };
   } } as any;
   const existing = await createRecipeMissingMetadataSuggestion(pendingSuggestionClient, "recipe-1", 17, "rule_based", { allergens: ["fish"] }, {

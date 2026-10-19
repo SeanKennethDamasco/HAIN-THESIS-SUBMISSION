@@ -13,6 +13,10 @@ export interface TargetedMealBatch {
   exhausted: boolean;
 }
 
+/** True when the selected target has no remaining candidate recipes to fetch. */
+export const hasNoNewRecipeCandidates = (batch: TargetedMealBatch) =>
+  batch.exhausted && batch.meals.length === 0;
+
 /** Fetch one target page, avoiding lookup calls for IDs already imported. */
 export const fetchTargetedMealBatch = async (
   baseUrl: string,
