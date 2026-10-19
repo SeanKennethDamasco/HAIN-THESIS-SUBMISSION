@@ -80,7 +80,6 @@ export const createRecipeMetadataEnrichmentRun = async (createdBy: number, batch
          FROM recipes r
         WHERE r.source = 'official'
           AND r.status::text = 'approved'
-          AND r.archived_at IS NULL
         ORDER BY r.created_at ASC NULLS LAST, r.recipe_id ASC
        LIMIT $2
        ON CONFLICT (run_id, recipe_id) DO NOTHING`,
@@ -114,7 +113,7 @@ const safeFailureDetails = (error: unknown) => {
 const recoverInterrupted = async (runId: string) => {
   await pool.query(
     `UPDATE recipe_metadata_enrichment_items
-        SET status = 'pending', last_error = COALESCE(last_error, 'Recovered after an interrupted worker.'), updated_at = NOW()
+        SET status = 'pending', last_error = COALESCE(last_error, 'Recovered after an interrupted worker.')
       WHERE run_id = $1 AND status = 'processing'`,
     [runId],
   );
@@ -141,7 +140,7 @@ const claim = async (runId: string, limit: number): Promise<EnrichmentWorkItem[]
           SET status = 'processing',
               attempt_count = attempt_count + 1,
               retry_count = retry_count + CASE WHEN attempt_count > 0 THEN 1 ELSE 0 END,
-              started_at = COALESCE(started_at, NOW()), updated_at = NOW()
+              started_at = COALESCE(started_at, NOW())
         WHERE item_id = ANY($1::bigint[])
         RETURNING item_id, attempt_count, retry_count, failure_streak`,
       [ids],
@@ -170,7 +169,7 @@ const markOutcome = async (
   const counter = outcome === "suggested" ? "suggested_count" : outcome === "no_evidence" ? "no_evidence_count" : "skipped_count";
   await client.query(
     `UPDATE recipe_metadata_enrichment_items
-        SET status = $2, suggestion_id = $3, failure_streak = 0, completed_at = NOW(), updated_at = NOW()
+        SET status = $2, suggestion_id = $3, failure_streak = 0, completed_at = NOW()
       WHERE item_id = $1`,
     [itemId, outcome, suggestionId],
   );
@@ -199,7 +198,7 @@ const processItem = async (runId: string, item: EnrichmentWorkItem) => {
                 ORDER BY s.imported_at DESC LIMIT 1) AS source_metadata
          FROM recipes r
         WHERE r.recipe_id = $1 AND r.source = 'official'
-          AND r.status::text = 'approved' AND r.archived_at IS NULL
+          AND r.status::text = 'approved'
         FOR UPDATE OF r`,
       [itemRow.recipe_id],
     ) : { rows: [] };
@@ -247,7 +246,7 @@ const processItem = async (runId: string, item: EnrichmentWorkItem) => {
       await failClient.query(
         `UPDATE recipe_metadata_enrichment_items
             SET status = $2, failure_streak = $4, last_error = $3,
-                completed_at = CASE WHEN $2 = 'failed' THEN NOW() ELSE NULL END, updated_at = NOW()
+                completed_at = CASE WHEN $2 = 'failed' THEN NOW() ELSE NULL END
           WHERE item_id = $1 AND status = 'processing'`,
         [item.item_id, exhausted ? "failed" : "pending", safeFailureDetails(error), failureStreak],
       );
@@ -315,7 +314,7 @@ const prepareRun = async (runId: string, resume: boolean) => {
       }
       await client.query(
         `UPDATE recipe_metadata_enrichment_items
-            SET status = 'pending', failure_streak = 0, completed_at = NULL, updated_at = NOW()
+            SET status = 'pending', failure_streak = 0, completed_at = NULL
           WHERE run_id = $1 AND status IN ('processing', 'failed')`, [runId],
       );
       await client.query(
