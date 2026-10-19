@@ -132,6 +132,7 @@ const run = async () => {
   const originalConnect = (pool as any).connect;
   const snapshottedRecipeIds: number[] = [];
   let effectiveCap = 0;
+  let snapshotSelectionSql = "";
   (pool as any).connect = async () => {
     let runRecord: Record<string, unknown> | undefined;
     const client = {
@@ -142,6 +143,7 @@ const run = async () => {
           return { rows: [runRecord] };
         }
         if (sql.includes("INSERT INTO recipe_metadata_enrichment_items")) {
+          snapshotSelectionSql = sql;
           effectiveCap = Number(values[1]);
           snapshottedRecipeIds.push(...Array.from({ length: 30 }, (_, index) => index + 1).slice(0, effectiveCap));
           return { rows: [] };
@@ -160,6 +162,17 @@ const run = async () => {
     assert.equal(effectiveCap, 5, "the recipe limit is bound into the database snapshot query");
     assert.equal(created.total_count, 5, "run response reports the actual capped snapshot count");
     assert.equal(snapshottedRecipeIds.length, 5);
+    assert.match(snapshotSelectionSql, /cardinality\(gaps\.fields\) > 0/i, "complete recipes are excluded from the original snapshot");
+    assert.match(snapshotSelectionSql, /CASE WHEN \(r\.cuisine IS NULL OR btrim\(r\.cuisine\) = ''\)[\s\S]*?THEN 'cuisine' END/i);
+    for (const field of ["region", "dietary_tags", "meal_type", "course_type", "food_category"]) {
+      assert.match(snapshotSelectionSql, new RegExp(`THEN '${field}' END`, "i"), `${field} gaps are actionable selection criteria`);
+    }
+    assert.match(snapshotSelectionSql, /jsonb_object_keys\(pending\.suggestions\)[\s\S]*?pending\.status = 'pending'/i);
+    assert.match(snapshotSelectionSql, /NOT \('cuisine' = ANY\(COALESCE\(pending\.fields/i, "a pending suggestion covering a gap prevents duplicate selection for that field");
+    assert.match(snapshotSelectionSql, /source\.external_metadata->>'area'[\s\S]*?cardinality\(gaps\.fields\) DESC/i, "source-backed candidates are ranked before other incomplete candidates");
+    assert.match(snapshotSelectionSql, /r\.allergen_status IS DISTINCT FROM 'reviewed'[\s\S]*?THEN 'allergens' END/i, "allergen eligibility requires missing declarations, not unknown status alone");
+    assert.doesNotMatch(snapshotSelectionSql, /allergen_status\s*=\s*'unknown'/i);
+    assert.match(snapshotSelectionSql, /LIMIT \$2\s+ON CONFLICT/i, "the immutable original snapshot remains capped by maxRecipes");
   } finally {
     (pool as any).connect = originalConnect;
   }

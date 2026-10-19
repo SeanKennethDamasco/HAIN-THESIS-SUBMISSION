@@ -64,6 +64,15 @@ export const parseMetadataEnrichmentMaxRecipes = (value: unknown) => {
   return Number(value);
 };
 
+const isMissingTextSql = (column: string) => `(${column} IS NULL OR btrim(${column}) = '')`;
+const isMissingJsonbSql = (column: string) => `CASE
+  WHEN ${column} IS NULL THEN TRUE
+  WHEN jsonb_typeof(${column}) = 'array' THEN jsonb_array_length(${column}) = 0
+  WHEN jsonb_typeof(${column}) = 'object' THEN ${column} = '{}'::jsonb
+  WHEN jsonb_typeof(${column}) = 'string' THEN btrim(${column} #>> '{}') = ''
+  ELSE TRUE
+END`;
+
 export const createRecipeMetadataEnrichmentRun = async (createdBy: number, batchSize: number, maxRecipes: number) => {
   const client = await pool.connect();
   try {
@@ -78,9 +87,44 @@ export const createRecipeMetadataEnrichmentRun = async (createdBy: number, batch
       `INSERT INTO recipe_metadata_enrichment_items (run_id, recipe_id, recipe_title)
        SELECT $1, r.recipe_id, r.title
          FROM recipes r
+         LEFT JOIN LATERAL (
+           SELECT s.external_metadata
+             FROM recipe_import_sources s
+            WHERE s.recipe_id = r.recipe_id AND s.provider = 'themealdb'
+            ORDER BY s.imported_at DESC
+            LIMIT 1
+         ) source ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT ARRAY_AGG(DISTINCT suggestion_field.key) AS fields
+             FROM recipe_metadata_suggestions pending
+             CROSS JOIN LATERAL jsonb_object_keys(pending.suggestions) AS suggestion_field(key)
+            WHERE pending.recipe_id = r.recipe_id AND pending.status = 'pending'
+         ) pending ON TRUE
+         CROSS JOIN LATERAL (
+           SELECT ARRAY_REMOVE(ARRAY[
+             CASE WHEN ${isMissingTextSql("r.cuisine")} AND NOT ('cuisine' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'cuisine' END,
+             CASE WHEN ${isMissingTextSql("r.region")} AND NOT ('region' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'region' END,
+             CASE WHEN ${isMissingJsonbSql("r.dietary_tags")} AND NOT ('dietary_tags' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'dietary_tags' END,
+             CASE WHEN ${isMissingJsonbSql("r.meal_type")} AND NOT ('meal_type' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'meal_type' END,
+             CASE WHEN ${isMissingJsonbSql("r.course_type")} AND NOT ('course_type' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'course_type' END,
+             CASE WHEN ${isMissingJsonbSql("r.food_category")} AND NOT ('food_category' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'food_category' END,
+             CASE WHEN ${isMissingJsonbSql("r.allergens")} AND r.allergen_status IS DISTINCT FROM 'reviewed'
+                        AND NOT ('allergens' = ANY(COALESCE(pending.fields, ARRAY[]::text[]))) THEN 'allergens' END
+           ]::text[], NULL) AS fields
+         ) gaps
         WHERE r.source = 'official'
           AND r.status::text = 'approved'
-        ORDER BY r.created_at ASC NULLS LAST, r.recipe_id ASC
+          AND cardinality(gaps.fields) > 0
+        ORDER BY
+          CASE WHEN ('cuisine' = ANY(gaps.fields) AND NULLIF(btrim(source.external_metadata->>'area'), '') IS NOT NULL)
+                      OR (gaps.fields && ARRAY['food_category', 'course_type', 'meal_type']::text[]
+                          AND NULLIF(btrim(source.external_metadata->>'category'), '') IS NOT NULL)
+                      OR (gaps.fields && ARRAY['dietary_tags', 'meal_type']::text[]
+                          AND NULLIF(btrim(source.external_metadata->>'tags'), '') IS NOT NULL)
+               THEN 1 ELSE 0 END DESC,
+          cardinality(gaps.fields) DESC,
+          r.created_at ASC NULLS LAST,
+          r.recipe_id ASC
        LIMIT $2
        ON CONFLICT (run_id, recipe_id) DO NOTHING`,
       [run.run_id, maxRecipes],
