@@ -1,0 +1,463 @@
+[
+  {
+    "code": "T1",
+    "name": "Test 1",
+    "pantry": [
+      "Chicken",
+      "soy sauce",
+      "suka",
+      "pork",
+      "bihon",
+      "carrots"
+    ],
+    "allergens": [
+      "Soybean"
+    ],
+    "dislikes": [
+      "Shrimp"
+    ],
+    "dietary": [],
+    "mealType": null,
+    "notes": "",
+    "updatedAt": "2026-10-15T16:24:18.104Z",
+    "id": "13f8b84e-cf1e-4d42-9f4c-2cf00d89132c",
+    "createdAt": "2026-10-15T16:23:03.598Z",
+    "run": {
+      "at": "2026-10-15T16:24:35.506Z",
+      "ms": 17396,
+      "inputs": {
+        "pantry": [
+          "Chicken",
+          "soy sauce",
+          "suka",
+          "pork",
+          "bihon",
+          "carrots"
+        ],
+        "allergens": [
+          "Soybean"
+        ],
+        "dislikes": [
+          "Shrimp"
+        ],
+        "dietary": [],
+        "mealType": null
+      },
+      "dishes": [
+        {
+          "rank": 1,
+          "recipe_id": "1165c0c0-650d-4b8a-bd07-91d85c053a6a",
+          "name": "Lumpia (Philippine Egg Rolls from Scratch)",
+          "cuisine": "Filipino",
+          "region": "Tagalog",
+          "image": "https://imagesvc.meredithcorp.io/v3/mm/image?url=https%3A%2F%2Fimages.media-allrecipes.com%2Fuserphotos%2F9224340.jpg&q=60&c=sc&poi=auto&orient=true&h=512",
+          "match_percent": 15.8,
+          "matched": [
+            "suka",
+            "pork",
+            "carrots"
+          ],
+          "missing": [
+            "harina (flour)",
+            "tubig (water)",
+            "asin (salt)",
+            "baka (beef)",
+            "hipon (shrimp)",
+            "sibuyas (onion)",
+            "water chestnuts",
+            "bamboo shoots",
+            "celery",
+            "bawang (garlic)",
+            "toge (bean sprouts)",
+            "pasas (raisins)",
+            "ketchup",
+            "asukal na pula (brown sugar)",
+            "luya (ginger)",
+            "cornstarch"
+          ],
+          "flagged": [],
+          "description": "Crispy rolls using your suka, pork, and carrots. Requires flour and other fillings.",
+          "verdict": "relevant"
+        },
+        {
+          "rank": 2,
+          "recipe_id": "8b1b80db-2f83-4121-a0cd-e8cbbe49cb36",
+          "name": "Pochero",
+          "cuisine": "Filipino",
+          "region": "Tagalog",
+          "image": "https://imgs.search.brave.com/4OghICZspoOb2Foms5SWxVPsclfNeFdEj0Q7jK_xmRg/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9wYW5s/YXNhbmdwaW5veS5j/b20vd3AtY29udGVu/dC91cGxvYWRzLzIw/MTkvMTEvUG9jaGVy/by13aXRoLVBvcmst/YW5kLUJlYW5zLVJl/Y2lwZS5qcGc",
+          "match_percent": 16.7,
+          "matched": [
+            "Chicken",
+            "pork"
+          ],
+          "missing": [
+            "garbanzos (chickpeas)",
+            "chorizo sausage",
+            "sibuyas (onion)",
+            "asin (salt)",
+            "pamintang buo (whole black peppercorns)",
+            "bawang (garlic)",
+            "kamatis (tomato)",
+            "kamote (sweet potato)",
+            "pechay (bok choy)",
+            "sibuyas dahon (green onions)"
+          ],
+          "flagged": [],
+          "description": "A hearty Filipino stew using your Chicken and pork. Needs a few more ingredients.",
+          "verdict": "relevant"
+        },
+        {
+          "rank": 3,
+          "recipe_id": "43ef35e6-f992-46f6-9e5e-ed72c2ab32a6",
+          "name": "Crispy Pork Belly with Sweet Vinegar Dipping Sauce (Lechon Kawali)",
+          "cuisine": "Filipino",
+          "region": "Pampanga",
+          "image": "https://imgs.search.brave.com/ovBgxCEM4mOB-Xm9MCwQ6XjEmK1gfIY4IdJn9hU5Oag/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly93d3cu/cmVjaXBlc2J5bm9y/YS5jb20vd3AtY29u/dGVudC91cGxvYWRz/LzIwMjMvMDIvcG9y/ay1iZWxseS1pbi12/aW5lZ2FyLmpwZw",
+          "match_percent": 20,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "sibuyas (onion)",
+            "asin (salt)",
+            "dahon ng laurel (bay leaves)",
+            "pamintang buo (black peppercorns)",
+            "mantika (vegetable oil)",
+            "asukal (sugar)",
+            "sibuyas tagalog (shallots)",
+            "bawang (garlic)"
+          ],
+          "flagged": [],
+          "description": "Crispy pork belly dish using your suka and pork. Needs oil, salt, and spices.",
+          "verdict": "relevant"
+        },
+        {
+          "rank": 4,
+          "recipe_id": "da02c272-396a-4498-8aad-cf53ee8d47a7",
+          "name": "Atsara (Papaya Relish)",
+          "cuisine": "Filipino",
+          "region": "Philippines",
+          "image": "https://imgs.search.brave.com/vq3COhJ073cKueXp44BQE4SMMRxHzFnpTqeotVKtN1Y/rs:fit:500:0:1:0/g:ce/aHR0cDovL2tpdGNo/ZW5mYWJsZXMuY29t/L3dwLWNvbnRlbnQv/dXBsb2Fkcy8yMDE2/LzA5L3Jhdy1wYXBh/eWEtcmVsaXNoLjEw/MjR4MTAyNC0yLnBu/Zw",
+          "match_percent": 20,
+          "matched": [
+            "suka",
+            "carrots"
+          ],
+          "missing": [
+            "papaya",
+            "asin",
+            "pulang sili",
+            "berdeng sili",
+            "luya",
+            "pasas",
+            "tubig",
+            "asukal"
+          ],
+          "flagged": [],
+          "description": "A tangy relish using your suka and carrots. Needs papaya and seasonings.",
+          "verdict": null
+        },
+        {
+          "rank": 5,
+          "recipe_id": "431c933b-926c-4776-9e44-ad03b951afdd",
+          "name": "Beef Afritada",
+          "cuisine": "Filipino",
+          "region": "Tagalog",
+          "image": "https://www.kawalingpinoy.com/wp-content/uploads/2021/03/beef-afritada-8-1152x1536.jpg",
+          "match_percent": 14.3,
+          "matched": [
+            "suka",
+            "carrots"
+          ],
+          "missing": [
+            "baka (beef)",
+            "pinya (pineapple)",
+            "tubig (water)",
+            "sibuyas (onion)",
+            "bawang (garlic)",
+            "luya (ground ginger)",
+            "patatas (potato)",
+            "oregano (ground)",
+            "kamatis (tomato)",
+            "paminta (black pepper)",
+            "asin (salt)",
+            "ketchup"
+          ],
+          "flagged": [],
+          "description": "A savory stew using your suka and carrots. Needs beef and pineapple.",
+          "verdict": null
+        },
+        {
+          "rank": 6,
+          "recipe_id": "9bb26932-550f-465a-9c63-fb733aff2393",
+          "name": "Chinese Noodle Salad",
+          "cuisine": "Chinese",
+          "region": "China",
+          "image": "https://s.lightorangebean.com/media/20240914164704/asian-noodle-salad_done.png.webp",
+          "match_percent": 18.2,
+          "matched": [
+            "Chicken",
+            "suka"
+          ],
+          "missing": [
+            "letsugas (lettuce)",
+            "sibuyas dahon (green onions)",
+            "crispy chinese noodles",
+            "poppy seeds",
+            "almond (slivered almonds)",
+            "asukal (sugar)",
+            "mantika mani (peanut oil)",
+            "asin (salt)",
+            "paminta (black pepper)"
+          ],
+          "flagged": [],
+          "description": "A fresh salad using your Chicken and suka. Needs lettuce and crispy noodles.",
+          "verdict": null
+        },
+        {
+          "rank": 7,
+          "recipe_id": "8c87ac63-7387-47bf-9eb5-9d7e3eb13f94",
+          "name": "Pinakupsan (Visayan-Style Crispy Pork Belly)",
+          "cuisine": "Filipino",
+          "region": "Visayas",
+          "image": "https://kusinasecrets.com/wp-content/uploads/2024/12/image-141.jpg",
+          "match_percent": 33.3,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "salt",
+            "chilies",
+            "garlic",
+            "black pepper"
+          ],
+          "flagged": [],
+          "description": "A Visayas dish that takes 1 hr 10 min to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 8,
+          "recipe_id": "82908c2f-1935-4864-a9df-624b9f582259",
+          "name": "Dinuguan",
+          "cuisine": "Filipino",
+          "region": "Mindanao",
+          "image": "https://www.kawalingpinoy.com/wp-content/uploads/2019/08/pork-dinuguan-4.jpg",
+          "match_percent": 22.2,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "pork blood",
+            "long green pepper",
+            "brown sugar",
+            "onion",
+            "garlic",
+            "cooking oil",
+            "water"
+          ],
+          "flagged": [],
+          "description": "A Mindanao dish that takes 1 hr to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 9,
+          "recipe_id": "6509615e-c3f5-4cb5-8708-98ea2aa2b004",
+          "name": "Sinuglaw",
+          "cuisine": "Filipino",
+          "region": "Mindanao",
+          "image": "https://panlasangpinoy.com/wp-content/uploads/2010/08/sinuglaw-recipe.jpg",
+          "match_percent": 20,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "tuna",
+            "cucumber",
+            "red onion",
+            "ginger",
+            "finger chilies",
+            "lemon",
+            "bird's eye chili",
+            "salt"
+          ],
+          "flagged": [],
+          "description": "A Mindanao dish that takes 30 min to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 10,
+          "recipe_id": "bbc1b20a-8d44-4b92-932a-e68945d12c88",
+          "name": "Dinardaraan",
+          "cuisine": "Filipino",
+          "region": "Ilocos",
+          "image": "https://panlasangpinoy.com/wp-content/uploads/2017/01/Dinardaraan-Dinuguan-Recipe.jpg",
+          "match_percent": 20,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "siling mahaba (long green chili)",
+            "dugo ng baboy (pork blood)",
+            "bawang (garlic)",
+            "sibuyas pula (red onion)",
+            "beef broth o tubig (water)",
+            "paminta (black pepper)",
+            "asin (salt)",
+            "mantika (cooking oil)"
+          ],
+          "flagged": [],
+          "description": "A Ilocos dish that takes 1 hr to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 11,
+          "recipe_id": "2f5523bb-35cd-4c00-abe5-c8fbdaafbbb6",
+          "name": "Pork Dinuguan sa Gata",
+          "cuisine": "Filipino",
+          "region": "Bicol",
+          "image": "https://panlasangpinoy.com/wp-content/uploads/2017/04/Dinuguan-sa-Gata-Recipe-Panlasang-Pinoy.jpg",
+          "match_percent": 18.2,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "knorr ginataang gulay mix",
+            "dugo ng baboy",
+            "siling pansigang",
+            "sibuyas",
+            "bawang",
+            "tubig",
+            "pamintang durog",
+            "mantika",
+            "asin"
+          ],
+          "flagged": [],
+          "description": "A Bicol dish that takes 1 hr to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 12,
+          "recipe_id": "b857ed4c-0494-448c-9ddd-a9b58542855f",
+          "name": "Lentil Spinach Soup",
+          "cuisine": "Italian",
+          "region": "Italy",
+          "image": "https://ifoodreal.com/wp-content/uploads/2022/01/lentil-spinach-soup-recipe-1017x1536.jpg",
+          "match_percent": 18.2,
+          "matched": [
+            "suka",
+            "carrots"
+          ],
+          "missing": [
+            "lentils",
+            "frozen spinach",
+            "sibuyas (onion)",
+            "kintsay (celery)",
+            "stewed tomatoes",
+            "tubig (water)",
+            "bouillon cube",
+            "paminta (pepper)",
+            "italian sausages"
+          ],
+          "flagged": [],
+          "description": "A Italy dish that takes 6 hr to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 13,
+          "recipe_id": "00726ec0-2588-4cdb-b630-d4759a564e05",
+          "name": "Tortellini Soup",
+          "cuisine": "Italian",
+          "region": "Italy",
+          "image": "https://tastesbetterfromscratch.com/wp-content/uploads/2022/12/Tortillini-Soup-1.jpg",
+          "match_percent": 18.2,
+          "matched": [
+            "Chicken",
+            "carrots"
+          ],
+          "missing": [
+            "tubig (water)",
+            "sabaw ng manok (chicken broth)",
+            "cream of chicken soup",
+            "sibuyas (onion)",
+            "kintsay (celery stalk)",
+            "bawang (garlic clove)",
+            "brokoli (frozen cut broccoli)",
+            "italian seasoning",
+            "tortellini na may keso (dry cheese tortellini)"
+          ],
+          "flagged": [],
+          "description": "A Italy dish that takes 1 hr to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 14,
+          "recipe_id": "0db4e471-d5fb-4466-af40-cba8cb40df23",
+          "name": "Kilayin Kapampangan",
+          "cuisine": "Filipino",
+          "region": "Pampanga",
+          "image": "https://i0.wp.com/www.mamasguiderecipes.com/wp-content/uploads/2018/05/2018-05-26-02-15-32.jpg?ssl=1",
+          "match_percent": 15.4,
+          "matched": [
+            "suka",
+            "pork"
+          ],
+          "missing": [
+            "laman ng baboy",
+            "atay ng baboy",
+            "baga ng baboy",
+            "bawang",
+            "sibuyas",
+            "siling haba",
+            "laurel",
+            "patis",
+            "pamintang durog",
+            "mantika",
+            "tubig"
+          ],
+          "flagged": [],
+          "description": "A Pampanga dish that takes 45 min to prepare. Uses 2 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 15,
+          "recipe_id": "6ae92f4c-3255-46ba-ab4b-95d1d1403a0e",
+          "name": "Pancit Palabok (Kapampangan Version)",
+          "cuisine": "Filipino",
+          "region": "Pampanga",
+          "image": "https://imgs.search.brave.com/MUAAnZXVMnJAhpdyTp8kjSRvsi-SYJCf0bUAWjsqlmM/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9pMC53/cC5jb20vd3d3LmFz/dGlndmVnYW4uY29t/L3dwLWNvbnRlbnQv/dXBsb2Fkcy8yMDE1/LzEwL2FzdGlndmVn/YW4tcGFuY2l0LXBh/bGFib2staW1wcm92/ZWQtdmVyc2lvbi5q/cGc_cmVzaXplPTY4/MywxMDI0JnNzbD0x",
+          "match_percent": 6.7,
+          "matched": [
+            "bihon"
+          ],
+          "missing": [
+            "kasim ng baboy (pork shoulder)",
+            "hipon (shrimp)",
+            "tinapa (smoked fish)",
+            "atsuete (annatto seeds)",
+            "bawang (garlic)",
+            "sibuyas (onion)",
+            "patis (fish sauce)",
+            "paminta (black pepper)",
+            "chicharon (pork cracklings)",
+            "itlog na nilaga (hard-boiled eggs)",
+            "sibuyas dahon (green onions)",
+            "kalamansi (lemon)",
+            "gawgaw (cornstarch)",
+            "mantika (cooking oil)"
+          ],
+          "flagged": [],
+          "description": "Noodle dish using your bihon. Needs shrimp, smoked fish, and annatto.",
+          "verdict": null
+        }
+      ]
+    },
+    "extraDishes": []
+  }
+]

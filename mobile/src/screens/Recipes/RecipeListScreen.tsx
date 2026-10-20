@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { RecipesStackParamList } from "../../navigation/types";
 import { useRecipesStore } from "../../store/recipesStore";
 import { Recipe } from "../../api/recipesApi";
+import { matchesFoodSearch } from "../../utils/foodSearch";
 
 type RecipeListNavigationProp = NativeStackNavigationProp<
   RecipesStackParamList,
@@ -40,9 +41,7 @@ const RecipeListScreen = () => {
     setRefreshing(false);
   };
 
-  const filteredRecipes = recipes.filter((recipe) =>
-    (recipe.title ?? "").toLowerCase().includes(searchQuery.toLowerCase()),
-  );
+  const filteredRecipes = recipes.filter((recipe) => matchesFoodSearch(recipe.title, searchQuery));
 
   const getDifficultyColor = (difficulty: string) => {
     switch (difficulty) {

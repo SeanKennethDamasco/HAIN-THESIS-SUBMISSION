@@ -219,6 +219,12 @@ export const feedApi = {
     return response.data;
   },
 
+  /** Posts the user scrolled past; the next shuffle shows unseen ones first. */
+  markSeen: async (postIds: string[]): Promise<void> => {
+    if (postIds.length === 0) return;
+    await ApiClient.post("/feed/seen", { postIds });
+  },
+
   getPostById: async (id: string): Promise<FeedPost> => {
     const response = await ApiClient.get<FeedPost>(`/feed/posts/${id}`);
     return response.data;
@@ -398,6 +404,10 @@ export const feedApi = {
 
   markNotificationRead: async (notifId: string): Promise<void> => {
     await ApiClient.patch(`/feed/notifications/${notifId}/read`);
+  },
+
+  markNotificationUnread: async (notifId: string): Promise<void> => {
+    await ApiClient.patch(`/feed/notifications/${notifId}/unread`);
   },
 
   deleteNotification: async (notifId: string): Promise<void> => {

@@ -10,10 +10,10 @@ import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import groceryApi from "../../api/groceryApi";
 import pantryApi from "../../api/pantryApi";
 import { Recipe } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
+import { addIngredientToGrocery, addIngredientsToGrocery } from "../../utils/addToGrocery";
 
 type Props = {
   recipe: Recipe;
@@ -213,13 +213,7 @@ export default function MealPlanDishDetailScreen({
 
     try {
       setIsAddingToGrocery(true);
-      await Promise.all(validIngredients.map((name) => groceryApi.addGroceryItem({ name })));
-      hainAlert(
-        "Added to Grocery List",
-        `${validIngredients.length} ingredient${validIngredients.length === 1 ? "" : "s"} added.`,
-      );
-    } catch {
-      hainAlert("Error", "Could not add ingredients to Grocery List. Please try again.");
+      await addIngredientsToGrocery(validIngredients);
     } finally {
       setIsAddingToGrocery(false);
     }
@@ -247,16 +241,8 @@ export default function MealPlanDishDetailScreen({
   };
 
   const handleAddIngredientToGroceryList = async () => {
-    try {
-      setIngredientActionLoading("grocery");
-      await groceryApi.addGroceryItem({ name: selectedIngredient });
-      setShowIngredientModal(false);
-      hainAlert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
-    } catch {
-      hainAlert("Error", "Could not add to Grocery List. Please try again.");
-    } finally {
-      setIngredientActionLoading(null);
-    }
+    setShowIngredientModal(false);
+    await addIngredientToGrocery(selectedIngredient);
   };
 
   return (
@@ -518,7 +504,7 @@ export default function MealPlanDishDetailScreen({
               onPress={handleAddIngredientToPantry}
               disabled={ingredientActionLoading !== null}
               activeOpacity={0.85}
-              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#194132]"
+              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#2F6B52]"
             >
               {ingredientActionLoading === "pantry" ? (
                 <ActivityIndicator size="small" color="#fff" />
@@ -534,14 +520,14 @@ export default function MealPlanDishDetailScreen({
               onPress={handleAddIngredientToGroceryList}
               disabled={ingredientActionLoading !== null}
               activeOpacity={0.85}
-              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-[#E8763A]"
+              className="w-full flex-row items-center justify-center rounded-2xl py-4 mb-2.5 bg-white border-[1.5px] border-[#2F6B52]"
             >
               {ingredientActionLoading === "grocery" ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color="#2F6B52" />
               ) : (
                 <>
-                  <Ionicons name="cart-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
-                  <Text className="text-white text-[15px] font-bold">Add to Grocery List</Text>
+                  <Ionicons name="cart-outline" size={18} color="#2F6B52" style={{ marginRight: 8 }} />
+                  <Text className="text-[#2F6B52] text-[15px] font-bold">Add to Grocery List</Text>
                 </>
               )}
             </TouchableOpacity>

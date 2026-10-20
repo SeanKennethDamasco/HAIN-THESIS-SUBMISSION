@@ -85,12 +85,31 @@ setInterval(async () => {
   }
 }, 4 * 60 * 1000);
 
-// Track daily active users — fire-and-forget, never throws
+// Users already counted today, so each request doesn't write again.
+const dauTrackedToday = new Map();
+
+/** Forget that a user was counted today (after they change the analytics setting). */
+export function resetDailyActiveTracking(userId) {
+  dauTrackedToday.delete(String(userId));
+}
+
+// Track daily active users — fire-and-forget, never throws. Skipped for
+// users who turned off "Share Anonymous Analytics" (users.share_analytics,
+// read via to_jsonb so it works before migration 0004 has run).
 export async function trackDailyActiveUser(userId) {
+  const today = new Date().toISOString().slice(0, 10);
+  const key = String(userId);
+  if (dauTrackedToday.get(key) === today) return;
+  dauTrackedToday.set(key, today);
+  if (dauTrackedToday.size > 50000) dauTrackedToday.clear();
   try {
     await pool.query(
       `INSERT INTO daily_active_users (user_id, activity_date)
-       VALUES ($1, CURRENT_DATE)
+       SELECT $1, CURRENT_DATE
+       WHERE COALESCE(
+         (SELECT (to_jsonb(u) ->> 'share_analytics')::boolean FROM users u WHERE u.user_id = $1),
+         TRUE
+       )
        ON CONFLICT (user_id, activity_date) DO NOTHING`,
       [userId],
     );

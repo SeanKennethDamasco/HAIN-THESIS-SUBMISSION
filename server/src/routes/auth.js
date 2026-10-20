@@ -29,6 +29,7 @@ import {
   logout,
   resetPassword,
   getLimits,
+  updatePrivacySettings,
 } from "../controllers/authController.js";
 
 const router = express.Router();
@@ -44,6 +45,7 @@ router.patch("/change-password", authMiddleware, changePassword);
 router.get("/me", authMiddleware, getMe);
 router.delete("/account", authMiddleware, deleteAccount);
 router.post("/cancel-deletion", authMiddleware, cancelDeletion);
+router.patch("/privacy", authMiddleware, updatePrivacySettings);
 router.post("/verify-email", authMiddleware, verifyEmailRateLimitByUser, verifyEmail);
 router.post("/resend-verification", authMiddleware, resendVerificationRateLimitByUser, resendVerificationCooldownByUser, resendVerification);
 router.post("/forgot-password", forgotPasswordRateLimitByIp, forgotPasswordCooldownByEmail, forgotPassword);

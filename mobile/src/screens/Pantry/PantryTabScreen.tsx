@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View,
   TextInput,
@@ -19,10 +19,10 @@ import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useNavigation, NavigationProp } from "@react-navigation/native";
+import { useNavigation, NavigationProp, useFocusEffect } from "@react-navigation/native";
 import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
@@ -54,8 +54,22 @@ import { hainAlert, hainConfirm } from "../../components/hainAlert";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
+import {
+  ChipGroup,
+  FILTER_INK,
+  FilterCountBadge,
+  FilterLinkRow,
+  FilterSection,
+  FilterSheetFooter,
+  FilterSheetHeader,
+  FilterToggleRow,
+  SortSwitch,
+} from "../../components/filters/FilterControls";
 import { useFormatAmount } from "../../utils/formatAmount";
 import AmountInput from "../../components/AmountInput";
+import { matchesFoodSearch } from "../../utils/foodSearch";
+import { hasWordOverlap } from "../../utils/ingredientMatch";
+import { QUANTITY_UNITS, QuantityUnit, isWholeNumberUnit, validateAmountForUnit } from "../../constants/units";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -63,42 +77,11 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const UNIT_OPTIONS = [
-  "kg",
-  "g",
-  "ml",
-  "L",
-  "pcs",
-  "cups",
-  "tbsp",
-  "tsp",
-  "oz",
-  "lbs",
-] as const;
-type UnitType = (typeof UNIT_OPTIONS)[number];
-
-// Units counted in whole pieces — decimals don't make sense for these
-// ("0.2 pcs of garlic"), unlike weight/volume units where a fraction is a
-// perfectly normal quantity (0.2 kg, 1.5 L).
-const WHOLE_NUMBER_UNITS = new Set<UnitType>(["pcs"]);
-
-/** Returns an error message when `quantity` doesn't suit `unit`, or null when it's fine. */
-function validateQuantityForUnit(
-  quantity: string,
-  unit: UnitType,
-): string | null {
-  const trimmed = quantity.trim();
-  if (!trimmed) return null; // quantity is optional — nothing to validate yet
-
-  const value = Number(trimmed);
-  if (Number.isNaN(value)) return "Enter a valid number.";
-  if (value < 0) return "Quantity can't be negative.";
-
-  if (WHOLE_NUMBER_UNITS.has(unit) && !Number.isInteger(value)) {
-    return `"${unit}" must be a whole number — no decimals.`;
-  }
-  return null;
-}
+// Units and the whole-number rule are shared with the grocery and recipe
+// forms (constants/units).
+const UNIT_OPTIONS = QUANTITY_UNITS;
+type UnitType = QuantityUnit;
+const validateQuantityForUnit = (quantity: string, unit: UnitType) => validateAmountForUnit(quantity, unit);
 
 // Pantry category picker uses PANTRY_CATEGORIES from groceryCategories constants.
 
@@ -157,6 +140,8 @@ const SwipeableFolderCard: React.FC<{
         // Open if past the halfway point of the actions zone, closed otherwise.
         snapTo(current < -ACTIONS_WIDTH / 2);
       },
+      // Once the swipe has started, don't let the list scroll take it over.
+      onPanResponderTerminationRequest: () => false,
       onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
@@ -356,6 +341,7 @@ const pantryItemCategoryLabel = (item: PantryItem) =>
 const PantryTabScreen = () => {
   const fmtAmount = useFormatAmount();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<TabType>("pantry");
   const theme = useTheme();
@@ -370,16 +356,27 @@ const PantryTabScreen = () => {
   const [filterMealType, setFilterMealType] = useState<string>("All");
   const [filterCuisine, setFilterCuisine] = useState<string>("All");
   const [filterFolderType, setFilterFolderType] = useState<string>("All");
-  const filterActive =
+  // How many filters/sorts differ from the defaults on the current tab —
+  // shown on the filter button and in the sheet header.
+  const activeFilterCount = (
     activeTab === "meals"
-      ? sortBy !== "date_desc" ||
-        filterMealType !== "All" ||
-        filterCuisine !== "All"
+      ? [sortBy !== "date_desc", filterMealType !== "All", filterCuisine !== "All"]
       : activeTab === "shoplist"
-        ? sortBy !== "date_desc" || filterFolderType !== "All"
-        : sortBy !== "date_desc" ||
-          filterCategory !== "All" ||
-          filterExpiringSoon;
+        ? [sortBy !== "date_desc", filterFolderType !== "All"]
+        : [sortBy !== "date_desc", filterCategory !== "All", filterExpiringSoon]
+  ).filter(Boolean).length;
+  const clearFilters = () => {
+    setSortBy("date_desc");
+    if (activeTab === "meals") {
+      setFilterMealType("All");
+      setFilterCuisine("All");
+    } else if (activeTab === "shoplist") {
+      setFilterFolderType("All");
+    } else {
+      setFilterCategory("All");
+      setFilterExpiringSoon(false);
+    }
+  };
   const [searchQuery, setSearchQuery] = useState("");
   const [recipeSearchResults, setRecipeSearchResults] = useState<
     OfficialRecipe[]
@@ -547,15 +544,14 @@ const PantryTabScreen = () => {
   const suggestedCategory = suggestPantryCategory(newItemName);
   // Commas, foul words, symbols… show while typing; "is it food?" waits
   // until the user tries to add, so it doesn't nag mid-word.
-  const liveNameError =
-    !editingItem && newItemName.trim()
-      ? validateIngredientName(newItemName, null)
-      : null;
+  const liveNameError = newItemName.trim()
+    ? validateIngredientName(newItemName, null)
+    : null;
   const nameError = submitNameError ?? liveNameError;
   const hasCurrentItem = !!newItemName.trim();
   const totalItemsToAdd = queuedItems.length + (hasCurrentItem ? 1 : 0);
   const canSubmitItem = editingItem
-    ? !newItemQuantityError
+    ? hasCurrentItem && !newItemQuantityError && !liveNameError
     : hasCurrentItem
       ? !newItemQuantityError && !liveNameError
       : queuedItems.length > 0;
@@ -744,10 +740,27 @@ const PantryTabScreen = () => {
 
   const doUpdateItem = async (category: string) => {
     if (!editingItem) return;
+    const trimmedName = newItemName.trim();
+    const renamed = trimmedName.toLowerCase() !== editingItem.ingredient_name.trim().toLowerCase();
+    if (renamed) {
+      // Same "is it food?" check as adding a new item.
+      const error = validateIngredientName(trimmedName, foodWords);
+      if (error) {
+        setSubmitNameError(error);
+        return;
+      }
+    }
     try {
-      await updateItem(editingItem.pantry_id, buildItemPayload(category));
+      await updateItem(editingItem.pantry_id, {
+        ...buildItemPayload(category),
+        ...(renamed ? { name: trimmedName } : {}),
+      });
       closeItemForm();
     } catch (error: any) {
+      if (error?.response?.data?.field === "name") {
+        setSubmitNameError(error.response.data.error);
+        return;
+      }
       hainAlert(
         "Error",
         error?.response?.data?.error || "Failed to update item",
@@ -936,11 +949,7 @@ const PantryTabScreen = () => {
 
   const filteredPantryItems = (() => {
     let items = searchQuery.trim()
-      ? pantryItems.filter((item) =>
-          item.ingredient_name
-            .toLowerCase()
-            .includes(searchQuery.toLowerCase()),
-        )
+      ? pantryItems.filter((item) => matchesFoodSearch(item.ingredient_name, searchQuery))
       : [...pantryItems];
 
     if (filterCategory !== "All") {
@@ -984,9 +993,7 @@ const PantryTabScreen = () => {
 
   const filteredMealSuggestions = (() => {
     let meals = searchQuery.trim()
-      ? mealSuggestions.filter((m) =>
-          m.name.toLowerCase().includes(searchQuery.toLowerCase()),
-        )
+      ? mealSuggestions.filter((m) => matchesFoodSearch(m.name, searchQuery))
       : [...mealSuggestions];
 
     meals = meals.filter(
@@ -994,6 +1001,20 @@ const PantryTabScreen = () => {
         matchesMealType(m.meal_type, filterMealType) &&
         matchesCuisine(m.cuisine, filterCuisine),
     );
+
+    // "Not to my liking" foods are always left out, like on the server —
+    // this also drops already-loaded dishes right after the list changes.
+    const dislikes = (user?.disliked_foods ?? []).map((f) => f.trim()).filter(Boolean);
+    if (dislikes.length > 0) {
+      meals = meals.filter((m) => {
+        const names = [
+          ...(m.ingredients ?? []).map((i) => i.name),
+          ...(m.matched_ingredients ?? []),
+          ...(m.missing_ingredients ?? []),
+        ].filter(Boolean);
+        return !dislikes.some((d) => names.some((n) => hasWordOverlap(n, d)));
+      });
+    }
 
     if (excludeAllergens) {
       meals = meals.filter(
@@ -1021,9 +1042,7 @@ const PantryTabScreen = () => {
 
   const filteredFolders = (() => {
     let folders = searchQuery.trim()
-      ? groceryFolders.filter((f) =>
-          f.name.toLowerCase().includes(searchQuery.toLowerCase()),
-        )
+      ? groceryFolders.filter((f) => matchesFoodSearch(f.name, searchQuery))
       : [...groceryFolders];
 
     if (filterFolderType !== "All") {
@@ -1036,6 +1055,17 @@ const PantryTabScreen = () => {
     }
 
     return folders;
+  })();
+
+  // Under "Apply" in the filter sheet: what the current filters give.
+  const filterResultLabel = (() => {
+    const [count, one, many] =
+      activeTab === "meals"
+        ? [filteredMealSuggestions.length, "meal", "meals"]
+        : activeTab === "shoplist"
+          ? [filteredFolders.length, "folder", "folders"]
+          : [filteredPantryItems.length, "item", "items"];
+    return count === 0 ? "No matches" : `${count} ${count === 1 ? one : many}`;
   })();
 
   const handleDeleteFolder = (id: string) => {
@@ -1107,9 +1137,18 @@ const PantryTabScreen = () => {
         <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">
           Grocery List
         </Text>
-        <Text className="text-sm text-gray-500 dark:text-[#8e8e93] mb-4">
+        <Text className="text-sm text-gray-500 dark:text-[#8e8e93]">
           Manage your grocery shopping lists
         </Text>
+        {filteredFolders.length > 0 && (
+          <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4, marginBottom: 16 }}>
+            <Ionicons name="swap-horizontal" size={13} color={theme.textFaint} />
+            <Text style={{ fontSize: 12, color: theme.textFaint, marginLeft: 4 }}>
+              Swipe left on a folder to rename or delete it
+            </Text>
+          </View>
+        )}
+        {filteredFolders.length === 0 && <View style={{ height: 16 }} />}
 
         {filteredFolders.length === 0 ? (
           <View className="items-center justify-center py-16">
@@ -1549,6 +1588,52 @@ const PantryTabScreen = () => {
       // Refresh usage counts after a suggestion call
       refreshLimits();
     }
+  };
+
+  // ── Food preference shortcuts (Meals → Filter & Sort) ──────────────────
+  // Allergens, disliked foods and dietary choices shape the suggestions, so
+  // the Meals filter links straight to them. Coming back with changes offers
+  // a refresh (it isn't automatic: a refresh uses an AI suggestion).
+  const prefsKey = (u: typeof user) =>
+    JSON.stringify([
+      [...(u?.allergens ?? [])].sort(),
+      [...(u?.disliked_foods ?? [])].sort(),
+      [...(u?.dietary_restrictions ?? [])].sort(),
+    ]);
+  const prefsBeforeShortcut = useRef<string | null>(null);
+
+  const openPreferenceShortcut = (
+    route: "MealPrefAllergens" | "MealPrefDislikedFoods" | "MealPrefDietaryChoices",
+  ) => {
+    prefsBeforeShortcut.current = prefsKey(useAuthStore.getState().user);
+    setShowFilterPanel(false);
+    // Let the sheet close before the next screen slides in.
+    setTimeout(() => navigation.navigate(route), 250);
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      const before = prefsBeforeShortcut.current;
+      if (before === null) return;
+      prefsBeforeShortcut.current = null;
+      if (before === prefsKey(useAuthStore.getState().user)) return;
+      hainAlert(
+        "Preferences Updated",
+        "Get new meal suggestions that follow your updated food preferences?",
+        [
+          { text: "Later", style: "cancel" },
+          { text: "Refresh Suggestions", onPress: () => onRefreshMeals() },
+        ],
+        { variant: "confirm" },
+      );
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+
+  const summarizePrefs = (items: string[] | null | undefined, empty: string) => {
+    const list = (items ?? []).filter(Boolean);
+    if (list.length === 0) return empty;
+    return list.length <= 2 ? list.join(", ") : `${list.slice(0, 2).join(", ")} +${list.length - 2} more`;
   };
 
   // Opens a searched recipe in the same Cook Now screen the suggestions use.
@@ -2234,28 +2319,15 @@ const PantryTabScreen = () => {
               width: 44,
               height: 44,
               borderRadius: 12,
-              backgroundColor: "#194132",
+              backgroundColor: FILTER_INK,
               justifyContent: "center",
               alignItems: "center",
             }}
             onPress={() => setShowFilterPanel(true)}
+            accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : "Filters"}
           >
             <Ionicons name="options-outline" size={20} color="#fff" />
-            {filterActive && (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 7,
-                  right: 7,
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: "#f59e0b",
-                  borderWidth: 1.5,
-                  borderColor: "#194132",
-                }}
-              />
-            )}
+            <FilterCountBadge count={activeFilterCount} ringColor={theme.bg} />
           </TouchableOpacity>
         </View>
       </View>
@@ -2669,12 +2741,12 @@ const PantryTabScreen = () => {
         </TouchableOpacity>
       </Modal>
 
-      {/* Filter Panel Modal */}
+      {/* Filter Panel Modal — shared filter look (components/filters) */}
       <SheetModal visible={showFilterPanel} transparent animationType="slide">
         <TouchableOpacity
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.65)",
+            backgroundColor: "rgba(0,0,0,0.55)",
             justifyContent: "flex-end",
           }}
           activeOpacity={1}
@@ -2684,446 +2756,108 @@ const PantryTabScreen = () => {
             activeOpacity={1}
             style={{
               backgroundColor: theme.bgCard,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              paddingBottom: 40,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              maxHeight: "88%",
             }}
           >
-            {/* Handle bar */}
-            <View
-              style={{ alignItems: "center", paddingTop: 12, marginBottom: 4 }}
-            >
-              <View
-                style={{
-                  width: 36,
-                  height: 4,
-                  borderRadius: 2,
-                  backgroundColor: theme.bgMuted,
-                }}
-              />
+            <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 10 }}>
+              <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: theme.bgMuted }} />
             </View>
 
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-                paddingHorizontal: 20,
-                paddingVertical: 14,
-              }}
-            >
-              <Text
-                style={{ fontSize: 18, fontWeight: "700", color: theme.text }}
-              >
-                Filter & Sort
-              </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setSortBy("date_desc");
-                  if (activeTab === "meals") {
-                    setFilterMealType("All");
-                    setFilterCuisine("All");
-                  } else if (activeTab === "shoplist") {
-                    setFilterFolderType("All");
-                  } else {
-                    setFilterCategory("All");
-                    setFilterExpiringSoon(false);
-                  }
-                }}
-              >
-                <Text
-                  style={{ fontSize: 14, color: "#ef4444", fontWeight: "600" }}
-                >
-                  Reset
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <FilterSheetHeader
+              title={activeTab === "meals" ? "Filter meals" : activeTab === "shoplist" ? "Filter folders" : "Filter pantry"}
+              activeCount={activeFilterCount}
+            />
 
-            {/* Sort Section */}
-            <Text
-              style={{
-                fontSize: 12,
-                fontWeight: "600",
-                color: theme.textMuted,
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
-                paddingHorizontal: 20,
-                marginBottom: 10,
-              }}
-            >
-              Sort by
-            </Text>
-            <View
-              style={{
-                flexDirection: "row",
-                gap: 8,
-                paddingHorizontal: 20,
-                marginBottom: 20,
-              }}
-            >
-              {(
-                [
-                  { key: "date_desc", label: "Recent", icon: "time-outline" },
-                  { key: "name_asc", label: "A → Z", icon: "text-outline" },
-                  {
-                    key: "expiry_asc",
-                    label: "Expiry",
-                    icon: "warning-outline",
-                  },
-                ] as const
-              )
-                // Expiry only applies to pantry ingredients, not dishes or folders.
-                .filter(
-                  (opt) => activeTab === "pantry" || opt.key !== "expiry_asc",
-                )
-                .map((opt) => (
-                  <TouchableOpacity
-                    key={opt.key}
-                    onPress={() => setSortBy(opt.key)}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                      paddingHorizontal: 14,
-                      paddingVertical: 10,
-                      borderRadius: 10,
-                      borderWidth: 1.5,
-                      borderColor:
-                        sortBy === opt.key ? "#194132" : theme.border,
-                      backgroundColor:
-                        sortBy === opt.key ? theme.primaryLight : theme.bgCard,
-                    }}
-                  >
-                    <Ionicons
-                      name={opt.icon}
-                      size={15}
-                      color={sortBy === opt.key ? "#194132" : theme.textMuted}
+            <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+              {/* Meals: shortcuts to the preferences that shape suggestions */}
+              {activeTab === "meals" && (
+                <FilterSection title="Your food preferences" hint="Always applied">
+                  <FilterLinkRow
+                    first
+                    icon="alert-circle-outline"
+                    title="Allergens"
+                    summary={summarizePrefs(user?.allergens, "None set")}
+                    onPress={() => openPreferenceShortcut("MealPrefAllergens")}
+                  />
+                  <FilterLinkRow
+                    icon="thumbs-down-outline"
+                    title="Disliked foods"
+                    summary={summarizePrefs(user?.disliked_foods, "None set")}
+                    onPress={() => openPreferenceShortcut("MealPrefDislikedFoods")}
+                  />
+                  <FilterLinkRow
+                    icon="leaf-outline"
+                    title="Dietary choices"
+                    summary={summarizePrefs(user?.dietary_restrictions, "No diet selected")}
+                    onPress={() => openPreferenceShortcut("MealPrefDietaryChoices")}
+                  />
+                </FilterSection>
+              )}
+
+              <FilterSection title="Sort by">
+                <SortSwitch
+                  value={sortBy}
+                  onChange={setSortBy}
+                  options={[
+                    { key: "date_desc" as const, label: "Recent", icon: "time-outline" as const },
+                    { key: "name_asc" as const, label: "A–Z", icon: "text-outline" as const },
+                    // Expiry only applies to pantry ingredients, not dishes or folders.
+                    ...(activeTab === "pantry"
+                      ? [{ key: "expiry_asc" as const, label: "Expiry", icon: "hourglass-outline" as const }]
+                      : []),
+                  ]}
+                />
+              </FilterSection>
+
+              {activeTab === "pantry" && (
+                <>
+                  <FilterSection title="Category" hint="Pick one">
+                    <ChipGroup
+                      options={["All", ...PANTRY_CATEGORIES.map((c) => c.label)]}
+                      value={filterCategory}
+                      onChange={setFilterCategory}
                     />
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: "600",
-                        color:
-                          sortBy === opt.key ? "#194132" : theme.textSecondary,
-                      }}
-                    >
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-            </View>
-
-            {activeTab === "pantry" && (
-              <>
-                {/* Category Filter */}
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "600",
-                    color: theme.textMuted,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.5,
-                    paddingHorizontal: 20,
-                    marginBottom: 10,
-                  }}
-                >
-                  Category
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginBottom: 20 }}
-                  contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
-                >
-                  {["All", ...PANTRY_CATEGORIES.map((c) => c.label)].map(
-                    (cat) => (
-                      <TouchableOpacity
-                        key={cat}
-                        onPress={() => setFilterCategory(cat)}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 9,
-                          borderRadius: 10,
-                          borderWidth: 1.5,
-                          borderColor:
-                            filterCategory === cat ? "#194132" : theme.border,
-                          backgroundColor:
-                            filterCategory === cat
-                              ? theme.primaryLight
-                              : theme.bgCard,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 13,
-                            fontWeight: "600",
-                            color:
-                              filterCategory === cat
-                                ? "#194132"
-                                : theme.textSecondary,
-                          }}
-                        >
-                          {cat}
-                        </Text>
-                      </TouchableOpacity>
-                    ),
-                  )}
-                </ScrollView>
-
-                {/* Expiring Soon Toggle */}
-                <TouchableOpacity
-                  onPress={() => setFilterExpiringSoon(!filterExpiringSoon)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    marginHorizontal: 20,
-                    padding: 14,
-                    borderRadius: 12,
-                    borderWidth: 1.5,
-                    borderColor: filterExpiringSoon ? "#f59e0b" : theme.border,
-                    backgroundColor: filterExpiringSoon
-                      ? "#fffbeb"
-                      : theme.bgCard,
-                    marginBottom: 20,
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                    }}
-                  >
-                    <Ionicons
-                      name="warning-outline"
-                      size={18}
-                      color={filterExpiringSoon ? "#d97706" : theme.textMuted}
+                  </FilterSection>
+                  <FilterSection title="Freshness" last>
+                    <FilterToggleRow
+                      icon="hourglass-outline"
+                      title="Expiring soon"
+                      subtitle="Only items that expire within 7 days"
+                      value={filterExpiringSoon}
+                      onChange={setFilterExpiringSoon}
                     />
-                    <View>
-                      <Text
-                        style={{
-                          fontSize: 14,
-                          fontWeight: "600",
-                          color: filterExpiringSoon
-                            ? "#92400e"
-                            : theme.textSecondary,
-                        }}
-                      >
-                        Expiring Soon
-                      </Text>
-                      <Text style={{ fontSize: 11, color: theme.textFaint }}>
-                        Items expiring within 7 days
-                      </Text>
-                    </View>
-                  </View>
-                  <View
-                    style={{
-                      width: 44,
-                      height: 26,
-                      borderRadius: 13,
-                      backgroundColor: filterExpiringSoon
-                        ? "#d97706"
-                        : theme.bgMuted,
-                      justifyContent: "center",
-                      paddingHorizontal: 3,
-                      alignItems: filterExpiringSoon
-                        ? "flex-end"
-                        : "flex-start",
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: 10,
-                        backgroundColor: "#fff",
-                      }}
-                    />
-                  </View>
-                </TouchableOpacity>
-              </>
-            )}
+                  </FilterSection>
+                </>
+              )}
 
-            {/* Meals tab: filter dishes by meal type and cuisine */}
-            {activeTab === "meals" && (
-              <>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "600",
-                    color: theme.textMuted,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.5,
-                    paddingHorizontal: 20,
-                    marginBottom: 10,
-                  }}
-                >
-                  Meal Type
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginBottom: 20 }}
-                  contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
-                >
-                  {MEAL_TYPE_FILTERS.map((opt) => (
-                    <TouchableOpacity
-                      key={opt}
-                      onPress={() => setFilterMealType(opt)}
-                      style={{
-                        paddingHorizontal: 14,
-                        paddingVertical: 9,
-                        borderRadius: 10,
-                        borderWidth: 1.5,
-                        borderColor:
-                          filterMealType === opt ? "#194132" : theme.border,
-                        backgroundColor:
-                          filterMealType === opt
-                            ? theme.primaryLight
-                            : theme.bgCard,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: "600",
-                          color:
-                            filterMealType === opt
-                              ? "#194132"
-                              : theme.textSecondary,
-                        }}
-                      >
-                        {opt}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "600",
-                    color: theme.textMuted,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.5,
-                    paddingHorizontal: 20,
-                    marginBottom: 10,
-                  }}
-                >
-                  Cuisine
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginBottom: 20 }}
-                  contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
-                >
-                  {CUISINE_FILTERS.map((opt) => (
-                    <TouchableOpacity
-                      key={opt}
-                      onPress={() => setFilterCuisine(opt)}
-                      style={{
-                        paddingHorizontal: 14,
-                        paddingVertical: 9,
-                        borderRadius: 10,
-                        borderWidth: 1.5,
-                        borderColor:
-                          filterCuisine === opt ? "#194132" : theme.border,
-                        backgroundColor:
-                          filterCuisine === opt
-                            ? theme.primaryLight
-                            : theme.bgCard,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: "600",
-                          color:
-                            filterCuisine === opt
-                              ? "#194132"
-                              : theme.textSecondary,
-                        }}
-                      >
-                        {opt}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </>
-            )}
+              {activeTab === "meals" && (
+                <>
+                  <FilterSection title="Meal type" hint="Pick one">
+                    <ChipGroup options={MEAL_TYPE_FILTERS} value={filterMealType as (typeof MEAL_TYPE_FILTERS)[number]} onChange={setFilterMealType} />
+                  </FilterSection>
+                  <FilterSection title="Cuisine" hint="Pick one" last>
+                    <ChipGroup options={CUISINE_FILTERS} value={filterCuisine as (typeof CUISINE_FILTERS)[number]} onChange={setFilterCuisine} />
+                  </FilterSection>
+                </>
+              )}
 
-            {/* Grocery tab: filter folders by how they were created */}
-            {activeTab === "shoplist" && (
-              <>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "600",
-                    color: theme.textMuted,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.5,
-                    paddingHorizontal: 20,
-                    marginBottom: 10,
-                  }}
-                >
-                  Folder Type
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginBottom: 20 }}
-                  contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
-                >
-                  {FOLDER_TYPE_FILTERS.map((opt) => (
-                    <TouchableOpacity
-                      key={opt}
-                      onPress={() => setFilterFolderType(opt)}
-                      style={{
-                        paddingHorizontal: 14,
-                        paddingVertical: 9,
-                        borderRadius: 10,
-                        borderWidth: 1.5,
-                        borderColor:
-                          filterFolderType === opt ? "#194132" : theme.border,
-                        backgroundColor:
-                          filterFolderType === opt
-                            ? theme.primaryLight
-                            : theme.bgCard,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: "600",
-                          color:
-                            filterFolderType === opt
-                              ? "#194132"
-                              : theme.textSecondary,
-                        }}
-                      >
-                        {opt}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </>
-            )}
+              {/* Grocery tab: filter folders by how they were created */}
+              {activeTab === "shoplist" && (
+                <FilterSection title="Folder type" hint="Pick one" last>
+                  <ChipGroup options={FOLDER_TYPE_FILTERS} value={filterFolderType as (typeof FOLDER_TYPE_FILTERS)[number]} onChange={setFilterFolderType} />
+                </FilterSection>
+              )}
+            </ScrollView>
 
-            <TouchableOpacity
-              onPress={() => setShowFilterPanel(false)}
-              style={{
-                marginHorizontal: 20,
-                backgroundColor: "#194132",
-                borderRadius: 14,
-                paddingVertical: 16,
-                alignItems: "center",
-              }}
-            >
-              <Text style={{ color: "#fff", fontSize: 16, fontWeight: "700" }}>
-                Apply
-              </Text>
-            </TouchableOpacity>
+            <FilterSheetFooter
+              canClear={activeFilterCount > 0}
+              onClear={clearFilters}
+              onApply={() => setShowFilterPanel(false)}
+              resultText={filterResultLabel}
+              bottomInset={Math.max(insets.bottom, 8)}
+            />
           </SheetSlide>
         </TouchableOpacity>
       </SheetModal>
@@ -3191,7 +2925,7 @@ const PantryTabScreen = () => {
                 style={{ fontSize: 15, color: theme.textMuted, marginTop: 4 }}
               >
                 {editingItem
-                  ? "Update the quantity, unit, best before date, or category."
+                  ? "Fix the name, or update the quantity, unit, best before date, or category."
                   : activeTab === "shoplist"
                     ? "Add an item to your grocery list."
                     : 'Add one ingredient at a time. Use "Add another item" for more.'}
@@ -3309,23 +3043,20 @@ const PantryTabScreen = () => {
                 </View>
                 <TextInput
                   style={{
-                    backgroundColor: editingItem
-                      ? theme.bgSubtle
-                      : theme.bgInput,
+                    backgroundColor: theme.bgInput,
                     borderRadius: 14,
                     borderWidth: 1.5,
                     borderColor: nameError ? "#ef4444" : theme.border,
                     paddingHorizontal: 16,
                     height: 56,
                     fontSize: 16,
-                    color: editingItem ? theme.textMuted : theme.text,
+                    color: theme.text,
                   }}
                   placeholder="e.g. Chicken, Carrots, Rice"
                   placeholderTextColor={theme.textFaint}
                   value={newItemName}
                   onChangeText={handleItemNameChange}
-                  // The ingredient itself can't change — remove and re-add for that.
-                  editable={!editingItem}
+                  // Editable when editing too, so a misspelled name can be fixed.
                   autoFocus={!editingItem}
                   maxLength={60}
                 />
@@ -3385,7 +3116,7 @@ const PantryTabScreen = () => {
                         value={newItemQuantity}
                         onChangeText={setNewItemQuantity}
                         keyboardType={
-                          WHOLE_NUMBER_UNITS.has(newItemUnit)
+                          isWholeNumberUnit(newItemUnit)
                             ? "number-pad"
                             : "decimal-pad"
                         }

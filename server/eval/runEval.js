@@ -13,7 +13,9 @@
  *   eval/data/allergens.csv         recipe (exact title), allergen, expected (contains|safe)
  *   eval/data/meal_suggestions.csv  case, recipe, suggested (yes|no), relevant (yes|no)
  *
- * Results are printed and saved to eval/results.md (paste-ready for the manuscript).
+ * Results are printed and saved to eval/results.md (paste-ready for the manuscript)
+ * and eval/results.json (every case with its expected and predicted answer,
+ * for the evaluation dashboard).
  */
 import fs from "fs";
 import path from "path";
@@ -65,6 +67,9 @@ function metrics(pairs) {
 
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
+// Per-evaluation detail for results.json: metrics + every case.
+const jsonOut = {};
+
 function report(title, positiveLabel, negativeLabel, m, mistakes) {
   const lines = [];
   lines.push(`## ${title}`, "");
@@ -88,15 +93,17 @@ function report(title, positiveLabel, negativeLabel, m, mistakes) {
 async function evalPantry() {
   const { ingredientInPantry } = await import("../src/routes/mealPlan.js");
   const rows = readCsv("pantry_matching.csv");
-  const pairs = [], mistakes = [];
+  const pairs = [], mistakes = [], cases = [];
   for (const r of rows) {
     const pantry = r.pantry.split("|").map((s) => s.trim()).filter(Boolean);
     const actual = r.expected.toLowerCase() === "have";
     const predicted = ingredientInPantry(r.ingredient, pantry);
     pairs.push({ actual, predicted });
+    cases.push({ ingredient: r.ingredient, pantry, expected: actual ? "have" : "missing", predicted: predicted ? "have" : "missing" });
     if (actual !== predicted)
       mistakes.push(`"${r.ingredient}" with pantry [${pantry.join(", ")}] — expected ${r.expected}, HAIN said ${predicted ? "have" : "missing"}`);
   }
+  jsonOut.pantry = { title: "Pantry ingredient matching", positive: "Have", negative: "Missing", metrics: metrics(pairs), cases };
   return report("Pantry ingredient matching", "Have", "Missing", metrics(pairs), mistakes);
 }
 
@@ -107,7 +114,7 @@ async function evalAllergens() {
   const { normalizeIngredients } = await import("../src/utils/recipeIngredients.js");
   const { recipeAllergenConflicts, wordMatchedAllergens } = await import("../src/utils/allergens.js");
   const rows = readCsv("allergens.csv");
-  const pairs = [], mistakes = [], notFound = [];
+  const pairs = [], mistakes = [], notFound = [], cases = [];
   for (const r of rows) {
     const found = await query(
       `SELECT title, allergens, ingredients FROM recipes WHERE LOWER(TRIM(title)) = LOWER(TRIM($1)) LIMIT 1`,
@@ -127,9 +134,11 @@ async function evalAllergens() {
       wordMatchedAllergens([allergen]).some((a) => terms.some((t) => hasWordOverlap(t, a)));
     const actual = r.expected.toLowerCase() === "contains";
     pairs.push({ actual, predicted });
+    cases.push({ recipe: recipe.title, allergen: r.allergen, expected: actual ? "contains" : "safe", predicted: predicted ? "contains" : "safe" });
     if (actual !== predicted)
       mistakes.push(`"${recipe.title}" / ${r.allergen} — expected ${r.expected}, HAIN said ${predicted ? "contains" : "safe"}`);
   }
+  jsonOut.allergens = { title: "Allergen detection", positive: "Contains", negative: "Safe", metrics: metrics(pairs), cases, notFound };
   let out = report("Allergen detection", "Contains", "Safe", metrics(pairs), mistakes);
   if (notFound.length) out += `\nRecipes not found in the database (skipped): ${notFound.join("; ")}\n`;
   return out;
@@ -138,12 +147,13 @@ async function evalAllergens() {
 // ── 3. Meal suggestion relevance ───────────────────────────────────────────
 async function evalSuggestions() {
   const rows = readCsv("meal_suggestions.csv");
-  const pairs = [], mistakes = [];
+  const pairs = [], mistakes = [], caseRows = [];
   const perCase = {};
   for (const r of rows) {
     const predicted = r.suggested.toLowerCase() === "yes";
     const actual = r.relevant.toLowerCase() === "yes";
     pairs.push({ actual, predicted });
+    caseRows.push({ case: r.case, recipe: r.recipe, suggested: predicted, relevant: actual });
     if (predicted) {
       perCase[r.case] ??= { shown: 0, relevant: 0 };
       perCase[r.case].shown++;
@@ -152,6 +162,7 @@ async function evalSuggestions() {
     if (actual !== predicted)
       mistakes.push(`Case ${r.case}: "${r.recipe}" — ${predicted ? "suggested but not relevant" : "relevant but not suggested"}`);
   }
+  jsonOut.suggestions = { title: "Meal suggestion relevance", positive: "Relevant / suggested", negative: "Not relevant / not suggested", metrics: metrics(pairs), cases: caseRows };
   let out = report("Meal suggestion relevance", "Relevant / suggested", "Not relevant / not suggested", metrics(pairs), mistakes);
   const cases = Object.entries(perCase);
   if (cases.length) {
@@ -183,5 +194,9 @@ for (const [name, fn] of Object.entries(selected)) {
 const output = sections.join("\n");
 console.log(output);
 fs.writeFileSync(path.join(here, "results.md"), output);
-console.log(`\nSaved to eval/results.md`);
+fs.writeFileSync(
+  path.join(here, "results.json"),
+  JSON.stringify({ generatedAt: new Date().toISOString(), ...jsonOut }, null, 2),
+);
+console.log(`\nSaved to eval/results.md and eval/results.json`);
 process.exit(0);

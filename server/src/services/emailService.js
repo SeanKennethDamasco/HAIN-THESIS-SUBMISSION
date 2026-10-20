@@ -13,7 +13,7 @@ function getFromAddress() {
   return process.env.RESEND_FROM || "HAIN <noreply@hain.app>";
 }
 
-async function sendMail({ to, subject, text, html, fallbackLog }) {
+async function sendMail({ to, subject, text, html, attachments, fallbackLog }) {
   const resend = getResendClient();
 
   if (!resend) {
@@ -28,6 +28,7 @@ async function sendMail({ to, subject, text, html, fallbackLog }) {
       subject,
       text,
       html,
+      ...(attachments?.length ? { attachments } : {}),
     });
 
     if (error) {
@@ -81,5 +82,33 @@ export async function sendPasswordResetEmail(email, code) {
       </div>
     `,
     fallbackLog: `[password-reset] SMTP not configured or nodemailer unavailable. Reset code for ${email}: ${code}`,
+  });
+}
+
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/** Sends the user's data export as a JSON attachment. */
+export async function sendDataExportEmail(email, { fileName, json, moduleLabels }) {
+  const list = moduleLabels.map((label) => `<li>${escapeHtml(label)}</li>`).join("");
+  return sendMail({
+    to: email,
+    subject: "Your HAIN data export",
+    text:
+      `Here is the copy of your HAIN data you requested.\n\n` +
+      `Included: ${moduleLabels.join(", ")}.\n\n` +
+      `The file ${fileName} is attached. It is a JSON file you can open in any text editor.\n\n` +
+      `If you didn't request this, change your HAIN password.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; color: #111827; line-height: 1.6;">
+        <h2 style="margin-bottom: 12px;">Your HAIN data export</h2>
+        <p style="margin: 0 0 12px;">Here is the copy of your HAIN data you requested. It includes:</p>
+        <ul style="margin: 0 0 12px; padding-left: 20px;">${list}</ul>
+        <p style="margin: 0 0 12px;">The file <strong>${escapeHtml(fileName)}</strong> is attached. It is a JSON file you can open in any text editor.</p>
+        <p style="margin: 16px 0 0; color: #6b7280; font-size: 13px;">If you didn't request this, change your HAIN password.</p>
+      </div>
+    `,
+    attachments: [{ filename: fileName, content: Buffer.from(json, "utf8") }],
+    fallbackLog: `[data-export] Resend not configured. Data export for ${email} was not emailed.`,
   });
 }

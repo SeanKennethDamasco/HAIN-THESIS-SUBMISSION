@@ -26,6 +26,7 @@ import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
 import { hainAlert } from "../../components/hainAlert";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import { matchesFoodSearch } from "../../utils/foodSearch";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -79,6 +80,8 @@ const SwipeableFolderCard: React.FC<{
         const current = base + gs.dx;
         snapTo(current < -ACTIONS_WIDTH / 2);
       },
+      // Once the swipe has started, don't let the list scroll take it over.
+      onPanResponderTerminationRequest: () => false,
       onPanResponderTerminate: () => snapTo(isOpenRef.current),
     }),
   ).current;
@@ -207,9 +210,7 @@ export default function GroceryListScreen() {
   );
 
   const filteredFolders = searchQuery.trim()
-    ? groceryFolders.filter((f) =>
-        f.name.toLowerCase().includes(searchQuery.toLowerCase()),
-      )
+    ? groceryFolders.filter((f) => matchesFoodSearch(f.name, searchQuery))
     : groceryFolders;
 
   const handleDeleteFolder = (id: string) => {
@@ -346,7 +347,14 @@ export default function GroceryListScreen() {
             </Text>
           </View>
         ) : (
-          filteredFolders.map((item) => (
+          <>
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+            <Ionicons name="swap-horizontal" size={13} color="#9ca3af" />
+            <Text style={{ fontSize: 12, color: "#9ca3af", marginLeft: 4 }}>
+              Swipe left on a folder to rename or delete it
+            </Text>
+          </View>
+          {filteredFolders.map((item) => (
             <SwipeableFolderCard
               key={item.id}
               item={item}
@@ -354,7 +362,8 @@ export default function GroceryListScreen() {
               onDelete={() => handleDeleteFolder(item.id)}
               onEdit={() => handleEditFolder(item.id, item.name)}
             />
-          ))
+          ))}
+          </>
         )}
       </ScrollView>
 

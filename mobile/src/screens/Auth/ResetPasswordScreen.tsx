@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Text from "../../components/Text";
+import Image from "../../components/CachedImage";
 import { RouteProp, useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { AuthStackParamList } from "../../navigation/types";
@@ -135,7 +136,11 @@ export default function ResetPasswordScreen() {
     >
       <ScrollView contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
         <View className="pt-16 pb-8 px-6 items-center">
-          <Text className="text-5xl font-bold text-white tracking-widest mb-2">HAIN</Text>
+          <Image
+            source={require("../../../assets/images/hain_logo_smile.png")}
+            style={{ width: 168, height: 88, marginBottom: 12 }}
+            resizeMode="contain"
+          />
           <Text className="text-sm text-primary-100 italic">
             Create a new password
           </Text>

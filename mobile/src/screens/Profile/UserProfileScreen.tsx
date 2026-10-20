@@ -15,7 +15,7 @@ import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation, useRoute, RouteProp, useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { BlurView } from "expo-blur";
+import { BlurTargetView, BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
 import { feedApi, FeedPost, ReportReason } from "../../api/feedApi";
 import { useFeedStore } from "../../store/feedStore";
@@ -78,6 +78,7 @@ const UserProfileScreen = () => {
 
   // ── Collapsible header animation ──────────────────────────────────────────
   const scrollY = useRef(new Animated.Value(0)).current;
+  const blurTargetRef = useRef<View>(null);
   const flatListRef = useRef<any>(null);
   const [profileInfoHeight, setProfileInfoHeight] = useState(0);
   const postsOpacity = useRef(new Animated.Value(0)).current;
@@ -787,6 +788,8 @@ const UserProfileScreen = () => {
         <BlurView
           intensity={55}
           tint="dark"
+          blurTarget={blurTargetRef}
+          blurMethod="dimezisBlurViewSdk31Plus"
           style={{ paddingTop: insets.top, backgroundColor: "rgba(10,20,15,0.35)" }}
         >
           <ProfileTopBar
@@ -819,7 +822,9 @@ const UserProfileScreen = () => {
         </BlurView>
       </View>
 
-      <View style={{ flex: 1, overflow: "hidden", backgroundColor: PROFILE_PANEL }}>
+      {/* Blur target: the frosted top bar blurs this content on Android too
+          (iOS blurs whatever is behind it). */}
+      <BlurTargetView ref={blurTargetRef} style={{ flex: 1, overflow: "hidden", backgroundColor: PROFILE_PANEL }}>
         {/* Collapsible profile info */}
         <Animated.View
           style={{
@@ -954,7 +959,7 @@ const UserProfileScreen = () => {
             }
           />
         </Animated.View>
-      </View>
+      </BlurTargetView>
 
       {/* ── Options Menu Modal ── */}
       <SheetModal

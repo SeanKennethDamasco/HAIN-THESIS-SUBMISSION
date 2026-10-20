@@ -23,6 +23,8 @@ export interface AddGroceryItemData {
 }
 
 export interface UpdateGroceryItemData {
+  /** Renames the item (fixing a typo). */
+  name?:     string;
   quantity?: string;
   unit?:     string;
   notes?:    string;

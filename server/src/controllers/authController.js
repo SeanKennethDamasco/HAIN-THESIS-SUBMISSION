@@ -3,7 +3,7 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import { OAuth2Client } from "google-auth-library";
-import pool, { query } from "../../db.js";
+import pool, { query, resetDailyActiveTracking } from "../../db.js";
 import { NotificationType, createNotification, formatPhilippineTimestamp } from "../services/notificationService.js";
 import {
   getUserTier,
@@ -1121,12 +1121,37 @@ export async function getMe(req, res) {
                 WHEN subscription_expires_at > NOW() THEN subscription_expires_at
               END AS subscription_expires_at,
               bio, profile_image_url, cover_image_url, profile_completed, deletion_requested_at, created_at,
-              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
+              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+              COALESCE((to_jsonb(users) ->> 'share_analytics')::boolean, TRUE) AS share_analytics
        FROM users WHERE user_id = $1;`,
       [req.user.user_id]
     );
     return res.json({ user: mapAuthUser(result.rows[0]) });
   } catch (err) {
+    return res.status(500).json({ error: "Internal server error." });
+  }
+}
+
+/**
+ * PATCH /auth/privacy  { shareAnalytics: boolean }
+ * Settings → Privacy. Turning analytics off also removes the user's past
+ * daily-activity records. Nothing else in the app changes either way.
+ */
+export async function updatePrivacySettings(req, res) {
+  try {
+    const { shareAnalytics } = req.body ?? {};
+    if (typeof shareAnalytics !== "boolean") {
+      return res.status(400).json({ error: "shareAnalytics must be true or false." });
+    }
+    const userId = req.user.user_id;
+    await query(`UPDATE users SET share_analytics = $1 WHERE user_id = $2`, [shareAnalytics, userId]);
+    if (!shareAnalytics) {
+      await query(`DELETE FROM daily_active_users WHERE user_id = $1`, [userId]).catch(() => {});
+    }
+    resetDailyActiveTracking(userId);
+    return res.json({ shareAnalytics });
+  } catch (err) {
+    console.error("Update privacy settings error:", err);
     return res.status(500).json({ error: "Internal server error." });
   }
 }
@@ -1212,6 +1237,9 @@ export async function finalizeScheduledDeletions() {
       // its migration hasn't run) can't block the rest of the deletion.
       await query(`DELETE FROM ino_chat_messages WHERE user_id = $1`, [row.user_id]).catch((err) =>
         console.error("Deleting Ino chats failed:", err.message),
+      );
+      await query(`DELETE FROM post_views WHERE user_id = $1`, [row.user_id]).catch((err) =>
+        console.error("Deleting feed view history failed:", err.message),
       );
 
       const client = await pool.connect();

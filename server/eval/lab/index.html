@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAIN Meal Test Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://500&display=swap">
+<style>
+  /* Layout: case list rail on the left, editor + results on the right; stacks on phones. */
+  :root {
+    --green: #194132;
+    --green-2: #2D5A45;
+    --green-soft: #E8F1EC;
+    --sage: #9CB5A5;
+    --orange: #CB6A36;
+    --orange-soft: #FBEEE6;
+    --red: #C0392B;
+    --red-soft: #FBEAE8;
+    --ink: #1B2420;
+    --muted: #5F6E66;
+    --faint: #93A199;
+    --line: #DDE5E0;
+    --bg: #F4F7F5;
+    --card: #FFFFFF;
+    --font: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+  .top { position: sticky; top: 0; z-index: 5; background: var(--green); color: #fff; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+  .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+  .brand b { font-size: 20px; font-weight: 800; letter-spacing: .5px; }
+  .brand span { color: var(--sage); font-weight: 600; }
+  .stats { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  .stat { display: grid; }
+  .stat .v { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 11px; color: var(--sage); text-transform: uppercase; letter-spacing: .6px; }
+  .stat.bad .v { color: #FFB4A8; }
+  .btn { border: 0; border-radius: 12px; padding: 10px 16px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+  .btn-light { background: #fff; color: var(--green); }
+  .btn-primary { background: var(--green); color: #fff; }
+  .btn-primary:disabled { opacity: .55; cursor: default; }
+  .btn-soft { background: var(--green-soft); color: var(--green); }
+  .btn-ghost { background: transparent; color: var(--muted); }
+  .btn-danger { background: var(--red-soft); color: var(--red); }
+
+  .wrap { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; padding: 20px 24px 60px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; padding-inline: 16px; } .top { padding-inline: 16px; } }
+
+  .rail { display: grid; gap: 10px; align-content: start; }
+  .rail-head { display: flex; align-items: center; justify-content: space-between; }
+  .rail-head h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0; }
+  .case { text-align: left; background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 14px; display: grid; gap: 6px; width: 100%; }
+  .case[aria-current="true"] { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+  .case-top { display: flex; align-items: center; gap: 8px; }
+  .code { font: 500 11px var(--mono); background: var(--green); color: #fff; border-radius: 6px; padding: 2px 6px; }
+  .case-name { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .case-pantry { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  .tag.none { background: #EEF1EF; color: var(--faint); }
+  .tag.run { background: var(--orange-soft); color: var(--orange); }
+  .tag.done { background: var(--green-soft); color: var(--green); }
+  .tag.bad { background: var(--red-soft); color: var(--red); }
+
+  .panel { display: grid; gap: 20px; align-content: start; min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 22px; display: grid; gap: 18px; min-width: 0; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  .card-head h2 { margin: 0; font-size: 18px; font-weight: 800; color: var(--green); }
+  .card-head p { margin: 0; color: var(--muted); font-size: 13px; flex-basis: 100%; }
+  .spacer { flex: 1; }
+
+  .fields { display: grid; grid-template-columns: 110px 1fr; gap: 16px; }
+  @media (max-width: 600px) { .fields { grid-template-columns: 1fr; } }
+  .field { display: grid; gap: 8px; }
+  .field > label, .field > .lbl { font-weight: 700; font-size: 13px; }
+  .field .hint { color: var(--faint); font-weight: 500; font-size: 12px; }
+  .full { grid-column: 1 / -1; }
+  .input { width: 100%; background: var(--bg); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .input:focus { border-color: var(--green); outline: none; }
+  textarea.input { min-height: 64px; resize: vertical; }
+
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--bg); border: 1.5px solid var(--line); border-radius: 12px; padding: 6px 8px; min-height: 46px; }
+  .tags:focus-within { border-color: var(--green); }
+  .tags input { border: 0; background: transparent; outline: none; flex: 1; min-width: 140px; padding: 4px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--green); color: #fff; border-radius: 999px; padding: 4px 6px 4px 12px; font-size: 13px; font-weight: 600; }
+  .chip button { border: 0; background: rgba(255,255,255,.18); color: #fff; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; line-height: 1; padding: 0; }
+  .chip.warn { background: var(--orange); }
+
+  .toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tog { border: 1.5px solid var(--green); background: transparent; color: var(--green); border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 13px; }
+  .tog[aria-pressed="true"] { background: var(--green); color: #fff; }
+  .tog[aria-pressed="true"]::before { content: "✓ "; }
+  .tog.warn { border-color: var(--orange); color: var(--orange); }
+  .tog.warn[aria-pressed="true"] { background: var(--orange); color: #fff; }
+
+  .seg { display: flex; background: var(--sage); border-radius: 14px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: transparent; color: #fff; padding: 9px 8px; font-weight: 600; border-radius: 14px; }
+  .seg button[aria-pressed="true"] { background: var(--green); font-weight: 800; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .confirm { display: inline-flex; gap: 8px; align-items: center; color: var(--red); font-weight: 600; }
+
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+  .metric { background: var(--bg); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }
+  .metric .v { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--green); }
+  .metric .k { font-size: 12px; color: var(--muted); }
+  .metric.bad .v { color: var(--red); }
+  .metric.bad { background: var(--red-soft); }
+
+  .dishes { display: grid; gap: 12px; }
+  .dish { display: grid; grid-template-columns: 34px 84px minmax(0, 1fr) auto; gap: 14px; align-items: center; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px; }
+  .dish.flagged { border-color: var(--red); background: #FFF8F7; }
+  .dish.relevant { border-color: var(--green); }
+  .dish.not_relevant { opacity: .78; }
+  .rank { font: 500 13px var(--mono); color: var(--faint); text-align: center; }
+  .thumb { width: 84px; height: 64px; border-radius: 12px; object-fit: cover; background: var(--green-soft); }
+  .dish-name { font-weight: 800; }
+  .dish-meta { color: var(--muted); font-size: 12px; }
+  .bar { height: 6px; border-radius: 99px; background: #E8EEEA; overflow: hidden; margin: 6px 0; max-width: 260px; }
+  .bar i { display: block; height: 100%; background: var(--green-2); border-radius: 99px; }
+  .ings { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .ing { font-size: 11px; border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+  .ing.have { background: var(--green-soft); color: var(--green); }
+  .ing.miss { background: #EEF1EF; color: var(--muted); }
+  .flag { display: inline-block; margin-top: 6px; background: var(--red); color: #fff; border-radius: 8px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+  .verdict { display: grid; gap: 6px; }
+  .verdict button { border: 1.5px solid var(--line); background: #fff; border-radius: 10px; padding: 6px 12px; font-weight: 700; font-size: 13px; white-space: nowrap; }
+  .verdict button.yes[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+  .verdict button.no[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+  @media (max-width: 640px) {
+    .dish { grid-template-columns: 64px minmax(0, 1fr); }
+    .rank { display: none; }
+    .thumb { width: 64px; height: 56px; }
+    .verdict { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
+  }
+
+  .extra { display: grid; gap: 8px; }
+  .extra-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .extra-row .n { flex: 1; font-weight: 600; min-width: 0; }
+  .extra-row .verdict { grid-auto-flow: column; }
+
+  .empty { text-align: center; padding: 40px 20px; color: var(--muted); display: grid; gap: 8px; justify-items: center; }
+  .empty b { color: var(--ink); font-size: 16px; }
+  .spinner { width: 18px; height: 18px; border: 2.5px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 12px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.2); z-index: 20; max-width: calc(100vw - 32px); }
+  .toast.err { background: var(--red); }
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><b>HAIN</b><span>Meal Test Lab</span></div>
+    <div class="stats" aria-live="polite">
+      <div class="stat"><span class="v" id="s-cases">0</span><span class="k">Test cases</span></div>
+      <div class="stat"><span class="v" id="s-run">0</span><span class="k">Run</span></div>
+      <div class="stat"><span class="v" id="s-prec">—</span><span class="k">Mean precision@k</span></div>
+      <div class="stat" id="s-safety-wrap"><span class="v" id="s-safety">0</span><span class="k">Safety failures</span></div>
+    </div>
+    <button class="btn btn-light" id="export">Export to CSV</button>
+  </header>
+
+  <main class="wrap">
+    <aside class="rail">
+      <div class="rail-head">
+        <h2>Test cases</h2>
+        <button class="btn btn-soft" id="new-case">+ New</button>
+      </div>
+      <div id="case-list" class="rail"></div>
+    </aside>
+
+    <section class="panel" id="panel">
+      <div class="card empty" id="no-case">
+        <b>No test case selected</b>
+        <span>Pick one on the left, or create a new one.</span>
+      </div>
+
+      <article class="card" id="editor" hidden>
+        <div class="card-head">
+          <h2 id="editor-title">Test case</h2>
+          <span class="spacer"></span>
+          <span class="tag none" id="dirty-tag" hidden>Unsaved changes</span>
+          <p>The pantry, allergens and disliked foods a test user would have. Run test sends exactly these to HAIN's meal suggestion engine.</p>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <label for="f-code">Code</label>
+            <input class="input" id="f-code" maxlength="12" placeholder="C11">
+          </div>
+          <div class="field">
+            <label for="f-name">Name</label>
+            <input class="input" id="f-name" maxlength="80" placeholder="e.g. Adobo pantry, shellfish allergy">
+          </div>
+          <div class="field full">
+            <span class="lbl">Pantry <span class="hint">· type an ingredient and press Enter</span></span>
+            <div class="tags" data-tags="pantry"><input id="f-pantry" aria-label="Add pantry ingredient" placeholder="chicken, garlic, soy sauce…"></div>
+          </div>
+          <div class="field full">
+            <span class="lbl">Allergens</span>
+            <div class="toggles" data-toggles="allergens"></div>
+            <div class="tags" data-tags="allergens-other"><input id="f-allergen-other" aria-label="Add another allergen" placeholder="Other allergen…"></div>
+          </div>
+          <div class="field full">
+            <span class="lbl">Disliked foods <span class="hint">· "Not to my liking"</span></span>
+            <div class="toggles" data-toggles="dislikes"></div>
+            <div class="tags" data-tags="dislikes-other"><input id="f-dislike-other" aria-label="Add a disliked food" placeholder="Other food…" list="food-list"></div>
+            <datalist id="food-list"></datalist>
+          </div>
+          <div class="field full">
+            <span class="lbl">Dietary choices</span>
+            <div class="toggles" data-toggles="dietary"></div>
+          </div>
+          <div class="field full">
+            <span class="lbl">Meal type</span>
+            <div class="seg" id="f-meal" role="group" aria-label="Meal type"></div>
+          </div>
+          <div class="field full">
+            <label for="f-notes">Notes</label>
+            <textarea class="input" id="f-notes" maxlength="500" placeholder="What this case checks, e.g. shellfish must never appear."></textarea>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="run"><span>▶ Run test</span></button>
+          <button class="btn btn-soft" id="save">Save</button>
+          <span class="spacer"></span>
+          <span id="delete-wrap"><button class="btn btn-danger" id="delete">Delete</button></span>
+        </div>
+      </article>
+
+      <article class="card" id="results" hidden>
+        <div class="card-head">
+          <h2>Results</h2>
+          <span class="tag none" id="run-info"></span>
+          <p>Mark each suggested dish. Relevant = uses at least half its main ingredients from the pantry, fits the meal, and has none of the allergens.</p>
+        </div>
+        <div class="metrics" id="metrics"></div>
+        <div class="dishes" id="dishes"></div>
+        <div class="extra">
+          <div class="field">
+            <span class="lbl">Dishes HAIN didn't suggest <span class="hint">· add 5–10 so recall can be measured</span></span>
+            <div class="tags"><input id="f-extra" aria-label="Add a dish HAIN didn't suggest" placeholder="Dish name, then Enter"></div>
+          </div>
+          <div id="extra-list"></div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(() => {
+  // Same lists as the app (AllergensScreen, DislikedFoodsScreen, dietaryOptions).
+  const ALLERGENS = ["Milk", "Egg", "Fish", "Shellfish", "Tree Nuts", "Peanuts", "Wheat", "Soybean", "Sesame", "Mustard", "Celery"];
+  const COMMON_DISLIKES = ["Shrimp", "Fish", "Okra", "Ampalaya", "Liver", "Pork", "Beef", "Chicken", "Eggplant", "Tofu", "Mushroom", "Bagoong", "Fish Sauce", "Cucumber"];
+  const DIETARY = [["vegetarian", "Vegetarian"], ["vegan", "Vegan"], ["pescatarian", "Pescatarian"], ["low-carb", "Low-Carb"], ["dairy-free", "Dairy-Free"], ["soy-free", "Soy-Free"], ["gluten-free", "Gluten-Free"], ["halal", "Halal"]];
+  const MEALS = [[null, "Any"], ["Breakfast", "Breakfast"], ["Lunch", "Lunch"], ["Dinner", "Dinner"], ["Snack", "Snack"]];
+
+  const BASE = location.pathname.replace(/\/+$/, "");
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") n.className = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid);
+    return n;
+  };
+  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+
+  let cases = [];
+  let currentId = null;
+  let draft = null;      // editable copy of the selected case
+  let dirty = false;
+  let running = false;
+
+  // ── API ──
+  async function api(method, url, body) {
+    const res = await fetch(BASE + url, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  let toastTimer;
+  function toast(msg, isErr = false) {
+    const t = $("toast");
+    t.textContent = msg; t.className = "toast" + (isErr ? " err" : ""); t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 3200);
+  }
+
+  // ── Scoring ──
+  function score(c) {
+    const dishes = c.run?.dishes ?? [];
+    const judged = dishes.filter((d) => d.verdict);
+    const relevant = judged.filter((d) => d.verdict === "relevant").length;
+    const flagged = dishes.filter((d) => d.flagged?.length).length;
+    const avgMatch = dishes.length ? dishes.reduce((s, d) => s + (d.match_percent || 0), 0) / dishes.length / 100 : null;
+    return { k: dishes.length, judged: judged.length, relevant, flagged, precision: judged.length ? relevant / judged.length : null, avgMatch };
+  }
+
+  function renderStats() {
+    const scored = cases.map(score);
+    $("s-cases").textContent = cases.length;
+    $("s-run").textContent = cases.filter((c) => c.run).length;
+    const withJudged = scored.filter((s) => s.precision !== null);
+    $("s-prec").textContent = withJudged.length ? pct(withJudged.reduce((a, s) => a + s.precision, 0) / withJudged.length) : "—";
+    const fails = scored.reduce((a, s) => a + s.flagged, 0);
+    $("s-safety").textContent = fails;
+    $("s-safety-wrap").classList.toggle("bad", fails > 0);
+  }
+
+  // ── Case list ──
+  function renderList() {
+    const list = $("case-list");
+    list.replaceChildren(...cases.map((c) => {
+      const s = score(c);
+      const status = !c.run ? el("span", { class: "tag none" }, "Not run")
+        : s.flagged ? el("span", { class: "tag bad" }, `${s.flagged} unsafe`)
+        : s.judged < s.k ? el("span", { class: "tag run" }, `${s.judged}/${s.k} judged`)
+        : el("span", { class: "tag done" }, s.precision === null ? "Judged" : `P@k ${pct(s.precision)}`);
+      return el("button", { class: "case", "aria-current": String(c.id === currentId), onclick: () => select(c.id) },
+        el("div", { class: "case-top" }, el("span", { class: "code" }, c.code), el("span", { class: "case-name" }, c.name), status),
+        el("div", { class: "case-pantry" }, c.pantry.length ? c.pantry.join(", ") : "No pantry yet"),
+        (c.allergens.length || c.dislikes.length)
+          ? el("div", { class: "case-pantry" }, [c.allergens.length ? `Allergic: ${c.allergens.join(", ")}` : "", c.dislikes.length ? `Dislikes: ${c.dislikes.join(", ")}` : ""].filter(Boolean).join(" · "))
+          : null,
+      );
+    }));
+    renderStats();
+  }
+
+  // ── Editor ──
+  function select(id) {
+    if (dirty && id !== currentId && !confirmDiscard()) return;
+    currentId = id;
+    const c = cases.find((x) => x.id === id);
+    draft = c ? JSON.parse(JSON.stringify(c)) : null;
+    setDirty(false);
+    renderList();
+    renderEditor();
+    renderResults();
+  }
+
+  // The page can't use confirm(); unsaved edits are saved automatically when switching.
+  function confirmDiscard() { save(true); return true; }
+
+  function setDirty(v) { dirty = v; $("dirty-tag").hidden = !v; }
+
+  function renderTags(container, items, onRemove, warn = false) {
+    const input = container.querySelector("input");
+    container.querySelectorAll(".chip").forEach((n) => n.remove());
+    for (const item of items) {
+      container.insertBefore(el("span", { class: "chip" + (warn ? " warn" : "") }, item,
+        el("button", { type: "button", "aria-label": `Remove ${item}`, onclick: () => onRemove(item) }, "×")), input);
+    }
+  }
+
+  function renderToggles(container, options, selected, onToggle, warn = false) {
+    container.replaceChildren(...options.map(([key, label]) =>
+      el("button", { type: "button", class: "tog" + (warn ? " warn" : ""), "aria-pressed": String(selected.some((s) => s.toLowerCase() === key.toLowerCase())), onclick: () => onToggle(key) }, label)));
+  }
+
+  const lower = (arr) => arr.map((x) => x.toLowerCase());
+  const toggleIn = (arr, value) => (lower(arr).includes(value.toLowerCase()) ? arr.filter((x) => x.toLowerCase() !== value.toLowerCase()) : [...arr, value]);
+
+  function renderEditor() {
+    $("no-case").hidden = !!draft;
+    $("editor").hidden = !draft;
+    if (!draft) return;
+    $("editor-title").textContent = `${draft.code} · ${draft.name || "Untitled"}`;
+    $("f-code").value = draft.code;
+    $("f-name").value = draft.name;
+    $("f-notes").value = draft.notes || "";
+
+    renderTags(document.querySelector('[data-tags="pantry"]'), draft.pantry, (x) => { draft.pantry = draft.pantry.filter((p) => p !== x); changed(); });
+
+    const commonAllergens = lower(ALLERGENS);
+    renderToggles(document.querySelector('[data-toggles="allergens"]'), ALLERGENS.map((a) => [a, a]), draft.allergens, (a) => { draft.allergens = toggleIn(draft.allergens, a); changed(); }, true);
+    renderTags(document.querySelector('[data-tags="allergens-other"]'), draft.allergens.filter((a) => !commonAllergens.includes(a.toLowerCase())), (x) => { draft.allergens = draft.allergens.filter((a) => a !== x); changed(); }, true);
+
+    const commonDislikes = lower(COMMON_DISLIKES);
+    renderToggles(document.querySelector('[data-toggles="dislikes"]'), COMMON_DISLIKES.map((d) => [d, d]), draft.dislikes, (d) => { draft.dislikes = toggleIn(draft.dislikes, d); changed(); }, true);
+    renderTags(document.querySelector('[data-tags="dislikes-other"]'), draft.dislikes.filter((d) => !commonDislikes.includes(d.toLowerCase())), (x) => { draft.dislikes = draft.dislikes.filter((d) => d !== x); changed(); }, true);
+
+    renderToggles(document.querySelector('[data-toggles="dietary"]'), DIETARY, draft.dietary, (k) => { draft.dietary = toggleIn(draft.dietary, k); changed(); });
+
+    $("f-meal").replaceChildren(...MEALS.map(([key, label]) =>
+      el("button", { type: "button", "aria-pressed": String((draft.mealType ?? null) === key), onclick: () => { draft.mealType = key; changed(); } }, label)));
+
+    $("delete-wrap").replaceChildren(el("button", { class: "btn btn-danger", onclick: askDelete }, "Delete"));
+  }
+
+  function changed() { setDirty(true); renderEditor(); }
+
+  function addTagFrom(input, push) {
+    const values = input.value.split(",").map((v) => v.trim()).filter(Boolean);
+    if (!values.length) return;
+    values.forEach(push);
+    input.value = "";
+    changed();
+    input.focus();
+  }
+  function bindTagInput(id, push) {
+    $(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTagFrom(e.target, push); }
+      if (e.key === "Backspace" && !e.target.value) {
+        // remove the last chip in this box
+        const chips = e.target.parentElement.querySelectorAll(".chip button");
+        chips[chips.length - 1]?.click();
+      }
+    });
+    $(id).addEventListener("blur", (e) => addTagFrom(e.target, push));
+  }
+  const pushUnique = (key) => (v) => { if (!lower(draft[key]).includes(v.toLowerCase())) draft[key].push(v); };
+  bindTagInput("f-pantry", pushUnique("pantry"));
+  bindTagInput("f-allergen-other", pushUnique("allergens"));
+  bindTagInput("f-dislike-other", pushUnique("dislikes"));
+  for (const [id, key] of [["f-code", "code"], ["f-name", "name"], ["f-notes", "notes"]]) {
+    $(id).addEventListener("input", (e) => { draft[key] = e.target.value; setDirty(true); if (key !== "notes") $("editor-title").textContent = `${draft.code} · ${draft.name || "Untitled"}`; });
+  }
+  $("food-list").replaceChildren(...["Ampalaya", "Bagoong", "Bitter gourd", "Coconut", "Coriander", "Goat", "Liver", "Mayonnaise", "Pork fat", "Raisins", "Squid", "Tripe"].map((f) => el("option", { value: f })));
+
+  async function save(quiet = false) {
+    if (!draft) return null;
+    try {
+      const { case: saved } = await api("PUT", `/api/cases/${draft.id}`, {
+        code: draft.code, name: draft.name, pantry: draft.pantry, allergens: draft.allergens,
+        dislikes: draft.dislikes, dietary: draft.dietary, mealType: draft.mealType ?? null, notes: draft.notes,
+      });
+      cases = cases.map((c) => (c.id === saved.id ? saved : c));
+      if (saved.id === currentId) { draft = JSON.parse(JSON.stringify(saved)); setDirty(false); renderEditor(); }
+      renderList();
+      if (!quiet) toast("Saved");
+      return saved;
+    } catch (err) { toast(err.message, true); return null; }
+  }
+  $("save").addEventListener("click", () => save());
+
+  function askDelete() {
+    $("delete-wrap").replaceChildren(el("span", { class: "confirm" }, `Delete ${draft.code}?`,
+      el("button", { class: "btn btn-danger", onclick: doDelete }, "Yes, delete"),
+      el("button", { class: "btn btn-ghost", onclick: renderEditor }, "Cancel")));
+  }
+  async function doDelete() {
+    try {
+      await api("DELETE", `/api/cases/${draft.id}`);
+      cases = cases.filter((c) => c.id !== draft.id);
+      draft = null; currentId = null; setDirty(false);
+      renderList(); renderEditor(); renderResults();
+      toast("Test case deleted");
+    } catch (err) { toast(err.message, true); }
+  }
+
+  $("new-case").addEventListener("click", async () => {
+    if (dirty) await save(true);
+    try {
+      const { case: created } = await api("POST", "/api/cases", { pantry: [] });
+      cases.push(created);
+      select(created.id);
+      $("f-name").focus();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ── Run ──
+  $("run").addEventListener("click", async () => {
+    if (running || !draft) return;
+    if (!draft.pantry.length) { toast("Add at least one pantry ingredient first.", true); $("f-pantry").focus(); return; }
+    if (dirty && !(await save(true))) return;
+    running = true;
+    const btn = $("run");
+    btn.disabled = true;
+    btn.replaceChildren(el("span", { class: "spinner" }), el("span", {}, "Running…"));
+    try {
+      const { case: updated } = await api("POST", `/api/cases/${draft.id}/run`);
+      cases = cases.map((c) => (c.id === updated.id ? updated : c));
+      if (updated.id === currentId) draft = JSON.parse(JSON.stringify(updated));
+      renderList(); renderResults();
+      toast(`${updated.run.dishes.length} dishes suggested in ${(updated.run.ms / 1000).toFixed(1)}s`);
+      $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      running = false;
+      btn.disabled = false;
+      btn.replaceChildren(el("span", {}, "▶ Run test"));
+    }
+  });
+
+  // ── Results + judging ──
+  function renderResults() {
+    const c = cases.find((x) => x.id === currentId);
+    $("results").hidden = !c;
+    if (!c) return;
+    const s = score(c);
+    $("run-info").textContent = c.run ? `Run ${new Date(c.run.at).toLocaleString()} · ${(c.run.ms / 1000).toFixed(1)}s` : "Not run yet";
+
+    const m = (v, k, bad) => el("div", { class: "metric" + (bad ? " bad" : "") }, el("span", { class: "v" }, v), el("span", { class: "k" }, k));
+    $("metrics").replaceChildren(
+      m(String(s.k), "Dishes suggested (k)"),
+      m(`${s.judged}/${s.k}`, "Judged"),
+      m(String(s.relevant), "Relevant"),
+      m(s.precision === null ? "—" : pct(s.precision), "Precision@k"),
+      m(s.avgMatch === null ? "—" : pct(s.avgMatch), "Avg. pantry match"),
+      m(String(s.flagged), "Safety failures", s.flagged > 0),
+    );
+
+    if (!c.run) {
+      $("dishes").replaceChildren(el("div", { class: "empty" }, el("b", {}, "Not run yet"), el("span", {}, "Press Run test to get HAIN's suggestions for this pantry.")));
+    } else if (!c.run.dishes.length) {
+      $("dishes").replaceChildren(el("div", { class: "empty" }, el("b", {}, "No dishes suggested"), el("span", {}, "HAIN found nothing for this pantry with these restrictions.")));
+    } else {
+      $("dishes").replaceChildren(...c.run.dishes.map((d) => {
+        const verdictBtn = (value, label, cls) => el("button", {
+          type: "button", class: cls, "aria-pressed": String(d.verdict === value),
+          onclick: () => judge(c, d.name, d.verdict === value ? null : value),
+        }, label);
+        return el("div", { class: `dish${d.flagged?.length ? " flagged" : ""}${d.verdict ? " " + d.verdict : ""}` },
+          el("span", { class: "rank" }, `#${d.rank}`),
+          d.image ? el("img", { class: "thumb", src: d.image, alt: "", loading: "lazy" }) : el("div", { class: "thumb" }),
+          el("div", {},
+            el("div", { class: "dish-name" }, d.name),
+            el("div", { class: "dish-meta" }, [d.cuisine, d.region].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · "), ` · ${d.match_percent ?? 0}% of ingredients in pantry`),
+            el("div", { class: "bar" }, el("i", { style: `width:${Math.min(100, d.match_percent || 0)}%` })),
+            el("div", { class: "ings" },
+              ...(d.matched || []).map((x) => el("span", { class: "ing have" }, "✓ " + x)),
+              ...(d.missing || []).slice(0, 8).map((x) => el("span", { class: "ing miss" }, x)),
+              (d.missing || []).length > 8 ? el("span", { class: "ing miss" }, `+${d.missing.length - 8} more`) : null),
+            d.flagged?.length ? el("span", { class: "flag" }, `Unsafe: contains ${d.flagged.join(", ")}`) : null,
+          ),
+          el("div", { class: "verdict" }, verdictBtn("relevant", "✓ Relevant", "yes"), verdictBtn("not_relevant", "✗ Not relevant", "no")),
+        );
+      }));
+    }
+
+    $("extra-list").replaceChildren(...(c.extraDishes || []).map((d, i) => el("div", { class: "extra-row" },
+      el("span", { class: "n" }, d.name),
+      el("div", { class: "verdict" },
+        el("button", { type: "button", class: "yes", "aria-pressed": String(d.verdict === "relevant"), onclick: () => setExtra(c, i, d.verdict === "relevant" ? null : "relevant") }, "✓ Relevant"),
+        el("button", { type: "button", class: "no", "aria-pressed": String(d.verdict === "not_relevant"), onclick: () => setExtra(c, i, d.verdict === "not_relevant" ? null : "not_relevant") }, "✗ Not relevant"),
+        el("button", { type: "button", class: "btn-ghost", "aria-label": `Remove ${d.name}`, onclick: () => setExtra(c, i, undefined) }, "Remove")),
+    )));
+  }
+
+  async function saveVerdicts(c, body) {
+    try {
+      const { case: updated } = await api("PUT", `/api/cases/${c.id}/verdicts`, body);
+      cases = cases.map((x) => (x.id === updated.id ? updated : x));
+      renderList(); renderResults();
+    } catch (err) { toast(err.message, true); }
+  }
+  const judge = (c, name, verdict) => saveVerdicts(c, { verdicts: { [name]: verdict } });
+  function setExtra(c, index, verdict) {
+    const extra = (c.extraDishes || []).map((d) => ({ ...d }));
+    if (verdict === undefined) extra.splice(index, 1); else extra[index].verdict = verdict;
+    saveVerdicts(c, { extraDishes: extra });
+  }
+  $("f-extra").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const c = cases.find((x) => x.id === currentId);
+    const name = e.target.value.trim();
+    if (!c || !name) return;
+    e.target.value = "";
+    saveVerdicts(c, { extraDishes: [...(c.extraDishes || []), { name, verdict: null }] });
+  });
+
+  // ── Export ──
+  $("export").addEventListener("click", async () => {
+    if (dirty) await save(true);
+    try {
+      const r = await api("POST", "/api/export");
+      toast(`Wrote ${r.rows} judged rows to ${r.file}. Now run: node eval/runEval.js suggestions`);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Save edits before leaving.
+  window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+  // ── Start ──
+  api("GET", "/api/cases")
+    .then((d) => { cases = d.cases; renderList(); if (cases[0]) select(cases[0].id); })
+    .catch((err) => toast(`Couldn't load test cases: ${err.message}`, true));
+})();
+</script>
+</body>
+</html>

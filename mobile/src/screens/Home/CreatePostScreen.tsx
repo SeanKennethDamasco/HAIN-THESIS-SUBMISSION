@@ -28,6 +28,7 @@ import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import AmountInput from "../../components/AmountInput";
 import MeasurementToggle from "../../components/MeasurementToggle";
+import { amountKeyboardFor, validateAmountForUnit } from "../../constants/units";
 // ─── Static Option Lists (fallback defaults) ──────────────────────────────────
 
 const VISIBILITY_OPTIONS = [
@@ -43,7 +44,7 @@ const DEFAULT_OPTIONS: RecipeOptions = {
   foodCategories: ["Legumes", "Bread", "Rice", "Fruit", "Protein", "Grain", "Egg", "Vegetable", "Nuts", "Seafood", "Beverage", "Dairy", "Condiment", "Noodles", "Pasta", "Rice Cake"],
   allergens:      ["Contains Nuts", "Contains Gluten", "Contains Dairy", "Contains Eggs", "Contains Shellfish", "Contains Soy", "Contains Sesame", "Dairy-Free", "Gluten-Free", "Nut-Free"],
   dietaryTags:    ["High-Protein", "High-Carb", "Dairy-Free", "Pescatarian", "Vegetarian", "Vegan", "Egg-Free", "Soy-Free", "Shellfish-Free", "Gluten-Free", "Nut-Free", "Low-Carb", "Keto-Friendly"],
-  units:          ["g", "kg", "mg", "oz", "lb", "ml", "L", "cups", "tbsp", "tsp", "pcs", "cloves", "slices", "leaves", "stalks", "pinch"],
+  units:          ["g", "kg", "mg", "oz", "lb", "ml", "L", "cups", "tbsp", "tsp", "pcs", "cloves", "heads", "bunches", "packs", "cans", "bottles", "sachets", "slices", "whole", "leaves", "stalks", "pinch"],
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -497,6 +498,18 @@ const CreatePostScreen = () => {
       return next;
     });
 
+  // Count units (pcs, cloves, cans…) take whole numbers only.
+  const checkIngredientAmounts = () => {
+    for (const ing of validIngredients) {
+      const error = validateAmountForUnit(parseQty(ing.amount, ing.unit), ing.unit);
+      if (error) {
+        hainAlert("Check the Amount", `${ing.name}: ${error}`);
+        return false;
+      }
+    }
+    return true;
+  };
+
   // ─── Submit ─────────────────────────────────────────────────────────────────
   const handleCreatePost = async () => {
     if (creatingPost) return;
@@ -514,6 +527,7 @@ const CreatePostScreen = () => {
       }
       return;
     }
+    if (isRecipeMode && !checkIngredientAmounts()) return;
 
     setCreatingPost(true);
     try {
@@ -595,6 +609,7 @@ const CreatePostScreen = () => {
       }
       return;
     }
+    if (isRecipeMode && !checkIngredientAmounts()) return;
 
     setCreatingPost(true);
     try {
@@ -1088,7 +1103,7 @@ const CreatePostScreen = () => {
                         placeholderTextColor="#d1d5db"
                         value={ing.amount}
                         onChangeText={(v) => updateIngredient(idx, "amount", v)}
-                        keyboardType="decimal-pad"
+                        keyboardType={amountKeyboardFor(ing.unit)}
                         style={{ width: 48, fontSize: 14, color: "#111827", textAlign: "center", backgroundColor: "#f3f4f6", borderRadius: 8, paddingVertical: 8 }}
                       />
                       <TouchableOpacity

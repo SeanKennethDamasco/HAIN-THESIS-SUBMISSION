@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { idempotent } from "../utils/idempotency.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import { getFoodWords, validateIngredientName } from "../utils/foodNames.js";
+import { validateQuantityForUnit } from "../utils/units.js";
 
 const router = Router();
 
@@ -71,21 +72,6 @@ function normalizeCategory(raw) {
   if (CATEGORY_MAP[lower]) return CATEGORY_MAP[lower];
   if (VALID_CATEGORIES.has(lower)) return lower;
   return "other";
-}
-
-// Units counted in whole pieces — mirrors WHOLE_NUMBER_UNITS in the mobile
-// app's PantryTabScreen. Kept here too since the client-side check alone
-// can be bypassed (a direct API call, a future client, etc.).
-const WHOLE_NUMBER_UNITS = new Set(["pcs"]);
-function validateQuantityForUnit(quantity, unit) {
-  if (quantity === undefined || quantity === null || quantity === "") return null;
-  const value = Number(quantity);
-  if (Number.isNaN(value)) return "Enter a valid number for quantity.";
-  if (value < 0) return "Quantity can't be negative.";
-  if (unit && WHOLE_NUMBER_UNITS.has(unit) && !Number.isInteger(value)) {
-    return `"${unit}" must be a whole number — no decimals.`;
-  }
-  return null;
 }
 
 // POST /pantry — add or update a pantry item
@@ -213,7 +199,7 @@ router.post("/", idempotent("pantry"), async (req, res) => {
 router.put("/:pantryId", async (req, res) => {
   try {
     const { pantryId } = req.params;
-    const { category, quantity, unit, expiryDate, notes } = req.body;
+    const { name, category, quantity, unit, expiryDate, notes } = req.body;
 
     const quantityError = validateQuantityForUnit(quantity, unit);
     if (quantityError) {
@@ -221,7 +207,7 @@ router.put("/:pantryId", async (req, res) => {
     }
 
     const existing = await query(
-      `SELECT up.ingredient_id, i.category
+      `SELECT up.ingredient_id, i.category, i.name_en
        FROM user_pantry up
        JOIN ingredients i ON i.ingredient_id = up.ingredient_id
        WHERE up.pantry_id = $1 AND up.user_id = $2`,
@@ -229,6 +215,32 @@ router.put("/:pantryId", async (req, res) => {
     );
     if (existing.rows.length === 0) {
       return res.status(404).json({ error: "Pantry item not found." });
+    }
+
+    // Renaming (fixing a typo): same name rules and catalog lookup as POST,
+    // then point this pantry row at that ingredient.
+    const newName = typeof name === "string" ? name.trim() : "";
+    if (typeof name === "string" && newName.toLowerCase() !== String(existing.rows[0].name_en ?? "").toLowerCase()) {
+      const nameError = validateIngredientName(newName, await getFoodWords());
+      if (nameError) {
+        return res.status(400).json({ error: nameError, field: "name" });
+      }
+      const found = await query(
+        `SELECT ingredient_id, category FROM ingredients WHERE LOWER(name_en) = LOWER($1)`,
+        [newName]
+      );
+      const target = found.rows[0] ?? (await query(
+        `INSERT INTO ingredients (ingredient_id, name_en, category)
+         VALUES (gen_random_uuid(), $1, $2)
+         RETURNING ingredient_id, category`,
+        [newName, normalizeCategory(category || existing.rows[0].category)]
+      )).rows[0];
+      await query(
+        `UPDATE user_pantry SET ingredient_id = $1 WHERE pantry_id = $2 AND user_id = $3`,
+        [target.ingredient_id, pantryId, req.user.user_id]
+      );
+      existing.rows[0].ingredient_id = target.ingredient_id;
+      existing.rows[0].category = target.category;
     }
 
     // Same rule as POST: an explicitly picked category replaces the

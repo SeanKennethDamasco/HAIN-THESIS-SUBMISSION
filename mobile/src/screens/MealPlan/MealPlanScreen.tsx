@@ -1579,7 +1579,7 @@ const MealPlanScreen = () => {
                 borderRadius: 19,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: isCooked ? "#111111" : "rgba(255,255,255,0.92)",
+                backgroundColor: isCooked ? "#2F6B52" : "rgba(255,255,255,0.92)",
                 borderWidth: isCooked ? 0 : 1.5,
                 borderColor: "rgba(25,65,50,0.25)",
               }}
@@ -1627,7 +1627,7 @@ const MealPlanScreen = () => {
             onPress={() => openCookNow(recipe)}
             activeOpacity={0.85}
             className="flex-row items-center justify-center"
-            style={{ flex: 1.35, height: 46, borderRadius: 23, gap: 6, backgroundColor: "#252525" }}
+            style={{ flex: 1.35, height: 46, borderRadius: 23, gap: 6, backgroundColor: "#2F6B52" }}
           >
             <Ionicons name={isCooked ? "refresh" : "play"} size={15} color="#fff" />
             <Text className="text-sm font-bold text-white">{isCooked ? "Cook again" : "Cook now"}</Text>
@@ -2485,7 +2485,7 @@ const MealPlanScreen = () => {
       >
         <View
           className={`rounded-2xl overflow-hidden border-2 ${
-            isSelected ? "border-amber-500" : "border-gray-100"
+            isSelected ? "border-[#2F6B52]" : "border-gray-100"
           }`}
         >
           <View className="h-40 bg-gray-200">
@@ -2503,7 +2503,7 @@ const MealPlanScreen = () => {
 
             <View className="absolute top-2 right-2">
               {isSelected ? (
-                <View className="w-7 h-7 rounded-full bg-amber-500 items-center justify-center">
+                <View className="w-7 h-7 rounded-full bg-[#2F6B52] items-center justify-center">
                   <Ionicons name="checkmark" size={18} color="#fff" />
                 </View>
               ) : (
@@ -2989,7 +2989,7 @@ const MealPlanScreen = () => {
         {/* Save button */}
         <View className="px-6 pb-8 pt-3 bg-white border-t border-gray-100">
           <TouchableOpacity
-            className={`rounded-2xl py-4 items-center ${isSaving ? "bg-amber-300" : "bg-amber-500"}`}
+            className={`rounded-2xl py-4 items-center ${isSaving ? "bg-[#5f9080]" : "bg-[#2F6B52]"}`}
             onPress={handleSaveMealPlan}
             disabled={isSaving}
           >
@@ -3193,7 +3193,7 @@ const MealPlanScreen = () => {
               bottom: 0,
               width: mainTabWidth,
               borderRadius: 15,
-              backgroundColor: "#2D5A45",
+              backgroundColor: "#2F6B52",
               transform: [{ translateX: mainTabSlide }],
             }}
           />
@@ -3464,7 +3464,7 @@ const MealPlanScreen = () => {
               </TouchableOpacity>
               <TouchableOpacity
                 className={`flex-1 rounded-2xl py-3 items-center ${
-                  copyTargetDates.size === 0 ? "bg-[#5f9080]" : "bg-[#194132]"
+                  copyTargetDates.size === 0 ? "bg-[#5f9080]" : "bg-[#2F6B52]"
                 }`}
                 onPress={() =>
                   copySourceDate &&
@@ -3530,7 +3530,7 @@ const MealPlanScreen = () => {
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
-                className="flex-1 py-3 rounded-xl bg-primary-700 items-center"
+                className="flex-1 py-3 rounded-xl bg-[#2F6B52] items-center"
                 onPress={confirmAddMealSlot}
               >
                 <Text className="text-sm font-medium text-white">Add</Text>

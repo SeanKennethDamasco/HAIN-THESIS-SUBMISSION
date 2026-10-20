@@ -300,7 +300,7 @@ const MealPlanPlanDetailScreen = () => {
                     key={day.key}
                     onPress={() => setSelectedDayKey(day.key)}
                     activeOpacity={0.85}
-                    style={[sk.dayCard, on && { backgroundColor: "#2D5A45" }]}
+                    style={[sk.dayCard, on && { backgroundColor: "#2F6B52" }]}
                     accessibilityState={{ selected: on }}
                   >
                     <Text style={{ fontSize: 19, color: on ? "#fff" : "#1f2328" }}>{day.dayNum}</Text>
@@ -311,7 +311,7 @@ const MealPlanPlanDetailScreen = () => {
                         height: 5,
                         borderRadius: 3,
                         marginTop: 4,
-                        backgroundColor: day.total > 0 ? (on ? "#fff" : "#252525") : "transparent",
+                        backgroundColor: day.total > 0 ? (on ? "#fff" : "#2F6B52") : "transparent",
                       }}
                     />
                   </TouchableOpacity>

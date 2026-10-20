@@ -293,7 +293,7 @@ const MealPlanCalendarScreen = () => {
     marks[selectedStr] = {
       ...(marks[selectedStr] ?? {}),
       selected: true,
-      selectedColor: "#2D5A45",
+      selectedColor: "#2F6B52",
       selectedDotColor: "#ffffff",
       // The day's own dotColor wins over selectedDotColor, so set it white here.
       ...(marks[selectedStr]?.marked ? { dotColor: "#ffffff" } : {}),
@@ -319,7 +319,7 @@ const MealPlanCalendarScreen = () => {
           <TouchableOpacity
             key={tab.key}
             className={`flex-1 py-3 rounded-xl items-center ${
-              viewMode === tab.key ? "bg-[#2D5A45]" : ""
+              viewMode === tab.key ? "bg-[#2F6B52]" : ""
             }`}
             onPress={() => setViewMode(tab.key)}
           >
@@ -434,7 +434,7 @@ const MealPlanCalendarScreen = () => {
                   <View
                     key={day.toISOString()}
                     className={`rounded-3xl mb-3 overflow-hidden border bg-white ${
-                      isExpanded ? "border-[#252525]" : "border-gray-100"
+                      isExpanded ? "border-[#2F6B52]" : "border-gray-100"
                     }`}
                   >
                     <TouchableOpacity
@@ -445,7 +445,7 @@ const MealPlanCalendarScreen = () => {
                           prev && isSameDay(day, prev) ? null : day
                         );
                       }}
-                      className={`flex-row items-center px-5 py-4 ${isExpanded ? "bg-[#252525]" : "bg-white"}`}
+                      className={`flex-row items-center px-5 py-4 ${isExpanded ? "bg-[#2F6B52]" : "bg-white"}`}
                     >
                       <View className="flex-1">
                         <Text className={`font-bold text-base ${isExpanded ? "text-white" : "text-gray-900"}`}>
@@ -508,9 +508,9 @@ const MealPlanCalendarScreen = () => {
                     backgroundColor: "#ffffff",
                     calendarBackground: "#ffffff",
                     textSectionTitleColor: "#6b7280",
-                    selectedDayBackgroundColor: "#2D5A45",
+                    selectedDayBackgroundColor: "#2F6B52",
                     selectedDayTextColor: "#ffffff",
-                    todayTextColor: "#2D5A45",
+                    todayTextColor: "#2F6B52",
                     dayTextColor: "#374151",
                     textDisabledColor: "#d1d5db",
                     arrowColor: "#252525",

@@ -3,6 +3,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { runFeedMigrations } from "../controllers/feedMigrations.js";
 import {
   getFeed,
+  markPostsSeen,
   createPost,
   getMyPosts,
   getRecipeOptions,
@@ -63,6 +64,7 @@ import {
   getUnreadCount,
   markAllRead,
   markRead,
+  markUnread,
   registerPushToken,
   deleteNotification,
   getUserProfile,
@@ -76,6 +78,7 @@ runFeedMigrations().catch((err) => console.error("Feed migrations error:", err))
 const router = express.Router();
 
 router.get("/", authMiddleware, getFeed);
+router.post("/seen", authMiddleware, markPostsSeen);
 router.post("/posts", authMiddleware, createPost);
 router.get("/posts/my", authMiddleware, getMyPosts);
 router.get("/posts/recipe-options", authMiddleware, getRecipeOptions);
@@ -132,6 +135,7 @@ router.get("/notifications", authMiddleware, getNotifications);
 router.get("/notifications/unread-count", authMiddleware, getUnreadCount);
 router.patch("/notifications/read-all", authMiddleware, markAllRead);
 router.patch("/notifications/:id/read", authMiddleware, markRead);
+router.patch("/notifications/:id/unread", authMiddleware, markUnread);
 router.post("/notifications/push-token", authMiddleware, registerPushToken);
 router.delete("/notifications/:id", authMiddleware, deleteNotification);
 router.get("/users/:id/profile", authMiddleware, getUserProfile);

@@ -5,6 +5,9 @@ const REFRESH_TOKEN_KEY = "authRefreshToken";
 const REMEMBER_ME_KEY = "authRememberMe";
 const LEGACY_TOKEN_KEY = "authToken";
 const CACHED_USER_KEY = "authCachedUser";
+// Login-screen preference, kept across logouts (clearSession leaves it alone).
+const REMEMBER_PREF_KEY = "loginRememberMePref";
+const REMEMBERED_EMAIL_KEY = "loginRememberedEmail";
 
 let memoryAccessToken: string | null = null;
 let memoryRefreshToken: string | null = null;
@@ -119,4 +122,26 @@ export async function getCachedUserSnapshot<T>(): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+/** The login screen's "Remember me" choice and email. Off when never set. */
+export async function getLoginPreference(): Promise<{ rememberMe: boolean; email: string }> {
+  try {
+    const [[, pref], [, email]] = await AsyncStorage.multiGet([REMEMBER_PREF_KEY, REMEMBERED_EMAIL_KEY]);
+    const rememberMe = pref === "true";
+    return { rememberMe, email: rememberMe ? email ?? "" : "" };
+  } catch {
+    return { rememberMe: false, email: "" };
+  }
+}
+
+export async function saveLoginPreference(rememberMe: boolean, email: string): Promise<void> {
+  try {
+    if (rememberMe) {
+      await AsyncStorage.multiSet([[REMEMBER_PREF_KEY, "true"], [REMEMBERED_EMAIL_KEY, email]]);
+    } else {
+      await AsyncStorage.setItem(REMEMBER_PREF_KEY, "false");
+      await AsyncStorage.removeItem(REMEMBERED_EMAIL_KEY);
+    }
+  } catch {}
 }

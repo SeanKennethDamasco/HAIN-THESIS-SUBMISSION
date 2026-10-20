@@ -1,0 +1,1857 @@
+{
+  "generatedAt": "2026-10-15T16:02:06.927Z",
+  "pantry": {
+    "title": "Pantry ingredient matching",
+    "positive": "Have",
+    "negative": "Missing",
+    "metrics": {
+      "tp": 58,
+      "fp": 3,
+      "fn": 0,
+      "tn": 39,
+      "n": 100,
+      "precision": 0.9508196721311475,
+      "recall": 1,
+      "f1": 0.9747899159663865,
+      "accuracy": 0.97
+    },
+    "cases": [
+      {
+        "ingredient": "garlic",
+        "pantry": [
+          "garlic",
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "onion",
+        "pantry": [
+          "onion",
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "rice",
+        "pantry": [
+          "rice",
+          "egg"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "chicken",
+        "pantry": [
+          "chicken",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "pork",
+        "pantry": [
+          "pork",
+          "soy sauce"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "beef",
+        "pantry": [
+          "beef",
+          "potato"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "egg",
+        "pantry": [
+          "egg",
+          "milk"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "salt",
+        "pantry": [
+          "salt",
+          "sugar"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "sugar",
+        "pantry": [
+          "sugar",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "vinegar",
+        "pantry": [
+          "vinegar",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "soy sauce",
+        "pantry": [
+          "soy sauce",
+          "vinegar"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "potato",
+        "pantry": [
+          "potato",
+          "carrot"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "carrot",
+        "pantry": [
+          "carrot",
+          "cabbage"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "cabbage",
+        "pantry": [
+          "cabbage",
+          "carrot"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "tomato",
+        "pantry": [
+          "tomato",
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "ginger",
+        "pantry": [
+          "ginger",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "bawang",
+        "pantry": [
+          "garlic",
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "sibuyas",
+        "pantry": [
+          "onion",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "manok",
+        "pantry": [
+          "chicken",
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "baboy",
+        "pantry": [
+          "pork",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "baka",
+        "pantry": [
+          "beef",
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "itlog",
+        "pantry": [
+          "egg",
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "kamatis",
+        "pantry": [
+          "tomato",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "asin",
+        "pantry": [
+          "salt",
+          "pepper"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "paminta",
+        "pantry": [
+          "pepper",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "toyo",
+        "pantry": [
+          "soy sauce",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "suka",
+        "pantry": [
+          "vinegar",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "isda",
+        "pantry": [
+          "fish",
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "hipon",
+        "pantry": [
+          "shrimp",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "pusit",
+        "pantry": [
+          "squid",
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "garlic",
+        "pantry": [
+          "bawang",
+          "asin"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "onion",
+        "pantry": [
+          "sibuyas",
+          "bawang"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "chicken",
+        "pantry": [
+          "manok",
+          "bigas"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "pork",
+        "pantry": [
+          "baboy",
+          "toyo"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "tomato",
+        "pantry": [
+          "kamatis",
+          "sibuyas"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "luya (ginger)",
+        "pantry": [
+          "ginger",
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "sibuyas (onion)",
+        "pantry": [
+          "onion",
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "bawang (garlic)",
+        "pantry": [
+          "garlic",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "kamatis (tomatoes)",
+        "pantry": [
+          "tomato",
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "itlog (eggs)",
+        "pantry": [
+          "egg",
+          "milk"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "tomatoes",
+        "pantry": [
+          "tomato"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "eggs",
+        "pantry": [
+          "egg"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "potatoes",
+        "pantry": [
+          "potato",
+          "carrot"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "carrots",
+        "pantry": [
+          "carrot"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "onions",
+        "pantry": [
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "chicken thighs",
+        "pantry": [
+          "chicken"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "chicken breast",
+        "pantry": [
+          "chicken",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "pork belly",
+        "pantry": [
+          "pork"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "ground beef",
+        "pantry": [
+          "beef"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "red onion",
+        "pantry": [
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "white rice",
+        "pantry": [
+          "rice"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "fish fillet",
+        "pantry": [
+          "fish"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "garlic cloves",
+        "pantry": [
+          "garlic"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "cooking oil",
+        "pantry": [
+          "cooking oil",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "fish sauce",
+        "pantry": [
+          "fish sauce",
+          "salt"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "coconut milk",
+        "pantry": [
+          "coconut milk",
+          "sugar"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "chicken broth",
+        "pantry": [
+          "chicken broth",
+          "onion"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "oyster sauce",
+        "pantry": [
+          "oyster sauce",
+          "soy sauce"
+        ],
+        "expected": "have",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "patis (fish sauce)",
+        "pantry": [
+          "fish",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "fish sauce",
+        "pantry": [
+          "fish",
+          "rice"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "chicken broth",
+        "pantry": [
+          "chicken",
+          "onion"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "beef broth",
+        "pantry": [
+          "beef",
+          "potato"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "eggplant",
+        "pantry": [
+          "egg",
+          "rice"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "talong (eggplant)",
+        "pantry": [
+          "egg"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "coconut milk",
+        "pantry": [
+          "coconut",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "coconut milk",
+        "pantry": [
+          "milk",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "rice vinegar",
+        "pantry": [
+          "rice",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "bell pepper",
+        "pantry": [
+          "pepper",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "chili powder",
+        "pantry": [
+          "chili",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "pork liver",
+        "pantry": [
+          "pork",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "chicken liver",
+        "pantry": [
+          "chicken",
+          "onion"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "pork blood",
+        "pantry": [
+          "pork",
+          "vinegar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "oyster sauce",
+        "pantry": [
+          "soy sauce",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "peanut butter",
+        "pantry": [
+          "peanut",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "tomato sauce",
+        "pantry": [
+          "tomato",
+          "onion"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "garlic powder",
+        "pantry": [
+          "garlic",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "shrimp paste",
+        "pantry": [
+          "shrimp",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "bagoong (shrimp paste)",
+        "pantry": [
+          "shrimp",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "rice flour",
+        "pantry": [
+          "rice",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "pineapple",
+        "pantry": [
+          "apple",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "coconut",
+        "pantry": [
+          "coconut milk",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "bihon (rice noodles)",
+        "pantry": [
+          "hipon",
+          "bacon"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "tanglad (lemongrass)",
+        "pantry": [
+          "ginger",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "malunggay (moringa leaves)",
+        "pantry": [
+          "cabbage",
+          "carrot"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "siling haba (long green chili)",
+        "pantry": [
+          "bell pepper",
+          "onion"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "patatas",
+        "pantry": [
+          "carrot",
+          "onion"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "calamansi",
+        "pantry": [
+          "lemon",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "cheese",
+        "pantry": [
+          "milk",
+          "butter"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "butter",
+        "pantry": [
+          "milk",
+          "cheese"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "tofu",
+        "pantry": [
+          "soy sauce",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "shrimp",
+        "pantry": [
+          "fish",
+          "squid"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "squid",
+        "pantry": [
+          "fish",
+          "shrimp"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "mushroom",
+        "pantry": [
+          "onion",
+          "garlic"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "spinach",
+        "pantry": [
+          "cabbage",
+          "lettuce"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "lettuce",
+        "pantry": [
+          "cabbage",
+          "onion"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "cream",
+        "pantry": [
+          "milk",
+          "sugar"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "brown sugar",
+        "pantry": [
+          "sugar",
+          "salt"
+        ],
+        "expected": "missing",
+        "predicted": "have"
+      },
+      {
+        "ingredient": "sesame oil",
+        "pantry": [
+          "cooking oil",
+          "sesame seeds"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "noodles",
+        "pantry": [
+          "rice",
+          "egg"
+        ],
+        "expected": "missing",
+        "predicted": "missing"
+      },
+      {
+        "ingredient": "bread crumbs",
+        "pantry": [
+          "bread",
+          "egg"
+        ],
+        "expected": "missing",
+        "predicted": "have"
+      }
+    ]
+  },
+  "allergens": {
+    "title": "Allergen detection",
+    "positive": "Contains",
+    "negative": "Safe",
+    "metrics": {
+      "tp": 101,
+      "fp": 4,
+      "fn": 0,
+      "tn": 47,
+      "n": 152,
+      "precision": 0.9619047619047619,
+      "recall": 1,
+      "f1": 0.9805825242718447,
+      "accuracy": 0.9736842105263158
+    },
+    "cases": [
+      {
+        "recipe": "Beef Papaitan",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Beef Papaitan",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Adobong Labong",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Adobong Labong",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Pinakro",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Pinakro",
+        "allergen": "Peanuts",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Club Salad",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Pili Brittle",
+        "allergen": "Tree Nuts",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pili Brittle",
+        "allergen": "Peanuts",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Kuning Rice (Turmeric Rice)",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Kuning Rice (Turmeric Rice)",
+        "allergen": "Fish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "American Chili con Carne",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "American Chili con Carne",
+        "allergen": "Celery",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Siopao",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Siopao",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Siopao",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Siopao",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Peruvian Ceviche with Sweet Potato and Corn",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Peruvian Ceviche with Sweet Potato and Corn",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Insarabasab (Ilocano Style Sisig)",
+        "allergen": "Fish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Insarabasab (Ilocano Style Sisig)",
+        "allergen": "Soybean",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Fried Noodles",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Fried Noodles",
+        "allergen": "Peanuts",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Fried Noodles",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Fried Noodles",
+        "allergen": "Sesame",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Fried Noodles",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Batso nga Tabungao",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Batso nga Tabungao",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pork Dinuguan sa Gata",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Pork Dinuguan sa Gata",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Brazilian Moqueca (Seafood Stew with Coconut Milk)",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Brazilian Moqueca (Seafood Stew with Coconut Milk)",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Brazilian Moqueca (Seafood Stew with Coconut Milk)",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Lechon Kawali (Crispy Pan-Fried Roasted Pork)",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Lechon Kawali (Crispy Pan-Fried Roasted Pork)",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Suman Ilocano",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Suman Ilocano",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Adobong Bisaya (Visayan Crispy Fried Pork Adobo)",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Adobong Bisaya (Visayan Crispy Fried Pork Adobo)",
+        "allergen": "Egg",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Argentine Chimichurri Steak with Roasted Vegetables",
+        "allergen": "Celery",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Argentine Chimichurri Steak with Roasted Vegetables",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Agogo",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Green Bean and Mozzarella Salad",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Vitello Tonnato",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Vitello Tonnato",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Vitello Tonnato",
+        "allergen": "Celery",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Lasagna",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Lasagna",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pork Chops in Adobo Sauce",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pork Chops in Adobo Sauce",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pork Sisig",
+        "allergen": "Egg",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Pork Sisig",
+        "allergen": "Soybean",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Chicken Bicol Express",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chicken Bicol Express",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Santan (Coco Jam with Pili Nuts)",
+        "allergen": "Tree Nuts",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Santan (Coco Jam with Pili Nuts)",
+        "allergen": "Peanuts",
+        "expected": "safe",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Mexican Fish Tacos with Cabbage Slaw",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Mexican Fish Tacos with Cabbage Slaw",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Bibimbap-Style Spiced Rice",
+        "allergen": "Sesame",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Bibimbap-Style Spiced Rice",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chivito",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chivito",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chivito",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chicharon (Crackling Pork)",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Chicharon (Crackling Pork)",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Ginabot (Visayan Deep-Fried Pork Intestines)",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Ginabot (Visayan Deep-Fried Pork Intestines)",
+        "allergen": "Egg",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Kimbap",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Kimbap",
+        "allergen": "Sesame",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Kimbap",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Napa Cabbage Tofu Soup (OC)",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Napa Cabbage Tofu Soup (OC)",
+        "allergen": "Sesame",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Tonkatsu",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Tonkatsu",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Tonkatsu",
+        "allergen": "Sesame",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pea Soup",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pea Soup",
+        "allergen": "Celery",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Paksiw na Isda (Boiled Pickled Fish and Vegetables)",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Paksiw na Isda (Boiled Pickled Fish and Vegetables)",
+        "allergen": "Soybean",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Piyassak",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Cheesy ticnap notnac",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Cheesy ticnap notnac",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Korean Pork Belly BBQ (Samgyeopsal-Gui)",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Korean Pork Belly BBQ (Samgyeopsal-Gui)",
+        "allergen": "Peanuts",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Antipasto Salad",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Antipasto Salad",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chinese Sauteed Fresh Vegetables",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chinese Sauteed Fresh Vegetables",
+        "allergen": "Egg",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Panyalam",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Panyalam",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Curacha",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Curacha",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Beans And Macaroni (Pasta Con Fagioli) (Hearty Italian Peasant Dish)",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Beans And Macaroni (Pasta Con Fagioli) (Hearty Italian Peasant Dish)",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Kare-Kare (Kapampangan Version)",
+        "allergen": "Peanuts",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Kare-Kare (Kapampangan Version)",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Hawaiian Laulau (Pork Wrapped in Taro Leaves)",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Spaghetti Cacio e Pepe",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Spaghetti Cacio e Pepe",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Spaghetti all' Amatriciana",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Spaghetti all' Amatriciana",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Italian Stew",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Italian Stew",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Italian Stew",
+        "allergen": "Celery",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Bisteg Damulag",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Bisteg Damulag",
+        "allergen": "Fish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Vigan Chicken Pipian",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Vigan Chicken Pipian",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Traditional Filipino Lumpia",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Traditional Filipino Lumpia",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Davao Humba",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Davao Humba",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "ADOBONG BABOY",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "ADOBONG BABOY",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Sisig Kapampangan",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Sisig Kapampangan",
+        "allergen": "Egg",
+        "expected": "safe",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Arroz Caldo(Chix-Rice Soup)",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Arroz Caldo(Chix-Rice Soup)",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Hotteok (Sweet Korean Pancakes)",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Hotteok (Sweet Korean Pancakes)",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Hotteok (Sweet Korean Pancakes)",
+        "allergen": "Peanuts",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Hotteok (Sweet Korean Pancakes)",
+        "allergen": "Tree Nuts",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Insalata tiepida di polpo e patate",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Insalata tiepida di polpo e patate",
+        "allergen": "Fish",
+        "expected": "safe",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Ginataang Puso ng Saging",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Ginataang Puso ng Saging",
+        "allergen": "Peanuts",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Laing Pasta with Grilled Prawns",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Laing Pasta with Grilled Prawns",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Laing Pasta with Grilled Prawns",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Filipino Beef Giniling (Afritada Style)",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Filipino Beef Giniling (Afritada Style)",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Ham And Barley Soup",
+        "allergen": "Celery",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Ham And Barley Soup",
+        "allergen": "Wheat",
+        "expected": "safe",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Adobong Utong",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Adobong Utong",
+        "allergen": "Shellfish",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Chicken Halang-Halang",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Chicken Halang-Halang",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Pancit Bato",
+        "allergen": "Shellfish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Pancit Bato",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Ensaladang Talong",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Ensaladang Talong",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Onigiri",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Onigiri",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Onigiri",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Cheese Rabokki (Spicy Korean Rice Cakes)",
+        "allergen": "Milk",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Cheese Rabokki (Spicy Korean Rice Cakes)",
+        "allergen": "Egg",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Cheese Rabokki (Spicy Korean Rice Cakes)",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Cheese Rabokki (Spicy Korean Rice Cakes)",
+        "allergen": "Sesame",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Kilawing Isda",
+        "allergen": "Fish",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Kilawing Isda",
+        "allergen": "Milk",
+        "expected": "safe",
+        "predicted": "safe"
+      },
+      {
+        "recipe": "Beef Steak",
+        "allergen": "Wheat",
+        "expected": "contains",
+        "predicted": "contains"
+      },
+      {
+        "recipe": "Beef Steak",
+        "allergen": "Soybean",
+        "expected": "contains",
+        "predicted": "contains"
+      }
+    ],
+    "notFound": []
+  },
+  "suggestions": {
+    "title": "Meal suggestion relevance",
+    "positive": "Relevant / suggested",
+    "negative": "Not relevant / not suggested",
+    "metrics": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "n": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "accuracy": 0
+    },
+    "cases": []
+  }
+}

@@ -278,8 +278,8 @@ const ImprovedRegisterScreen = () => {
             container underneath it, which caused the layout to jump. */}
         <View className=" pt-16 pb-5 items-center">
           <Image
-            source={require("../../../assets/images/hain_logov2.png")}
-            className="w-20 h-20 rounded-2xl"
+            source={require("../../../assets/images/hain_logo_smile.png")}
+            style={{ width: 168, height: 88, marginBottom: 12 }}
             resizeMode="contain"
           />
           <Text className=" text-white font-montserrat-bold-italic">

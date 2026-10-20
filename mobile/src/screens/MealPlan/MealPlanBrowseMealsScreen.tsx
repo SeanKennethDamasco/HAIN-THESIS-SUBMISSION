@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   TextInput,
-  ScrollView,
   FlatList,
   ActivityIndicator,
   Animated,
@@ -11,6 +10,7 @@ import {
 import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { Recipe } from "../../api/recipesApi";
+import { ChipGroup } from "../../components/filters/FilterControls";
 
 type Props = {
   selectionToastMessage: string;
@@ -190,53 +190,16 @@ export default function MealPlanBrowseMealsScreen({
       </View>
       )}
 
+      {/* Cuisine filter — shared filter chips (components/filters) */}
       <View className="py-3 bg-white">
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="px-6"
-          contentContainerStyle={{ gap: 8 }}
-        >
-          <TouchableOpacity
-            className={`px-5 py-2.5 rounded-2xl border ${
-              activeCuisineFilter === null
-                ? "bg-[#194132] border-[#194132]"
-                : "bg-gray-50 border-gray-200"
-            }`}
-            onPress={() => setActiveCuisineFilter(null)}
-          >
-            <Text
-              className={`font-bold uppercase tracking-widest text-[10px] ${
-                activeCuisineFilter === null ? "text-white" : "text-gray-500"
-              }`}
-            >
-              All
-            </Text>
-          </TouchableOpacity>
-
-          {allFilterTags.map((tag) => {
-            const isActive = activeCuisineFilter === tag;
-            return (
-              <TouchableOpacity
-                key={tag}
-                className={`px-5 py-2.5 rounded-2xl border ${
-                  isActive
-                    ? "bg-[#194132] border-[#194132]"
-                    : "bg-gray-50 border-gray-200"
-                }`}
-                onPress={() => setActiveCuisineFilter(tag)}
-              >
-                <Text
-                  className={`font-bold uppercase tracking-widest text-[10px] ${
-                    isActive ? "text-white" : "text-gray-500"
-                  }`}
-                >
-                  {tag}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        <ChipGroup
+          scroll
+          compact
+          contentPadding={24}
+          options={["All", ...allFilterTags]}
+          value={activeCuisineFilter ?? "All"}
+          onChange={(tag) => setActiveCuisineFilter(tag === "All" ? null : tag)}
+        />
       </View>
 
       {recipesLoading ? (

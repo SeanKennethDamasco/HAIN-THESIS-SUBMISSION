@@ -16,9 +16,9 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
-import { groceryApi } from "../../api/groceryApi";
 import { recipesApi } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
+import { addIngredientToGrocery } from "../../utils/addToGrocery";
 
 import { useFormatAmount } from "../../utils/formatAmount";
 import MeasurementToggle from "../../components/MeasurementToggle";
@@ -167,16 +167,10 @@ const OfficialRecipeDetailScreen = () => {
   };
 
   const handleAddToGrocery = async () => {
-    try {
-      setActionLoading("grocery");
-      await groceryApi.addGroceryItem({ name: selectedIngredient });
-      setShowModal(false);
-      hainAlert("Added to Grocery List!", `"${selectedIngredient}" has been added.`);
-    } catch {
-      hainAlert("Error", "Could not add to Grocery List. Please try again.");
-    } finally {
-      setActionLoading(null);
-    }
+    // Close this sheet first; the shared flow asks which folder to use and
+    // only reports success once the item is saved there.
+    setShowModal(false);
+    await addIngredientToGrocery(selectedIngredient);
   };
 
   const handleCook = () => {

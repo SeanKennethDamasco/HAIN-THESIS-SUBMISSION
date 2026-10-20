@@ -20,7 +20,7 @@ interface PantryState {
   addItem: (data: CreatePantryItemData) => Promise<void>;
   /** Add multiple items with a single server refresh at the end. */
   addItemsBatch: (dataList: CreatePantryItemData[]) => Promise<void>;
-  updateItem: (pantryId: string, data: Omit<CreatePantryItemData, "name">) => Promise<void>;
+  updateItem: (pantryId: string, data: Omit<CreatePantryItemData, "name"> & { name?: string }) => Promise<void>;
   removeItem: (pantryId: string) => Promise<void>;
   fetchMealSuggestions: (options?: { refresh?: boolean; source?: "pantry" | "grocery" }) => Promise<void>;
   clearError: () => void;

@@ -16,6 +16,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { RootStackParamList } from "../../navigation/types";
 import { recipesApi, BookmarkedRecipe } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
+import { matchesFoodSearch } from "../../utils/foodSearch";
 
 const BRAND = "#1B4332";
 const ORANGE = "#E8763A";
@@ -77,7 +78,7 @@ const SavedRecipesScreen = () => {
     const q = query.trim().toLowerCase();
     return recipes
       .filter((r) => r.savedVia === activeTab)
-      .filter((r) => !q || r.title.toLowerCase().includes(q));
+      .filter((r) => !q || matchesFoodSearch(r.title, q));
   }, [recipes, activeTab, query]);
 
   const handleUnsave = useCallback(async (recipe: BookmarkedRecipe) => {

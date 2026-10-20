@@ -13,6 +13,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { sanitizeFoodNameInput } from "../../utils/validation";
 import { hainAlert } from "../../components/hainAlert";
+import { matchesFoodSearch } from "../../utils/foodSearch";
 
 // ─── Common food items ────────────────────────────────────────────────────────
 
@@ -218,7 +219,7 @@ export default function DislikedFoodsScreen() {
   };
 
   const filteredFoods = COMMON_FOODS.filter((item) =>
-    item.toLowerCase().includes(searchQuery.toLowerCase()),
+    matchesFoodSearch(item, searchQuery),
   );
 
   const dropdownItems = searchQuery.trim()

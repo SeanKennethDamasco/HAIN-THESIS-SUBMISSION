@@ -75,7 +75,7 @@ export type FeedStackParamList = {
     ingredients?: Array<{ name: string; amount: number | string; unit: string }>;
     servings?: number;
   };
-  SearchAllPosts: { query: string };
+  SearchAllPosts: { query: string; tab?: "all" | "people" | "posts" | "recipes" };
   SearchAllHain:  { query: string };
   RecipeDetail: {
     postId: string;
@@ -139,6 +139,7 @@ export type ProfileStackParamList = {
   HelpSupport: undefined;
   PaymentSettings: undefined;
   BillingHistory: undefined;
+  DataExport: undefined;
   Subscriptions: { initialPlan?: string } | undefined;
   HainPlan: undefined;
   AddPaymentMethod: undefined;
@@ -186,6 +187,10 @@ export type RootStackParamList = {
     folderCategory: string;
   };
   GenerateMealPlan: undefined;
+  /** Food preference shortcuts from the Meals filter (see RootNavigator). */
+  MealPrefAllergens: undefined;
+  MealPrefDislikedFoods: undefined;
+  MealPrefDietaryChoices: undefined;
   SavedRecipes: undefined;
   MediaViewer: undefined;
   SuggestionDetail: SuggestionDetailParams;

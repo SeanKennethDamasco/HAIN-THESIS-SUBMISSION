@@ -3,6 +3,7 @@ import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { areCanonicalIngredientsSame, canonicalIngredientName, normalizeIngredients } from "../utils/recipeIngredients.js";
 import { createTtlCache } from "../utils/ttlCache.js";
+import { foodSearchKeySql, foodSearchPattern } from "../utils/foodSearch.js";
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { hasWordOverlap, isSameIngredient } from "../utils/ingredientMatch.js";
 import {
@@ -39,6 +40,342 @@ import {
 const router = Router();
 
 router.use(authMiddleware);
+
+/**
+ * The meal suggestion engine (RAG): embeds the ingredients, searches
+ * Pinecone with allergen/diet filters, matches pantry items, removes dishes
+ * with the user's allergens or disliked foods, ranks them, and lets the HAIN
+ * meal agent pick and describe the final list.
+ *
+ * Shared by POST /meals/suggest (a signed-in user's pantry and profile) and
+ * the Meal Test Lab (routes/evalLab.js), which passes test inputs directly,
+ * so tests run exactly the code the app uses.
+ */
+export async function generateMealSuggestions({
+  ingredientNames,
+  ingredientCategoryByName = new Map(),
+  dietaryRestrictions = [],
+  dislikedFoods = [],
+  allergens = [],
+  region = null,
+  mealType = null,
+  excludeNames = new Set(),
+  cacheKeyPrefix = "pantry",
+}) {
+  // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
+  // dislikedFoods        = specific foods to AVOID ("Not to my liking")
+  // allergens            = user's allergens — also must be excluded from suggestions
+  const userDietaryRestrictions = (Array.isArray(dietaryRestrictions) ? dietaryRestrictions : [])
+    .filter((r) => String(r).toLowerCase() !== "no-restrictions");
+  const dislikedFoodsRaw = Array.isArray(dislikedFoods) ? dislikedFoods : [];
+  const userAllergens = (Array.isArray(allergens) ? allergens : []).map((a) => String(a).toLowerCase());
+  // Combine disliked foods + allergens — both must be excluded from suggestions
+  const userFoodsToAvoid = [
+    ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
+    ...userAllergens,
+  ];
+  // Matched word by word; allergen categories ("milk", "soybean") are
+  // matched by meaning instead (recipeAllergenConflicts).
+  const wordMatchAvoid = [
+    ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
+    ...wordMatchedAllergens(userAllergens),
+  ];
+
+  // Canonical dietary tag vocabulary — computed up front so it can both
+  // filter the Pinecone query (retrieval time) and re-check the DB-verified
+  // recipe rows afterward (defense in depth).
+  const dietaryTagMap = {
+    vegetarian: "Vegetarian",
+    vegan: "Vegan",
+    "low-carb": "Low-Carb",
+    "dairy-free": "Dairy-Free",
+    "soy-free": "Soy-Free",
+    "gluten-free": "Gluten-Free",
+    pescatarian: "Pescatarian",
+    halal: "Halal",
+  };
+  const requiredDietaryTags = userDietaryRestrictions
+    .map((r) => dietaryTagMap[r.toLowerCase()] || r)
+    .filter(Boolean);
+
+  console.log("User pantry ingredients:", ingredientNames);
+  console.log("User dietary restrictions:", userDietaryRestrictions);
+  console.log("User foods to avoid:", userFoodsToAvoid);
+
+  // 2. Embed ALL of the user's pantry ingredients into one query vector.
+  const pantryText = ingredientNames.length > 0
+    ? `Recipe ingredients: ${ingredientNames.join(", ")}. A home-cooked dish using these ingredients.`
+    : "Popular home-cooked recipes, especially Filipino dishes";
+  const pantryEmbedding = await getCachedEmbedding(
+    pantryText,
+    embeddingCacheKey(cacheKeyPrefix, ingredientNames),
+  );
+
+  // 3. Two vector searches, run in parallel and ranked by similarity to
+  // the pantry: one over Filipino cuisine only (for the Filipino-first
+  // dishes) and one over the WHOLE index, every cuisine (for the best
+  // matches after them). Allergen/dietary safety filters are pushed into
+  // both queries so unsafe recipes never enter the pool.
+  const filters = {};
+  if (region) filters.region = region;
+  if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
+  if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
+
+  const searchFilipinoAndAll = async (f) =>
+    mergeRecipesById(
+      ...(await Promise.all([
+        searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, { ...f, cuisine: "Filipino" }),
+        searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, f),
+      ])),
+    );
+
+  let matchedRecipes = await searchFilipinoAndAll(filters);
+
+  // A rare combination of restrictions can over-constrain the vector query
+  // and starve the pool — fall back to the region filter only. The JS-side
+  // safety filter below still runs as a second pass regardless (defense in
+  // depth, in case Pinecone metadata has drifted from the DB).
+  if (matchedRecipes.length < 5 && (filters.excludeAllergens || filters.requireDietaryTags)) {
+    const broadFilters = {};
+    if (region) broadFilters.region = region;
+    matchedRecipes = await searchFilipinoAndAll(broadFilters);
+  }
+
+  console.log(
+    `Pinecone returned ${matchedRecipes.length} recipes (${matchedRecipes.filter(isFilipinoDish).length} Filipino)`,
+  );
+
+  // 3b. Meal type — keep only dishes tagged for the requested meal (checked
+  // on the DB rows, so every later step, fallbacks included, respects it).
+  if (mealType) {
+    matchedRecipes = matchedRecipes.filter((r) => recipeSupportsMealType(r, mealType));
+    console.log(`${matchedRecipes.length} recipes fit meal type "${mealType}"`);
+  }
+
+  // 4. Build suggestions using English ingredient_names from Pinecone metadata for accurate matching
+
+  // Tagalog → English lookup (for pantry items the user may have stored in Tagalog)
+  const tagalogToEnglish = TAGALOG_TO_ENGLISH;
+
+  // Build a set of pantry terms in lowercase (including Tagalog → English mappings)
+  const pantryLower = ingredientNames.map((n) => n.toLowerCase());
+
+  // For each pantry item, also collect its English equivalent if it's Tagalog
+  const pantryEnglishSet = new Set(pantryLower);
+  for (const p of pantryLower) {
+    // If pantry item is a Tagalog word, add its English equivalent
+    if (tagalogToEnglish[p]) pantryEnglishSet.add(tagalogToEnglish[p]);
+    // If pantry item is English, add Tagalog keys that map to it
+    for (const [tag, eng] of Object.entries(tagalogToEnglish)) {
+      if (isSameIngredient(p, eng)) pantryEnglishSet.add(tag);
+    }
+  }
+
+  const suggestions = matchedRecipes.map((r) => {
+    // Use Pinecone's English ingredient_names for matching (accurate, no Tagalog confusion)
+    const recipeEnglishIngs = r.pinecone_ingredient_names.map((n) => n.toLowerCase());
+
+    // Also parse DB ingredients for display (and the allergen/dislike
+    // check below) — normalized, since the column holds several shapes.
+    const structuredIngredients = normalizeIngredients(r.ingredients).map(({ name, amount, unit }) => ({ name, amount, unit }));
+
+    // Match: which pantry items appear in this recipe's English ingredient
+    // list — whole-word overlap, not substring, so "egg" doesn't match
+    // "eggplant" and "oil" doesn't match "boiled".
+    const matched = ingredientNames.filter((pantryItem) => {
+      const p = pantryItem.toLowerCase();
+      // The pantry name, its English translation if it's Tagalog, and its
+      // Tagalog names if it's English ("carrot" also matches "karot").
+      const variants = [
+        p,
+        tagalogToEnglish[p] || p,
+        canonicalIngredientName(p),
+        ...Object.keys(tagalogToEnglish).filter((tag) => tagalogToEnglish[tag] === p),
+      ];
+
+      return recipeEnglishIngs.some((ri) =>
+        variants.some((v) => areCanonicalIngredientsSame(ri, v)),
+      );
+    });
+
+    // Missing: recipe English ingredients not covered by any pantry item
+    const recipeCanonicalIngs = r.pinecone_canonical_ingredient_names.length
+      ? r.pinecone_canonical_ingredient_names
+      : recipeEnglishIngs.map(canonicalIngredientName);
+    const missing = recipeEnglishIngs.filter((ri, index) =>
+      !Array.from(pantryEnglishSet).some((p) => areCanonicalIngredientsSame(recipeCanonicalIngs[index] || ri, p)),
+    );
+
+    const totalIngs = recipeEnglishIngs.length || 1;
+    const matchPercent = parseFloat(((matched.length / totalIngs) * 100).toFixed(1));
+
+    // Weight matches by ingredient importance (protein > vegetable/staple >
+    // condiment) using the matched PANTRY item's own category — recipe-side
+    // ingredients are free text with no category link, so weighting has to
+    // come from the pantry side. Fixes low-value single matches (e.g. only
+    // "onion") outranking better recipes via the fallback tiers below.
+    const matchedWeight = matched.reduce((sum, name) => {
+      const category = ingredientCategoryByName.get(name.toLowerCase());
+      return sum + (CATEGORY_WEIGHT[category] || 1);
+    }, 0);
+
+    return {
+      recipe_id: r.recipe_id,
+      name: r.title,
+      description: `A ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
+      matched_ingredients: matched,
+      missing_ingredients: missing,
+      cooking_time: formatCookingTimeDisplay(r.cooking_time || "30-45 minutes"),
+      servings: parseInt(r.servings) || 4,
+      region: r.region || "Filipino",
+      cuisine: r.cuisine || null,
+      meal_type: Array.isArray(r.meal_type) ? r.meal_type : [],
+      match_count: matched.length,
+      match_percent: matchPercent,
+      match_weight: matchedWeight,
+      food_image: r.food_image || null,
+      similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
+      ingredients: structuredIngredients,
+      instructions: Array.isArray(r.instructions) ? r.instructions : [],
+      _allergens: Array.isArray(r.allergens) ? r.allergens : [],
+      _dietaryTags: Array.isArray(r.dietary_tags) ? r.dietary_tags : [],
+      _englishIngs: recipeEnglishIngs,
+    };
+  });
+
+  // 5. Apply user preference filters
+
+  let filtered = suggestions;
+
+  // 5a. Filter out recipes that contain ANY disliked food or allergen.
+  //     Checks: recipe allergens + DB ingredient names + Pinecone English
+  //     ingredient names, using whole-word overlap (not substring) so
+  //     avoiding "nut" doesn't wrongly exclude "coconut"/"nutmeg".
+  //     This runs REGARDLESS of whether the ingredient is in the user's pantry.
+  //     (Defense-in-depth — the Pinecone query already excludes allergens,
+  //     this re-checks the DB-verified rows in case metadata drifted.)
+  //     Allergen categories are also matched by meaning (utils/allergens.js),
+  //     so "Milk" excludes a recipe tagged "dairy" and "Soybean" one using toyo.
+  if (userFoodsToAvoid.length > 0) {
+    filtered = filtered.filter((s) => {
+      const recipeAllergens = s._allergens.map((a) => String(a).toLowerCase());
+      const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
+      const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
+      const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
+      if (recipeAllergenConflicts(userAllergens, allTerms).length > 0) return false;
+      return !wordMatchAvoid.some((avoid) =>
+        allTerms.some((term) => hasWordOverlap(term, avoid)),
+      );
+    });
+  }
+
+  // 5b. Filter by dietary restrictions — exact tag equality (closed
+  // vocabulary from dietaryTagMap), not substring: a recipe tagged just
+  // "Dairy" must NOT satisfy a "Dairy-Free" requirement, which the old
+  // bidirectional .includes() check incorrectly allowed.
+  if (requiredDietaryTags.length > 0) {
+    filtered = filtered.filter((s) => {
+      const recipeTags = s._dietaryTags.map((t) => t.trim().toLowerCase());
+      return requiredDietaryTags.every((tag) => recipeTags.includes(tag.trim().toLowerCase()));
+    });
+  }
+
+  // 6. If pantry has items, keep only recipes with at least 1 matched
+  // ingredient, then rank by ingredient-importance weight.
+  const withMatches = rankByRelevance(
+    ingredientNames.length > 0 ? filtered.filter((s) => s.match_count > 0) : filtered,
+    ingredientNames.length > 0,
+  );
+
+  // Fall back to unfiltered if preferences filtered out too many results
+  const finalPool = withMatches.length >= 3 ? withMatches : rankByRelevance(
+    ingredientNames.length > 0 ? suggestions.filter((s) => s.match_count > 0) : suggestions,
+    ingredientNames.length > 0,
+  );
+
+  // Prefer dishes not already shown this session (variety on refresh), but
+  // fall back to repeats if excluding them would leave too few results.
+  const unseenPool = excludeNames.size > 0
+    ? finalPool.filter((s) => !excludeNames.has(s.name.toLowerCase()))
+    : finalPool;
+  const rankedPool = unseenPool.length >= 5 ? unseenPool : finalPool;
+
+  // Code ranking (best first), then the candidates handed to the AI: the
+  // best Filipino dishes plus the best other matches from the whole index.
+  const ranked = uniqueSuggestionsByName(rankedPool);
+  const candidatePool = buildAiCandidates(ranked, ingredientNames);
+
+  // Template description first — kept for any dish the AI doesn't describe.
+  for (const s of ranked) {
+    const matchHint = s.match_count > 0
+      ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
+      : "";
+    s.description = `A ${s.region || s.cuisine || "home-cooked"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
+  }
+
+  // 7. AI chooses — the HAIN meal agent (Mistral AI Studio) picks and
+  // orders dishes from the candidates and describes each one. Then the
+  // final list is built Filipino-first (composeFinalSuggestions). If the AI
+  // fails or returns nothing usable, the code ranking is used, so
+  // suggestions never depend on the AI call succeeding.
+  const aiPicks = await selectSuggestionsWithAi({
+    candidates: candidatePool,
+    pantryNames: ingredientNames,
+    mealType,
+  });
+
+  const byId = new Map(candidatePool.map((s) => [s.recipe_id, s]));
+  const aiOrder = (aiPicks || []).map((pick) => {
+    const suggestion = byId.get(pick.recipe_id);
+    if (pick.description) suggestion.description = pick.description;
+    return suggestion;
+  });
+  // Final list keeps the app's rules (Filipino first, most pantry items
+  // first, every pantry item used — see composeFinalSuggestions). The meal
+  // agent improves it: among dishes the rules rank equally, its picks (made
+  // with the vector-search scores) come first, and its descriptions are
+  // used. Without the agent, the code ranking and template text are used.
+  const finalSuggestions = composeFinalSuggestions(aiOrder, ranked, ingredientNames);
+  console.log(
+    aiOrder.length > 0
+      ? `Meal agent analyzed the candidates and picked ${aiOrder.length} dishes`
+      : "Meal agent unavailable — using code ranking",
+  );
+
+  console.log(
+    "Final suggestions (all DB-verified):",
+    finalSuggestions.map((s) => ({
+      name: s.name,
+      region: s.region,
+      score: s.similarity_score,
+      matched: s.match_count,
+      match_percent: s.match_percent,
+      food_image: s.food_image || "NULL",
+    })),
+  );
+
+  // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
+  const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
+    const allTerms = [...(_allergens.map((a) => String(a).toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
+    const dislikedFound = [...new Set([
+      ...wordMatchAvoid.filter((avoid) =>
+        allTerms.some((term) => hasWordOverlap(term, avoid)),
+      ),
+      ...recipeAllergenConflicts(userAllergens, allTerms),
+    ])];
+    return {
+      ...rest,
+      disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,
+    };
+  });
+
+  return {
+    suggestions: cleanSuggestions,
+    pantryText,
+    dietaryRestrictions: userDietaryRestrictions,
+    foodsToAvoid: userFoodsToAvoid,
+  };
+}
 
 // ─── Route ───
 
@@ -99,51 +436,11 @@ router.post("/suggest", async (req, res) => {
       }
     }
     const userProfile = userProfileResult.rows[0] || {};
-    // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
-    // disliked_foods       = specific foods to AVOID — saved by the "Not to my liking" screen
-    // food_preferences     = fallback (older field, same purpose)
-    // allergen_profile     = user's allergens — also must be excluded from suggestions
-    const userDietaryRestrictions = Array.isArray(userProfile.dietary_restrictions)
-      ? userProfile.dietary_restrictions
-      : [];
+    // disliked_foods = foods to avoid ("Not to my liking"); food_preferences
+    // is the older field for the same list.
     const dislikedFoodsRaw = Array.isArray(userProfile.disliked_foods) && userProfile.disliked_foods.length > 0
       ? userProfile.disliked_foods
       : (Array.isArray(userProfile.food_preferences) ? userProfile.food_preferences : []);
-    const userAllergens = Array.isArray(userProfile.allergen_profile)
-      ? userProfile.allergen_profile.map((a) => a.toLowerCase())
-      : [];
-    // Combine disliked foods + allergens — both must be excluded from suggestions
-    const userFoodsToAvoid = [
-      ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
-      ...userAllergens,
-    ];
-    // Matched word by word; allergen categories ("milk", "soybean") are
-    // matched by meaning instead (recipeAllergenConflicts).
-    const wordMatchAvoid = [
-      ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
-      ...wordMatchedAllergens(userAllergens),
-    ];
-
-    // Canonical dietary tag vocabulary — computed up front so it can both
-    // filter the Pinecone query (retrieval time) and re-check the DB-verified
-    // recipe rows afterward (defense in depth).
-    const dietaryTagMap = {
-      vegetarian: "Vegetarian",
-      vegan: "Vegan",
-      "low-carb": "Low-Carb",
-      "dairy-free": "Dairy-Free",
-      "soy-free": "Soy-Free",
-      "gluten-free": "Gluten-Free",
-      pescatarian: "Pescatarian",
-      halal: "Halal",
-    };
-    const requiredDietaryTags = userDietaryRestrictions
-      .map((r) => dietaryTagMap[r.toLowerCase()] || r)
-      .filter(Boolean);
-
-    console.log("User pantry ingredients:", ingredientNames);
-    console.log("User dietary restrictions:", userDietaryRestrictions);
-    console.log("User foods to avoid:", userFoodsToAvoid);
 
     // ── Subscription limit: weekly AI suggestions ─────────────────────────
     const tier = await getUserTier(req.user.user_id);
@@ -164,271 +461,21 @@ router.post("/suggest", async (req, res) => {
     }
     // ─────────────────────────────────────────────────────────────────────
 
-    // 2. Embed ALL of the user's pantry ingredients into one query vector.
-    const pantryText = ingredientNames.length > 0
-      ? `Recipe ingredients: ${ingredientNames.join(", ")}. A home-cooked dish using these ingredients.`
-      : "Popular home-cooked recipes, especially Filipino dishes";
-    const pantryEmbedding = await getCachedEmbedding(
+    const {
+      suggestions: cleanSuggestions,
       pantryText,
-      embeddingCacheKey(explicitIngredientNames ? "explicit" : "pantry", ingredientNames),
-    );
-
-    // 3. Two vector searches, run in parallel and ranked by similarity to
-    // the pantry: one over Filipino cuisine only (for the Filipino-first
-    // dishes) and one over the WHOLE index, every cuisine (for the best
-    // matches after them). Allergen/dietary safety filters are pushed into
-    // both queries so unsafe recipes never enter the pool.
-    const filters = {};
-    if (region) filters.region = region;
-    if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
-    if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
-
-    const searchFilipinoAndAll = async (f) =>
-      mergeRecipesById(
-        ...(await Promise.all([
-          searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, { ...f, cuisine: "Filipino" }),
-          searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, f),
-        ])),
-      );
-
-    let matchedRecipes = await searchFilipinoAndAll(filters);
-
-    // A rare combination of restrictions can over-constrain the vector query
-    // and starve the pool — fall back to the region filter only. The JS-side
-    // safety filter below still runs as a second pass regardless (defense in
-    // depth, in case Pinecone metadata has drifted from the DB).
-    if (matchedRecipes.length < 5 && (filters.excludeAllergens || filters.requireDietaryTags)) {
-      const broadFilters = {};
-      if (region) broadFilters.region = region;
-      matchedRecipes = await searchFilipinoAndAll(broadFilters);
-    }
-
-    console.log(
-      `Pinecone returned ${matchedRecipes.length} recipes (${matchedRecipes.filter(isFilipinoDish).length} Filipino)`,
-    );
-
-    // 3b. Meal type — keep only dishes tagged for the requested meal (checked
-    // on the DB rows, so every later step, fallbacks included, respects it).
-    if (mealType) {
-      matchedRecipes = matchedRecipes.filter((r) => recipeSupportsMealType(r, mealType));
-      console.log(`${matchedRecipes.length} recipes fit meal type "${mealType}"`);
-    }
-
-    // 4. Build suggestions using English ingredient_names from Pinecone metadata for accurate matching
-
-    // Tagalog → English lookup (for pantry items the user may have stored in Tagalog)
-    const tagalogToEnglish = TAGALOG_TO_ENGLISH;
-
-    // Build a set of pantry terms in lowercase (including Tagalog → English mappings)
-    const pantryLower = ingredientNames.map((n) => n.toLowerCase());
-
-    // For each pantry item, also collect its English equivalent if it's Tagalog
-    const pantryEnglishSet = new Set(pantryLower);
-    for (const p of pantryLower) {
-      // If pantry item is a Tagalog word, add its English equivalent
-      if (tagalogToEnglish[p]) pantryEnglishSet.add(tagalogToEnglish[p]);
-      // If pantry item is English, add Tagalog keys that map to it
-      for (const [tag, eng] of Object.entries(tagalogToEnglish)) {
-        if (isSameIngredient(p, eng)) pantryEnglishSet.add(tag);
-      }
-    }
-
-    const suggestions = matchedRecipes.map((r) => {
-      // Use Pinecone's English ingredient_names for matching (accurate, no Tagalog confusion)
-      const recipeEnglishIngs = r.pinecone_ingredient_names.map((n) => n.toLowerCase());
-
-      // Also parse DB ingredients for display (and the allergen/dislike
-      // check below) — normalized, since the column holds several shapes.
-      const structuredIngredients = normalizeIngredients(r.ingredients).map(({ name, amount, unit }) => ({ name, amount, unit }));
-
-      // Match: which pantry items appear in this recipe's English ingredient
-      // list — whole-word overlap, not substring, so "egg" doesn't match
-      // "eggplant" and "oil" doesn't match "boiled".
-      const matched = ingredientNames.filter((pantryItem) => {
-        const p = pantryItem.toLowerCase();
-        // The pantry name, its English translation if it's Tagalog, and its
-        // Tagalog names if it's English ("carrot" also matches "karot").
-        const variants = [
-          p,
-          tagalogToEnglish[p] || p,
-          canonicalIngredientName(p),
-          ...Object.keys(tagalogToEnglish).filter((tag) => tagalogToEnglish[tag] === p),
-        ];
-
-        return recipeEnglishIngs.some((ri) =>
-          variants.some((v) => areCanonicalIngredientsSame(ri, v)),
-        );
-      });
-
-      // Missing: recipe English ingredients not covered by any pantry item
-      const recipeCanonicalIngs = r.pinecone_canonical_ingredient_names.length
-        ? r.pinecone_canonical_ingredient_names
-        : recipeEnglishIngs.map(canonicalIngredientName);
-      const missing = recipeEnglishIngs.filter((ri, index) =>
-        !Array.from(pantryEnglishSet).some((p) => areCanonicalIngredientsSame(recipeCanonicalIngs[index] || ri, p)),
-      );
-
-      const totalIngs = recipeEnglishIngs.length || 1;
-      const matchPercent = parseFloat(((matched.length / totalIngs) * 100).toFixed(1));
-
-      // Weight matches by ingredient importance (protein > vegetable/staple >
-      // condiment) using the matched PANTRY item's own category — recipe-side
-      // ingredients are free text with no category link, so weighting has to
-      // come from the pantry side. Fixes low-value single matches (e.g. only
-      // "onion") outranking better recipes via the fallback tiers below.
-      const matchedWeight = matched.reduce((sum, name) => {
-        const category = ingredientCategoryByName.get(name.toLowerCase());
-        return sum + (CATEGORY_WEIGHT[category] || 1);
-      }, 0);
-
-      return {
-        recipe_id: r.recipe_id,
-        name: r.title,
-        description: `A ${r.region || "Filipino"} dish (${r.cooking_time || "varies"}).`,
-        matched_ingredients: matched,
-        missing_ingredients: missing,
-        cooking_time: formatCookingTimeDisplay(r.cooking_time || "30-45 minutes"),
-        servings: parseInt(r.servings) || 4,
-        region: r.region || "Filipino",
-        cuisine: r.cuisine || null,
-        meal_type: Array.isArray(r.meal_type) ? r.meal_type : [],
-        match_count: matched.length,
-        match_percent: matchPercent,
-        match_weight: matchedWeight,
-        food_image: r.food_image || null,
-        similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
-        ingredients: structuredIngredients,
-        instructions: Array.isArray(r.instructions) ? r.instructions : [],
-        _allergens: Array.isArray(r.allergens) ? r.allergens : [],
-        _dietaryTags: Array.isArray(r.dietary_tags) ? r.dietary_tags : [],
-        _englishIngs: recipeEnglishIngs,
-      };
-    });
-
-    // 5. Apply user preference filters
-
-    let filtered = suggestions;
-
-    // 5a. Filter out recipes that contain ANY disliked food or allergen.
-    //     Checks: recipe allergens + DB ingredient names + Pinecone English
-    //     ingredient names, using whole-word overlap (not substring) so
-    //     avoiding "nut" doesn't wrongly exclude "coconut"/"nutmeg".
-    //     This runs REGARDLESS of whether the ingredient is in the user's pantry.
-    //     (Defense-in-depth — the Pinecone query already excludes allergens,
-    //     this re-checks the DB-verified rows in case metadata drifted.)
-    //     Allergen categories are also matched by meaning (utils/allergens.js),
-    //     so "Milk" excludes a recipe tagged "dairy" and "Soybean" one using toyo.
-    if (userFoodsToAvoid.length > 0) {
-      filtered = filtered.filter((s) => {
-        const recipeAllergens = s._allergens.map((a) => String(a).toLowerCase());
-        const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
-        const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
-        const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
-        if (recipeAllergenConflicts(userAllergens, allTerms).length > 0) return false;
-        return !wordMatchAvoid.some((avoid) =>
-          allTerms.some((term) => hasWordOverlap(term, avoid)),
-        );
-      });
-    }
-
-    // 5b. Filter by dietary restrictions — exact tag equality (closed
-    // vocabulary from dietaryTagMap), not substring: a recipe tagged just
-    // "Dairy" must NOT satisfy a "Dairy-Free" requirement, which the old
-    // bidirectional .includes() check incorrectly allowed.
-    if (requiredDietaryTags.length > 0) {
-      filtered = filtered.filter((s) => {
-        const recipeTags = s._dietaryTags.map((t) => t.trim().toLowerCase());
-        return requiredDietaryTags.every((tag) => recipeTags.includes(tag.trim().toLowerCase()));
-      });
-    }
-
-    // 6. If pantry has items, keep only recipes with at least 1 matched
-    // ingredient, then rank by ingredient-importance weight.
-    const withMatches = rankByRelevance(
-      ingredientNames.length > 0 ? filtered.filter((s) => s.match_count > 0) : filtered,
-      ingredientNames.length > 0,
-    );
-
-    // Fall back to unfiltered if preferences filtered out too many results
-    const finalPool = withMatches.length >= 3 ? withMatches : rankByRelevance(
-      ingredientNames.length > 0 ? suggestions.filter((s) => s.match_count > 0) : suggestions,
-      ingredientNames.length > 0,
-    );
-
-    // Prefer dishes not already shown this session (variety on refresh), but
-    // fall back to repeats if excluding them would leave too few results.
-    const unseenPool = excludeNames.size > 0
-      ? finalPool.filter((s) => !excludeNames.has(s.name.toLowerCase()))
-      : finalPool;
-    const rankedPool = unseenPool.length >= 5 ? unseenPool : finalPool;
-
-    // Code ranking (best first), then the candidates handed to the AI: the
-    // best Filipino dishes plus the best other matches from the whole index.
-    const ranked = uniqueSuggestionsByName(rankedPool);
-    const candidatePool = buildAiCandidates(ranked, ingredientNames);
-
-    // Template description first — kept for any dish the AI doesn't describe.
-    for (const s of ranked) {
-      const matchHint = s.match_count > 0
-        ? `Uses ${s.match_count} ingredient${s.match_count > 1 ? "s" : ""} from your pantry.`
-        : "";
-      s.description = `A ${s.region || s.cuisine || "home-cooked"} dish that takes ${s.cooking_time || "30-45 minutes"} to prepare. ${matchHint}`.trim();
-    }
-
-    // 7. AI chooses — the HAIN meal agent (Mistral AI Studio) picks and
-    // orders dishes from the candidates and describes each one. Then the
-    // final list is built Filipino-first (composeFinalSuggestions). If the AI
-    // fails or returns nothing usable, the code ranking is used, so
-    // suggestions never depend on the AI call succeeding.
-    const aiPicks = await selectSuggestionsWithAi({
-      candidates: candidatePool,
-      pantryNames: ingredientNames,
+      dietaryRestrictions: userDietaryRestrictions,
+      foodsToAvoid: userFoodsToAvoid,
+    } = await generateMealSuggestions({
+      ingredientNames,
+      ingredientCategoryByName,
+      dietaryRestrictions: Array.isArray(userProfile.dietary_restrictions) ? userProfile.dietary_restrictions : [],
+      dislikedFoods: dislikedFoodsRaw,
+      allergens: Array.isArray(userProfile.allergen_profile) ? userProfile.allergen_profile : [],
+      region,
       mealType,
-    });
-
-    const byId = new Map(candidatePool.map((s) => [s.recipe_id, s]));
-    const aiOrder = (aiPicks || []).map((pick) => {
-      const suggestion = byId.get(pick.recipe_id);
-      if (pick.description) suggestion.description = pick.description;
-      return suggestion;
-    });
-    // Final list keeps the app's rules (Filipino first, most pantry items
-    // first, every pantry item used — see composeFinalSuggestions). The meal
-    // agent improves it: among dishes the rules rank equally, its picks (made
-    // with the vector-search scores) come first, and its descriptions are
-    // used. Without the agent, the code ranking and template text are used.
-    const finalSuggestions = composeFinalSuggestions(aiOrder, ranked, ingredientNames);
-    console.log(
-      aiOrder.length > 0
-        ? `Meal agent analyzed the candidates and picked ${aiOrder.length} dishes`
-        : "Meal agent unavailable — using code ranking",
-    );
-
-    console.log(
-      "Final suggestions (all DB-verified):",
-      finalSuggestions.map((s) => ({
-        name: s.name,
-        region: s.region,
-        score: s.similarity_score,
-        matched: s.match_count,
-        match_percent: s.match_percent,
-        food_image: s.food_image || "NULL",
-      })),
-    );
-
-    // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
-    const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
-      const allTerms = [...(_allergens.map((a) => String(a).toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
-      const dislikedFound = [...new Set([
-        ...wordMatchAvoid.filter((avoid) =>
-          allTerms.some((term) => hasWordOverlap(term, avoid)),
-        ),
-        ...recipeAllergenConflicts(userAllergens, allTerms),
-      ])];
-      return {
-        ...rest,
-        disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,
-      };
+      excludeNames,
+      cacheKeyPrefix: explicitIngredientNames ? "explicit" : "pantry",
     });
 
     const persistResult = await persistMealSuggestions({
@@ -718,7 +765,10 @@ router.get("/browse", async (req, res) => {
     if (term) {
       const escapedRe = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const escapedLike = term.replace(/[\\%_]/g, "\\$&");
-      sql += ` AND LOWER(title) ~ $${paramIndex}`;
+      // Spelling-tolerant too: "letson" finds "Lechon" (utils/foodSearch.js).
+      const fuzzy = foodSearchPattern(term);
+      sql += ` AND (LOWER(title) ~ $${paramIndex}
+                    OR ($${paramIndex + 4}::text IS NOT NULL AND ${foodSearchKeySql("title")} ~ $${paramIndex + 4}))`;
       params.push(term.length < 3 ? `(^|[^a-z0-9])${escapedRe}` : escapedRe);
       orderBy = `CASE
           WHEN LOWER(title) = $${paramIndex + 1} THEN 0
@@ -726,8 +776,8 @@ router.get("/browse", async (req, res) => {
           WHEN LOWER(title) ~ $${paramIndex + 3} THEN 2
           ELSE 3
         END, title ASC`;
-      params.push(term, `${escapedLike}%`, `(^|[^a-z0-9])${escapedRe}`);
-      paramIndex += 4;
+      params.push(term, `${escapedLike}%`, `(^|[^a-z0-9])${escapedRe}`, fuzzy);
+      paramIndex += 5;
     }
 
     if (cuisine) {
