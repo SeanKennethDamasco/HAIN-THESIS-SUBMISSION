@@ -24,11 +24,15 @@ import { groceryApi } from "../../api/groceryApi";
 import recipesApi from "../../api/recipesApi";
 import { pantryApi } from "../../api/pantryApi";
 import { hainAlert } from "../../components/hainAlert";
+import { showPantryChange } from "../../components/PantryChangePopup";
 import { addIngredientToGrocery } from "../../utils/addToGrocery";
+import { currentTier, ensureGroceryFolderRoom, showPlanLimit } from "../../utils/planUpsell";
+import { planLimits } from "../../constants/planLimits";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import MeasurementToggle from "../../components/MeasurementToggle";
+import { SkeletonList } from "../../components/Skeleton";
 const SUBSTITUTIONS: Record<string, string[]> = {
   // vinegars
   "sukang tuba": ["white vinegar", "apple cider vinegar", "rice vinegar"],
@@ -130,6 +134,11 @@ const REPORT_REASONS = [
 
 type RouteProps = RouteProp<RootStackParamList, "SuggestionDetail">;
 
+// Substitutions are a plan feature (3 per recipe on Freemium, 10 on Basic):
+// remembers, per recipe, which ingredients' substitutes were already opened
+// this session so reopening one doesn't use up another.
+const viewedSubstitutions = new Map<string, Set<string>>();
+
 const SuggestionDetailScreen = () => {
   const fmtAmount = useFormatAmount();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
@@ -192,6 +201,28 @@ const SuggestionDetailScreen = () => {
     new Set(),
   );
   const [expandedSubs, setExpandedSubs] = useState<Set<number>>(new Set());
+  const substitutionCap = planLimits(currentTier()).substitutionsPerRecipe;
+  const toggleSubstitutes = (index: number, ingredientName: string) => {
+    if (!expandedSubs.has(index)) {
+      const key = String(recipeId ?? name);
+      const viewed = viewedSubstitutions.get(key) ?? new Set<string>();
+      const ingredientKey = ingredientName.trim().toLowerCase();
+      if (!viewed.has(ingredientKey) && viewed.size >= substitutionCap) {
+        showPlanLimit({
+          message: `Your plan shows substitutes for ${substitutionCap} ingredients per recipe.`,
+          icon: "swap-horizontal-outline",
+        });
+        return;
+      }
+      viewed.add(ingredientKey);
+      viewedSubstitutions.set(key, viewed);
+    }
+    setExpandedSubs((prev) => {
+      const next = new Set(prev);
+      next.has(index) ? next.delete(index) : next.add(index);
+      return next;
+    });
+  };
 
   const { addItem } = usePantryStore();
   const pantryItems = usePantryStore((st) => st.items);
@@ -431,6 +462,7 @@ const SuggestionDetailScreen = () => {
       if (target === "pantry") {
         await addItem({ name: ingName });
         setAddedIngredients((prev) => new Set(prev).add(ingName));
+        showPantryChange({ action: "added", names: [ingName] });
       } else if (await addIngredientToGrocery(ingName)) {
         setGroceryAddedIngredients((prev) => new Set(prev).add(ingName));
       }
@@ -486,6 +518,7 @@ const SuggestionDetailScreen = () => {
     }
 
     if (isAddingToGrocery || displayedIngredients.length === 0) return;
+    if (!ensureGroceryFolderRoom()) return;
     setIsAddingToGrocery(true);
     try {
       const folderId = Date.now().toString();
@@ -516,6 +549,17 @@ const SuggestionDetailScreen = () => {
       );
       const added = results.filter((r) => r.status === "fulfilled").length;
       const failed = results.filter((r) => r.status === "rejected").length;
+      // Grocery item limit hit partway: say so instead of "N failed".
+      const limitHit = results.find(
+        (r): r is PromiseRejectedResult => r.status === "rejected" && !!(r.reason as any)?.response?.data?.limit_reached,
+      );
+      if (limitHit) {
+        const cap = (limitHit.reason as any).response.data.limit;
+        showPlanLimit({
+          message: `"${folderName}" got ${added} of ${added + failed} ingredients. Your plan allows ${cap} grocery items.`,
+        });
+        return;
+      }
       if (failed > 0) {
         console.warn(
           "Some grocery items failed to add:",
@@ -670,12 +714,7 @@ const SuggestionDetailScreen = () => {
 
           {/* Ingredient list */}
           {isLoadingRecipe ? (
-            <View className="py-6 items-center">
-              <ActivityIndicator color="#194132" />
-              <Text className="text-sm text-gray-400 mt-3">
-                Loading full recipe details...
-              </Text>
-            </View>
+            <SkeletonList count={6} avatar={40} padding={0} />
           ) : displayedIngredients.length > 0 ? (
             displayedIngredients
               .filter((ing) => ing.name)
@@ -707,13 +746,7 @@ const SuggestionDetailScreen = () => {
                             </Text>
                             {subs.length > 0 && (
                               <TouchableOpacity
-                                onPress={() =>
-                                  setExpandedSubs((prev) => {
-                                    const next = new Set(prev);
-                                    next.has(index) ? next.delete(index) : next.add(index);
-                                    return next;
-                                  })
-                                }
+                                onPress={() => toggleSubstitutes(index, ing.name)}
                                 style={{ flexDirection: "row", alignItems: "center" }}
                                 activeOpacity={0.7}
                               >

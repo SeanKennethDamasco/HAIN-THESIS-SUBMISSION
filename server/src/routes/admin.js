@@ -44,8 +44,8 @@ async function adminOnly(req, res, next) {
   }
 }
 
-// Allow either JWT admin token or the panel API key.
-function adminAuth(req, res, next) {
+// Allow either JWT admin token or the panel API key. (Also used by routes/ads.js.)
+export function adminAuth(req, res, next) {
   const key = req.headers["x-admin-api-key"];
   if (key) return apiKeyAuth(req, res, next);
   return adminMiddleware(req, res, next);

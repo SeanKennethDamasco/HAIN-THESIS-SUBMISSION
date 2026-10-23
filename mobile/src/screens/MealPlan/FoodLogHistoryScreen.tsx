@@ -20,6 +20,7 @@ import {
   loadFoodLogData,
   sanitizeFoodLogDay,
 } from "../../utils/foodLogStorage";
+import { SkeletonList } from "../../components/Skeleton";
 
 type Navigation = NavigationProp<MealPlanStackParamList>;
 type RouteProps = RouteProp<MealPlanStackParamList, "FoodLogHistory">;
@@ -78,9 +79,7 @@ const FoodLogHistoryScreen = () => {
       </View>
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#194132" />
-        </View>
+        <SkeletonList count={8} avatar={44} square />
       ) : days.length === 0 ? (
         <View className="flex-1 items-center justify-center px-8">
           <View className="w-16 h-16 rounded-full bg-[#EEF8F5] items-center justify-center mb-4">

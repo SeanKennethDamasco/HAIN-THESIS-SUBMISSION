@@ -14,6 +14,7 @@ import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlan } from "../../api/mealPlanApi";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
+import { SkeletonCards } from "../../components/Skeleton";
 
 const toDateKey = (date = new Date()) => format(date, "yyyy-MM-dd");
 
@@ -91,9 +92,7 @@ const MealPlanPlansScreen = ({ embedded = false, onCreate }: { embedded?: boolea
       )}
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#194132" />
-        </View>
+        <SkeletonCards count={3} imageHeight={64} />
       ) : mealPlans.length === 0 ? (
         /* ── Empty State ── */
         <View className="flex-1 items-center justify-center px-8 gap-4">

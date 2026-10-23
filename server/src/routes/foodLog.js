@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { getLimits, getUserTier } from "../utils/subscriptionLimits.js";
 
 /**
  * Food Log, saved per account so it's the same on every device.
@@ -57,6 +58,8 @@ function cleanDay(day) {
   };
 }
 
+const entryCount = (day) => (day?.labels ?? []).reduce((n, l) => n + (l.entries?.length ?? 0), 0);
+
 // GET /food-log — the last year of days: { days: { "YYYY-MM-DD": day } }
 router.get("/", async (req, res) => {
   try {
@@ -88,6 +91,27 @@ router.put("/:date", async (req, res) => {
       await query(`DELETE FROM food_log_days WHERE user_id = $1 AND log_date = $2::date`, [userId, date]);
       return res.json({ ok: true, removed: true });
     }
+
+    // Plan limit: food log entries per day. A save that doesn't add entries
+    // (edit, delete, mark complete) is always allowed, even over the cap.
+    const cap = getLimits(await getUserTier(req.user.user_id)).food_log_entries_per_day;
+    const count = entryCount(day);
+    if (cap !== Infinity && count > cap) {
+      const saved = await query(
+        `SELECT data FROM food_log_days WHERE user_id = $1 AND log_date = $2::date`,
+        [userId, date],
+      );
+      if (count > entryCount(saved.rows[0]?.data)) {
+        return res.status(403).json({
+          error: `Your plan allows ${cap} food log entries per day. Upgrade for more.`,
+          limit_reached: true,
+          limit: cap,
+          used: count - 1,
+          feature: "food_log_entries_per_day",
+        });
+      }
+    }
+
     await query(
       `INSERT INTO food_log_days (user_id, log_date, data, updated_at)
        VALUES ($1, $2::date, $3::jsonb, NOW())

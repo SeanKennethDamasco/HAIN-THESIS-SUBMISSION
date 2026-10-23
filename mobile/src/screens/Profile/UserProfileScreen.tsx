@@ -33,6 +33,7 @@ import { formatTimeAgo } from "../../utils/date";
 import { hainAlert } from "../../components/hainAlert";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import { SkeletonProfile } from "../../components/Skeleton";
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
 const UserProfileScreen = () => {
@@ -732,9 +733,8 @@ const UserProfileScreen = () => {
   // ── Loading ────────────────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-white justify-center items-center">
-        <ActivityIndicator size="large" color="#194132" />
-        <Text style={{ marginTop: 12, fontSize: 13, color: "#9ca3af" }}>Loading profile...</Text>
+      <SafeAreaView className="flex-1 bg-white" edges={["top"]}>
+        <SkeletonProfile />
       </SafeAreaView>
     );
   }

@@ -12,6 +12,7 @@ import {
   wordMatchedAllergens,
 } from "../utils/allergens.js";
 import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
+import { verifiedDietaryTags } from "../utils/dietTags.js";
 import { TAGALOG_TO_ENGLISH } from "../utils/tagalogIngredients.js";
 import {
   PINECONE_MAX_TOP_K,
@@ -238,7 +239,14 @@ export async function generateMealSuggestions({
       ingredients: structuredIngredients,
       instructions: Array.isArray(r.instructions) ? r.instructions : [],
       _allergens: Array.isArray(r.allergens) ? r.allergens : [],
-      _dietaryTags: Array.isArray(r.dietary_tags) ? r.dietary_tags : [],
+      // Only real diet tags that the ingredients agree with (utils/dietTags.js)
+      // — the data has e.g. beef dishes tagged "Vegetarian".
+      _dietaryTags: verifiedDietaryTags(r.dietary_tags, [
+        r.title,
+        ...(Array.isArray(r.allergens) ? r.allergens : []),
+        ...structuredIngredients.map((i) => i.name),
+        ...recipeEnglishIngs,
+      ]),
       _englishIngs: recipeEnglishIngs,
     };
   });
@@ -365,6 +373,8 @@ export async function generateMealSuggestions({
     ])];
     return {
       ...rest,
+      // Shown on the suggestion card (e.g. "Halal", "Gluten-Free").
+      dietary_tags: [...new Set(_dietaryTags.map((t) => String(t).trim()).filter(Boolean))],
       disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,
     };
   });
@@ -593,9 +603,12 @@ function buildMealPlanResponse(group, items) {
 // GET /meals/plan — get the most recent active meal plan for the user
 router.get("/plan", async (req, res) => {
   try {
+    // The active plan (POST /meal-plan/:id/activate). Plans saved before
+    // activation was stored count as active, so older accounts still get
+    // their newest plan; after "Deactivate" there is none.
     const groupResult = await query(
       `SELECT * FROM meal_plan_groups
-       WHERE user_id = $1
+       WHERE user_id = $1 AND COALESCE(is_active, TRUE) = TRUE
        ORDER BY created_at DESC
        LIMIT 1`,
       [req.user.user_id],
@@ -650,7 +663,7 @@ router.post("/plan", async (req, res) => {
       const overLimit = Object.entries(slotCounts).find(([, count]) => count > slotCap);
       if (overLimit) {
         return res.status(403).json({
-          error: `Free accounts can only assign ${slotCap} dish per meal slot. Upgrade for more.`,
+          error: `Your plan allows ${slotCap} dish${slotCap === 1 ? "" : "es"} per meal slot. Upgrade for more.`,
           limit_reached: true,
           limit: slotCap,
           feature: "meal_slot_dishes",
@@ -673,10 +686,12 @@ router.post("/plan", async (req, res) => {
         return `${fmt(s)} – ${fmt(e)}`;
       })();
 
-    // Create the group
+    // Create the group. A new plan becomes the active one (the app opens it
+    // on the Schedule tab), so any other plan stops being active.
+    await query(`UPDATE meal_plan_groups SET is_active = FALSE WHERE user_id = $1`, [req.user.user_id]);
     const groupResult = await query(
-      `INSERT INTO meal_plan_groups (user_id, title, start_date, end_date, use_pantry)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO meal_plan_groups (user_id, title, start_date, end_date, use_pantry, is_active)
+       VALUES ($1, $2, $3, $4, $5, TRUE)
        RETURNING *`,
       [req.user.user_id, resolvedTitle, resolvedStart, resolvedEnd, usePantry || false],
     );
@@ -727,6 +742,24 @@ router.get("/filters", async (req, res) => {
 const recipeListCache = createTtlCache({ ttlMs: 5 * 60 * 1000, maxEntries: 300 });
 const recipeDetailCache = createTtlCache({ ttlMs: 15 * 60 * 1000, maxEntries: 1000 });
 
+/**
+ * Freemium's "Limited" search/browse (TIER_LIMITS.recipe_search_results):
+ * only the top results of each search or browse, never past that point by
+ * paging. Paid plans get the full list. Applied after the shared cache.
+ */
+async function capRecipeResults(userId, recipes, offset) {
+  const cap = getLimits(await getUserTier(userId)).recipe_search_results;
+  if (cap === Infinity) return { recipes, limited: false };
+  const room = Math.max(0, cap - (parseInt(offset) || 0));
+  return { recipes: recipes.slice(0, room), limited: recipes.length > room };
+}
+
+const sendBrowseResults = async (req, res, recipes) => {
+  const { recipes: visible, limited } = await capRecipeResults(req.user.user_id, recipes, req.query.offset);
+  if (limited) res.set("X-Results-Limited", "true");
+  res.json(visible);
+};
+
 // GET /meals/browse — Browse all recipes from DB (for meal plan selection)
 router.get("/browse", async (req, res) => {
   try {
@@ -736,7 +769,7 @@ router.get("/browse", async (req, res) => {
       ),
     );
     const cached = recipeListCache.get(cacheKey);
-    if (cached) return res.json(cached);
+    if (cached) return sendBrowseResults(req, res, cached);
 
     const {
       search,
@@ -831,7 +864,7 @@ router.get("/browse", async (req, res) => {
     });
 
     recipeListCache.set(cacheKey, recipes);
-    res.json(recipes);
+    await sendBrowseResults(req, res, recipes);
   } catch (err) {
     console.error("GET /meals/browse error:", err);
     res.status(500).json({ error: "Failed to browse recipes." });
@@ -873,7 +906,8 @@ router.get("/youtube-video", async (req, res) => {
 /**
  * POST /meals/start-cooking
  * Called when a user opens the step-by-step cooking mode for a recipe.
- * Enforces the "View cooking instructions for up to 5 recipes" free tier limit.
+ * Checks TIER_LIMITS.cooking_instruction_recipes (unlimited on every plan
+ * today) and records the recipe for cooking feedback.
  */
 router.post("/start-cooking", async (req, res) => {
   try {
@@ -893,7 +927,7 @@ router.post("/start-cooking", async (req, res) => {
 
     if (!check.allowed) {
       return res.status(403).json({
-        error: `Free accounts can view cooking instructions for up to ${check.cap} recipes. Upgrade to cook unlimited recipes.`,
+        error: `Your plan can view cooking instructions for up to ${check.cap} recipes. Upgrade to cook unlimited recipes.`,
         limit_reached: true,
         limit: check.cap,
         used: check.used,

@@ -13,6 +13,7 @@ import {
 import Image from "./CachedImage";
 import Text from "./Text";
 import { LinearGradient } from "expo-linear-gradient";
+import { BlurTargetView, BlurView } from "expo-blur";
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -32,6 +33,9 @@ import * as Haptics from "expo-haptics";
 import * as Speech from "expo-speech";
 import { stripEmojiForSpeech } from "../utils/validation";
 import { useAuthStore } from "../store/authStore";
+import type { InoRecipe } from "../screens/AI/InoAssistantScreen";
+import { openPlans } from "../utils/planUpsell";
+import { authApi } from "../api/authApi";
 
 const { width: W } = Dimensions.get("window");
 const ORB_SIZE = Math.round(Math.min(W * 0.58, 250));
@@ -58,6 +62,45 @@ const RECORDING_OPTIONS: RecordingOptions = {
   },
   web: { mimeType: "audio/webm", bitsPerSecond: 128000 },
 };
+
+// ─── Hands-free conversation (like a voice call) ─────────────────────────────
+// Listening starts by itself, a pause in speech sends the turn, Ino answers
+// out loud, then it listens again. Silence for IDLE_TIMEOUT_MS ends the call.
+const CALIBRATE_MS = 400;        // learn the room's noise level first
+const MIN_SPEECH_MS = 350;       // this much voice counts as speaking (not a cough)
+const END_OF_TURN_SILENCE_MS = 1200; // pause after speaking → send
+const IDLE_TIMEOUT_MS = 20000;   // nothing said → Ino says goodbye
+const MAX_TURN_MS = 60000;       // a very long turn is sent anyway
+
+// "Steady sound" = the level stayed within this many dB for this long.
+const STEADY_WINDOW = 22;        // samples × 60 ms ≈ 1.3 s
+const STEADY_RANGE_DB = 4;
+
+// Phones report the mic level differently: iOS/Android usually in dB
+// (-160…0), some builds as a 0…1 volume, some as a raw 0…32767 amplitude.
+// The first non-zero reading decides which, and everything becomes dB.
+type MeterScale = "db" | "linear" | "raw";
+function meterToDb(raw: unknown, state: { scale: MeterScale | null }): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return -160;
+  if (!state.scale && raw !== 0) state.scale = raw < 0 ? "db" : raw <= 1 ? "linear" : "raw";
+  switch (state.scale) {
+    case "linear":
+      return 20 * Math.log10(Math.max(raw, 1e-5));
+    case "raw":
+      return 20 * Math.log10(Math.max(raw / 32767, 1e-5));
+    case "db":
+      return raw;
+    default:
+      return -160; // only zeros so far: nothing to go on yet
+  }
+}
+
+// Did the user speak Filipino recently? Then the goodbye is in Filipino too.
+const TAGALOG_HINT = /\b(ang|ng|mga|ko|mo|po|ba|ano|anong|paano|ulam|luto|lutuin|kain|salamat|pwede|ako|ikaw|naman|lang|sige)\b/i;
+const goodbyeLine = (recentText: string, name: string) =>
+  TAGALOG_HINT.test(recentText)
+    ? `Mukhang wala ka nang tanong${name ? `, ${name}` : ""}. Sige, bye muna! Tawagin mo lang ako ulit kung kailangan mo ng tulong sa kusina.`
+    : `I didn't hear anything${name ? `, ${name}` : ""}, so I'll let you go. Bye for now! Just call me if you need help in the kitchen.`;
 
 // ─── Glass orb ────────────────────────────────────────────────────────────────
 // A glossy bubble that reacts to the conversation: breathes when idle, pulses
@@ -352,7 +395,7 @@ interface Props {
   servings?: number;
   history?: { role: string; text: string }[];
   /** Called after each spoken exchange so the chat (and Ino's memory) keeps it. */
-  onExchange?: (userText: string, reply: string) => void;
+  onExchange?: (userText: string, reply: string, recipes?: InoRecipe[], fromKnowledge?: boolean) => void;
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
@@ -375,12 +418,31 @@ const InoVoiceModal: React.FC<Props> = ({
   const [statusText,  setStatusText]  = useState("Tap the orb to speak");
   const [transcript,  setTranscript]  = useState("");
   const [lastReply,   setLastReply]   = useState("");
+  // Freemium's daily Ino prompts are used up: an alert inside this screen
+  // (a separate popup can't show over the voice screen on iOS).
+  const [limitAlert, setLimitAlert] = useState<string | null>(null);
+  const lastLimitRef = useRef(false);
+  // The voice screen behind the limit alert, blurred (Android needs a target).
+  const blurTargetRef = useRef<View>(null);
   const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
   // Current loudness (0–1) — the orb swells a little with your voice.
   const levelAnim = useRef(new Animated.Value(0)).current;
 
+  const firstName = useAuthStore((s) => s.user?.first_name?.trim() || s.user?.username || "");
   const recordingRef = useRef<AudioRecorder | null>(null);
   const soundRef     = useRef<AudioPlayer | null>(null);
+
+  // Hands-free loop state (refs, so timers and audio callbacks see the latest).
+  const conversationRef = useRef(false);   // keep listening after each reply
+  const endingRef = useRef(false);          // Ino is saying goodbye
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const freshVad = () => ({ startedAt: Date.now(), smooth: null as number | null, floor: null as number | null, peak: -100, voiceSince: 0, silentSince: 0, heard: false, done: false, meterSeen: false, loggedAt: 0, scale: null as MeterScale | null, recent: [] as number[] });
+  const vadRef = useRef(freshVad());
+  const startRecordingRef = useRef<() => void>(() => {});
+  const stopRecordingRef = useRef<() => void>(() => {});
+  const sayGoodbyeRef = useRef<() => void>(() => {});
+  const handleCloseRef = useRef<() => void>(() => {});
 
   // ── Waveform: real mic level while listening, a speaking rhythm while
   // Ino talks, flat otherwise.
@@ -396,10 +458,93 @@ const InoVoiceModal: React.FC<Props> = ({
     if (voiceState === "listening") {
       const id = setInterval(() => {
         const status = recordingRef.current?.getStatus?.();
-        const db = typeof status?.metering === "number" ? status.metering : -160;
+        const db = meterToDb(status?.metering, vadRef.current);
         // ~-55 dB (room) … -5 dB (loud voice) → 0 … 1, curved so speech pops.
         const norm = Math.max(0, Math.min(1, (db + 55) / 50));
         push(Math.pow(norm, 1.35));
+
+        // Voice activity: when did they start / stop talking? Measured
+        // against the user's OWN voice, not a fixed level — phone mics turn
+        // the gain up when it's quiet (Android especially), so after they
+        // stop, the room can sound almost as loud as speech did.
+        const vad = vadRef.current;
+        if (vad.done || !recordingRef.current) return;
+        const now = Date.now();
+        const elapsed = now - vad.startedAt;
+        const valid = db > -159;
+        if (valid) vad.meterSeen = true;
+        const level = valid ? db : -100;
+        // Smoothed (~150 ms) so the gaps between words don't count as silence.
+        vad.smooth = vad.smooth === null ? level : vad.smooth * 0.6 + level * 0.4;
+        const lvl = vad.smooth;
+
+        if (elapsed < CALIBRATE_MS) {
+          vad.floor = vad.floor === null ? lvl : Math.min(vad.floor, lvl);
+          return;
+        }
+        // This phone reports no mic level: can't hear pauses, so the user taps.
+        if (!vad.meterSeen) {
+          if (elapsed > 1500) {
+            vad.done = true;
+            setStatusText("Tap the mic when you're done");
+          }
+          return;
+        }
+        if (vad.floor === null) vad.floor = lvl;
+        if (!vad.heard && lvl < vad.floor + 3) vad.floor = vad.floor * 0.97 + lvl * 0.03; // follow the room
+
+        if (__DEV__ && now - vad.loggedAt > 700) {
+          vad.loggedAt = now;
+          console.log(`[VAD] raw ${String(status?.metering)} (${vad.scale}) · level ${lvl.toFixed(1)} dB · floor ${vad.floor.toFixed(1)} · peak ${vad.peak.toFixed(1)} · heard ${vad.heard}`);
+        }
+
+        if (!vad.heard) {
+          // Started talking: clearly above the room for a moment.
+          if (lvl > vad.floor + 8) {
+            if (!vad.voiceSince) vad.voiceSince = now;
+            if (now - vad.voiceSince >= MIN_SPEECH_MS) {
+              vad.heard = true;
+              vad.peak = lvl;
+            }
+          } else {
+            vad.voiceSince = 0;
+          }
+          if (!vad.heard && elapsed >= IDLE_TIMEOUT_MS) {
+            vad.done = true;
+            sayGoodbyeRef.current();
+          }
+          return;
+        }
+
+        // Talking: remember how loud they are, and send once it has been
+        // clearly quieter than their voice for a moment — or once the sound
+        // has gone flat. Speech rises and falls all the time; a quiet room,
+        // a fan or a mic that boosted the background stays nearly level.
+        vad.peak = Math.max(vad.peak, lvl);
+        vad.recent.push(lvl);
+        if (vad.recent.length > STEADY_WINDOW) vad.recent.shift();
+        const steady =
+          vad.recent.length === STEADY_WINDOW &&
+          Math.max(...vad.recent) - Math.min(...vad.recent) < STEADY_RANGE_DB;
+        if (steady) {
+          vad.done = true;
+          stopRecordingRef.current();
+          return;
+        }
+        const quiet = lvl < Math.max(vad.floor + 5, vad.peak - 16);
+        if (quiet) {
+          if (!vad.silentSince) vad.silentSince = now;
+          if (now - vad.silentSince >= END_OF_TURN_SILENCE_MS) {
+            vad.done = true;
+            stopRecordingRef.current();
+          }
+        } else {
+          vad.silentSince = 0;
+        }
+        if (elapsed >= MAX_TURN_MS) {
+          vad.done = true;
+          stopRecordingRef.current();
+        }
       }, 60);
       return () => clearInterval(id);
     }
@@ -418,19 +563,56 @@ const InoVoiceModal: React.FC<Props> = ({
     Animated.timing(levelAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start();
   }, [voiceState, levelAnim]);
 
+  // Prompts left today for Freemium (null = unlimited or unknown).
+  const promptsLeftToday = async (): Promise<number | null> => {
+    try {
+      const { limits, usage } = await authApi.getLimits();
+      const cap = limits.cooking_assistant_per_day;
+      if (typeof cap !== "number") return null;
+      return Math.max(0, cap - (usage.cooking_assistant_today ?? 0));
+    } catch {
+      return null; // can't tell — let the server decide
+    }
+  };
+
+  const showLimitAlert = (message?: string) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    lastLimitRef.current = true;
+    setLimitAlert(
+      (message || "You've used today's 5 Ino prompts.").replace(/\s*Upgrade[^.]*\.?\s*$/, "") +
+        " Upgrade to HAIN Basic to keep talking with Ino today.",
+    );
+  };
+
   // ── Set audio mode for playback on open ──────────────────────────────────
   useEffect(() => {
     if (visible) {
-      setAudioModeAsync({
-        allowsRecording: false,
-        playsInSilentMode: true,
-        shouldPlayInBackground: false,
-      }).catch(() => {});
-    } else {
-      stopAll();
-      setTranscript("");
-      setLastReply("");
+      // Opening voice mode starts the conversation — no tap needed — unless
+      // today's prompts are already used up (then say so before listening).
+      conversationRef.current = true;
+      endingRef.current = false;
+      let cancelled = false;
+      const t = setTimeout(async () => {
+        const left = await promptsLeftToday();
+        if (cancelled) return;
+        if (left === 0) {
+          conversationRef.current = false;
+          showLimitAlert();
+          return;
+        }
+        startRecordingRef.current();
+      }, 450);
+      return () => {
+        cancelled = true;
+        clearTimeout(t);
+      };
     }
+    conversationRef.current = false;
+    stopAll();
+    setTranscript("");
+    setLastReply("");
+    setLimitAlert(null);
+    lastLimitRef.current = false;
   }, [visible]); // eslint-disable-line
 
   const stopAll = useCallback(async () => {
@@ -483,20 +665,40 @@ const InoVoiceModal: React.FC<Props> = ({
       player.volume = 1.0;
       // @ts-expect-error expo-audio's EventEmitter.addListener() isn't resolved by TS in this workspace
       player.addListener("playbackStatusUpdate", (status: AudioStatus) => {
-        if (status.isLoaded && status.didJustFinish) {
-          setVoiceState("idle");
-          setStatusText("Tap the orb to speak");
-        }
+        if (status.isLoaded && status.didJustFinish) afterIno();
       });
       player.play();
       soundRef.current = player;
     } catch (e) {
       console.error("[Voice] playReply error:", e);
-      setVoiceState("idle");
-      setStatusText("Tap the orb to speak");
-      Speech.speak(stripEmojiForSpeech(text), { language: "en-US", pitch: 1.05, rate: 0.92 });
+      // Device voice as a fallback; the conversation goes on when it's done.
+      Speech.speak(stripEmojiForSpeech(text), {
+        language: "en-US",
+        pitch: 1.05,
+        rate: 0.92,
+        onDone: afterIno,
+        onStopped: () => {},
+        onError: afterIno,
+      });
     }
   }, []); // eslint-disable-line
+
+  // Ino finished talking: listen again (hands-free), or end after goodbye.
+  const afterIno = useCallback(() => {
+    if (endingRef.current) {
+      endingRef.current = false;
+      handleCloseRef.current();
+      return;
+    }
+    setVoiceState("idle");
+    setStatusText("Tap the orb to speak");
+    if (conversationRef.current && visibleRef.current) {
+      // A short beat so the end of Ino's voice isn't recorded.
+      setTimeout(() => {
+        if (conversationRef.current && visibleRef.current && !recordingRef.current) startRecordingRef.current();
+      }, 300);
+    }
+  }, []);
 
   // ── Send transcript to Mistral RAG chat ───────────────────────────────────
   const sendToChat = useCallback(async (text: string) => {
@@ -504,7 +706,7 @@ const InoVoiceModal: React.FC<Props> = ({
     setStatusText("Thinking…");
     try {
       const ingredientDetails = matchedIngredients.join(", ");
-      const res = await ApiClient.post<{ reply: string }>("/ino/chat", {
+      const res = await ApiClient.post<{ reply: string; recipes?: InoRecipe[]; fromKnowledge?: boolean }>("/ino/chat", {
         message: text,
         history: history.slice(-20),
         context: {
@@ -520,11 +722,20 @@ const InoVoiceModal: React.FC<Props> = ({
       });
       const reply = res.data.reply || "Sorry, I couldn't get a response.";
       setLastReply(reply);
-      if (res.data.reply) onExchange?.(text, reply);
+      if (res.data.reply) onExchange?.(text, reply, res.data.recipes ?? [], !!res.data.fromKnowledge);
       await playReply(reply);
-    } catch {
+    } catch (err: any) {
+      if (err?.response?.data?.limit_reached) {
+        // Out of prompts for today: stop listening and tell them, right here.
+        conversationRef.current = false;
+        setVoiceState("idle");
+        showLimitAlert(err.response.data.error);
+        return;
+      }
       setVoiceState("idle");
       setStatusText("Something went wrong. Try again.");
+      // Keep the conversation going after a hiccup.
+      if (conversationRef.current && visibleRef.current) setTimeout(() => startRecordingRef.current(), 1200);
     }
   }, [recipeName, currentStep, totalSteps, instructions, matchedIngredients, missingIngredients, servings, history, playReply, onExchange]); // eslint-disable-line
 
@@ -534,6 +745,7 @@ const InoVoiceModal: React.FC<Props> = ({
       const { granted } = await requestRecordingPermissionsAsync();
       if (!granted) {
         setStatusText("Microphone permission denied");
+        conversationRef.current = false;
         return;
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: false });
@@ -541,17 +753,19 @@ const InoVoiceModal: React.FC<Props> = ({
       await recording.prepareToRecordAsync();
       recording.record();
       recordingRef.current = recording;
+      vadRef.current = freshVad();
       setVoiceState("listening");
-      setStatusText("Listening… tap to stop");
-      // New turn — clear the previous exchange so only the current one shows.
-      setTranscript("");
-      setLastReply("");
+      setStatusText("Listening…");
+      // New turn: Ino's last reply stays on screen (the previous speaker)
+      // until the user's new words come back from transcription.
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch (err) {
       setStatusText("Could not start recording");
+      conversationRef.current = false;
       console.error("[Voice] startRecording error:", err);
     }
   }, []);
+  startRecordingRef.current = () => { if (visibleRef.current && !recordingRef.current) startRecording(); };
 
   // ── Stop recording and transcribe ─────────────────────────────────────────
   const stopRecording = useCallback(async () => {
@@ -578,6 +792,7 @@ const InoVoiceModal: React.FC<Props> = ({
       if (!text) {
         setVoiceState("idle");
         setStatusText("Didn't catch that. Tap to try again.");
+        if (conversationRef.current && visibleRef.current) setTimeout(() => startRecordingRef.current(), 400);
         return;
       }
 
@@ -590,12 +805,43 @@ const InoVoiceModal: React.FC<Props> = ({
       setStatusText("Error. Tap to try again.");
     }
   }, [sendToChat]);
+  stopRecordingRef.current = () => { stopRecording(); };
+
+  // 20 s without a word: Ino says goodbye, then voice mode closes.
+  const sayGoodbye = useCallback(async () => {
+    conversationRef.current = false;
+    const recorder = recordingRef.current;
+    recordingRef.current = null;
+    if (recorder) {
+      try {
+        await recorder.stop();
+        // @ts-expect-error expo-audio's SharedObject.release() isn't resolved by TS in this workspace
+        recorder.release();
+      } catch {}
+    }
+    const recent = [transcript, ...history.slice(-6).filter((m) => m.role === "user").map((m) => m.text)].join(" ");
+    const line = goodbyeLine(recent, firstName);
+    endingRef.current = true;
+    setTranscript("");
+    setLastReply(line);
+    await playReply(line);
+  }, [history, transcript, playReply, firstName]); // eslint-disable-line
+  sayGoodbyeRef.current = () => { sayGoodbye(); };
 
   // ── Orb tap handler ───────────────────────────────────────────────────────
+  // Tap: send now (listening), interrupt Ino and talk (speaking), or
+  // (re)start the conversation (idle). Taps while thinking are ignored.
   const handleOrbPress = useCallback(() => {
     if (voiceState === "listening") {
+      vadRef.current.done = true;
       stopRecording();
     } else if (voiceState === "idle") {
+      if (limitAlert !== null || lastLimitRef.current) {
+        showLimitAlert();
+        return;
+      }
+      conversationRef.current = true;
+      endingRef.current = false;
       startRecording();
     } else if (voiceState === "speaking") {
       if (soundRef.current) {
@@ -603,30 +849,41 @@ const InoVoiceModal: React.FC<Props> = ({
         soundRef.current = null;
       }
       Speech.stop();
+      if (endingRef.current) {
+        afterIno();
+        return;
+      }
+      conversationRef.current = true;
       setVoiceState("idle");
-      setStatusText("Tap the orb to speak");
+      startRecording();
     }
-    // ignore taps while processing
-  }, [voiceState, startRecording, stopRecording]); // eslint-disable-line
+  }, [voiceState, startRecording, stopRecording, afterIno, limitAlert]); // eslint-disable-line
 
   const handleClose = useCallback(async () => {
+    conversationRef.current = false;
+    endingRef.current = false;
     await stopAll();
     setTranscript("");
     setLastReply("");
     onClose();
   }, [stopAll, onClose]);
+  handleCloseRef.current = () => { handleClose(); };
 
 
-  const firstName = useAuthStore((s) => s.user?.first_name?.trim() || s.user?.username || "");
   const busy = voiceState === "listening" || voiceState === "speaking";
-  // The current exchange — what the user said and Ino's reply — stays on
-  // screen while Ino speaks and after she finishes, until the next turn.
-  const showExchange = !!lastReply && (voiceState === "speaking" || voiceState === "idle");
-  const headline = showExchange ? lastReply : transcript || null;
+  // The text shows the last thing said, and who said it: while the user's
+  // words are being processed, theirs; otherwise Ino's latest reply (also
+  // while listening, so the conversation reads like a call transcript).
+  const userSpokeLast = voiceState === "processing" && !!transcript;
+  const speaker: "You" | "Ino" | null = userSpokeLast ? "You" : lastReply ? "Ino" : null;
+  const headline = userSpokeLast ? transcript : lastReply || null;
+  // While Ino answers, the user's question stays small above her reply.
+  const showExchange = speaker === "Ino" && voiceState === "speaking" && !!transcript;
 
   return (
     <Modal visible={visible} animationType="fade" statusBarTranslucent onRequestClose={handleClose}>
       <StatusBar barStyle="light-content" backgroundColor="#0c241a" />
+      <BlurTargetView ref={blurTargetRef} style={{ flex: 1 }}>
       <LinearGradient
         colors={["#0c241a", "#14402e", "#0d2a1f", "#07140e"]}
         locations={[0, 0.35, 0.7, 1]}
@@ -647,7 +904,9 @@ const InoVoiceModal: React.FC<Props> = ({
         </View>
 
         {/* ── Status ── */}
-        <Text style={styles.statusText}>{STATUS_LABEL[voiceState]}</Text>
+        <Text style={styles.statusText}>
+          {voiceState === "listening" && statusText === "Tap the mic when you're done" ? statusText : STATUS_LABEL[voiceState]}
+        </Text>
 
         {/* ── Orb ── */}
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
@@ -667,11 +926,12 @@ const InoVoiceModal: React.FC<Props> = ({
         <View style={{ paddingHorizontal: 30, minHeight: 120, justifyContent: "flex-start" }}>
           {headline ? (
             <>
-              {showExchange && !!transcript && (
-                <Text style={styles.youSaid} numberOfLines={2}>“{transcript}”</Text>
+              {showExchange && (
+                <Text style={styles.youSaid} numberOfLines={2}>You: “{transcript}”</Text>
               )}
-              <Text style={styles.headline} numberOfLines={8}>
-                {headline}
+              {speaker && <Text style={styles.speakerLabel}>{speaker.toUpperCase()}</Text>}
+              <Text style={[styles.headline, speaker === "You" && styles.headlineUser]} numberOfLines={8}>
+                {speaker === "You" ? `“${headline}”` : headline}
               </Text>
             </>
           ) : (
@@ -690,7 +950,7 @@ const InoVoiceModal: React.FC<Props> = ({
         {/* ── Controls ── */}
         <View style={styles.controls}>
           <TouchableOpacity
-            onPress={() => { Haptics.selectionAsync(); stopAll(); }}
+            onPress={() => { Haptics.selectionAsync(); conversationRef.current = false; endingRef.current = false; stopAll(); }}
             disabled={!busy}
             activeOpacity={0.8}
             accessibilityLabel={voiceState === "speaking" ? "Stop Ino" : "Cancel"}
@@ -733,14 +993,50 @@ const InoVoiceModal: React.FC<Props> = ({
             <Ionicons name="chatbubble-ellipses-outline" size={20} color="#fff" />
           </TouchableOpacity>
         </View>
+
       </LinearGradient>
+      </BlurTargetView>
+
+      {/* ── Daily limit alert: centered on top of a dark, blurred screen ── */}
+      {limitAlert !== null && (
+        <View style={styles.alertOverlay} accessibilityViewIsModal>
+          <BlurView
+            intensity={45}
+            tint="dark"
+            blurTarget={blurTargetRef}
+            blurMethod="dimezisBlurViewSdk31Plus"
+            style={styles.fill}
+          />
+          <View style={[styles.fill, { backgroundColor: "rgba(4,12,9,0.55)" }]} />
+          <View style={styles.alertCard} accessibilityRole="alert">
+            <Ionicons name="lock-closed-outline" size={40} color="#CD6C37" />
+            <Text style={styles.alertTitle}>Daily Limit Reached</Text>
+            <Text style={styles.alertMessage}>{limitAlert}</Text>
+            <View style={styles.alertButtons}>
+              <TouchableOpacity onPress={() => setLimitAlert(null)} activeOpacity={0.8} style={[styles.alertBtn, styles.alertBtnGhost]}>
+                <Text style={styles.alertBtnGhostText}>OK</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  handleClose();
+                  setTimeout(() => openPlans("basic"), 500);
+                }}
+                activeOpacity={0.85}
+                style={[styles.alertBtn, styles.alertBtnPrimary]}
+              >
+                <Text style={styles.alertBtnPrimaryText}>See Plans</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
     </Modal>
   );
 };
 
 const STATUS_LABEL: Record<VoiceState, string> = {
   idle: "Tap the mic to talk",
-  listening: "Listening…",
+  listening: "Listening… just talk",
   processing: "Thinking…",
   speaking: "Ino is speaking…",
 };
@@ -783,6 +1079,50 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   headlineFaded: { color: "rgba(255,255,255,0.5)" },
+  fill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  alertOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
+    paddingBottom: 60, // a little above the middle
+  },
+  alertCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: "#fff",
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 16,
+    borderRadius: 24,
+    paddingHorizontal: 22,
+    paddingTop: 24,
+    paddingBottom: 18,
+    alignItems: "center",
+  },
+  alertTitle: { marginTop: 10, fontSize: 18, fontWeight: "800", color: "#111827", textAlign: "center" },
+  alertMessage: { marginTop: 8, fontSize: 14.5, lineHeight: 21, color: "#4b5563", textAlign: "center" },
+  alertButtons: { flexDirection: "row", gap: 10, marginTop: 18, alignSelf: "stretch" },
+  alertBtn: { flex: 1, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  alertBtnGhost: { borderWidth: 1.5, borderColor: "#e5e7eb" },
+  alertBtnGhostText: { fontSize: 15, fontWeight: "700", color: "#374151" },
+  alertBtnPrimary: { backgroundColor: "#194132" },
+  alertBtnPrimaryText: { fontSize: 15, fontWeight: "700", color: "#fff" },
+  speakerLabel: {
+    color: "rgba(170,255,215,0.75)",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 1.4,
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  headlineUser: { color: "rgba(255,255,255,0.85)", fontStyle: "italic" },
   errorText: { marginTop: 10, color: "#fca5a5", fontSize: 13, textAlign: "center" },
   controls: {
     flexDirection: "row",

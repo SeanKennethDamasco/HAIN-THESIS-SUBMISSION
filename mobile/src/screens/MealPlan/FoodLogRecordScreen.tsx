@@ -16,6 +16,7 @@ import {
 import { format, parseISO } from "date-fns";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { FoodLogDay, loadFoodLogData, sanitizeFoodLogDay } from "../../utils/foodLogStorage";
+import { SkeletonList } from "../../components/Skeleton";
 
 type Navigation = NavigationProp<MealPlanStackParamList>;
 type RouteProps = RouteProp<MealPlanStackParamList, "FoodLogRecord">;
@@ -78,9 +79,7 @@ const FoodLogRecordScreen = () => {
       </View>
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#194132" />
-        </View>
+        <SkeletonList count={6} avatar={48} square />
       ) : !dayLog || totalEntries === 0 ? (
         <View className="flex-1 items-center justify-center px-8">
           <View className="w-16 h-16 rounded-full bg-[#EEF8F5] items-center justify-center mb-4">

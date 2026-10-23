@@ -57,3 +57,22 @@ export function containsBlockedWord(text) {
     return false;
   });
 }
+
+/**
+ * The blocked words found in a text (as written in BLOCKED_WORDS), so the
+ * app can show the user exactly what to remove. Same rules as
+ * containsBlockedWord: whole words plus common endings, and spaced-out
+ * spellings ("t a e").
+ */
+export function findBlockedWords(text) {
+  const lower = normalize(text);
+  if (!lower) return [];
+  const words = lower.split(/[^a-z]+/).filter(Boolean);
+  const joined = words.join(" ");
+  const spacedOut = words.length > 2 && words.every((w) => w.length === 1) ? words.join("") : null;
+  return BLOCKED_WORDS.filter((word) => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(^| )${escaped}(ing|ed|er|ers|s|t?y)?( |$)`).test(joined)) return true;
+    return spacedOut ? spacedOut.includes(word.replace(/\s/g, "")) : false;
+  });
+}

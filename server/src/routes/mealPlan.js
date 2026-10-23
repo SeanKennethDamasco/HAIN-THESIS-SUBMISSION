@@ -4,7 +4,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import {
   getUserTier,
   getLimits,
-  checkMonthlyLimit,
+  checkWeeklyLimit,
   trackUsage,
 } from "../utils/subscriptionLimits.js";
 import { canonicalIngredientName, normalizeIngredients } from "../utils/recipeIngredients.js";
@@ -366,7 +366,13 @@ function buildMealPlanResponse(group, items) {
   };
 }
 
-export async function reuseMealPlan(planId, userId, newStartDate) {
+/**
+ * Copies a plan to new dates. Without `newEndDate` it's the same length,
+ * shifted to start on `newStartDate`. With a range, the plan's days repeat
+ * in order to fill it (a 4-day plan reused over 2 weeks cycles 1-2-3-4-1-…),
+ * or are cut off if the range is shorter.
+ */
+export async function reuseMealPlan(planId, userId, newStartDate, newEndDate = null) {
   const client = await pool.connect();
 
   try {
@@ -393,7 +399,7 @@ export async function reuseMealPlan(planId, userId, newStartDate) {
          $1,
          $2,
          $3::date,
-         $3::date + ($4::date - $5::date),
+         COALESCE($8::date, $3::date + ($4::date - $5::date)),
          $6,
          $7
        )
@@ -406,22 +412,29 @@ export async function reuseMealPlan(planId, userId, newStartDate) {
         sourcePlan.start_date,
         sourcePlan.use_pantry || false,
         sourcePlan.is_active,
+        newEndDate,
       ],
     );
 
     const newPlan = newPlanResult.rows[0];
 
+    // Day i of the new range takes the source plan's day (i mod its length).
     await client.query(
       `INSERT INTO meal_plan_items (group_id, recipe_id, scheduled_date, meal_type, servings)
-       SELECT
-         $1,
-         recipe_id,
-         $2::date + (scheduled_date::date - $3::date),
-         meal_type,
-         servings
-       FROM meal_plan_items
-       WHERE group_id = $4`,
-      [newPlan.group_id, newStartDate, sourcePlan.start_date, sourcePlan.group_id],
+       SELECT $1, mpi.recipe_id, d::date, mpi.meal_type, mpi.servings
+       FROM generate_series($2::date, $3::date, INTERVAL '1 day') AS d
+       JOIN meal_plan_items mpi
+         ON mpi.group_id = $4
+        AND mpi.scheduled_date::date =
+            $5::date + ((d::date - $2::date) % ($6::date - $5::date + 1))`,
+      [
+        newPlan.group_id,
+        newStartDate,
+        toDateString(newPlan.end_date),
+        sourcePlan.group_id,
+        toDateString(sourcePlan.start_date),
+        toDateString(sourcePlan.end_date),
+      ],
     );
 
     await client.query("COMMIT");
@@ -490,16 +503,16 @@ router.post("/generate", async (req, res) => {
   try {
     const userId = req.user.user_id;
 
-    // Enforce monthly AI meal plan limit
+    // Enforce the weekly AI meal plan limit
     const tier = await getUserTier(userId);
-    const monthlyCheck = await checkMonthlyLimit(userId, tier, "ai_meal_plan", "ai_meal_plans_per_month");
-    if (!monthlyCheck.allowed) {
+    const weeklyCheck = await checkWeeklyLimit(userId, tier, "ai_meal_plan", "ai_meal_plans_per_week");
+    if (!weeklyCheck.allowed) {
       return res.status(403).json({
-        error: `Monthly AI meal plan limit reached (${monthlyCheck.cap}/month). Upgrade for unlimited.`,
+        error: `Weekly AI meal plan limit reached (${weeklyCheck.cap}/week). Upgrade for unlimited.`,
         limit_reached: true,
-        limit: monthlyCheck.cap,
-        used: monthlyCheck.used,
-        feature: "ai_meal_plans_per_month",
+        limit: weeklyCheck.cap,
+        used: weeklyCheck.used,
+        feature: "ai_meal_plans_per_week",
       });
     }
 
@@ -611,25 +624,95 @@ router.get("/:id", async (req, res) => {
   }
 });
 
+// POST /meal-plan/deactivate — no active plan (Schedule shows nothing and
+// no meal reminders are sent).
+router.post("/deactivate", async (req, res) => {
+  try {
+    await query(`UPDATE meal_plan_groups SET is_active = FALSE WHERE user_id = $1`, [req.user.user_id]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("POST /meal-plan/deactivate error:", err);
+    res.status(500).json({ error: "Failed to deactivate the meal plan." });
+  }
+});
+
+// POST /meal-plan/:id/activate — make this the user's one active plan. The
+// app keeps the active plan's id on the phone too; this is what other
+// devices, GET /meals/plan and meal reminders go by.
+router.post("/:id/activate", async (req, res) => {
+  try {
+    const result = await query(
+      `UPDATE meal_plan_groups SET is_active = (group_id = $1::uuid)
+       WHERE user_id = $2
+         AND EXISTS (SELECT 1 FROM meal_plan_groups WHERE group_id = $1::uuid AND user_id = $2)
+       RETURNING group_id, is_active`,
+      [req.params.id, req.user.user_id],
+    );
+    if (!result.rows.some((r) => r.is_active)) {
+      return res.status(404).json({ error: "Meal plan not found." });
+    }
+    res.json({ ok: true, activeId: req.params.id });
+  } catch (err) {
+    console.error("POST /meal-plan/:id/activate error:", err);
+    res.status(500).json({ error: "Failed to activate the meal plan." });
+  }
+});
+
 // POST /meal-plan/:id/reuse — duplicate a meal plan at a new start date
 router.post("/:id/reuse", async (req, res) => {
   try {
-    const { new_start_date: newStartDate } = req.body;
+    const { new_start_date: newStartDate, new_end_date: newEndDate = null } = req.body;
 
     if (!newStartDate) {
       return res.status(400).json({ error: "new_start_date is required." });
     }
 
-    if (!isValidDateString(newStartDate)) {
+    if (!isValidDateString(newStartDate) || (newEndDate && !isValidDateString(newEndDate))) {
       return res
         .status(400)
-        .json({ error: "new_start_date must use YYYY-MM-DD format." });
+        .json({ error: "new_start_date and new_end_date must use YYYY-MM-DD format." });
     }
+
+    if (newEndDate) {
+      const days = Math.round((Date.parse(newEndDate) - Date.parse(newStartDate)) / 86400000) + 1;
+      if (days < 1) return res.status(400).json({ error: "The end date must be on or after the start date." });
+      if (days > 90) return res.status(400).json({ error: "Reuse a plan for up to 90 days at a time." });
+    }
+
+    // ── Subscription limit: dishes per meal slot ───────────────────────────
+    // Reuse copies every slot as it is, so a plan made on a higher plan
+    // (e.g. 3 dishes per slot on Basic) can't be copied past the current one.
+    const slotCap = getLimits(await getUserTier(req.user.user_id)).meal_slot_dishes;
+    if (slotCap !== Infinity) {
+      const fullest = await query(
+        `SELECT COALESCE(MAX(n), 0)::int AS most
+         FROM (
+           SELECT COUNT(*) AS n
+           FROM meal_plan_items mpi
+           JOIN meal_plan_groups mpg ON mpg.group_id = mpi.group_id
+           WHERE mpi.group_id = $1 AND mpg.user_id = $2
+           GROUP BY mpi.scheduled_date, LOWER(mpi.meal_type)
+         ) slots`,
+        [req.params.id, req.user.user_id],
+      );
+      const most = fullest.rows[0]?.most ?? 0;
+      if (most > slotCap) {
+        return res.status(403).json({
+          error: `This plan has up to ${most} dishes in a meal slot, and your plan allows ${slotCap}. Edit it to ${slotCap} per slot to reuse it. Upgrade for more.`,
+          limit_reached: true,
+          limit: slotCap,
+          used: most,
+          feature: "meal_slot_dishes",
+        });
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────────
 
     const newPlan = await reuseMealPlan(
       req.params.id,
       req.user.user_id,
       newStartDate,
+      newEndDate || null,
     );
 
     if (!newPlan) {
@@ -685,7 +768,7 @@ router.put("/:id", async (req, res) => {
       const overLimit = Object.entries(slotCounts).find(([, count]) => count > slotCap);
       if (overLimit) {
         return res.status(403).json({
-          error: `Free accounts can only assign ${slotCap} dish per meal slot. Upgrade for more.`,
+          error: `Your plan allows ${slotCap} dish${slotCap === 1 ? "" : "es"} per meal slot. Upgrade for more.`,
           limit_reached: true,
           limit: slotCap,
           feature: "meal_slot_dishes",

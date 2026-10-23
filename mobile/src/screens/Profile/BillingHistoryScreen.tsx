@@ -9,6 +9,7 @@ import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import ApiClient from "../../api/client";
 import { useTheme } from "../../hooks/useTheme";
 import { getApiErrorMessage } from "../../api/errorMessage";
+import { SkeletonList } from "../../components/Skeleton";
 
 type TransactionStatus = "paid" | "pending" | "failed" | "cancelled" | "not_completed";
 
@@ -273,9 +274,7 @@ export default function BillingHistoryScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={["top"]}>
       {Header}
       {isLoading && !data ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <ActivityIndicator size="large" color={BRAND} />
-        </View>
+        <SkeletonList count={6} avatar={44} square />
       ) : (
         <FlatList
           data={data?.transactions ?? []}

@@ -10,26 +10,29 @@ import { ProfileStackParamList } from "../../navigation/types";
 type Plan = "basic" | "pro";
 
 const BASIC_FEATURES: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
-  { icon: "file-tray-outline",           text: "Store up to 75 pantry ingredients" },
-  { icon: "flash-outline",               text: "Get AI recipe suggestions (50x per week)" },
-  { icon: "document-text-outline",       text: "View unlimited cooking instructions" },
-  { icon: "swap-horizontal-outline",     text: "Suggest ingredient substitutions (10 per recipe)" },
-  { icon: "cart-outline",                text: "Manage unlimited grocery items across 20 folders" },
-  { icon: "chatbubble-ellipses-outline", text: "Chat with your cooking assistant (100 queries per week)" },
-  { icon: "calendar-outline",            text: "Plan meals manually or with AI (both unlimited)" },
-  { icon: "restaurant-outline",          text: "Assign up to 3 dishes per meal slot with rearranging" },
-  { icon: "bookmark-outline",            text: "Save up to 75 recipes across 20 folders" },
+  { icon: "ban-outline",                   text: "Browse an ad-free newsfeed" },
+  { icon: "file-tray-outline",             text: "Store up to 75 pantry ingredients" },
+  { icon: "flash-outline",                 text: "Get AI recipe suggestions (50x per week)" },
+  { icon: "search-outline",                text: "Search and browse every recipe (unlimited results)" },
+  { icon: "swap-horizontal-outline",       text: "Suggest ingredient substitutions (10 per recipe)" },
+  { icon: "cart-outline",                  text: "Manage unlimited grocery items across 20 folders" },
+  { icon: "chatbubble-ellipses-outline",   text: "Chat with your cooking assistant (100 queries per week)" },
+  { icon: "calendar-outline",              text: "Plan meals manually or with AI (both unlimited)" },
+  { icon: "restaurant-outline",            text: "Assign up to 7 dishes per meal slot with rearranging" },
+  { icon: "journal-outline",               text: "Log up to 15 food entries per day" },
+  { icon: "bookmark-outline",              text: "Save up to 75 recipes across 20 folders" },
 ];
 
 const PRO_FEATURES: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
-  { icon: "file-tray-outline",           text: "Unlimited pantry storage" },
-  { icon: "flash-outline",               text: "Unlimited AI recipe suggestions" },
-  { icon: "swap-horizontal-outline",     text: "Unlimited ingredient substitutions" },
-  { icon: "cart-outline",                text: "Unlimited grocery items and folders" },
-  { icon: "chatbubble-ellipses-outline", text: "Unlimited cooking assistant queries" },
-  { icon: "restaurant-outline",          text: "Assign up to 7 dishes per meal slot with rearranging" },
-  { icon: "bookmark-outline",            text: "Save unlimited recipes across unlimited folders" },
-  { icon: "ban-outline",                 text: "Enjoy a fully ad-free experience" },
+  { icon: "file-tray-outline",             text: "Unlimited pantry storage" },
+  { icon: "flash-outline",                 text: "Unlimited AI recipe suggestions" },
+  { icon: "swap-horizontal-outline",       text: "Unlimited ingredient substitutions" },
+  { icon: "cart-outline",                  text: "Unlimited grocery items and folders" },
+  { icon: "chatbubble-ellipses-outline",   text: "Unlimited cooking assistant queries" },
+  { icon: "restaurant-outline",            text: "Assign unlimited dishes per meal slot with rearranging" },
+  { icon: "journal-outline",               text: "Unlimited food log entries" },
+  { icon: "bookmark-outline",              text: "Save unlimited recipes across unlimited folders" },
+  { icon: "ban-outline",                   text: "Enjoy a fully ad-free experience" },
 ];
 
 const PLAN_CONFIG: Record<Plan, {

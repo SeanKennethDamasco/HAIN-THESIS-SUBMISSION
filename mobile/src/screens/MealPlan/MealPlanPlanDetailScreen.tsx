@@ -14,16 +14,16 @@ import {
   RouteProp,
   NavigationProp,
 } from "@react-navigation/native";
-import DateTimePicker from "@react-native-community/datetimepicker";
-import { format, parseISO } from "date-fns";
+import { differenceInCalendarDays, format, parseISO } from "date-fns";
 import Image from "../../components/CachedImage";
 import { MealPlan } from "../../api/mealPlanApi";
 import { Recipe } from "../../api/recipesApi";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { hainAlert } from "../../components/hainAlert";
+import { handlePlanLimitError } from "../../utils/planUpsell";
 
-import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import ReusePlanSheet from "../../components/ReusePlanSheet";
 type RouteProps = RouteProp<MealPlanStackParamList, "MealPlanPlanDetail">;
 
 const MEAL_TYPE_LABELS: Record<string, string> = {
@@ -58,7 +58,6 @@ const MealPlanPlanDetailScreen = () => {
   const isActive = currentMealPlan?.id === planId;
 
   const [reuseModalVisible, setReuseModalVisible] = useState(false);
-  const [reuseDate, setReuseDate] = useState(new Date());
   const [isReusing, setIsReusing] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [plan, setPlan] = useState<MealPlan | null>(cachedPlan ?? null);
@@ -105,21 +104,55 @@ const MealPlanPlanDetailScreen = () => {
     navigation.navigate("MealPlanHome");
   };
 
+  // Stop using this plan: the Schedule tab goes empty until another is
+  // activated, and its meal reminders stop.
+  const handleDeactivate = () => {
+    if (!plan) return;
+    hainAlert(
+      "Deactivate Plan",
+      `"${plan.title || "This plan"}" will stop showing on your Schedule and its meal reminders will stop. You can activate it again anytime.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Deactivate",
+          onPress: () => {
+            setCurrentMealPlan(null);
+            navigation.navigate("MealPlanHome");
+          },
+        },
+      ],
+    );
+  };
+
   const handleEdit = () => {
     if (!plan) return;
     startEditingMealPlan(plan);
     navigation.navigate("MealPlanHome");
   };
 
-  const handleReuse = async () => {
+  // The plan's length in days (from its dates, so empty days count too).
+  const planLengthDays = useMemo(() => {
+    try {
+      return differenceInCalendarDays(parseISO(plan!.endDate), parseISO(plan!.startDate)) + 1;
+    } catch {
+      return plan?.days?.length || 1;
+    }
+  }, [plan]);
+
+  const handleReuse = async (startDate: string, endDate: string) => {
     if (!plan) return;
     setIsReusing(true);
     try {
-      await reuseMealPlan(plan.id, format(reuseDate, "yyyy-MM-dd"));
+      await reuseMealPlan(plan.id, startDate, endDate);
       setReuseModalVisible(false);
       navigation.navigate("MealPlanHome");
-    } catch {
-      hainAlert("Error", "Failed to reuse meal plan. Please try again.");
+    } catch (err: any) {
+      if (err?.response?.data?.limit_reached) {
+        setReuseModalVisible(false);
+        handlePlanLimitError(err);
+        return;
+      }
+      hainAlert("Couldn't Reuse Plan", err?.response?.data?.error || "Please try again.");
     } finally {
       setIsReusing(false);
     }
@@ -218,6 +251,8 @@ const MealPlanPlanDetailScreen = () => {
   // One day at a time: today if it's in the plan, else the first day.
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const todayKey = format(new Date(), "yyyy-MM-dd");
+  // Past its end date: nothing left to activate — it can only be reused.
+  const hasEnded = !!plan?.endDate && plan.endDate < todayKey;
   const activeDay =
     dayCards.find((d) => d.key === selectedDayKey) ??
     dayCards.find((d) => d.key === todayKey) ??
@@ -375,8 +410,28 @@ const MealPlanPlanDetailScreen = () => {
         className="absolute bottom-0 left-0 right-0 bg-white px-5 pb-8 pt-4 border-t border-gray-100"
         style={{ gap: 10 }}
       >
-        {/* Activate / Active */}
-        {!isActive && (
+        {/* Activate / Deactivate — or Reuse, once the plan has ended */}
+        {hasEnded && !isActive ? (
+          <>
+            <Text className="text-[13px] text-gray-500 text-center">
+              This plan ended on {format(parseISO(plan!.endDate), "MMM d")}. Reuse it to cook it again on new dates.
+            </Text>
+            <TouchableOpacity
+              onPress={() => setReuseModalVisible(true)}
+              className="bg-[#194132] py-3.5 rounded-2xl flex-row items-center justify-center gap-2"
+            >
+              <Ionicons name="repeat-outline" size={16} color="#fff" />
+              <Text className="text-white font-semibold text-sm">Reuse on New Dates</Text>
+            </TouchableOpacity>
+          </>
+        ) : isActive ? (
+          <TouchableOpacity
+            onPress={handleDeactivate}
+            className="py-3.5 rounded-2xl items-center border-[1.5px] border-[#194132] bg-white"
+          >
+            <Text className="text-[#194132] font-semibold text-sm">Deactivate Plan</Text>
+          </TouchableOpacity>
+        ) : (
           <TouchableOpacity
             onPress={handleActivate}
             className="bg-[#194132] py-3.5 rounded-2xl items-center"
@@ -395,14 +450,16 @@ const MealPlanPlanDetailScreen = () => {
             <Text className="text-[#194132] font-semibold text-sm">Edit</Text>
           </TouchableOpacity>
 
-          {/* Reuse */}
-          <TouchableOpacity
-            onPress={() => setReuseModalVisible(true)}
-            className="flex-1 flex-row items-center justify-center gap-2 bg-gray-100 py-3.5 rounded-2xl"
-          >
-            <Ionicons name="repeat-outline" size={16} color="#194132" />
-            <Text className="text-[#194132] font-semibold text-sm">Reuse</Text>
-          </TouchableOpacity>
+          {/* Reuse (it's the main button above once the plan has ended) */}
+          {!hasEnded && (
+            <TouchableOpacity
+              onPress={() => setReuseModalVisible(true)}
+              className="flex-1 flex-row items-center justify-center gap-2 bg-gray-100 py-3.5 rounded-2xl"
+            >
+              <Ionicons name="repeat-outline" size={16} color="#194132" />
+              <Text className="text-[#194132] font-semibold text-sm">Reuse</Text>
+            </TouchableOpacity>
+          )}
 
           {/* Delete */}
           <TouchableOpacity
@@ -416,49 +473,14 @@ const MealPlanPlanDetailScreen = () => {
         </View>
       </View>
 
-      {/* Reuse Date Picker Modal */}
-      <SheetModal
+      {/* Reuse: pick a date range to copy the plan onto */}
+      <ReusePlanSheet
         visible={reuseModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setReuseModalVisible(false)}
-      >
-        <TouchableOpacity
-          className="flex-1 justify-end bg-black/65"
-          activeOpacity={1}
-          onPress={() => setReuseModalVisible(false)}
-        >
-          <SheetSlide as={TouchableOpacity}
-            activeOpacity={1}
-            className="bg-white rounded-t-3xl px-6 pt-6 pb-10"
-            onPress={() => {}}
-          >
-            <Text className="text-lg font-bold text-[#194132] mb-1">
-              Pick a start date
-            </Text>
-            <Text className="text-sm text-gray-400 mb-4">
-              The plan will be copied starting from this date.
-            </Text>
-            <DateTimePicker
-              value={reuseDate}
-              mode="date"
-              display={Platform.OS === "ios" ? "inline" : "default"}
-              minimumDate={new Date()}
-              onChange={(_, date) => date && setReuseDate(date)}
-              themeVariant="light"
-            />
-            <TouchableOpacity
-              onPress={handleReuse}
-              disabled={isReusing}
-              className="bg-[#194132] py-3.5 rounded-2xl items-center mt-4"
-            >
-              <Text className="text-white font-semibold">
-                {isReusing ? "Reusing…" : "Reuse Plan"}
-              </Text>
-            </TouchableOpacity>
-          </SheetSlide>
-        </TouchableOpacity>
-      </SheetModal>
+        planDays={planLengthDays}
+        busy={isReusing}
+        onClose={() => setReuseModalVisible(false)}
+        onConfirm={handleReuse}
+      />
     </SafeAreaView>
   );
 };

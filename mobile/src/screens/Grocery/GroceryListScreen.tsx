@@ -24,6 +24,7 @@ import { RootStackParamList } from "../../navigation/types";
 import { GROCERY_CATEGORIES, GroceryCategoryDef, CategoryIcon } from "../../constants/groceryCategories";
 import { useGroceryStore, GroceryFolder } from "../../store/groceryStore";
 import { hainAlert } from "../../components/hainAlert";
+import { ensureGroceryFolderRoom } from "../../utils/planUpsell";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import { matchesFoodSearch } from "../../utils/foodSearch";
@@ -253,6 +254,7 @@ export default function GroceryListScreen() {
       setFolderNameError("Please enter a folder name");
       return;
     }
+    if (!ensureGroceryFolderRoom()) return;
     createFolder({
       id: Date.now().toString(),
       name: trimmed,

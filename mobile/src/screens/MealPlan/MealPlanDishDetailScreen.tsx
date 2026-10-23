@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import pantryApi from "../../api/pantryApi";
 import { Recipe } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
+import { showPantryChange } from "../../components/PantryChangePopup";
 import { addIngredientToGrocery, addIngredientsToGrocery } from "../../utils/addToGrocery";
 
 type Props = {
@@ -232,7 +233,7 @@ export default function MealPlanDishDetailScreen({
       await pantryApi.createPantryItem({ name: selectedIngredient });
       setPantryIngredientNames((prev) => [...prev, selectedIngredient]);
       setShowIngredientModal(false);
-      hainAlert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
+      showPantryChange({ action: "added", names: [selectedIngredient] });
     } catch {
       hainAlert("Error", "Could not add to Pantry. Please try again.");
     } finally {

@@ -40,6 +40,7 @@ import {
   addDays,
   eachDayOfInterval,
   parseISO,
+  differenceInCalendarDays,
 } from "date-fns";
 import { sanitizeGeneralTextInput } from "../../utils/validation";
 import { useMealPlanStore } from "../../store/mealPlanStore";
@@ -54,7 +55,7 @@ import ApiClient from "../../api/client";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTheme } from "../../hooks/useTheme";
 import WeekCalendar from "@/components/WeekCalendar";
-import DateTimePicker from "@react-native-community/datetimepicker";
+import ReusePlanSheet from "../../components/ReusePlanSheet";
 import MealPlanDishDetailScreen from "./MealPlanDishDetailScreen";
 import MealPlanSelectedDishesScreen from "./MealPlanSelectedDishesScreen";
 import MealPlanPlansDrawerScreen from "./MealPlanPlansDrawerScreen";
@@ -66,6 +67,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import MealPlanAssignMealsScreen from "./MealPlanAssignMealsScreen";
 import MealPlanBrowseMealsScreen from "./MealPlanBrowseMealsScreen";
 import { hainAlert } from "../../components/hainAlert";
+import { handlePlanLimitError } from "../../utils/planUpsell";
 
 import SheetModal, { SheetPage } from "../../components/SheetModal";
 import { showDishAdded } from "../../components/DishAddedPopup";
@@ -186,9 +188,7 @@ const MealPlanScreen = () => {
     null,
   );
   const [reusePlanId, setReusePlanId] = useState<string | null>(null);
-  const [reuseStartDate, setReuseStartDate] = useState(new Date());
   const [showReuseDatePicker, setShowReuseDatePicker] = useState(false);
-  const [showAndroidReuseConfirm, setShowAndroidReuseConfirm] = useState(false);
   const drawerAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current;
 
   // ── Top tabs (same layout as the Pantry tab): Schedule · Food Log · Plans
@@ -674,26 +674,35 @@ const MealPlanScreen = () => {
   const openReusePicker = (planId: string) => {
     setSelectedDrawerPlanId(planId);
     setReusePlanId(planId);
-    setReuseStartDate(new Date());
-    setShowAndroidReuseConfirm(false);
     setShowReuseDatePicker(true);
   };
 
   const closeReusePicker = () => {
     setShowReuseDatePicker(false);
-    setShowAndroidReuseConfirm(false);
     setReusePlanId(null);
   };
 
-  const confirmReusePlan = async (date = reuseStartDate) => {
+  // Length in days of the plan being reused (the range picker starts there).
+  const reusePlanDays = useMemo(() => {
+    const p = mealPlans.find((plan) => plan.id === reusePlanId);
+    if (!p?.startDate || !p?.endDate) return 1;
+    return differenceInCalendarDays(parseISO(p.endDate), parseISO(p.startDate)) + 1;
+  }, [mealPlans, reusePlanId]);
+
+  const confirmReusePlan = async (startDate: string, endDate: string) => {
     if (!reusePlanId) return;
 
     try {
       setIsReusing(true);
-      await reuseMealPlan(reusePlanId, format(date, "yyyy-MM-dd"));
+      await reuseMealPlan(reusePlanId, startDate, endDate);
       closeReusePicker();
       closeDrawer();
     } catch (err: any) {
+      if (err?.response?.data?.limit_reached) {
+        closeReusePicker();
+        handlePlanLimitError(err);
+        return;
+      }
       const msg =
         err?.response?.data?.error ||
         err?.message ||
@@ -1105,6 +1114,7 @@ const MealPlanScreen = () => {
 
       closePlanner();
     } catch (err: any) {
+      if (handlePlanLimitError(err)) return;
       const msg =
         err?.response?.data?.error ||
         err?.message ||
@@ -1117,6 +1127,8 @@ const MealPlanScreen = () => {
 
   // ─── Meals Selection ───────────────────────────────────────
 
+  // Freemium's "Limited" browse: the server sent only the top recipes.
+  const [recipesLimited, setRecipesLimited] = useState(false);
   const fetchBrowseRecipes = async (search?: string) => {
     setRecipesLoading(true);
     try {
@@ -1128,6 +1140,7 @@ const MealPlanScreen = () => {
       if (search?.trim()) params.search = search.trim();
       const response = await ApiClient.get("/meals/browse", { params });
       setRecipes(shuffleArray(response.data || []));
+      setRecipesLimited(response.headers?.["x-results-limited"] === "true");
     } catch {
       setRecipes([]);
     } finally {
@@ -3074,6 +3087,7 @@ const MealPlanScreen = () => {
             recipesLoading={recipesLoading}
             usePantry={usePantry}
             displayedRecipes={displayedRecipes}
+            resultsLimited={recipesLimited}
             recipesRefreshing={recipesRefreshing}
             refreshRecipes={async () => {
               setRecipesRefreshing(true);
@@ -3543,137 +3557,14 @@ const MealPlanScreen = () => {
       {/* ─── Plan Drawer Overlay ────────────────────────────────── */}
       {renderPlanDrawer()}
 
-      {showReuseDatePicker && Platform.OS === "android" && (
-        <DateTimePicker
-          value={reuseStartDate}
-          mode="date"
-          minimumDate={new Date()}
-          display="default"
-          onChange={(event, date) => {
-            setShowReuseDatePicker(false);
-            if (event.type === "set" && date) {
-              setReuseStartDate(date);
-              setShowAndroidReuseConfirm(true);
-            } else {
-              setShowAndroidReuseConfirm(false);
-              setReusePlanId(null);
-            }
-          }}
-        />
-      )}
-
-      <Modal
-        visible={showAndroidReuseConfirm && Platform.OS === "android"}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowAndroidReuseConfirm(false)}
-      >
-        <TouchableOpacity
-          activeOpacity={1}
-          onPress={() => setShowAndroidReuseConfirm(false)}
-          className="flex-1 justify-center items-center px-6"
-          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
-        >
-          <TouchableOpacity
-            activeOpacity={1}
-            className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-5 w-full"
-            style={{ maxWidth: 380 }}
-          >
-            <Text className="text-lg font-extrabold text-gray-900 dark:text-[#f2f2f7]">
-              Reuse Meal Plan
-            </Text>
-            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1 mb-4">
-              Use {format(reuseStartDate, "MMMM d, yyyy")} as the new start date?
-            </Text>
-            <View className="flex-row" style={{ gap: 10 }}>
-              <TouchableOpacity
-                className="flex-1 bg-gray-100 dark:bg-[#2c2c2e] rounded-2xl py-3 items-center"
-                onPress={() => {
-                  setShowAndroidReuseConfirm(false);
-                  setReusePlanId(null);
-                }}
-                disabled={isReusing}
-              >
-                <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                className="flex-1 bg-[#194132] rounded-2xl py-3 items-center"
-                onPress={() => {
-                  setShowAndroidReuseConfirm(false);
-                  confirmReusePlan(reuseStartDate);
-                }}
-                disabled={isReusing}
-              >
-                {isReusing ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text className="text-sm font-bold text-white">Confirm</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </Modal>
-
-      <Modal
-        visible={showReuseDatePicker && Platform.OS === "ios"}
-        transparent
-        animationType="fade"
-        onRequestClose={closeReusePicker}
-      >
-        <TouchableOpacity
-          activeOpacity={1}
-          onPress={closeReusePicker}
-          className="flex-1 justify-center items-center px-6"
-          style={{ backgroundColor: "rgba(0,0,0,0.65)" }}
-        >
-          <TouchableOpacity
-            activeOpacity={1}
-            className="bg-white dark:bg-[#1c1c1e] rounded-3xl p-5 w-full"
-            style={{ maxWidth: 380 }}
-          >
-            <Text className="text-lg font-extrabold text-gray-900 dark:text-[#f2f2f7]">
-              Reuse Meal Plan
-            </Text>
-            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-1 mb-3">
-              Choose the new start date.
-            </Text>
-            <DateTimePicker
-              value={reuseStartDate}
-              mode="date"
-              minimumDate={new Date()}
-              display="spinner"
-              onChange={(_, date) => {
-                if (date) setReuseStartDate(date);
-              }}
-            />
-            <View className="flex-row mt-3" style={{ gap: 10 }}>
-              <TouchableOpacity
-                className="flex-1 bg-gray-100 dark:bg-[#2c2c2e] rounded-2xl py-3 items-center"
-                onPress={closeReusePicker}
-                disabled={isReusing}
-              >
-                <Text className="text-sm font-semibold text-gray-600 dark:text-[#ebebf5]">
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                className="flex-1 bg-[#194132] rounded-2xl py-3 items-center"
-                onPress={() => confirmReusePlan()}
-                disabled={isReusing}
-              >
-                {isReusing ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text className="text-sm font-bold text-white">Reuse</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </Modal>
+      {/* Reuse a plan: pick the date range to copy it onto */}
+      <ReusePlanSheet
+        visible={showReuseDatePicker}
+        planDays={reusePlanDays}
+        busy={isReusing}
+        onClose={closeReusePicker}
+        onConfirm={confirmReusePlan}
+      />
 
     </SafeAreaView>
   );

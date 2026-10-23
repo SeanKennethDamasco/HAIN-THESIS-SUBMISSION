@@ -45,6 +45,8 @@ import ShareBottomSheet from "../../components/ShareBottomSheet";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import CommentModal from "../../components/CommentModal";
 import UserBadge from "../../components/UserBadge";
+import FeedAdCard from "../../components/FeedAdCard";
+import { planLimits } from "../../constants/planLimits";
 import { useNotificationPolling } from "../../hooks/useNotificationPolling";
 import {
   POST_REPORT_REASONS,
@@ -58,6 +60,11 @@ import { hainAlert } from "../../components/hainAlert";
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import AmountInput from "../../components/AmountInput";
+import { SkeletonList, SkeletonPosts } from "../../components/Skeleton";
+
+// Freemium sees one ad card after every N posts (Basic and Pro are ad-free).
+const ADS_EVERY_N_POSTS = 5;
+
 const FeedScreen = () => {
   const fmtAmount = useFormatAmount();
   const insets = useSafeAreaInsets();
@@ -883,6 +890,19 @@ const FeedScreen = () => {
     }
   };
 
+  // ─── Render: feed row (post + Freemium ad after every few posts) ─────────
+  const showAds = planLimits(currentUser?.subscription_tier).showAds;
+  const renderFeedRow = ({ item, index }: { item: FeedPost; index: number }) => {
+    const adAfter = showAds && (index + 1) % ADS_EVERY_N_POSTS === 0;
+    if (!adAfter) return renderPostCard({ item });
+    return (
+      <>
+        {renderPostCard({ item })}
+        <FeedAdCard slot={(index + 1) / ADS_EVERY_N_POSTS - 1} />
+      </>
+    );
+  };
+
   // ─── Render: Post card ───────────────────────────────────────────────────
   const renderPostCard = ({ item }: { item: FeedPost }) => {
     const isCaptionExpanded = expandedCaptions.has(item.id);
@@ -1542,9 +1562,7 @@ const FeedScreen = () => {
           <View className="flex-1">
             {/* ── Loading spinner ── */}
             {isSearching ? (
-              <View className="items-center justify-center py-12">
-                <ActivityIndicator size="large" color="#194132" />
-              </View>
+              <SkeletonList count={7} avatar={44} />
             ) : hasSubmittedSearch && searchData ? (
               /* ── Full search results (after Enter / click) ── */
               (() => {
@@ -1943,7 +1961,8 @@ const FeedScreen = () => {
       <FlatList
         ref={feedListRef}
         data={posts}
-        renderItem={renderPostCard}
+        renderItem={renderFeedRow}
+        extraData={showAds}
         keyExtractor={(item) => item.id}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={seenViewabilityConfig}
@@ -2020,9 +2039,7 @@ const FeedScreen = () => {
         }
         ListEmptyComponent={
           isLoading ? (
-            <View className="items-center justify-center py-24">
-              <ActivityIndicator size="large" color="#194132" />
-            </View>
+            <SkeletonPosts count={2} />
           ) : (
             <View className="items-center justify-center py-24 px-8">
               <Ionicons name="people-outline" size={48} color="#d1d5db" />

@@ -33,11 +33,15 @@ import {
   sanitizeFoodLogDay,
 } from "../../utils/foodLogStorage";
 import { hainAlert } from "../../components/hainAlert";
+import { planLimits } from "../../constants/planLimits";
+import { showPlanLimit } from "../../utils/planUpsell";
+import { useAuthStore } from "../../store/authStore";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import Image from "../../components/CachedImage";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { getCookedIds, useCookedMealsStore } from "../../store/cookedMealsStore";
+import { SkeletonCards } from "../../components/Skeleton";
 type RouteProps = RouteProp<MealPlanStackParamList, "FoodLog">;
 
 const getLabelIcon = (label: string): keyof typeof Ionicons.glyphMap => {
@@ -135,7 +139,23 @@ const FoodLogScreen = ({
     } catch {}
   };
 
+  // Plan limit: food log entries per day (Freemium 5, Basic 15, Pro unlimited).
+  const tier = useAuthStore((st) => st.user?.subscription_tier);
+  const entryCap = planLimits(tier).foodLogEntriesPerDay;
+  const entriesToday = todayLog.labels.reduce((sum, labelLog) => sum + labelLog.entries.length, 0);
+  const atEntryLimit = () => {
+    if (entriesToday < entryCap) return false;
+    showPlanLimit({
+      title: "Daily Food Log Limit",
+      message: `Your plan allows ${entryCap} food log entries per day.`,
+      tier,
+      icon: "journal-outline",
+    });
+    return true;
+  };
+
   const openAddEntry = (labelId: string) => {
+    if (atEntryLimit()) return;
     setAddingLabelId(labelId);
     setEditingEntryId(null);
     setInputText("");
@@ -239,6 +259,10 @@ const FoodLogScreen = ({
     );
     // Logging a cooked dish: it goes straight in as the label's entry.
     const mealName = pendingMealRef.current;
+    if (mealName && atEntryLimit()) {
+      closeLabelModal();
+      return;
+    }
     const mealEntry: FoodLogEntry | null = mealName
       ? {
           id: createFoodLogId(),
@@ -364,6 +388,7 @@ const FoodLogScreen = ({
 
   // Log a planned dish under a label (with its photo).
   const logPlannedMeal = async (labelId: string, meal: { id: string; title: string; image: string | null }) => {
+    if (atEntryLimit()) return;
     const latest = sanitizeFoodLogDay(foodLog[dateKey]);
     await persistLog({
       ...foodLog,
@@ -488,7 +513,7 @@ const FoodLogScreen = ({
           <Text style={fl.dateSub}>
             {format(selectedDate, "EEE, MMMM d")}
             {totalEntries > 0
-              ? `  ·  ${totalEntries} food${totalEntries !== 1 ? "s" : ""} · ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
+              ? `  ·  ${entryCap === Infinity ? totalEntries : `${totalEntries}/${entryCap}`} food${totalEntries !== 1 ? "s" : ""} · ${todayLog.labels.length} label${todayLog.labels.length !== 1 ? "s" : ""}`
               : ""}
           </Text>
         </TouchableOpacity>
@@ -515,9 +540,7 @@ const FoodLogScreen = ({
       </View>
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#194132" />
-        </View>
+        <SkeletonCards count={3} imageHeight={0} />
       ) : (
         <ScrollView
           className="flex-1"

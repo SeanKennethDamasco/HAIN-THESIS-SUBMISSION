@@ -38,7 +38,7 @@ interface MealPlanState {
     recipeId: string
   ) => Promise<void>;
   deleteMealPlan: (id: string) => Promise<void>;
-  reuseMealPlan: (id: string, newStartDate: string) => Promise<MealPlan>;
+  reuseMealPlan: (id: string, newStartDate: string, newEndDate?: string) => Promise<MealPlan>;
   updateMealPlan: (
     id: string,
     entries: { scheduled_date: string; meal_type: string; recipe_id: string; servings?: number }[],
@@ -62,6 +62,18 @@ interface MealPlanState {
   clearError: () => void;
 }
 
+// Mirrors the active plan to the server. Without this only the phone knew it,
+// so whenever the phone had no active plan the server's fallback (the newest
+// plan) came back on the Schedule tab — e.g. right after switching away from
+// it — and reminders kept coming for every plan.
+// fetchCurrentMealPlan waits for the latest sync, so the Schedule tab never
+// reads the server's answer from before the switch.
+let pendingActiveSync: Promise<void> = Promise.resolve();
+const syncActivePlan = (id: string | null) => {
+  pendingActiveSync = (id ? mealPlanApi.activateMealPlan(id) : mealPlanApi.deactivateMealPlans()).catch(() => {});
+  return pendingActiveSync;
+};
+
 export const useMealPlanStore = create<MealPlanState>((set, get) => ({
   currentMealPlan: null,
   mealPlans: [],
@@ -71,11 +83,10 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
   error: null,
 
   setCurrentMealPlan: (plan) => {
-    if (isMealPlanEnded(plan)) {
-      set({ currentMealPlan: null });
-      AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY).catch(() => {});
-      return;
-    }
+    // An ended plan can't be the active one (its days are all past); it's
+    // reused onto new dates instead. Leave the current plan as it is —
+    // clearing it here used to wipe the user's real active plan.
+    if (isMealPlanEnded(plan)) return;
 
     set({ currentMealPlan: plan });
     if (plan?.id) {
@@ -83,6 +94,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
     } else {
       AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY).catch(() => {});
     }
+    syncActivePlan(plan?.id ?? null);
   },
 
   generateMealPlan: async (request) => {
@@ -105,6 +117,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
 
   fetchCurrentMealPlan: async () => {
     set({ isLoading: true, error: null });
+    await pendingActiveSync;
     try {
       const activeMealPlanId =
         get().currentMealPlan?.id ||
@@ -197,6 +210,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       await mealPlanApi.deleteMealPlan(id);
+      const wasShowing = get().currentMealPlan?.id === id;
       set((state) => ({
         mealPlans: state.mealPlans.filter((plan) => plan.id !== id),
         currentMealPlan:
@@ -207,6 +221,9 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
       if (activeMealPlanId === id) {
         await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
       }
+      // Otherwise the server's next "current plan" (the newest other plan)
+      // would quietly take its place on the Schedule tab.
+      if (wasShowing || activeMealPlanId === id) syncActivePlan(null);
     } catch (error: any) {
       set({
         error: error.response?.data?.message || 'Failed to delete meal plan',
@@ -216,10 +233,10 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
     }
   },
 
-  reuseMealPlan: async (id, newStartDate) => {
+  reuseMealPlan: async (id, newStartDate, newEndDate) => {
     set({ isLoading: true, error: null });
     try {
-      const reusedPlan = await mealPlanApi.reuseMealPlan(id, newStartDate);
+      const reusedPlan = await mealPlanApi.reuseMealPlan(id, newStartDate, newEndDate);
       const mealPlans = await mealPlanApi.getMealPlans();
       set({
         currentMealPlan: reusedPlan,
@@ -227,6 +244,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
         isLoading: false,
       });
       await AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, reusedPlan.id);
+      syncActivePlan(reusedPlan.id);
       return reusedPlan;
     } catch (error: any) {
       set({

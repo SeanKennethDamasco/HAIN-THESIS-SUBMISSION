@@ -2,9 +2,11 @@ import { Router } from "express";
 import multer from "multer";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { KNOWLEDGE_TAG, findRecipesForIno } from "../services/inoRecipeContext.js";
 import {
   getUserTier,
   checkWeeklyLimit,
+  checkDailyLimit,
   trackUsage,
 } from "../utils/subscriptionLimits.js";
 
@@ -117,8 +119,24 @@ router.post("/chat", async (req, res) => {
       return res.status(400).json({ error: "message is required" });
     }
 
-    // Subscription limit check
+    // Subscription limits: Freemium 5 prompts a day (typed or spoken),
+    // Basic 100 a week, Pro unlimited.
     const tier = await getUserTier(req.user.user_id);
+    const dailyCheck = await checkDailyLimit(
+      req.user.user_id,
+      tier,
+      "cooking_assistant",
+      "cooking_assistant_per_day",
+    );
+    if (!dailyCheck.allowed) {
+      return res.status(403).json({
+        error: `You've used today's ${dailyCheck.cap} Ino prompts. They reset at midnight. Upgrade for more.`,
+        limit_reached: true,
+        limit: dailyCheck.cap,
+        used: dailyCheck.used,
+        feature: "cooking_assistant_per_day",
+      });
+    }
     const limitCheck = await checkWeeklyLimit(
       req.user.user_id,
       tier,
@@ -156,9 +174,21 @@ router.post("/chat", async (req, res) => {
       return "";
     });
 
+    // RAG: questions about what to cook (or a dish) are answered from HAIN's
+    // recipe library. While cooking a recipe, only when they ask for OTHER
+    // dishes — "how long do I simmer this?" stays about the current recipe.
+    const asksForOtherDishes = /\b(else|other|another|instead|iba|ibang|suggest|recommend|ulam)\b/i.test(message);
+    const library = !recipeName || asksForOtherDishes
+      ? await findRecipesForIno({ userId: req.user.user_id, message: message.trim() }).catch((err) => {
+          console.error("Ino recipe retrieval failed:", err.message);
+          return null;
+        })
+      : null;
+    const libraryContext = library?.contextText ?? "";
+
     const systemContext = recipeName
       ? `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app. The user is cooking "${recipeName}" (${servings ?? 4} servings), currently on Step ${(currentStep ?? 0) + 1} of ${totalSteps ?? "?"}.${ingredientContext}
-Current step: "${stepText ?? ""}".${profileContext}
+Current step: "${stepText ?? ""}".${profileContext}${libraryContext}
 
 RULES — follow strictly:
 - Keep every reply to 1-3 sentences MAX. Never more.
@@ -170,7 +200,7 @@ RULES — follow strictly:
 - Never use bullet points, dashes, markdown, backticks, or formatting of any kind.
 - ${ACCURACY_RULE}
 - ${languageInstruction}`
-      : `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app.${profileContext}
+      : `You are Ino, a fun and friendly Filipino cooking assistant in the Hain app.${profileContext}${libraryContext}
 RULES: 1-3 sentences MAX per reply. Casual and warm like a friend. No bullet points or lists. ${ACCURACY_RULE} ${languageInstruction}`;
 
     // Build message list — the last 20 chat turns (typed and spoken) are
@@ -195,6 +225,11 @@ RULES: 1-3 sentences MAX per reply. Casual and warm like a friend. No bullet poi
       .replace(/`[^`]*`/g, (m) => m.slice(1, -1))
       .trim();
 
+    // Answered from Ino's own knowledge (HAIN had nothing that fit): drop
+    // the tag and the HAIN recipe cards, and tell the app.
+    const fromKnowledge = reply.includes(KNOWLEDGE_TAG);
+    reply = reply.split(KNOWLEDGE_TAG).join("").trim();
+
     // If reply is empty after stripping, give a fallback
     if (!reply) reply = "Sure! Ask me anything about the recipe and I'll help you out.";
 
@@ -207,7 +242,8 @@ RULES: 1-3 sentences MAX per reply. Casual and warm like a friend. No bullet poi
       [req.user.user_id, chatThreadKey(recipeName), message.trim(), reply],
     ).catch((err) => console.error("Saving Ino chat failed:", err.message));
 
-    return res.json({ reply });
+    // recipes: the HAIN dishes Ino was given (shown as cards in the app).
+    return res.json({ reply, recipes: fromKnowledge ? [] : library?.recipes ?? [], fromKnowledge });
   } catch (err) {
     console.error("POST /ino/chat error:", err);
     return res.status(500).json({ error: "Failed to get response from Ino." });

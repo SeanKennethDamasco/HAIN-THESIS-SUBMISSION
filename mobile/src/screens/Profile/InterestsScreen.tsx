@@ -11,6 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { hainAlert } from "../../components/hainAlert";
+import { SkeletonChips } from "../../components/Skeleton";
 
 const INTEREST_OPTIONS = [
   "Filipino Cuisine",
@@ -75,8 +76,8 @@ export default function InterestsScreen() {
 
   if (isFetching) {
     return (
-      <SafeAreaView className="flex-1 bg-gray-50 items-center justify-center">
-        <ActivityIndicator size="large" color="#194132" />
+      <SafeAreaView className="flex-1 bg-gray-50">
+        <SkeletonChips count={12} style={{ paddingTop: 56 }} />
       </SafeAreaView>
     );
   }

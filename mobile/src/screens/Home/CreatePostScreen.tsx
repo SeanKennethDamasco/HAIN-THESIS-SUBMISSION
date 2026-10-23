@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
   TouchableOpacity,
@@ -16,13 +16,14 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
-import { feedApi, Ingredient, RecipeOptions, FeedPost } from "../../api/feedApi";
+import { feedApi, Ingredient, RecipeOptions, FeedPost, PostReview } from "../../api/feedApi";
 import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
 import { useFeedStore } from "../../store/feedStore";
 import { hainAlert } from "../../components/hainAlert";
 import { recipeDraftApi } from "../../api/recipeDraftApi";
-import { containsBlockedWord } from "../../constants/blockedWords";
+import { containsBlockedWord, findBlockedWords } from "../../constants/blockedWords";
+import { findHarmfulPhrases } from "../../constants/harmfulContent";
 import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
@@ -194,6 +195,64 @@ const CreatePostScreen = () => {
   const isRecipeMode    = postMode === "recipe";
   const validIngredients = ingredients.filter((i) => i.name.trim());
   const validSteps = steps.filter((s) => s.text.trim());
+
+  // Live check: inappropriate words anywhere in the post, shown under the
+  // caption as the user types (the full AI check runs on Share).
+  // Also violent "food" phrases ("nagluto ako ng baby", "cook bata").
+  const flaggedWords = useMemo(() => {
+    const text = [postTitle, postCaption, ...steps.map((st) => st.text)].join("\n");
+    return [...findHarmfulPhrases(text), ...findBlockedWords(text)];
+  }, [postTitle, postCaption, steps]);
+
+  // Shows the result of the content check. Resolves with whether to post,
+  // and whether the user chose to send an off-topic post for review anyway.
+  const explainReview = (review: PostReview) =>
+    new Promise<{ proceed: boolean; override: boolean }>((resolve) => {
+      const list = review.flagged.length ? `\n\nPlease check: ${review.flagged.map((f) => `“${f}”`).join(", ")}` : "";
+      if (review.verdict === "off_topic" && review.canOverride) {
+        hainAlert(
+          "Is This About Food?",
+          `${review.reason}${list}\n\nHAIN is for food, cooking and recipes. You can edit it, or send it to our team to review.`,
+          [
+            { text: "Edit post", style: "cancel", onPress: () => resolve({ proceed: false, override: false }) },
+            { text: "Send for review", onPress: () => resolve({ proceed: true, override: true }) },
+          ],
+          { variant: "warning", icon: "help-circle-outline" },
+        );
+      } else {
+        hainAlert(
+          "Let's Keep HAIN Friendly",
+          `${review.reason}${list}`,
+          [{ text: "Edit post", onPress: () => resolve({ proceed: false, override: false }) }],
+          { variant: "warning", icon: "shield-outline" },
+        );
+      }
+    });
+
+  // Before uploading anything: blocked words (instant), then the AI check.
+  const reviewBeforeShare = async (): Promise<{ proceed: boolean; override: boolean }> => {
+    if (flaggedWords.length) {
+      hainAlert(
+        "Let's Keep HAIN Friendly",
+        `Please remove: ${flaggedWords.map((w) => `“${w}”`).join(", ")}`,
+        undefined,
+        { variant: "warning", icon: "shield-outline" },
+      );
+      return { proceed: false, override: false };
+    }
+    try {
+      const review = await feedApi.checkPost({
+        title: isRecipeMode ? postTitle.trim() : null,
+        description: postCaption.trim(),
+        instructions: isRecipeMode ? validSteps.map((st) => st.text.trim()) : [],
+        postType: isRecipeMode ? "recipe" : "simple",
+      });
+      if (review.ok) return { proceed: true, override: false };
+      return await explainReview(review);
+    } catch {
+      return { proceed: true, override: false }; // the server checks again when posting
+    }
+  };
 
   // ── Recipe journey (step by step) ─────────────────────────────────────────
   // 0 Dish → 1 Ingredients → 2 Steps → 3 Details. Each of the first three
@@ -530,6 +589,11 @@ const CreatePostScreen = () => {
     if (isRecipeMode && !checkIngredientAmounts()) return;
 
     setCreatingPost(true);
+    const review = await reviewBeforeShare();
+    if (!review.proceed) {
+      setCreatingPost(false);
+      return;
+    }
     try {
       let imageUrl: string | null = null;
       let videoUrl: string | null = null;
@@ -552,6 +616,7 @@ const CreatePostScreen = () => {
       }
 
       await submitPost({
+        moderationOverride: review.override || undefined,
         title:       isRecipeMode ? postTitle.trim() || null : null,
         description: postCaption.trim() || null,
         image:       imageUrl,
@@ -584,9 +649,11 @@ const CreatePostScreen = () => {
       // Refresh feed in the background — don't block navigation if it fails
       fetchFeed(true).catch(() => {});
       navigation.goBack();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error creating post:", error);
-      hainAlert("Error", "Failed to create post. Please try again.");
+      const moderation = error?.response?.data?.moderation as PostReview | undefined;
+      if (moderation) explainReview(moderation);
+      else hainAlert("Error", "Failed to create post. Please try again.");
     } finally {
       setCreatingPost(false);
     }
@@ -612,6 +679,11 @@ const CreatePostScreen = () => {
     if (isRecipeMode && !checkIngredientAmounts()) return;
 
     setCreatingPost(true);
+    const review = await reviewBeforeShare();
+    if (!review.proceed) {
+      setCreatingPost(false);
+      return;
+    }
     try {
       let imageUrl: string | null = existingImageUrl;
       let videoUrl: string | null = existingVideoUrl;
@@ -635,6 +707,7 @@ const CreatePostScreen = () => {
       }
 
       await feedApi.resubmitPost(resubmitPostId, {
+        moderationOverride: review.override || undefined,
         title:        isRecipeMode ? postTitle.trim() || null : null,
         description:  postCaption.trim() || null,
         image:        imageUrl,
@@ -664,9 +737,11 @@ const CreatePostScreen = () => {
       });
 
       navigation.goBack();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error resubmitting post:", error);
-      hainAlert("Error", "Failed to resubmit post. Please try again.");
+      const moderation = error?.response?.data?.moderation as PostReview | undefined;
+      if (moderation) explainReview(moderation);
+      else hainAlert("Error", "Failed to resubmit post. Please try again.");
     } finally {
       setCreatingPost(false);
     }
@@ -917,6 +992,15 @@ const CreatePostScreen = () => {
               ════════════════════════════ */}
           {!isRecipeMode && (
             <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 8 }}>
+              {flaggedWords.length > 0 && (
+                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, marginBottom: 10 }}>
+                  <Ionicons name="alert-circle" size={16} color="#dc2626" style={{ marginTop: 1 }} />
+                  <Text style={{ flex: 1, fontSize: 13, color: "#b91c1c", lineHeight: 18 }}>
+                    Please remove{" "}
+                    <Text style={{ fontWeight: "700" }}>{flaggedWords.map((w) => `“${w}”`).join(", ")}</Text>
+                  </Text>
+                </View>
+              )}
               <TextInput
                 placeholder="Share a food memory, tip, or moment..."
                 placeholderTextColor="#d1d5db"
@@ -1026,6 +1110,15 @@ const CreatePostScreen = () => {
                   <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
                     Short Story / Intro
                   </Text>
+                  {flaggedWords.length > 0 && (
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, marginBottom: 10 }}>
+                      <Ionicons name="alert-circle" size={16} color="#dc2626" style={{ marginTop: 1 }} />
+                      <Text style={{ flex: 1, fontSize: 13, color: "#b91c1c", lineHeight: 18 }}>
+                        Please remove{" "}
+                        <Text style={{ fontWeight: "700" }}>{flaggedWords.map((w) => `“${w}”`).join(", ")}</Text>
+                      </Text>
+                    </View>
+                  )}
                   <TextInput
                     placeholder="Write a caption..."
                     placeholderTextColor="#d1d5db"

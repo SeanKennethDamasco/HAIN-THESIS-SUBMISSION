@@ -16,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { mealPlanApi } from "../../api/mealPlanApi";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { hainAlert } from "../../components/hainAlert";
+import { handlePlanLimitError } from "../../utils/planUpsell";
 
 export default function MealPlanAssignRouteScreen() {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
@@ -215,6 +216,7 @@ export default function MealPlanAssignRouteScreen() {
 
       setMealAssignments(next);
     } catch (error: any) {
+      if (handlePlanLimitError(error)) return;
       hainAlert(
         "Generation Failed",
         error?.response?.data?.error ||
@@ -285,6 +287,7 @@ export default function MealPlanAssignRouteScreen() {
         routes: [{ name: "MealPlanHome" }],
       });
     } catch (error: any) {
+      if (handlePlanLimitError(error)) return;
       hainAlert(
         "Error",
         error?.response?.data?.error ||

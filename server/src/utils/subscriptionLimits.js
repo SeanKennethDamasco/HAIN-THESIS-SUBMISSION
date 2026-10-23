@@ -1,67 +1,85 @@
 import { query } from "../../db.js";
 
-// ─── Tier Limits (match exactly the in-app Freemium/Basic/Pro screens) ────────
+// ─── Tier Limits (Table 2 "HAIN Subscription Limits" in the paper) ──────────
+//
+//  Feature                         Freemium      Basic         Pro
+//  Newsfeed: post & browse         unlimited     unlimited     unlimited
+//  Newsfeed: ads                   yes           no            no
+//  Pantry storage                  30 items      75 items      unlimited
+//  AI recipe pulls                 10 / week     50 / week     unlimited
+//  Search / browse recipes         limited       unlimited     unlimited
+//  Cooking instructions (Cook)     unlimited     unlimited     unlimited
+//  Substitutions                   3 / recipe    10 / recipe   unlimited
+//  Grocery folders / items         5 / 50        20 / unlim.   unlimited
+//  Cooking chatbot (Ino)           5 / day       100 / week    unlimited
+//  AI meal plan generation         3 / week      unlimited     unlimited
+//  Dishes per meal slot            1             up to 7       unlimited
+//  Food log label and entry        5 / day       15 / day      unlimited
+//  Allergens & dietary             unlimited     unlimited     unlimited
+//
+// Keep mobile/src/constants/planLimits.ts in step with this table.
+
+const PRO_LIMITS = {
+  show_ads: false,
+  pantry_items: Infinity,
+  ai_suggestions_per_week: Infinity,
+  recipe_search_results: Infinity,
+  cooking_instruction_recipes: Infinity,
+  substitutions_per_recipe: Infinity,
+  grocery_items: Infinity,
+  grocery_folders: Infinity,
+  cooking_assistant_per_week: Infinity,
+  cooking_assistant_per_day: Infinity,
+  ai_meal_plans_per_week: Infinity,
+  meal_slot_dishes: Infinity,
+  food_log_entries_per_day: Infinity,
+  bookmarks: Infinity,
+  bookmark_folders: Infinity,
+  recipe_drafts_per_week: Infinity,
+};
 
 export const TIER_LIMITS = {
   // Freemium (free)
   free: {
+    show_ads: true,                        // Newsfeed shows sponsored cards
     pantry_items: 30,                      // Store up to 30 pantry ingredients
-    ai_suggestions_per_week: 10,           // Get AI recipe suggestions (10x per week)
-    cooking_instruction_recipes: 5,        // View cooking instructions for up to 5 recipes
-    substitutions_per_recipe: 3,           // Suggest ingredient substitutions (3 per recipe)
-    grocery_items: 50,                     // Manage grocery list (up to 50 items)
+    ai_suggestions_per_week: 10,           // AI recipe pulls (10 per week)
+    recipe_search_results: 20,             // "Limited" search/browse: top 20 results per search
+    cooking_instruction_recipes: Infinity, // Cooking instructions are unlimited on every plan
+    substitutions_per_recipe: 3,           // Ingredient substitutions (3 per recipe)
+    grocery_items: 50,                     // Grocery list (up to 50 items)
     grocery_folders: 5,                    // across 5 folders
-    cooking_assistant_per_week: 30,        // Chat with cooking assistant (30 queries per week)
-    ai_meal_plans_per_month: 3,            // Generate AI-based meal plans (3 per month)
-    meal_slot_dishes: 1,                   // Assign 1 dish per meal slot
+    cooking_assistant_per_week: Infinity,  // (Freemium's Ino limit is per day, below)
+    cooking_assistant_per_day: 5,          // Ino chat + voice: 5 prompts per day
+    ai_meal_plans_per_week: 3,             // AI meal plan generation (3 per week)
+    meal_slot_dishes: 1,                   // 1 dish per meal slot
+    food_log_entries_per_day: 5,           // Food log (5 entries per day)
     bookmarks: 15,                         // Save up to 15 recipes
     bookmark_folders: 5,                   // across 5 folders
-    recipe_drafts_per_week: 5,             // AI recipe writer (5x per week)
+    recipe_drafts_per_week: 5,             // AI recipe writer (5 per week)
   },
   // Basic
   basic: {
+    show_ads: false,
     pantry_items: 75,
     ai_suggestions_per_week: 50,
+    recipe_search_results: Infinity,
     cooking_instruction_recipes: Infinity,
     substitutions_per_recipe: 10,
     grocery_items: Infinity,
     grocery_folders: 20,
     cooking_assistant_per_week: 100,
-    ai_meal_plans_per_month: Infinity,
-    meal_slot_dishes: 3,
+    cooking_assistant_per_day: Infinity,
+    ai_meal_plans_per_week: Infinity,
+    meal_slot_dishes: 7,
+    food_log_entries_per_day: 15,
     bookmarks: 75,
     bookmark_folders: 20,
     recipe_drafts_per_week: 20,
   },
-  // Pro / Premium
-  premium: {
-    pantry_items: Infinity,
-    ai_suggestions_per_week: Infinity,
-    cooking_instruction_recipes: Infinity,
-    substitutions_per_recipe: Infinity,
-    grocery_items: Infinity,
-    grocery_folders: Infinity,
-    cooking_assistant_per_week: Infinity,
-    ai_meal_plans_per_month: Infinity,
-    meal_slot_dishes: 7,
-    bookmarks: Infinity,
-    bookmark_folders: Infinity,
-    recipe_drafts_per_week: Infinity,
-  },
-  pro: {
-    pantry_items: Infinity,
-    ai_suggestions_per_week: Infinity,
-    cooking_instruction_recipes: Infinity,
-    substitutions_per_recipe: Infinity,
-    grocery_items: Infinity,
-    grocery_folders: Infinity,
-    cooking_assistant_per_week: Infinity,
-    ai_meal_plans_per_month: Infinity,
-    meal_slot_dishes: 7,
-    bookmarks: Infinity,
-    bookmark_folders: Infinity,
-    recipe_drafts_per_week: Infinity,
-  },
+  // Pro ("premium" is the older name for the same plan)
+  pro: PRO_LIMITS,
+  premium: PRO_LIMITS,
 };
 
 export function getLimits(tier) {
@@ -135,6 +153,21 @@ export async function getWeeklyUsageCount(userId, feature) {
   return parseInt(result.rows[0]?.count || "0");
 }
 
+// ─── Count feature uses today (Philippine time) ──────────────────────────────
+
+export async function getDailyUsageCount(userId, feature) {
+  // "Today" starts at midnight in Manila, not at 08:00 (UTC midnight).
+  const result = await query(
+    `SELECT COUNT(*) AS count
+     FROM feature_usage
+     WHERE user_id = $1
+       AND feature = $2
+       AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila'`,
+    [userId, feature],
+  );
+  return parseInt(result.rows[0]?.count || "0");
+}
+
 // ─── Count feature uses this month ────────────────────────────────────────────
 
 export async function getMonthlyUsageCount(userId, feature) {
@@ -184,6 +217,15 @@ export async function checkWeeklyLimit(userId, tier, feature, limitKey) {
     return { allowed: false, used, cap };
   }
   return { allowed: true, used, cap };
+}
+
+// ─── Convenience: check daily cap ─────────────────────────────────────────────
+
+export async function checkDailyLimit(userId, tier, feature, limitKey) {
+  const cap = getLimits(tier)[limitKey];
+  if (cap === undefined || cap === Infinity) return { allowed: true };
+  const used = await getDailyUsageCount(userId, feature);
+  return used >= cap ? { allowed: false, used, cap } : { allowed: true, used, cap };
 }
 
 // ─── Convenience: check monthly cap ───────────────────────────────────────────

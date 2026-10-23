@@ -34,6 +34,7 @@ import UserBadge from "../../components/UserBadge";
 import { useTheme } from "../../hooks/useTheme";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { hainAlert } from "../../components/hainAlert";
+import { SkeletonList } from "../../components/Skeleton";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const BRAND      = "#1B4332";
@@ -236,8 +237,9 @@ const SearchScreen = () => {
         setDiscoveredUsers([]);
       }
 
-      // Posts: real matches first, fill with discovered (no duplicates)
-      if (isFoodQuery) {
+      // Posts: real matches first, fill with discovered (no duplicates).
+      // Freemium's capped results aren't topped up past the cap.
+      if (isFoodQuery && !data.resultsLimited && !data.ingredientOnly) {
         const existingPostIds = new Set(data.posts.map((p) => p.id));
         setDiscoveredPosts((discPosts as SearchPost[]).filter((p) => !existingPostIds.has(p.id)));
         const existingHainIds = new Set(data.officialRecipes.map((r) => r.id));
@@ -893,9 +895,7 @@ const SearchScreen = () => {
 
       {/* ── Body ── */}
       {isSearching ? (
-        <View style={styles.loadingWrap}>
-          <ActivityIndicator size="large" color={BRAND} />
-        </View>
+        <SkeletonList count={8} avatar={44} />
       ) : searchError ? (
         <View style={styles.errorWrap}>
           <Ionicons name="cloud-offline-outline" size={40} color="#f87171" />

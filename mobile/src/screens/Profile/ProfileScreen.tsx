@@ -39,6 +39,7 @@ import { hainAlert } from "../../components/hainAlert";
 
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import AmountInput from "../../components/AmountInput";
+import { SkeletonProfile } from "../../components/Skeleton";
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user, loadUser, updateProfile } = useAuthStore();
@@ -1042,8 +1043,8 @@ const ProfileScreen = () => {
 
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-gray-50 dark:bg-[#0f0f0f] justify-center items-center">
-        <ActivityIndicator size="large" color="#194132" />
+      <SafeAreaView className="flex-1 bg-gray-50 dark:bg-[#0f0f0f]" edges={["top"]}>
+        <SkeletonProfile />
       </SafeAreaView>
     );
   }

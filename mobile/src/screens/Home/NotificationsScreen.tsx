@@ -25,6 +25,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { hainAlert } from "../../components/hainAlert";
 import { FilterChip } from "../../components/filters/FilterControls";
+import { SkeletonList } from "../../components/Skeleton";
 
 // ─── Category tabs ───────────────────────────────────────────────────────────
 
@@ -1359,9 +1360,7 @@ const NotificationsScreen = () => {
       </View>
 
       {isLoading ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <ActivityIndicator size="large" color={palette.green} />
-        </View>
+        <SkeletonList count={9} avatar={46} />
       ) : (
         <SectionList
           sections={notificationSectionData.sections}

@@ -1,6 +1,7 @@
 import { query } from "../../db.js";
 import { normalizeIngredients } from "./recipeIngredients.js";
 import { BLOCKED_WORDS, containsBlockedWord } from "./blockedWords.js";
+import { TAGALOG_TO_ENGLISH } from "./tagalogIngredients.js";
 
 /**
  * Checks that a pantry ingredient name is a real, clean, single food name.
@@ -131,4 +132,57 @@ export function validateIngredientName(rawName, foodWords) {
     }
   }
   return null;
+}
+
+// ─── "Is this search an ingredient?" ─────────────────────────────────────
+
+const stripTranslation = (name) => String(name ?? "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+
+// Common ingredients plus every Tagalog/English name in the pantry map.
+const KNOWN_INGREDIENTS = new Set(
+  [...EXTRA_FOOD_WORDS, ...Object.keys(TAGALOG_TO_ENGLISH), ...Object.values(TAGALOG_TO_ENGLISH)]
+    .map(stripTranslation)
+    .filter(Boolean),
+);
+
+/** The term and its singular form ("tomatoes" → "tomato", "eggs" → "egg"). */
+const termForms = (term) => {
+  const words = stripTranslation(term).split(" ").filter(Boolean);
+  return [...new Set([words.join(" "), words.map(singular).join(" ")])].filter(Boolean);
+};
+
+/**
+ * True when a search is an ingredient ("chicken", "baboy", "pork belly")
+ * rather than a dish: the WHOLE term is a known ingredient name, and it
+ * isn't the exact title of a HAIN recipe. A dish word that also appears in
+ * ingredient lists ("sinigang" from "sinigang mix") is not an exact
+ * ingredient name, so it still counts as a dish. Errors → false (normal search).
+ */
+export async function isIngredientSearch(term) {
+  const forms = termForms(term);
+  if (forms.length === 0 || forms[0].length < 3) return false;
+  try {
+    const known = forms.some((f) => KNOWN_INGREDIENTS.has(f));
+    const [ingredientRow, dishRow] = await Promise.all([
+      known
+        ? Promise.resolve({ rowCount: 1 })
+        : query(
+            `SELECT 1 FROM ingredients
+             WHERE LOWER(TRIM(REGEXP_REPLACE(name_en, '\\s*\\([^)]*\\)', '', 'g'))) = ANY($1::text[])
+             LIMIT 1`,
+            [forms],
+          ),
+      query(
+        `SELECT 1 FROM recipes
+         WHERE source = 'official'
+           AND LOWER(TRIM(REGEXP_REPLACE(title, '\\s*\\([^)]*\\)', '', 'g'))) = ANY($1::text[])
+         LIMIT 1`,
+        [forms],
+      ),
+    ]);
+    return ingredientRow.rowCount > 0 && dishRow.rowCount === 0;
+  } catch (err) {
+    console.error("isIngredientSearch failed:", err.message);
+    return false;
+  }
 }

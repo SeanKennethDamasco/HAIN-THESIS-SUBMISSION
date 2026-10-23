@@ -12,6 +12,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
 import { DIET_OPTIONS } from "../../constants/dietaryOptions";
 import { hainAlert } from "../../components/hainAlert";
+import { SkeletonChips } from "../../components/Skeleton";
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -95,8 +96,8 @@ export default function DietaryChoicesScreen() {
 
   if (isFetching) {
     return (
-      <SafeAreaView className="flex-1 bg-gray-50 items-center justify-center">
-        <ActivityIndicator size="large" color="#194132" />
+      <SafeAreaView className="flex-1 bg-gray-50">
+        <SkeletonChips count={12} style={{ paddingTop: 56 }} />
       </SafeAreaView>
     );
   }

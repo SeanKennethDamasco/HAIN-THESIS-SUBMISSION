@@ -22,6 +22,7 @@ import { useAuthStore } from "../store/authStore";
 import { hainAlert } from "./hainAlert";
 
 import SheetModal, { SheetSlide } from "./SheetModal";
+import { SkeletonList } from "./Skeleton";
 type Props = {
   post: FeedPost | null;
   currentUser: any;
@@ -898,10 +899,7 @@ export default function InlineCommentsBlock({
         )}
 
         {loadingReplies[item.id] && (
-          <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center" }}>
-            <ActivityIndicator size="small" color="#194132" />
-            <Text style={{ marginLeft: 8, fontSize: 12, color: "#9ca3af" }}>Loading replies...</Text>
-          </View>
+          <SkeletonList count={2} avatar={28} padding={0} style={{ paddingTop: 4 }} />
         )}
       </Animated.View>
     );

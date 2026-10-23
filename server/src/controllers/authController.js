@@ -9,7 +9,7 @@ import {
   getUserTier,
   getLimits as getSubscriptionLimits,
   getWeeklyUsageCount,
-  getMonthlyUsageCount,
+  getDailyUsageCount,
   getDistinctUsageCount,
 } from "../utils/subscriptionLimits.js";
 import {
@@ -1677,14 +1677,16 @@ export async function getLimits(req, res) {
       bookmarkCount,
       aiSuggestionsThisWeek,
       cookingAssistantThisWeek,
-      aiMealPlansThisMonth,
+      cookingAssistantToday,
+      aiMealPlansThisWeek,
       uniqueRecipesCooked,
     ] = await Promise.all([
       query(`SELECT COUNT(*) AS count FROM user_pantry WHERE user_id = $1`, [userId]),
       query(`SELECT COUNT(*) AS count FROM post_bookmarks WHERE user_id = $1`, [userId]),
       getWeeklyUsageCount(userId, "ai_suggestions"),
       getWeeklyUsageCount(userId, "cooking_assistant"),
-      getMonthlyUsageCount(userId, "ai_meal_plan"),
+      getDailyUsageCount(userId, "cooking_assistant"),
+      getWeeklyUsageCount(userId, "ai_meal_plan"),
       getDistinctUsageCount(userId, "cook_instruction"),
     ]);
 
@@ -1694,15 +1696,19 @@ export async function getLimits(req, res) {
     return res.json({
       tier,
       limits: {
+        show_ads:                      limits.show_ads,
         pantry_items:                  cap(limits.pantry_items),
         ai_suggestions_per_week:       cap(limits.ai_suggestions_per_week),
+        recipe_search_results:         cap(limits.recipe_search_results),
         cooking_instruction_recipes:   cap(limits.cooking_instruction_recipes),
         substitutions_per_recipe:      cap(limits.substitutions_per_recipe),
         grocery_items:                 cap(limits.grocery_items),
         grocery_folders:               cap(limits.grocery_folders),
         cooking_assistant_per_week:    cap(limits.cooking_assistant_per_week),
-        ai_meal_plans_per_month:       cap(limits.ai_meal_plans_per_month),
+        cooking_assistant_per_day:     cap(limits.cooking_assistant_per_day),
+        ai_meal_plans_per_week:        cap(limits.ai_meal_plans_per_week),
         meal_slot_dishes:              cap(limits.meal_slot_dishes),
+        food_log_entries_per_day:      cap(limits.food_log_entries_per_day),
         bookmarks:                     cap(limits.bookmarks),
         bookmark_folders:              cap(limits.bookmark_folders),
       },
@@ -1710,7 +1716,8 @@ export async function getLimits(req, res) {
         pantry_items:               parseInt(pantryCount.rows[0]?.count || "0"),
         ai_suggestions_this_week:   aiSuggestionsThisWeek,
         cooking_assistant_this_week: cookingAssistantThisWeek,
-        ai_meal_plans_this_month:   aiMealPlansThisMonth,
+        cooking_assistant_today:     cookingAssistantToday,
+        ai_meal_plans_this_week:    aiMealPlansThisWeek,
         unique_recipes_cooked:      uniqueRecipesCooked,
         bookmarks:                  parseInt(bookmarkCount.rows[0]?.count || "0"),
       },

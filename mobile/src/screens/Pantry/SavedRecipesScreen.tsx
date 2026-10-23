@@ -17,6 +17,7 @@ import { RootStackParamList } from "../../navigation/types";
 import { recipesApi, BookmarkedRecipe } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
 import { matchesFoodSearch } from "../../utils/foodSearch";
+import { SkeletonList } from "../../components/Skeleton";
 
 const BRAND = "#1B4332";
 const ORANGE = "#E8763A";
@@ -171,9 +172,7 @@ const SavedRecipesScreen = () => {
       </View>
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color={BRAND} />
-        </View>
+        <SkeletonList count={7} avatar={64} square />
       ) : visibleRecipes.length === 0 ? (
         <View className="flex-1 items-center justify-center px-8">
           <Ionicons name="bookmark-outline" size={44} color={theme.textFaint} />
