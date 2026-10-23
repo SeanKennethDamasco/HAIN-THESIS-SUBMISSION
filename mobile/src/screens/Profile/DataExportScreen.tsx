@@ -15,7 +15,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import Text from "../../components/Text";
 import { useTheme } from "../../hooks/useTheme";
 import { getApiErrorMessage } from "../../api/errorMessage";
-import { dataExportApi, ExportModule } from "../../api/dataExportApi";
+import { dataExportApi, ExportFormat, ExportModule } from "../../api/dataExportApi";
 import { SkeletonList } from "../../components/Skeleton";
 
 const BRAND = "#194132";
@@ -42,23 +42,27 @@ const itemsLabel = (count: number | null) =>
   count === null ? "" : count === 1 ? "1 item" : `${count.toLocaleString()} items`;
 
 /**
- * Saves the export as a .json file.
+ * Saves the export as a .pdf report or .json file.
  * Android: the user picks a folder (e.g. Downloads) and the file is written there.
  * iOS: the share sheet opens, with "Save to Files", AirDrop, Mail and so on.
  * Returns false if the user backed out.
  */
-async function saveExportFile(fileName: string, json: string): Promise<boolean> {
+async function saveExportFile(
+  fileName: string,
+  contents: string,
+  kind: { mime: string; encoding: FileSystem.EncodingType },
+): Promise<boolean> {
   if (Platform.OS === "android") {
     const saf = FileSystem.StorageAccessFramework;
     const permission = await saf.requestDirectoryPermissionsAsync();
     if (!permission.granted) return false;
-    const fileUri = await saf.createFileAsync(permission.directoryUri, fileName, "application/json");
-    await FileSystem.writeAsStringAsync(fileUri, json, { encoding: FileSystem.EncodingType.UTF8 });
+    const fileUri = await saf.createFileAsync(permission.directoryUri, fileName, kind.mime);
+    await FileSystem.writeAsStringAsync(fileUri, contents, { encoding: kind.encoding });
     return true;
   }
 
   const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
-  await FileSystem.writeAsStringAsync(fileUri, json, { encoding: FileSystem.EncodingType.UTF8 });
+  await FileSystem.writeAsStringAsync(fileUri, contents, { encoding: kind.encoding });
   const result = await Share.share({ url: fileUri, title: fileName });
   return result.action !== Share.dismissedAction;
 }
@@ -72,6 +76,7 @@ export default function DataExportScreen() {
   const [modules, setModules] = useState<ExportModule[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [delivery, setDelivery] = useState<Delivery>("device");
+  const [format, setFormat] = useState<ExportFormat>("pdf");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -121,11 +126,20 @@ export default function DataExportScreen() {
     setDoneMessage(null);
     try {
       if (delivery === "email") {
-        const result = await dataExportApi.email(selectedKeys);
+        const result = await dataExportApi.email(selectedKeys, format);
         setDoneMessage(`Sent to ${result.sent_to}. Check your inbox, or your spam folder if you don't see it.`);
       } else {
-        const result = await dataExportApi.download(selectedKeys);
-        const saved = await saveExportFile(result.file_name, JSON.stringify(result.export, null, 2));
+        const result = await dataExportApi.download(selectedKeys, format);
+        const saved =
+          result.format === "pdf"
+            ? await saveExportFile(result.file_name, result.content_base64, {
+                mime: "application/pdf",
+                encoding: FileSystem.EncodingType.Base64,
+              })
+            : await saveExportFile(result.file_name, JSON.stringify(result.export, null, 2), {
+                mime: "application/json",
+                encoding: FileSystem.EncodingType.UTF8,
+              });
         if (saved) setDoneMessage(`Saved ${result.file_name}.`);
       }
     } catch (err) {
@@ -177,22 +191,23 @@ export default function DataExportScreen() {
     </View>
   );
 
-  const DeliveryOption = ({
-    value,
+  const ChoiceOption = ({
+    active,
+    onPress,
     icon,
     title,
     subtitle,
   }: {
-    value: Delivery;
+    active: boolean;
+    onPress: () => void;
     icon: keyof typeof Ionicons.glyphMap;
     title: string;
     subtitle: string;
   }) => {
-    const active = delivery === value;
     return (
       <TouchableOpacity
         onPress={() => {
-          setDelivery(value);
+          onPress();
           setDoneMessage(null);
         }}
         accessibilityRole="radio"
@@ -213,6 +228,16 @@ export default function DataExportScreen() {
     );
   };
 
+  const sectionLabel = {
+    fontSize: 12,
+    fontWeight: "600" as const,
+    color: theme.textMuted,
+    textTransform: "uppercase" as const,
+    letterSpacing: 0.5,
+    marginTop: 24,
+    marginBottom: 10,
+  };
+
   let body: React.ReactNode;
   if (isLoading) {
     body = <SkeletonList count={8} avatar={36} square />;
@@ -231,8 +256,8 @@ export default function DataExportScreen() {
       <>
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
           <Text style={{ fontSize: 14, color: theme.textMuted, lineHeight: 20, marginBottom: 16 }}>
-            Choose which parts of HAIN to include. You'll get a JSON file with a copy of your data that
-            you can keep or open in any text editor.
+            Choose which parts of HAIN to include. You'll get a PDF report of your data with charts and
+            tables, or a JSON file with every record.
           </Text>
 
           <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, borderWidth: 1, borderColor: hairline }}>
@@ -290,28 +315,36 @@ export default function DataExportScreen() {
             })}
           </View>
 
-          <Text
-            style={{
-              fontSize: 12,
-              fontWeight: "600",
-              color: theme.textMuted,
-              textTransform: "uppercase",
-              letterSpacing: 0.5,
-              marginTop: 24,
-              marginBottom: 10,
-            }}
-          >
-            How to get it
-          </Text>
+          <Text style={sectionLabel}>Format</Text>
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <DeliveryOption
-              value="device"
+            <ChoiceOption
+              active={format === "pdf"}
+              onPress={() => setFormat("pdf")}
+              icon="document-text-outline"
+              title="PDF report"
+              subtitle="Summary, charts and tables"
+            />
+            <ChoiceOption
+              active={format === "json"}
+              onPress={() => setFormat("json")}
+              icon="code-slash-outline"
+              title="JSON file"
+              subtitle="Every record, raw data"
+            />
+          </View>
+
+          <Text style={sectionLabel}>How to get it</Text>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <ChoiceOption
+              active={delivery === "device"}
+              onPress={() => setDelivery("device")}
               icon="phone-portrait-outline"
               title="Save to phone"
               subtitle={Platform.OS === "android" ? "Pick a folder" : "Save to Files"}
             />
-            <DeliveryOption
-              value="email"
+            <ChoiceOption
+              active={delivery === "email"}
+              onPress={() => setDelivery("email")}
               icon="mail-outline"
               title="Email it to me"
               subtitle="Sent to your account email"

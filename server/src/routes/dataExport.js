@@ -8,6 +8,7 @@ import {
   listExportModules,
   normalizeModuleKeys,
 } from "../services/dataExport.js";
+import { buildDataExportPdf } from "../services/dataExportPdf.js";
 import { sendDataExportEmail } from "../services/emailService.js";
 import { maskEmail } from "../utils/dataExportHelpers.js";
 
@@ -31,12 +32,16 @@ router.get("/modules", authMiddleware, async (req, res) => {
   }
 });
 
-// POST /data-export  { modules: ["posts", "pantry"], delivery: "download" | "email" }
+// POST /data-export  { modules: ["posts", "pantry"], delivery: "download" | "email", format: "pdf" | "json" }
 // "download" returns the file's contents; "email" sends it to the account's
 // own email address (never one from the request).
+// format "pdf" is a report like the admin dashboard's exports
+// (services/dataExportPdf.js), returned as base64; "json" (the default, for
+// older app versions) is the raw data.
 router.post("/", authMiddleware, exportLimit, async (req, res) => {
   const modules = normalizeModuleKeys(req.body?.modules);
   const delivery = req.body?.delivery === "email" ? "email" : "download";
+  const format = req.body?.format === "pdf" ? "pdf" : "json";
 
   if (modules.length === 0) {
     return res.status(400).json({ error: "Choose at least one category to export." });
@@ -44,22 +49,31 @@ router.post("/", authMiddleware, exportLimit, async (req, res) => {
 
   try {
     const userId = req.user.user_id;
+    const account = (
+      await query(`SELECT email, username, display_name FROM users WHERE user_id = $1`, [userId])
+    ).rows[0];
     const exportData = await buildDataExport(userId, modules);
-    const fileName = exportFileName();
+    const fileName = exportFileName(new Date(), format);
+    const content =
+      format === "pdf"
+        ? await buildDataExportPdf(exportData, account ?? {})
+        : Buffer.from(JSON.stringify(exportData, null, 2), "utf8");
 
     if (delivery === "download") {
-      return res.json({ file_name: fileName, export: exportData });
+      return format === "pdf"
+        ? res.json({ file_name: fileName, format, content_base64: content.toString("base64") })
+        : res.json({ file_name: fileName, format, export: exportData });
     }
 
-    const account = await query(`SELECT email FROM users WHERE user_id = $1`, [userId]);
-    const email = account.rows[0]?.email;
+    const email = account?.email;
     if (!email) {
       return res.status(400).json({ error: "Your account has no email address to send to." });
     }
 
     const result = await sendDataExportEmail(email, {
       fileName,
-      json: JSON.stringify(exportData, null, 2),
+      content,
+      format,
       moduleLabels: exportData.modules.map((m) => m.label),
     });
     if (!result.delivered) {

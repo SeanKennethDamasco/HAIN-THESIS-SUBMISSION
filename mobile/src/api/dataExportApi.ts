@@ -9,10 +9,12 @@ export type ExportModule = {
   count: number | null;
 };
 
-export type DownloadedExport = {
-  file_name: string;
-  export: unknown;
-};
+export type ExportFormat = "pdf" | "json";
+
+/** pdf: the report as base64. json: the raw data. */
+export type DownloadedExport =
+  | { file_name: string; format: "pdf"; content_base64: string }
+  | { file_name: string; format?: "json"; export: unknown };
 
 export type EmailedExport = {
   delivered: true;
@@ -28,19 +30,21 @@ export const dataExportApi = {
   },
 
   /** Returns the export so the app can save it as a file. */
-  download: async (modules: string[]): Promise<DownloadedExport> => {
+  download: async (modules: string[], format: ExportFormat = "pdf"): Promise<DownloadedExport> => {
     const response = await ApiClient.post<DownloadedExport>("/data-export", {
       modules,
       delivery: "download",
+      format,
     });
     return response.data;
   },
 
   /** Emails the export to the account's own email address. */
-  email: async (modules: string[]): Promise<EmailedExport> => {
+  email: async (modules: string[], format: ExportFormat = "pdf"): Promise<EmailedExport> => {
     const response = await ApiClient.post<EmailedExport>("/data-export", {
       modules,
       delivery: "email",
+      format,
     });
     return response.data;
   },
