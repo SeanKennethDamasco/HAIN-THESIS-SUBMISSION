@@ -28,6 +28,8 @@ import { containsBlockedSubstring as containsFoulWord } from "../../constants/bl
 import { hainAlert } from "../../components/hainAlert";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Clipboard from "expo-clipboard";
+import InoText from "../../components/InoText";
+import { plainInoText } from "../../utils/inoText";
 import { useAuthStore } from "../../store/authStore";
 
 const BRAND_GREEN = "#194132";
@@ -335,24 +337,13 @@ const InoAssistantScreen = () => {
   };
 
   // ── Render helpers ─────────────────────────────────────────────────────────
-  const renderFormatted = (text: string, color: string, size = 15.5) => {
-    const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
-    return (
-      <Text style={{ fontSize: size, color, lineHeight: size * 1.55 }}>
-        {parts.map((part, i) => {
-          if (part.startsWith("**") && part.endsWith("**"))
-            return <Text key={i} style={{ fontWeight: "700", color }}>{part.slice(2, -2)}</Text>;
-          if (part.startsWith("*") && part.endsWith("*"))
-            return <Text key={i} style={{ fontStyle: "italic", color }}>{part.slice(1, -1)}</Text>;
-          return <Text key={i}>{part}</Text>;
-        })}
-      </Text>
-    );
-  };
+  const renderFormatted = (text: string, color: string, size = 15.5) => (
+    <InoText text={text} style={{ fontSize: size, color, lineHeight: size * 1.55 }} boldStyle={{ color }} />
+  );
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyMessage = async (item: Message) => {
-    await Clipboard.setStringAsync(item.text).catch(() => {});
+    await Clipboard.setStringAsync(item.role === "user" ? item.text : plainInoText(item.text)).catch(() => {});
     Haptics.selectionAsync();
     setCopiedId(item.id);
     setTimeout(() => setCopiedId((id) => (id === item.id ? null : id)), 1500);
