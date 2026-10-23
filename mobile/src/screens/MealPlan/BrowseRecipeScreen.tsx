@@ -13,6 +13,7 @@ import { addDays, eachDayOfInterval, format, parseISO } from "date-fns";
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { hainAlert } from "../../components/hainAlert";
+import { handlePlanLimitError } from "../../utils/planUpsell";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -112,11 +113,14 @@ const BrowseRecipeScreen = ({
   // Fetches the full recipe list once — search and cuisine filtering both
   // happen client-side against this cached list (see `displayedRecipes`
   // below) instead of round-tripping to the server on every keystroke.
+  // Freemium's "Limited" browse: the server sent only the top recipes.
+  const [recipesLimited, setRecipesLimited] = useState(false);
   const fetchBrowseRecipes = async () => {
     setRecipesLoading(true);
     try {
       const response = await ApiClient.get("/meals/browse", { params: { limit: "600" } });
       setRecipes(shuffleArray(response.data || []));
+      setRecipesLimited(response.headers?.["x-results-limited"] === "true");
     } catch {
       setRecipes([]);
     } finally {
@@ -634,6 +638,7 @@ const BrowseRecipeScreen = ({
       if (embedded && onAdded) onAdded(placeDate);
       else navigation.navigate("MealPlanHome");
     } catch (err: any) {
+      if (handlePlanLimitError(err)) return;
       hainAlert(
         "Couldn't Add Dishes",
         err?.response?.data?.error || "Please check your connection and try again.",
@@ -689,6 +694,7 @@ const BrowseRecipeScreen = ({
           recipesLoading={recipesLoading}
           usePantry={false}
           displayedRecipes={displayedRecipes}
+          resultsLimited={recipesLimited}
           recipesRefreshing={recipesRefreshing}
           refreshRecipes={async () => {
             setRecipesRefreshing(true);

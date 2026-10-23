@@ -41,6 +41,8 @@ import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { showPantryChange } from "../../components/PantryChangePopup";
+import { showPlanLimit } from "../../utils/planUpsell";
 import { useAuthStore } from "../../store/authStore";
 import { containsBlockedWord } from "../../constants/blockedWords";
 import { onOfflineSynced } from "../../utils/offlineSync";
@@ -50,6 +52,7 @@ import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import AmountInput from "../../components/AmountInput";
 import { QUANTITY_UNITS, QuantityUnit, amountKeyboardFor, validateAmountForUnit } from "../../constants/units";
+import { SkeletonList } from "../../components/Skeleton";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -809,17 +812,7 @@ export default function EditGroceryItemScreen() {
           ],
         });
       } else {
-        showModal({
-          title: "Items Added!",
-          message: "Your selected ingredients have been added to your pantry.",
-          buttons: [
-            {
-              label: "Great!",
-              style: "primary",
-              onPress: () => {},
-            },
-          ],
-        });
+        showPantryChange({ action: "added", names: pantryItems.map((p) => p.name) });
       }
     } catch {
       showModal({
@@ -1006,6 +999,13 @@ export default function EditGroceryItemScreen() {
       const remaining = toSave.slice(saved);
       setQueuedItems(remaining.map((q, i) => ({ ...q, key: `${Date.now()}-${i}` })));
       resetAddItemFields();
+      if (err?.response?.data?.limit_reached) {
+        setShowAddItemModal(false);
+        showPlanLimit({
+          message: `${saved > 0 ? `${saved} item${saved > 1 ? "s were" : " was"} added. ` : ""}Your plan allows ${err.response.data.limit} grocery items.`,
+        });
+        return;
+      }
       hainAlert(
         "Couldn't Add Item",
         `${saved > 0 ? `${saved} item${saved > 1 ? "s were" : " was"} added. ` : ""}"${remaining[0]?.name ?? "An item"}" wasn't added: ${err?.response?.data?.error || "please try again."}`,
@@ -1988,12 +1988,7 @@ export default function EditGroceryItemScreen() {
         showsVerticalScrollIndicator={false}
       >
         {isLoadingItems ? (
-          <View style={{ paddingTop: 80, alignItems: "center" }}>
-            <ActivityIndicator size="large" color="#c2622a" />
-            <Text style={{ fontSize: 14, color: "#9ca3af", marginTop: 12 }}>
-              Loading items...
-            </Text>
-          </View>
+          <SkeletonList count={8} avatar={40} square padding={0} />
         ) : items.length === 0 ? (
           <View style={{ paddingTop: 80, alignItems: "center" }}>
             <MaterialCommunityIcons

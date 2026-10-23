@@ -22,69 +22,33 @@ type BillingPeriod = "monthly" | "annual";
 // ─── Freemium features ────────────────────────────────────────────────────────
 
 const FREEMIUM_FEATURES = [
-  {
-    icon: "search-outline" as const,
-    text: "Browse and discover unlimited community recipes",
-  },
-  {
-    icon: "heart-outline" as const,
-    text: "Post, like, comment, and interact with the community",
-  },
-  {
-    icon: "file-tray-outline" as const,
-    text: "Store up to 30 pantry ingredients",
-  },
-  {
-    icon: "flash-outline" as const,
-    text: "Get AI recipe suggestions (10x per week)",
-  },
-  {
-    icon: "document-text-outline" as const,
-    text: "View cooking instructions for up to 5 recipes",
-  },
-  {
-    icon: "swap-horizontal-outline" as const,
-    text: "Suggest ingredient substitutions (3 per recipe)",
-  },
-  {
-    icon: "cart-outline" as const,
-    text: "Manage your grocery list (up to 50 items across 5 folders)",
-  },
-  {
-    icon: "chatbubble-ellipses-outline" as const,
-    text: "Chat with your cooking assistant (30 queries per week)",
-  },
-  {
-    icon: "calendar-outline" as const,
-    text: "Plan your meals manually (no limits)",
-  },
-  {
-    icon: "calendar-clear-outline" as const,
-    text: "Generate AI-based meal plans (3 per month)",
-  },
-  {
-    icon: "restaurant-outline" as const,
-    text: "Assign 1 dish per meal slot",
-  },
-  {
-    icon: "bookmark-outline" as const,
-    text: "Save up to 15 recipes across 5 folders",
-  },
-  {
-    icon: "shield-checkmark-outline" as const,
-    text: "Set unlimited allergen and dietary preferences",
-  },
+  { icon: "newspaper-outline" as const,           text: "Post, browse and interact on the newsfeed (with ads)" },
+  { icon: "file-tray-outline" as const,           text: "Store up to 30 pantry ingredients" },
+  { icon: "flash-outline" as const,               text: "Get AI recipe suggestions (10x per week)" },
+  { icon: "search-outline" as const,              text: "Search and browse recipes (top 20 results)" },
+  { icon: "document-text-outline" as const,       text: "View unlimited cooking instructions" },
+  { icon: "swap-horizontal-outline" as const,     text: "Suggest ingredient substitutions (3 per recipe)" },
+  { icon: "cart-outline" as const,                text: "Manage your grocery list (up to 50 items across 5 folders)" },
+  { icon: "chatbubble-ellipses-outline" as const, text: "Talk or chat with Ino, your cooking assistant (5 prompts per day)" },
+  { icon: "calendar-outline" as const,            text: "Plan your meals manually (no limits)" },
+  { icon: "calendar-clear-outline" as const,      text: "Generate AI-based meal plans (3 per week)" },
+  { icon: "restaurant-outline" as const,          text: "Assign 1 dish per meal slot" },
+  { icon: "journal-outline" as const,             text: "Log up to 5 food entries per day" },
+  { icon: "bookmark-outline" as const,            text: "Save up to 15 recipes across 5 folders" },
+  { icon: "shield-checkmark-outline" as const,    text: "Set unlimited allergen and dietary preferences" },
 ];
 
 const BASIC_FEATURES = [
+  { icon: "ban-outline" as const,                 text: "Browse an ad-free newsfeed" },
   { icon: "file-tray-outline" as const,           text: "Store up to 75 pantry ingredients" },
   { icon: "flash-outline" as const,               text: "Get AI recipe suggestions (50x per week)" },
-  { icon: "document-text-outline" as const,       text: "View unlimited cooking instructions" },
+  { icon: "search-outline" as const,              text: "Search and browse every recipe (unlimited results)" },
   { icon: "swap-horizontal-outline" as const,     text: "Suggest ingredient substitutions (10 per recipe)" },
   { icon: "cart-outline" as const,                text: "Manage unlimited grocery items across 20 folders" },
   { icon: "chatbubble-ellipses-outline" as const, text: "Chat with your cooking assistant (100 queries per week)" },
   { icon: "calendar-outline" as const,            text: "Plan meals manually or with AI (both unlimited)" },
-  { icon: "restaurant-outline" as const,          text: "Assign up to 3 dishes per meal slot with rearranging" },
+  { icon: "restaurant-outline" as const,          text: "Assign up to 7 dishes per meal slot with rearranging" },
+  { icon: "journal-outline" as const,             text: "Log up to 15 food entries per day" },
   { icon: "bookmark-outline" as const,            text: "Save up to 75 recipes across 20 folders" },
 ];
 
@@ -94,9 +58,9 @@ const PRO_FEATURES = [
   { icon: "swap-horizontal-outline" as const,     text: "Unlimited ingredient substitutions" },
   { icon: "cart-outline" as const,                text: "Unlimited grocery items and folders" },
   { icon: "chatbubble-ellipses-outline" as const, text: "Unlimited cooking assistant queries" },
-  { icon: "restaurant-outline" as const,          text: "Assign up to 7 dishes per meal slot with rearranging" },
+  { icon: "restaurant-outline" as const,          text: "Assign unlimited dishes per meal slot with rearranging" },
+  { icon: "journal-outline" as const,             text: "Unlimited food log entries" },
   { icon: "bookmark-outline" as const,            text: "Save unlimited recipes across unlimited folders" },
-  { icon: "ban-outline" as const,                 text: "Enjoy a fully ad-free experience" },
 ];
 
 // ─── Plans ────────────────────────────────────────────────────────────────────
@@ -122,7 +86,7 @@ const PLANS: {
   {
     key: "basic",
     name: "Basic",
-    blurb: "For the everyday home cook. More AI help, more room to save.",
+    blurb: "For the everyday home cook. No ads, more AI help, more room to save.",
     monthly: 99,
     annual: 950,
     listTitle: "Everything in Freemium, plus",

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { query } from "../../db.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { idempotent } from "../utils/idempotency.js";
+import { getLimits, getUserTier } from "../utils/subscriptionLimits.js";
 import { validateQuantityForUnit } from "../utils/units.js";
 import { canonicalIngredientAliases, findCanonicalIngredientMatch } from "../utils/recipeIngredients.js";
 
@@ -80,6 +81,22 @@ router.post("/", idempotent("grocery"), async (req, res) => {
     const quantityError = validateQuantityForUnit(quantity, unit);
     if (quantityError) {
       return res.status(400).json({ error: quantityError });
+    }
+
+    // Plan limit: grocery items (Freemium 50, Basic and Pro unlimited).
+    const itemCap = getLimits(await getUserTier(req.user.user_id)).grocery_items;
+    if (itemCap !== Infinity) {
+      const counted = await query(`SELECT COUNT(*)::int AS n FROM grocery_lists WHERE user_id = $1`, [req.user.user_id]);
+      const used = counted.rows[0]?.n ?? 0;
+      if (used >= itemCap) {
+        return res.status(403).json({
+          error: `Your plan allows ${itemCap} grocery items. Remove some or upgrade for unlimited.`,
+          limit_reached: true,
+          limit: itemCap,
+          used,
+          feature: "grocery_items",
+        });
+      }
     }
 
     // 1. Reuse a safely equivalent catalog ingredient (e.g. bawang/garlic).

@@ -81,7 +81,20 @@ export interface RecipeOptions {
   units: string[];
 }
 
+/** Result of the content check before posting (POST /feed/posts/check). */
+export interface PostReview {
+  ok: boolean;
+  verdict: "ok" | "inappropriate" | "off_topic";
+  reason: string;
+  flagged: string[];
+  /** Off-topic only: the user may still send it to admin review. */
+  canOverride: boolean;
+  aiChecked: boolean;
+}
+
 export interface CreatePostData {
+  /** Send an off-topic post to admin review anyway (see PostReview). */
+  moderationOverride?: boolean;
   title: string | null;
   description?: string | null;
   image?: string | null;
@@ -165,6 +178,21 @@ export interface SearchPost extends FeedPost {
   score: number;
 }
 
+/** An ad created in the admin panel (table feed_ads). */
+export interface FeedAd {
+  ad_id: string;
+  advertiser_name: string;
+  advertiser_logo_url: string | null;
+  badge: string | null;
+  title: string;
+  body: string | null;
+  image_url: string;
+  cta_label: string;
+  price_text: string | null;
+  action_type: "plans" | "url" | "recipe";
+  action_value: string | null;
+}
+
 export interface OfficialRecipe {
   id: string;
   title: string;
@@ -187,6 +215,10 @@ export interface SearchResults {
   userScore: number;
   postScore: number;
   officialScore: number;
+  /** Freemium: only the top recipe results were sent (TIER_LIMITS.recipe_search_results). */
+  resultsLimited?: boolean;
+  /** The search was an ingredient ("chicken"): user posts only, no HAIN library. */
+  ingredientOnly?: boolean;
 }
 
 export interface RelatedPostsResult {
@@ -230,6 +262,22 @@ export const feedApi = {
     return response.data;
   },
 
+  /** Is the text appropriate and about food? Checked again when posting. */
+  checkPost: async (data: {
+    title?: string | null;
+    description?: string | null;
+    instructions?: string[] | null;
+    postType: "recipe" | "simple";
+  }): Promise<PostReview> => {
+    const response = await ApiClient.post<PostReview>("/feed/posts/check", {
+      title: data.title ?? "",
+      description: data.description ?? "",
+      instructions: data.instructions ?? [],
+      post_type: data.postType === "recipe" ? "recipe" : "standard",
+    });
+    return response.data;
+  },
+
   createPost: async (data: CreatePostData): Promise<{ id: string; status: string; message: string }> => {
     const payload = {
       title:        data.title,
@@ -250,6 +298,7 @@ export const feedApi = {
       food_category: data.foodCategory,
       allergens:    data.allergens,
       dietary_tags: data.dietaryTags,
+      moderationOverride: data.moderationOverride,
     };
     const response = await ApiClient.post<{ id: string; status: string; message: string }>("/feed/posts", payload);
     return response.data;
@@ -517,6 +566,16 @@ export const feedApi = {
     return response.data;
   },
 
+  /** Live newsfeed ads from the admin panel ([] on ad-free plans). */
+  getFeedAds: async (): Promise<FeedAd[]> => {
+    const response = await ApiClient.get<{ ads: FeedAd[] }>("/feed/ads");
+    return response.data.ads ?? [];
+  },
+
+  /** Ad reporting: shown / tapped. Best-effort. */
+  trackFeedAd: (adId: string, event: "impression" | "click") =>
+    ApiClient.post(`/feed/ads/${adId}/${event}`).catch(() => {}),
+
   discoverHainRecipes: async (limit = 8): Promise<OfficialRecipe[]> => {
     const response = await ApiClient.get(`/feed/hain/discover?limit=${limit}`);
     return response.data;
@@ -617,6 +676,7 @@ export const feedApi = {
       food_category: data.foodCategory,
       allergens:     data.allergens,
       dietary_tags:  data.dietaryTags,
+      moderationOverride: data.moderationOverride,
     };
     const response = await ApiClient.patch<{ message: string; status: string }>(
       `/feed/posts/${postId}/resubmit`,

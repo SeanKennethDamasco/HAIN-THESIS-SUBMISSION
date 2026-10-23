@@ -23,6 +23,7 @@ import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-au
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
 import InoVoiceModal from "../../components/InoVoiceModal";
+import { handlePlanLimitError } from "../../utils/planUpsell";
 import { containsBlockedSubstring as containsFoulWord } from "../../constants/blockedWords";
 import { hainAlert } from "../../components/hainAlert";
 import { LinearGradient } from "expo-linear-gradient";
@@ -37,10 +38,28 @@ const LINE = "#e7ece9";
 
 type RouteProps = RouteProp<RootStackParamList, "InoAssistant">;
 
+/** A HAIN library recipe Ino based its answer on (from /ino/chat). */
+export type InoRecipe = {
+  recipe_id: string;
+  name: string;
+  cuisine: string | null;
+  region: string | null;
+  food_image: string | null;
+  cooking_time: string;
+  servings: number;
+  have: string[];
+  missing: string[];
+  ingredients: Array<{ name: string; amount: number | string; unit: string }>;
+};
+
 type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  /** Recipes from HAIN's library behind this reply (RAG), shown as cards. */
+  recipes?: InoRecipe[];
+  /** HAIN had nothing that fit, so Ino answered from its own knowledge. */
+  fromKnowledge?: boolean;
 };
 
 // ─── Animated typing dots ────────────────────────────────────────────────────
@@ -259,7 +278,7 @@ const InoAssistantScreen = () => {
         .map((ing) => `${ing.name}: ${ing.amount} ${ing.unit}`.trim())
         .join(", ");
 
-      const response = await ApiClient.post<{ reply: string }>("/ino/chat", {
+      const response = await ApiClient.post<{ reply: string; recipes?: InoRecipe[]; fromKnowledge?: boolean }>("/ino/chat", {
         message: text,
         history: messages.slice(-20),
         context: {
@@ -278,22 +297,32 @@ const InoAssistantScreen = () => {
       const replyId = (Date.now() + 1).toString();
       setMessages((prev) => [
         ...prev,
-        { id: replyId, role: "assistant", text: reply },
+        {
+          id: replyId,
+          role: "assistant",
+          text: reply,
+          recipes: response.data.recipes ?? [],
+          fromKnowledge: !!response.data.fromKnowledge,
+        },
       ]);
 
       // Auto-play voice for every Ino reply
       if (ttsEnabled) {
         speakWithElevenLabs(reply, replyId);
       }
-    } catch {
+    } catch (error: any) {
+      const limitHit = !!error?.response?.data?.limit_reached;
       setMessages((prev) => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           role: "assistant",
-          text: "Connection error. Check your internet and try again.",
+          text: limitHit
+            ? "That's all your Ino prompts for today. They reset at midnight, or upgrade to keep chatting now."
+            : "Connection error. Check your internet and try again.",
         },
       ]);
+      if (limitHit) handlePlanLimitError(error);
     } finally {
       setIsLoading(false);
     }
@@ -361,6 +390,60 @@ const InoAssistantScreen = () => {
     </TouchableOpacity>
   );
 
+  // Opens a HAIN recipe Ino suggested (the full recipe loads by its id).
+  const openRecipe = (r: InoRecipe) =>
+    (navigation as any).navigate("SuggestionDetail", {
+      recipeId: r.recipe_id,
+      name: r.name,
+      description: "",
+      food_image: r.food_image ?? undefined,
+      cooking_time: r.cooking_time,
+      servings: r.servings || 4,
+      region: r.region ?? r.cuisine ?? "",
+      matched_ingredients: r.have,
+      missing_ingredients: r.missing,
+      ingredients: r.ingredients ?? [],
+      instructions: [],
+    });
+
+  // The HAIN recipes behind an answer — tap to open.
+  const renderRecipeCards = (recipes: InoRecipe[]) => (
+    <View style={{ marginTop: 12 }}>
+      <Text style={{ fontSize: 11.5, fontWeight: "700", color: MUTED, letterSpacing: 0.6, marginBottom: 8 }}>
+        FROM HAIN'S RECIPES
+      </Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingRight: 8 }}>
+        {recipes.map((r) => (
+          <TouchableOpacity
+            key={r.recipe_id}
+            activeOpacity={0.85}
+            onPress={() => openRecipe(r)}
+            accessibilityLabel={`Open ${r.name}`}
+            style={{ width: 168, borderRadius: 16, borderWidth: 1, borderColor: LINE, backgroundColor: "#fff", overflow: "hidden" }}
+          >
+            {r.food_image ? (
+              <Image source={{ uri: r.food_image }} style={{ width: "100%", height: 92 }} contentFit="cover" />
+            ) : (
+              <View style={{ height: 92, alignItems: "center", justifyContent: "center", backgroundColor: "#f3f6f4" }}>
+                <Ionicons name="restaurant-outline" size={26} color="#9ca3af" />
+              </View>
+            )}
+            <View style={{ padding: 10 }}>
+              <Text numberOfLines={2} style={{ fontSize: 13.5, fontWeight: "700", color: INK, minHeight: 36 }}>
+                {r.name}
+              </Text>
+              <Text numberOfLines={1} style={{ fontSize: 11.5, color: MUTED, marginTop: 4 }}>
+                {r.have.length > 0
+                  ? `Uses ${r.have.length} of your ingredients`
+                  : [r.cuisine, r.cooking_time].filter(Boolean).join(" · ")}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
+  );
+
   const renderMessage = ({ item, index }: { item: Message; index: number }) => {
     // The greeting is replaced by the welcome screen.
     if (index === 0 && item.role === "assistant") return null;
@@ -413,6 +496,13 @@ const InoAssistantScreen = () => {
           )}
         </View>
         {renderFormatted(item.text, "#1f2937")}
+        {!!item.recipes?.length && renderRecipeCards(item.recipes)}
+        {item.fromKnowledge && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 10 }}>
+            <Ionicons name="sparkles-outline" size={13} color={MUTED} />
+            <Text style={{ fontSize: 12, color: MUTED }}>From Ino's own cooking knowledge — not in HAIN's recipes yet</Text>
+          </View>
+        )}
         <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
           <ActionPill
             icon={copiedId === item.id ? "checkmark" : "copy-outline"}
@@ -713,12 +803,12 @@ const InoAssistantScreen = () => {
         missingIngredients={missing_ingredients}
         servings={servings}
         history={messages}
-        onExchange={(userText, reply) => {
+        onExchange={(userText, reply, recipes, fromKnowledge) => {
           const now = Date.now();
           setMessages((prev) => [
             ...prev,
             { id: `${now}-voice-user`, role: "user", text: userText },
-            { id: `${now}-voice-ino`, role: "assistant", text: reply },
+            { id: `${now}-voice-ino`, role: "assistant", text: reply, recipes: recipes ?? [], fromKnowledge },
           ]);
         }}
       />

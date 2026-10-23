@@ -198,15 +198,28 @@ export const mealPlanApi = {
     await ApiClient.delete(`/meal-plan/${id}`);
   },
 
+  /** Make this the account's one active plan (server side, all devices). */
+  activateMealPlan: async (id: string): Promise<void> => {
+    await ApiClient.post(`/meal-plan/${id}/activate`);
+  },
+
+  /** No active plan: Schedule shows nothing and no meal reminders are sent. */
+  deactivateMealPlans: async (): Promise<void> => {
+    await ApiClient.post("/meal-plan/deactivate");
+  },
+
   /**
-   * Reuse an existing meal plan from a new start date
+   * Reuse an existing meal plan on new dates. With an end date the plan's
+   * days repeat to fill the range (or are cut off if it's shorter).
    */
   reuseMealPlan: async (
     id: string,
     newStartDate: string,
+    newEndDate?: string,
   ): Promise<MealPlan> => {
     const response = await ApiClient.post<MealPlan>(`/meal-plan/${id}/reuse`, {
       new_start_date: newStartDate,
+      ...(newEndDate ? { new_end_date: newEndDate } : {}),
     });
     return response.data;
   },

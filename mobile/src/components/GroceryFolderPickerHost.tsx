@@ -15,6 +15,7 @@ import KeyboardAvoidingView from "./KeyboardAvoidingView";
 import { useTheme } from "../hooks/useTheme";
 import { useGroceryStore, GroceryFolder } from "../store/groceryStore";
 import { useGroceryPickerStore } from "../store/groceryPickerStore";
+import { ensureGroceryFolderRoom } from "../utils/planUpsell";
 import { CategoryIcon } from "../constants/groceryCategories";
 
 const BRAND = "#194132";
@@ -65,6 +66,7 @@ export default function GroceryFolderPickerHost() {
       setError("You already have a folder with this name");
       return;
     }
+    if (!ensureGroceryFolderRoom()) return;
     const folder = {
       id: Date.now().toString(),
       name: trimmed,

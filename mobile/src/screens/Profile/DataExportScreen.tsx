@@ -16,6 +16,7 @@ import Text from "../../components/Text";
 import { useTheme } from "../../hooks/useTheme";
 import { getApiErrorMessage } from "../../api/errorMessage";
 import { dataExportApi, ExportModule } from "../../api/dataExportApi";
+import { SkeletonList } from "../../components/Skeleton";
 
 const BRAND = "#194132";
 
@@ -214,11 +215,7 @@ export default function DataExportScreen() {
 
   let body: React.ReactNode;
   if (isLoading) {
-    body = (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={theme.isDark ? "#fff" : BRAND} />
-      </View>
-    );
+    body = <SkeletonList count={8} avatar={36} square />;
   } else if (loadError) {
     body = (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32 }}>

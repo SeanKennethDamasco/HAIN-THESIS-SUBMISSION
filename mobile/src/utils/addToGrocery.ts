@@ -4,6 +4,7 @@ import { useGroceryStore } from "../store/groceryStore";
 import { pickGroceryFolder } from "../store/groceryPickerStore";
 import { hainAlert } from "../components/hainAlert";
 import { getApiErrorMessage } from "../api/errorMessage";
+import { handlePlanLimitError } from "./planUpsell";
 
 // iOS can't present the result alert while the picker modal is still
 // animating out.
@@ -52,7 +53,9 @@ export async function addIngredientToGrocery(
     }
     return true;
   } catch (error) {
-    hainAlert("Couldn't Add Item", getApiErrorMessage(error, "Please try again."));
+    if (!handlePlanLimitError(error)) {
+      hainAlert("Couldn't Add Item", getApiErrorMessage(error, "Please try again."));
+    }
     return false;
   }
 }
@@ -77,7 +80,7 @@ export async function addIngredientsToGrocery(names: string[]): Promise<number> 
       saved += 1;
     }
   } catch (error) {
-    hainAlert(
+    if (!handlePlanLimitError(error)) hainAlert(
       "Couldn't Add All Items",
       `${saved} of ${clean.length} saved. ${getApiErrorMessage(error, "Please try again.")}`,
     );

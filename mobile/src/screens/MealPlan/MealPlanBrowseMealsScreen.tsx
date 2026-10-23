@@ -11,6 +11,9 @@ import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { Recipe } from "../../api/recipesApi";
 import { ChipGroup } from "../../components/filters/FilterControls";
+import { planLimits } from "../../constants/planLimits";
+import { openPlans } from "../../utils/planUpsell";
+import { SkeletonList } from "../../components/Skeleton";
 
 type Props = {
   selectionToastMessage: string;
@@ -39,6 +42,8 @@ type Props = {
   hideSelectedButton?: boolean;
   /** Extra space at the bottom of the list (e.g. for the selection tray). */
   extraBottomPadding?: number;
+  /** Freemium got only the top recipes; shows an upgrade note under the list. */
+  resultsLimited?: boolean;
 };
 
 export default function MealPlanBrowseMealsScreen({
@@ -65,6 +70,7 @@ export default function MealPlanBrowseMealsScreen({
   embedded = false,
   hideSelectedButton = false,
   extraBottomPadding = 0,
+  resultsLimited = false,
 }: Props) {
   return (
     <>
@@ -203,11 +209,11 @@ export default function MealPlanBrowseMealsScreen({
       </View>
 
       {recipesLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#194132" />
-          <Text className="text-sm text-gray-400 mt-3">
-            {usePantry ? "AI is finding meals for you..." : "Loading recipes..."}
-          </Text>
+        <View className="flex-1">
+          {usePantry && (
+            <Text className="text-sm text-gray-400 text-center mt-3">AI is finding meals for you...</Text>
+          )}
+          <SkeletonList count={8} avatar={72} square />
         </View>
       ) : (
         <FlatList
@@ -218,6 +224,22 @@ export default function MealPlanBrowseMealsScreen({
           renderItem={({ item }) => renderRecipeCard(item, true)}
           refreshing={recipesRefreshing}
           onRefresh={refreshRecipes}
+          ListFooterComponent={
+            resultsLimited && displayedRecipes.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => openPlans("basic")}
+                activeOpacity={0.8}
+                className="mx-5 mt-2 flex-row items-center rounded-2xl border border-gray-200 px-4 py-3"
+                style={{ gap: 8 }}
+              >
+                <Ionicons name="lock-closed-outline" size={16} color="#194132" />
+                <Text className="flex-1 text-[13px] text-gray-500 leading-[18px]">
+                  Freemium shows the top {planLimits("free").recipeSearchResults} recipes.{" "}
+                  <Text className="font-bold text-[#194132]">Upgrade to browse all</Text>
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
           ListEmptyComponent={
             <View className="items-center justify-center py-20">
               <Ionicons name="search-outline" size={48} color="#d1d5db" />

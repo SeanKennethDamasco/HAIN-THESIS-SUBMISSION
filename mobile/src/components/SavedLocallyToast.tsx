@@ -23,7 +23,8 @@ export default function SavedLocallyToast() {
   const [shown, setShown] = useState<typeof saved>(null);
 
   useEffect(() => {
-    if (!saved) return;
+    // Pantry changes get the full PantryChangePopup (with its own offline note).
+    if (!saved || saved.entity === "pantry") return;
     setShown(saved);
     opacity.stopAnimation();
     Animated.sequence([

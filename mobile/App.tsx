@@ -15,6 +15,7 @@ import ConnectionBanner from "./src/components/ConnectionBanner";
 import HainAlertHost from "./src/components/HainAlertHost";
 import GroceryFolderPickerHost from "./src/components/GroceryFolderPickerHost";
 import DishAddedPopup from "./src/components/DishAddedPopup";
+import PantryChangePopup from "./src/components/PantryChangePopup";
 import SavedLocallyToast from "./src/components/SavedLocallyToast";
 import { initOfflineSync, onOfflineSynced } from "./src/utils/offlineSync";
 import { usePantryStore } from "./src/store/pantryStore";
@@ -166,6 +167,8 @@ export default function App() {
           <GroceryFolderPickerHost />
           {/* "Dish added" popup with photo (Meal Plan recipe picks) */}
           <DishAddedPopup />
+          {/* "Added / Updated / Removed" after every pantry change */}
+          <PantryChangePopup />
           {/* "Saved on this phone" when a pantry/grocery change is made offline */}
           <SavedLocallyToast />
           <ConnectionBanner />

@@ -21,6 +21,9 @@ import UserBadge from "../../components/UserBadge";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { addRecentSearch } from "../../utils/recentSearches";
 import { FilterChip } from "../../components/filters/FilterControls";
+import { planLimits } from "../../constants/planLimits";
+import { openPlans } from "../../utils/planUpsell";
+import { SkeletonList } from "../../components/Skeleton";
 
 const BRAND  = "#1B4332";
 const BRAND_LIGHT = "#e8f5f0";
@@ -75,6 +78,7 @@ const SearchAllPostsScreen = () => {
   const [posts, setPosts]       = useState<SearchPost[]>([]);
   const [official, setOfficial] = useState<OfficialRecipe[]>([]);
   const [isLoading, setLoading] = useState(true);
+  const [resultsLimited, setResultsLimited] = useState(false);
   const [activeTab, setTab]     = useState<FilterTab>(params.tab ?? "all");
 
   useEffect(() => {
@@ -83,6 +87,7 @@ const SearchAllPostsScreen = () => {
         setUsers(data.users ?? []);
         setPosts(data.posts ?? []);
         setOfficial(data.officialRecipes ?? []);
+        setResultsLimited(!!data.resultsLimited);
       })
       .catch(() => {
         setUsers([]);
@@ -265,9 +270,7 @@ const SearchAllPostsScreen = () => {
       </View>
 
       {isLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={BRAND} />
-        </View>
+        <SkeletonList count={8} avatar={52} square padding={16} />
       ) : rows.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name={activeTab === "people" ? "people-outline" : "search-outline"} size={40} color={theme.textFaint} />
@@ -283,6 +286,21 @@ const SearchAllPostsScreen = () => {
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ItemSeparatorComponent={() => <View style={[styles.separator, { backgroundColor: theme.borderSubtle }]} />}
+          ListFooterComponent={
+            resultsLimited && activeTab !== "people" ? (
+              <TouchableOpacity
+                onPress={() => openPlans("basic")}
+                activeOpacity={0.8}
+                style={[styles.limitedNote, { borderColor: theme.borderSubtle }]}
+              >
+                <Ionicons name="lock-closed-outline" size={16} color="#194132" />
+                <Text style={styles.limitedText}>
+                  Freemium shows the top {planLimits("free").recipeSearchResults} recipe results.{" "}
+                  <Text style={styles.limitedLink}>Upgrade to see all</Text>
+                </Text>
+              </TouchableOpacity>
+            ) : null
+          }
         />
       )}
     </SafeAreaView>
@@ -291,6 +309,19 @@ const SearchAllPostsScreen = () => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+
+  limitedNote: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  limitedText: { flex: 1, fontSize: 13, color: "#6b7280", lineHeight: 18 },
+  limitedLink: { color: "#194132", fontWeight: "700" },
 
   header: {
     flexDirection: "row",

@@ -23,6 +23,7 @@ import recipeDraftRouter from "./src/routes/recipeDraft.js";
 import foodLogRouter from "./src/routes/foodLog.js";
 import dataExportRouter from "./src/routes/dataExport.js";
 import evalLabRouter from "./src/routes/evalLab.js";
+import { adminAdsRouter, feedAdsRouter } from "./src/routes/ads.js";
 import { logger } from "./src/middleware/logger.js";
 import { rateLimit } from "./src/middleware/rateLimit.js";
 import { initFeatureUsageTable } from "./src/utils/subscriptionLimits.js";
@@ -59,7 +60,7 @@ app.use(
   }),
 );
 app.use(
-  ["/ino", "/meals/suggest", "/meal-plan/generate", "/recipe-draft"],
+  ["/ino", "/meals/suggest", "/meal-plan/generate", "/recipe-draft", "/feed/posts/check"],
   rateLimit({
     windowMs: 60 * 1000,
     max: 30,
@@ -89,6 +90,9 @@ app.use("/auth", authRouter);
 app.use("/pantry", pantryRouter);
 app.use("/meals", mealsRouter);
 app.use("/meal-plan", mealPlanRouter);
+// Newsfeed ads: before /feed and /admin so these paths reach them.
+app.use("/feed/ads", feedAdsRouter);
+app.use("/admin/ads", adminAdsRouter);
 app.use("/feed", feedRouter);
 app.use("/upload", uploadRouter);
 app.use("/admin", adminRouter);

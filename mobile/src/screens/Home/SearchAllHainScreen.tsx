@@ -15,6 +15,7 @@ import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import { feedApi, OfficialRecipe } from "../../api/feedApi";
+import { SkeletonList } from "../../components/Skeleton";
 
 const BRAND      = "#1B4332";
 const BRAND_LIGHT = "#e8f5f0";
@@ -157,9 +158,7 @@ const SearchAllHainScreen = () => {
       <View style={styles.tabBorder} />
 
       {isLoading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={BRAND} />
-        </View>
+        <SkeletonList count={8} avatar={56} square padding={16} />
       ) : filtered.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="search-outline" size={40} color="#d1d5db" />

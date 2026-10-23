@@ -48,6 +48,8 @@ export interface MealSuggestion {
   match_percent?: number;
   ingredients: MealSuggestionIngredient[];
   instructions: string[];
+  /** Diet tags of the recipe, e.g. ["Halal", "Gluten-Free"]. */
+  dietary_tags?: string[];
   disliked_warning?: string[]; // disliked/allergen ingredients found in this meal
 }
 

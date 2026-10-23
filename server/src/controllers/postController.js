@@ -4,6 +4,8 @@ import { createPost as createPostService, resubmitPost as resubmitPostService } 
 import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import { foodSearchKeySql, foodSearchPattern } from "../utils/foodSearch.js";
+import { isIngredientSearch } from "../utils/foodNames.js";
+import { reviewPostContent } from "../services/postModeration.js";
 import {
   NotificationType,
   createNotification,
@@ -213,6 +215,43 @@ export async function getFeed(req, res) {
   }
 }
 
+// Instruction steps as plain strings, for the moderation check.
+const stepsAsText = (raw) =>
+  (Array.isArray(raw) ? raw : [])
+    .map((s) => (typeof s === "string" ? s : s?.text ?? s?.instruction ?? ""))
+    .filter(Boolean);
+
+/**
+ * Runs the content check (services/postModeration.js). Returns a 400
+ * response to send, or null if the post may go ahead. `override` lets an
+ * off-topic (but clean) post through to admin review when the user insists.
+ */
+async function moderationBlock(res, { title, caption, steps, postType, override }) {
+  const review = await reviewPostContent({ title, caption, steps, postType });
+  if (review.ok || (review.canOverride && override === true)) return null;
+  return res.status(400).json({ error: review.reason, moderation: review });
+}
+
+/**
+ * POST /feed/posts/check — the same check, before Share, so the app can
+ * show what to fix: { ok, verdict, reason, flagged, canOverride, aiChecked }.
+ */
+export async function checkPost(req, res) {
+  try {
+    const { title, description, instructions, methods, post_type } = req.body ?? {};
+    const review = await reviewPostContent({
+      title: String(title ?? "").slice(0, 200),
+      caption: String(description ?? "").slice(0, 2200),
+      steps: stepsAsText(instructions ?? methods),
+      postType: post_type === "recipe" ? "recipe" : "standard",
+    });
+    return res.json(review);
+  } catch (err) {
+    console.error("POST /feed/posts/check error:", err);
+    return res.json({ ok: true, verdict: "ok", reason: "", flagged: [], canOverride: false, aiChecked: false });
+  }
+}
+
 /**
  * POST /feed/posts
  * Create a new post
@@ -246,6 +285,16 @@ export async function createPost(req, res) {
     if (safePostType === "recipe" && normalizedInstructions.length < 2) {
       return res.status(400).json({ error: "A recipe post needs at least 2 cooking steps." });
     }
+
+    // Appropriate, ethical and about food? (Can't be skipped by the app.)
+    const blocked = await moderationBlock(res, {
+      title: title ?? "",
+      caption: description ?? "",
+      steps: stepsAsText(rawInstructions),
+      postType: safePostType,
+      override: req.body.moderationOverride,
+    });
+    if (blocked) return blocked;
 
     const createdPost = await createPostService({
       user_id:      userId,
@@ -521,6 +570,15 @@ export async function resubmitPost(req, res) {
       allergens, dietary_tags,
       ingredients, instructions, substitutions,
     } = req.body;
+
+    const blocked = await moderationBlock(res, {
+      title: title ?? "",
+      caption: description ?? "",
+      steps: stepsAsText(instructions),
+      postType: Array.isArray(instructions) && instructions.length ? "recipe" : "standard",
+      override: req.body.moderationOverride,
+    });
+    if (blocked) return blocked;
 
     const result = await resubmitPostService({
       post_id:      postId,
@@ -1775,7 +1833,10 @@ export async function search(req, res) {
     );
 
     // ── Official Recipes from recipes table ───────────────────────────────
-    const officialResult = await query(
+    // Searching an ingredient ("chicken", "baboy") shows what the community
+    // cooks with it — user posts only, not the HAIN library.
+    const ingredientOnly = await isIngredientSearch(term);
+    const officialResult = ingredientOnly ? { rows: [] } : await query(
       `
       SELECT
         recipe_id,
@@ -1891,7 +1952,23 @@ export async function search(req, res) {
     const postScore     = posts.reduce((s, p) => s + p.score, 0);
     const officialScore = officialRecipes.reduce((s, r) => s + r.score, 0);
 
-    return res.json({ users, posts, officialRecipes, userScore, postScore, officialScore });
+    // Freemium's "Limited" recipe search: only the top recipe results.
+    const recipeCap = getLimits(await getUserTier(userId)).recipe_search_results;
+    if (recipeCap !== Infinity && posts.length + officialRecipes.length > recipeCap) {
+      const officialShown = officialRecipes.slice(0, recipeCap);
+      return res.json({
+        users,
+        posts: posts.slice(0, Math.max(0, recipeCap - officialShown.length)),
+        officialRecipes: officialShown,
+        userScore,
+        postScore,
+        officialScore,
+        ingredientOnly,
+        resultsLimited: true,
+      });
+    }
+
+    return res.json({ users, posts, officialRecipes, userScore, postScore, officialScore, ingredientOnly });
   } catch (err) {
     console.error("Unified search error:", err);
     return res.status(500).json({ error: "Internal server error." });

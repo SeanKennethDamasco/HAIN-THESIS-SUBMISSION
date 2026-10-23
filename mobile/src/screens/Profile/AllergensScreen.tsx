@@ -14,6 +14,7 @@ import { useUIStore } from "../../store/uiStore";
 import { sanitizeFoodNameInput } from "../../utils/validation";
 import { hainAlert } from "../../components/hainAlert";
 import { matchesFoodSearch } from "../../utils/foodSearch";
+import { SkeletonChips } from "../../components/Skeleton";
 
 // ─── Common allergens ─────────────────────────────────────────────────────────
 
@@ -230,8 +231,8 @@ export default function AllergensScreen() {
 
   if (isFetching) {
     return (
-      <SafeAreaView className="flex-1 bg-gray-50 items-center justify-center">
-        <ActivityIndicator size="large" color="#194132" />
+      <SafeAreaView className="flex-1 bg-gray-50">
+        <SkeletonChips count={12} style={{ paddingTop: 56 }} />
       </SafeAreaView>
     );
   }

@@ -27,6 +27,7 @@ import {
 import { useMealPlanStore } from "../../store/mealPlanStore";
 import { MealPlan } from "../../api/mealPlanApi";
 import { Recipe } from "../../api/recipesApi";
+import { Skeleton, SkeletonList } from "../../components/Skeleton";
 
 const getRecipeIdentifier = (recipe: Partial<Recipe> | null | undefined) =>
   recipe?.id || recipe?.recipe_id || null;
@@ -335,8 +336,9 @@ const MealPlanCalendarScreen = () => {
       </View>
 
       {isLoading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#194132" />
+        <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
+          <Skeleton height={300} radius={24} />
+          <SkeletonList count={3} avatar={56} square padding={0} style={{ marginTop: 12 }} />
         </View>
       ) : (
         <ScrollView

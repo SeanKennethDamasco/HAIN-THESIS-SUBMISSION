@@ -51,6 +51,8 @@ import authApi from "../../api/authApi";
 import { useAuthStore } from "../../store/authStore";
 import { useTheme } from "../../hooks/useTheme";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { showPantryChange } from "../../components/PantryChangePopup";
+import { ensureGroceryFolderRoom } from "../../utils/planUpsell";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
@@ -70,6 +72,7 @@ import AmountInput from "../../components/AmountInput";
 import { matchesFoodSearch } from "../../utils/foodSearch";
 import { hasWordOverlap } from "../../utils/ingredientMatch";
 import { QUANTITY_UNITS, QuantityUnit, isWholeNumberUnit, validateAmountForUnit } from "../../constants/units";
+import { SkeletonCards, SkeletonGrid } from "../../components/Skeleton";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -345,6 +348,12 @@ const PantryTabScreen = () => {
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<TabType>("pantry");
   const theme = useTheme();
+  // The bottom tabs are a swipeable pager; on Android it takes every sideways
+  // swipe, so a grocery folder could never be swiped open to rename/delete.
+  // Turn page-swiping off while the Grocery list (swipeable folders) shows.
+  useEffect(() => {
+    (navigation as any).setOptions?.({ swipeEnabled: activeTab !== "shoplist" });
+  }, [activeTab, navigation]);
   // ─── Filter / Sort state ─────────────────────────────────────────────────
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [sortBy, setSortBy] = useState<"name_asc" | "date_desc" | "expiry_asc">(
@@ -641,10 +650,12 @@ const PantryTabScreen = () => {
   };
 
   const doRemoveItem = async (pantryId: string) => {
+    const removedName = pantryItems.find((i) => i.pantry_id === pantryId)?.ingredient_name ?? "";
     try {
       await removeItem(pantryId);
       setShowDetail(false);
       setSelectedItem(null);
+      showPantryChange({ action: "removed", names: [removedName] });
     } catch {
       hainAlert("Error", "Failed to remove item");
     }
@@ -756,6 +767,7 @@ const PantryTabScreen = () => {
         ...(renamed ? { name: trimmedName } : {}),
       });
       closeItemForm();
+      showPantryChange({ action: "updated", names: [trimmedName || editingItem.ingredient_name] });
     } catch (error: any) {
       if (error?.response?.data?.field === "name") {
         setSubmitNameError(error.response.data.error);
@@ -890,6 +902,7 @@ const PantryTabScreen = () => {
       await addItemsBatch(items);
       setShowAddModal(false);
       resetItemForm();
+      showPantryChange({ action: "added", names: items.map((i) => i.name) });
     } catch (error: any) {
       // Items before the failing one were saved; keep the rest to fix.
       const added: number = error?.addedCount ?? 0;
@@ -1112,6 +1125,7 @@ const PantryTabScreen = () => {
       setFolderNameError("Please enter a folder name");
       return;
     }
+    if (!ensureGroceryFolderRoom()) return;
     createFolder({
       id: Date.now().toString(),
       name: trimmed,
@@ -1428,12 +1442,7 @@ const PantryTabScreen = () => {
       contentContainerStyle={{ paddingBottom: 120 }}
     >
       {isLoading && pantryItems.length === 0 ? (
-        <View className="items-center justify-center py-16">
-          <ActivityIndicator size="large" color="#194132" />
-          <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-3">
-            Loading pantry...
-          </Text>
-        </View>
+        <SkeletonGrid count={12} columns={3} style={{ paddingTop: 20 }} />
       ) : (
         <View className="px-5 mt-4">
           <View className="flex-row justify-between items-center mb-3">
@@ -1774,6 +1783,12 @@ const PantryTabScreen = () => {
         ))
       )}
     </ScrollView>
+  );
+
+  // The user's diets, to mark matching tags on suggestion cards.
+  const userDietTags = new Set(
+    (Array.isArray(user?.dietary_restrictions) ? user.dietary_restrictions : [])
+      .map((d: string) => String(d).toLowerCase()),
   );
 
   const renderMeals = () => (
@@ -2146,6 +2161,37 @@ const PantryTabScreen = () => {
                     {meal.description}
                   </Text>
 
+                  {/* Dietary tags — the user's own diets get a check */}
+                  {meal.dietary_tags && meal.dietary_tags.length > 0 && (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+                      {meal.dietary_tags.map((tag) => {
+                        const mine = userDietTags.has(tag.toLowerCase());
+                        return (
+                          <View
+                            key={tag}
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 4,
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              borderColor: mine ? "#194132" : "#d4e4dc",
+                              paddingHorizontal: 9,
+                              paddingVertical: 3,
+                            }}
+                          >
+                            <Ionicons
+                              name={mine ? "checkmark" : "leaf-outline"}
+                              size={11}
+                              color="#194132"
+                            />
+                            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#194132" }}>{tag}</Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+
                   {/* Collapsible ingredients toggle */}
                   {((meal.matched_ingredients &&
                     meal.matched_ingredients.length > 0) ||
@@ -2245,11 +2291,12 @@ const PantryTabScreen = () => {
             </TouchableOpacity>
           ))
         ) : isLoadingSuggestions ? (
-          <View className="items-center justify-center py-16">
-            <ActivityIndicator size="large" color="#194132" />
-            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] mt-3 text-center px-8">
+          <View>
+            {/* AI suggestions take a few seconds — say what's happening. */}
+            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center px-8 mt-2">
               Finding meals from your pantry...
             </Text>
+            <SkeletonCards count={3} padding={0} imageHeight={160} />
           </View>
         ) : !searchQuery.trim() ? (
           <View className="items-center justify-center py-16">

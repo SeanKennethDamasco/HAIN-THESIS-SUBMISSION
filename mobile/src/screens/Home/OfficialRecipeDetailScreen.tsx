@@ -18,10 +18,12 @@ import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
 import { recipesApi } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
+import { showPantryChange } from "../../components/PantryChangePopup";
 import { addIngredientToGrocery } from "../../utils/addToGrocery";
 
 import { useFormatAmount } from "../../utils/formatAmount";
 import MeasurementToggle from "../../components/MeasurementToggle";
+import { SkeletonDetail } from "../../components/Skeleton";
 // ─── Types ────────────────────────────────────────────────────────────────────
 type RouteP  = RouteProp<FeedStackParamList, "OfficialRecipeDetail">;
 type FeedNav = NativeStackNavigationProp<FeedStackParamList>;
@@ -158,7 +160,7 @@ const OfficialRecipeDetailScreen = () => {
         prev.map((i) => i.name === selectedIngredient ? { ...i, inPantry: true } : i)
       );
       setShowModal(false);
-      hainAlert("Added to Pantry!", `"${selectedIngredient}" is now in your pantry.`);
+      showPantryChange({ action: "added", names: [selectedIngredient] });
     } catch {
       hainAlert("Error", "Could not add to Pantry. Please try again.");
     } finally {
@@ -187,8 +189,8 @@ const OfficialRecipeDetailScreen = () => {
   // ── Loading / Error ───────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={BRAND} />
+      <View style={{ flex: 1, backgroundColor: "#fff" }}>
+        <SkeletonDetail heroHeight={300} />
       </View>
     );
   }

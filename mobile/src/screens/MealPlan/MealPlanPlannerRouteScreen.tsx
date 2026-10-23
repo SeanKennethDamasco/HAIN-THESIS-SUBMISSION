@@ -10,6 +10,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { mealPlanApi } from "../../api/mealPlanApi";
 import { containsBlockedWord, BLOCKED_WORD_MESSAGE } from "../../constants/blockedWords";
 import { hainAlert } from "../../components/hainAlert";
+import { handlePlanLimitError } from "../../utils/planUpsell";
 
 export default function MealPlanPlannerRouteScreen() {
   const navigation = useNavigation<any>();
@@ -199,6 +200,7 @@ export default function MealPlanPlannerRouteScreen() {
       setMealAssignments(assignments);
       navigation.navigate("MealPlanAssign");
     } catch (error: any) {
+      if (handlePlanLimitError(error)) return;
       hainAlert(
         "Generation Failed",
         error?.response?.data?.error ||

@@ -17,6 +17,7 @@ import { feedApi } from "../../api/feedApi";
 import { ProfileStackParamList } from "../../navigation/types";
 import { navigateToProfile } from "../../utils/navigateToProfile";
 import { useAuthStore } from "../../store/authStore";
+import { SkeletonList } from "../../components/Skeleton";
 
 type Follower = {
   id: string; name: string; username: string; avatar?: string;
@@ -309,9 +310,7 @@ export default function FollowersFollowingScreen() {
       </View>
 
       {loading ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <ActivityIndicator size="large" color="#194132" />
-        </View>
+        <SkeletonList count={9} avatar={48} />
       ) : (
         <FlatList
           data={filtered as any[]}

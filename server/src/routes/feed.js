@@ -5,6 +5,7 @@ import {
   getFeed,
   markPostsSeen,
   createPost,
+  checkPost,
   getMyPosts,
   getRecipeOptions,
   getPostById,
@@ -80,6 +81,7 @@ const router = express.Router();
 router.get("/", authMiddleware, getFeed);
 router.post("/seen", authMiddleware, markPostsSeen);
 router.post("/posts", authMiddleware, createPost);
+router.post("/posts/check", authMiddleware, checkPost);
 router.get("/posts/my", authMiddleware, getMyPosts);
 router.get("/posts/recipe-options", authMiddleware, getRecipeOptions);
 router.get("/posts/:id", authMiddleware, getPostById);

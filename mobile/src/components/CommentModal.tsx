@@ -29,6 +29,7 @@ import { useAuthStore } from "../store/authStore";
 import { hainAlert } from "./hainAlert";
 
 import SheetModal, { SheetSlide } from "./SheetModal";
+import { SkeletonList } from "./Skeleton";
 const COMMENT_REPORT_REASONS: { key: ReportReason; label: string; sublabel: string }[] = [
   { key: "harassment_bullying",    label: "Harassment & Bullying",      sublabel: "e.g., Personal attacks or verbal abuse" },
   { key: "inappropriate_language", label: "Inappropriate Language",      sublabel: "e.g., Profanity or vulgar words" },
@@ -925,9 +926,7 @@ export default function CommentModal({
 
               {/* Comment list */}
               {loadingComments ? (
-                <View style={styles.centeredLoader}>
-                  <ActivityIndicator size="large" color="#194132" />
-                </View>
+                <SkeletonList count={5} avatar={36} padding={16} />
               ) : (
                 <>
                   {deletedCommentMessage ? (

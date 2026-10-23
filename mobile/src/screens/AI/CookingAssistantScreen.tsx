@@ -27,6 +27,7 @@ import Svg, { Circle } from "react-native-svg";
 import { Dimensions } from "react-native";
 
 import { useFormatAmount } from "../../utils/formatAmount";
+import { Skeleton } from "../../components/Skeleton";
 const HERO_H = Math.round(Math.min(Dimensions.get("window").height * 0.42, 380));
 const RING = 104;
 const RING_R = (RING - 10) / 2;
@@ -432,9 +433,10 @@ const CookingAssistantScreen = () => {
             {tipOpen && (
               <View style={{ marginTop: 12 }}>
                 {isTipLoading || currentTip === undefined ? (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 }}>
-                    <ActivityIndicator size="small" color={BRAND_GREEN} />
-                    <Text style={{ color: "#6b7280", fontSize: 14 }}>Ino is thinking…</Text>
+                  <View style={{ gap: 8, paddingVertical: 4 }} accessibilityLabel="Ino is thinking">
+                    <Skeleton width="95%" height={12} />
+                    <Skeleton width="85%" height={12} />
+                    <Skeleton width="60%" height={12} />
                   </View>
                 ) : currentTip ? (
                   currentTip
