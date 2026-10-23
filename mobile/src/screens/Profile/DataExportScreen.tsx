@@ -218,7 +218,7 @@ export default function DataExportScreen() {
           borderRadius: 12,
           borderWidth: 1.5,
           borderColor: active ? BRAND : hairline,
-          backgroundColor: active ? (theme.isDark ? "#1a3329" : "#EAF3EE") : theme.bgCard,
+          backgroundColor: theme.bgCard,
         }}
       >
         <Ionicons name={icon} size={20} color={active ? (theme.isDark ? "#7fbf9f" : BRAND) : theme.textMuted} />
@@ -352,18 +352,9 @@ export default function DataExportScreen() {
           </View>
 
           {doneMessage && (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                marginTop: 16,
-                padding: 12,
-                borderRadius: 12,
-                backgroundColor: theme.isDark ? "#14321f" : "#dcfce7",
-              }}
-            >
-              <Ionicons name="checkmark-circle" size={20} color="#15803d" />
-              <Text style={{ flex: 1, marginLeft: 8, fontSize: 13, color: theme.isDark ? "#bbf7d0" : "#166534" }}>
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 16 }}>
+              <Ionicons name="checkmark-circle-outline" size={18} color={theme.isDark ? "#7fbf9f" : BRAND} />
+              <Text style={{ flex: 1, marginLeft: 8, fontSize: 13, color: theme.textMuted }}>
                 {doneMessage}
               </Text>
             </View>
