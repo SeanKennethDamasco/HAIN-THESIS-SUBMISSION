@@ -166,7 +166,7 @@ const CreatePostScreen = () => {
       if (resubmitPost.instructions?.length) {
         setSteps(resubmitPost.instructions.map((t, i) => ({
           text: t,
-          imageUri: resubmitPost.stepImages?.[i] ?? undefined,
+          imageUri: resubmitPost.stepImages?.[i] || undefined,
         })));
       } else if (resubmitPost.steps?.length) {
         setSteps(resubmitPost.steps.map((t) => ({ text: t })));
@@ -195,6 +195,19 @@ const CreatePostScreen = () => {
   const isRecipeMode    = postMode === "recipe";
   const validIngredients = ingredients.filter((i) => i.name.trim());
   const validSteps = steps.filter((s) => s.text.trim());
+
+  // Step photos: one URL per step ("" = none), uploaded together on Share.
+  // Photos already online (resubmitting) are kept as they are.
+  const uploadStepImages = async (): Promise<string[] | null> => {
+    if (!isRecipeMode) return null;
+    return Promise.all(
+      validSteps.map(async (s) => {
+        if (!s.imageUri) return "";
+        if (/^https?:\/\//i.test(s.imageUri)) return s.imageUri;
+        return (await uploadApi.uploadImage(s.imageUri)).url;
+      }),
+    );
+  };
 
   // Live check: inappropriate words anywhere in the post, shown under the
   // caption as the user types (the full AI check runs on Share).
@@ -608,6 +621,8 @@ const CreatePostScreen = () => {
         }
       }
 
+      const stepImages = await uploadStepImages();
+
       // Build auto-tags from recipe metadata
       const autoTags: string[] = [];
       if (isRecipeMode) {
@@ -633,6 +648,7 @@ const CreatePostScreen = () => {
             }))
           : null,
         instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
+        stepImages,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         // Extended metadata
@@ -700,6 +716,8 @@ const CreatePostScreen = () => {
         }
       }
 
+      const stepImages = await uploadStepImages();
+
       const autoTags: string[] = [];
       if (isRecipeMode) {
         if (effectiveCuisine) autoTags.push(effectiveCuisine);
@@ -724,6 +742,7 @@ const CreatePostScreen = () => {
             }))
           : null,
         instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
+        stepImages,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         cuisine:      isRecipeMode ? effectiveCuisine || null : null,

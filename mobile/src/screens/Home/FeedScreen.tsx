@@ -1028,16 +1028,14 @@ const FeedScreen = () => {
 
     // ── Shared: Media (tappable → opens full-screen media viewer) ──────────
     const feedCardW = Dimensions.get("window").width - 40; // px5 each side
-    const stepImages = (item.stepImages ?? []).filter(Boolean);
+    // One entry per step ("" when that step has no photo).
+    const stepImages: string[] = item.stepImages ?? [];
     const instructions = item.instructions ?? item.steps ?? [];
+    const stepSlides = stepImages.flatMap((uri, i) =>
+      uri ? [{ uri, label: `Step ${i + 1}${instructions[i] ? `: ${instructions[i]}` : ""}` }] : [],
+    );
     const slides = item.image
-      ? [
-          { uri: item.image, label: stepImages.length > 0 ? "Thumbnail" : undefined },
-          ...stepImages.map((uri: string, i: number) => ({
-            uri,
-            label: `Step ${i + 1}${instructions[i] ? `: ${instructions[i]}` : ""}`,
-          })),
-        ]
+      ? [{ uri: item.image, label: stepSlides.length > 0 ? "Thumbnail" : undefined }, ...stepSlides]
       : [];
 
     const Media = item.image ? (

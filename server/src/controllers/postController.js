@@ -252,6 +252,14 @@ export async function checkPost(req, res) {
   }
 }
 
+// One photo URL per step ("" = no photo), so each photo stays with its step.
+// Only https links (Cloudinary uploads) are kept.
+const cleanStepImages = (value, stepCount) =>
+  Array.from({ length: stepCount }, (_, i) => {
+    const url = Array.isArray(value) ? value[i] : null;
+    return typeof url === "string" && /^https:\/\/\S+$/i.test(url.trim()) ? url.trim() : "";
+  });
+
 /**
  * POST /feed/posts
  * Create a new post
@@ -307,6 +315,7 @@ export async function createPost(req, res) {
       tags:         Array.isArray(tags) ? tags : [],
       ingredients:  Array.isArray(ingredients) ? ingredients : [],
       instructions: normalizedInstructions,
+      step_images:  safePostType === "recipe" ? cleanStepImages(stepImages, normalizedInstructions.length) : [],
       cuisine:      cuisine      || null,
       cooking_time: cooking_time != null ? Number(cooking_time) : null,
       servings:     servings     != null ? Number(servings)     : null,
@@ -592,6 +601,10 @@ export async function resubmitPost(req, res) {
       allergens, dietary_tags,
       ingredients:  ingredients  || [],
       instructions: instructions || null,
+      // Older app versions don't send step photos: keep the saved ones.
+      step_images:  Array.isArray(req.body.stepImages)
+        ? cleanStepImages(req.body.stepImages, normalizeInstructionPayload(instructions).length)
+        : null,
       substitutions: substitutions || [],
     });
 

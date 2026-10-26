@@ -975,14 +975,16 @@ const RecipeDetailScreen = () => {
   const HERO_HEIGHT = Math.round(
     Math.min(screenWidth * 0.95, windowHeight * 0.36),
   );
-  const stepImages = (post.stepImages ?? []).filter(Boolean);
+  // One entry per step ("" when that step has no photo).
+  const stepImages = post.stepImages ?? [];
   const heroSlides: { uri: string; label?: string }[] = post.image
     ? [
         { uri: post.image },
-        ...stepImages.map((uri, i) => ({
-          uri,
-          label: `Step ${i + 1}${normalizedInstructions[i] ? `: ${normalizedInstructions[i]}` : ""}`,
-        })),
+        ...stepImages.flatMap((uri, i) =>
+          uri
+            ? [{ uri, label: `Step ${i + 1}${normalizedInstructions[i] ? `: ${normalizedInstructions[i]}` : ""}` }]
+            : [],
+        ),
       ]
     : [];
   const hasHero = heroSlides.length > 0 || !!post.video;
@@ -1563,12 +1565,22 @@ const RecipeDetailScreen = () => {
                           >
                             {String(i + 1).padStart(2, "0")}
                           </Text>
-                          <Text
-                            className="text-base text-gray-700 flex-1"
-                            style={{ lineHeight: 22 }}
-                          >
-                            {step}
-                          </Text>
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              className="text-base text-gray-700"
+                              style={{ lineHeight: 22 }}
+                            >
+                              {step}
+                            </Text>
+                            {!!stepImages[i] && (
+                              <Image
+                                source={{ uri: stepImages[i] }}
+                                style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: 12, marginTop: 12 }}
+                                contentFit="cover"
+                                accessibilityLabel={`Photo for step ${i + 1}`}
+                              />
+                            )}
+                          </View>
                         </View>
                       ))
                     ) : (

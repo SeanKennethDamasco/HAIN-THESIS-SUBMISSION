@@ -150,6 +150,7 @@ export async function resubmitPost({
   dietary_tags,
   ingredients,
   instructions,
+  step_images,    // string[] (one per step) or null to keep the saved ones
   substitutions,
 }) {
   // Transform data before touching the DB — no connection held during CPU work
@@ -181,6 +182,7 @@ export async function resubmitPost({
       ingredients  = $13::jsonb,
       instructions = $14::TEXT[],
       substitutions    = $15::jsonb,
+      step_images      = COALESCE($18::TEXT[], step_images),
       status           = 'pending',
       rejection_reason = NULL,
       admin_remarks    = NULL,
@@ -210,6 +212,7 @@ export async function resubmitPost({
       JSON.stringify(substitutionsData),
       post_id,
       user_id,
+      Array.isArray(step_images) ? step_images : null,
     ]
   );
 
