@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Footer from "../components/Footer";
 import {
   DashboardMotionStyles,
@@ -7,11 +7,10 @@ import {
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
 import ConfirmActionModal from "../components/ConfirmActionModal";
+import { ADMIN_ROLES, ROLE_ACCESS_SUMMARY, ROLE_LABELS as roleLabels, type AdminRole } from "../constants/adminRoles";
 
 const API_URL = import.meta.env.VITE_API_URL;
-const roles = ["super_admin", "admin", "moderator"] as const;
-
-type AdminRole = (typeof roles)[number];
+const roles = ADMIN_ROLES;
 
 interface AdminAccount {
   id: number;
@@ -52,23 +51,53 @@ interface AdminEditDraft {
 }
 
 interface ConfirmState {
+  title?: string;
   message: string;
+  details?: ReactNode;
   confirmLabel: string;
   danger?: boolean;
   onConfirm: () => Promise<void> | void;
 }
-
-const roleLabels: Record<AdminRole, string> = {
-  super_admin: "Super Admin",
-  admin: "Admin",
-  moderator: "Moderator",
-};
 
 const roleBadgeStyles: Record<AdminRole, string> = {
   super_admin: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   admin: "bg-sky-50 text-sky-700 ring-sky-200",
   moderator: "bg-amber-50 text-amber-700 ring-amber-200",
 };
+
+const RoleChangeSummary = ({
+  account,
+  name,
+  nextRole,
+}: {
+  account: AdminAccount;
+  name: string;
+  nextRole: AdminRole;
+}) => (
+  <div className="space-y-3 text-left" data-testid="role-change-summary">
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+      <p className="text-sm font-semibold text-slate-800">{name}</p>
+      <p className="text-xs text-slate-500">{account.email}</p>
+    </div>
+    <div className="flex items-center justify-center gap-3">
+      <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ring-1 ${roleBadgeStyles[account.role]}`}>
+        {roleLabels[account.role]}
+      </span>
+      <span className="material-icons text-slate-400" aria-hidden="true">arrow_forward</span>
+      <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ring-1 ${roleBadgeStyles[nextRole]}`}>
+        {roleLabels[nextRole]}
+      </span>
+      <span className="sr-only">Current role {roleLabels[account.role]}, new role {roleLabels[nextRole]}</span>
+    </div>
+    <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-amber-800">New access</p>
+      <p className="mt-1 text-xs leading-5 text-amber-900">{ROLE_ACCESS_SUMMARY[nextRole]}</p>
+      <p className="mt-2 text-xs leading-5 text-amber-900">
+        They will be signed out and must sign in again before the new permissions apply.
+      </p>
+    </div>
+  </div>
+);
 
 const emptyForm = {
   email: "",
@@ -209,14 +238,18 @@ const AdminManagement = () => {
     loadRequests();
   }, [token]);
 
+  // Guards against a second click landing before the disabled state renders.
+  const confirmInFlightRef = useRef(false);
   const runConfirmed = async () => {
-    if (!confirmState) return;
+    if (!confirmState || confirmInFlightRef.current) return;
 
+    confirmInFlightRef.current = true;
     setConfirmLoading(true);
     try {
       await confirmState.onConfirm();
       setConfirmState(null);
     } finally {
+      confirmInFlightRef.current = false;
       setConfirmLoading(false);
     }
   };
@@ -255,9 +288,12 @@ const AdminManagement = () => {
   const changeRole = async (account: AdminAccount, nextRole: AdminRole) => {
     if (!token || account.role === nextRole || account.id === signedInAdmin?.id) return;
 
+    const name = [account.first_name, account.last_name].filter(Boolean).join(" ") || account.email;
     setConfirmState({
-      message: `Change ${account.email}'s role to ${roleLabels[nextRole]}?`,
-      confirmLabel: "Change Role",
+      title: "Change administrator role",
+      message: `${name} will move from ${roleLabels[account.role]} to ${roleLabels[nextRole]}. Their access changes as soon as you confirm.`,
+      details: <RoleChangeSummary account={account} name={name} nextRole={nextRole} />,
+      confirmLabel: "Change role",
       onConfirm: () => performRoleChange(account, nextRole),
     });
   };
@@ -1032,7 +1068,9 @@ const AdminManagement = () => {
 
       <ConfirmActionModal
         open={Boolean(confirmState)}
+        title={confirmState?.title}
         message={confirmState?.message ?? ""}
+        details={confirmState?.details}
         confirmLabel={confirmState?.confirmLabel}
         danger={confirmState?.danger}
         loading={confirmLoading}
