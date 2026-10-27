@@ -1268,6 +1268,11 @@ const RecipeDetailScreen = () => {
                 ))}
               </ScrollView>
             )}
+            {isRecipePost && post.tags && post.tags.length > 0 && (
+              <Text className="text-xs text-gray-400 mt-1">
+                Tags are AI-assisted and may not always be accurate. Check the ingredients if you have allergies.
+              </Text>
+            )}
           </View>
 
           <View className="h-px bg-gray-100 mx-6 my-5" />

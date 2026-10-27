@@ -11,6 +11,7 @@ import { canonicalIngredientName, normalizeIngredients } from "../utils/recipeIn
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { isSameIngredient } from "../utils/ingredientMatch.js";
 import { recipeAllergenConflicts, wordMatchedAllergens } from "../utils/allergens.js";
+import { interestMatches, loadFoodProfile, recipeFitsProfile } from "../utils/foodProfile.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -155,6 +156,8 @@ function getRecipeTotalMinutes(recipe) {
 function scoreRecipeForSlot({
   recipe,
   pantryNames,
+  pantryWeight = 8,
+  interests = [],
   requestedMealType,
   globallyUsedRecipeIds,
   dailyUsedRecipeIds,
@@ -174,7 +177,9 @@ function scoreRecipeForSlot({
   // Generated plans favour Filipino dishes (big enough to beat a small
   // pantry/time edge, not the "don't repeat" penalties below).
   if (String(recipe.cuisine || "").toLowerCase() === "filipino") score += 30;
-  score += pantryMatchCount * 8;
+  score += pantryMatchCount * pantryWeight;
+  // Dishes that fit the user's Interests (cuisine, region, quick meals…).
+  if (interests.length && interestMatches(recipe, interests).length > 0) score += 15;
   score -= missingCount * 2;
   score -= Math.floor(totalMinutes / 15);
 
@@ -206,24 +211,28 @@ async function generateMealPlanDraft({
   usePantry,
 }) {
   const recipesResult = await query(
-    `SELECT recipe_id, title, food_image, cooking_time, ingredients, meal_type, course_type, cuisine, allergens
+    `SELECT recipe_id, title, food_image, cooking_time, servings, ingredients, meal_type, course_type,
+            food_category, cuisine, region, allergens, dietary_tags
      FROM recipes
+     WHERE COALESCE(status, 'approved') = 'approved'
      ORDER BY title ASC`,
   );
 
-  const pantryNames = usePantry
-    ? (
-        await query(
-          `SELECT i.name_en
-           FROM user_pantry up
-           JOIN ingredients i ON i.ingredient_id = up.ingredient_id
-           WHERE up.user_id = $1`,
-          [userId],
-        )
-      ).rows
-        .map((row) => row.name_en)
-        .filter(Boolean)
-    : [];
+  // The pantry always helps rank dishes; "use my pantry" makes it count more.
+  const pantryNames = (
+    await query(
+      `SELECT i.name_en
+       FROM user_pantry up
+       JOIN ingredients i ON i.ingredient_id = up.ingredient_id
+       WHERE up.user_id = $1`,
+      [userId],
+    )
+  ).rows
+    .map((row) => row.name_en)
+    .filter(Boolean);
+  const pantryWeight = usePantry ? 8 : 3;
+  // Diet (Vegetarian, Halal…), allergens, dislikes and interests.
+  const profile = await loadFoodProfile(userId);
 
   const userProfileResult = await query(
     `SELECT allergen_profile, dietary_restrictions, disliked_foods, food_preferences FROM users WHERE user_id = $1`,
@@ -242,7 +251,8 @@ async function generateMealPlanDraft({
     .map((f) => String(f).trim().toLowerCase())
     .filter(Boolean);
 
-  const allRecipes = recipesResult.rows;
+  // Only dishes that fit the user's diet, allergens and dislikes.
+  const allRecipes = recipesResult.rows.filter((recipe) => recipeFitsProfile(recipe, profile));
   const recipes = userAllergens.length > 0 || userDislikes.length > 0
     ? allRecipes.filter((recipe) => {
         const recipeIngredients = getRecipeIngredients(recipe);
@@ -281,6 +291,8 @@ async function generateMealPlanDraft({
           ...scoreRecipeForSlot({
             recipe,
             pantryNames,
+            pantryWeight,
+            interests: profile.interests,
             requestedMealType: mealType,
             globallyUsedRecipeIds,
             dailyUsedRecipeIds,

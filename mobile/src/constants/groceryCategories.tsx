@@ -27,8 +27,10 @@ export type GroceryCategoryDef = ImageCategoryDef | MciCategoryDef;
 // below (those lines are unchanged). Categories without a cartoon icon yet
 // keep their original icon.
 
+// Off for both, so Grocery and Pantry show the same icon style for each
+// category (there's no cartoon icon for every category, e.g. Fruits).
 const USE_CARTOON_ICONS_PANTRY = false;
-const USE_CARTOON_ICONS_GROCERY = true;
+const USE_CARTOON_ICONS_GROCERY = false;
 
 const CARTOON_ICONS: Record<string, number> = {
   "Meat":           require("../../assets/images/meal.png"),
@@ -81,7 +83,11 @@ export const PANTRY_CATEGORIES: GroceryCategoryDef[] = withCartoonIcons([
   { label: "Dairy",                 type: "image", source: require("../../assets/images/dairy_green.png")       },
   { label: "Bread & Grains",        type: "image", source: require("../../assets/images/bread&grains_green.png") },
   { label: "Condiments and Sauces", type: "image", source: require("../../assets/images/condiments.png")        },
+  { label: "Nuts & Seeds",          type: "mci",   mciName: "peanut-outline"                                    },
+  { label: "Others",                type: "mci",   mciName: "food-variant"                                      },
 ], USE_CARTOON_ICONS_PANTRY);
+
+const OTHERS_PANTRY_CATEGORY = PANTRY_CATEGORIES[PANTRY_CATEGORIES.length - 1];
 
 // ─── Grocery → Pantry category mapping ───────────────────────────────────────
 // null means the user must pick a pantry category manually.
@@ -96,6 +102,7 @@ export const GROCERY_TO_PANTRY_CATEGORY: Record<string, string | null> = {
   "Dairy":                 "Dairy",
   "Bread & Grains":        "Bread & Grains",
   "Condiments and Sauces": "Condiments and Sauces",
+  "Nuts & Seeds":          "Nuts & Seeds",
   // These require the user to choose a pantry category
   "Meals & Recipe":        null,
   "Shop":                  null,
@@ -133,6 +140,8 @@ const PANTRY_ALIASES: Record<string, string> = {
   // Raw ingredients.category values are singular — map them to their plural labels
   "fruit":                 "Fruits",
   "grain":                 "Bread & Grains",
+  "nuts":                  "Nuts & Seeds",
+  "legumes":               "Nuts & Seeds",
   // Old combined grocery label that got carried into pantry
   "meat & poultry":        "Meat",
   "grains":                "Bread & Grains",
@@ -162,8 +171,10 @@ export const findPantryCategoryDef = (label: string): GroceryCategoryDef | null 
   );
 };
 
+// Unknown categories show "Others" (it used to default to Meat, so e.g.
+// peanuts showed a meat icon).
 export const getPantryCategoryDef = (label: string): GroceryCategoryDef =>
-  findPantryCategoryDef(label) ?? PANTRY_CATEGORIES[0]; // default to Meat
+  findPantryCategoryDef(label) ?? OTHERS_PANTRY_CATEGORY;
 
 // ─── Ingredient name → pantry category suggestion ────────────────────────────
 // Used by the Add/Edit Pantry form to auto-pick a category from what the user
@@ -178,7 +189,8 @@ const CATEGORY_KEYWORDS: { label: string; keywords: string[] }[] = [
   { label: "Pasta", keywords: ["pasta", "spaghetti", "macaroni", "penne", "fettuccine", "linguine", "lasagna", "noodle", "pancit", "bihon", "canton", "sotanghon", "miki", "misua", "ramen", "udon", "vermicelli"] },
   { label: "Dairy", keywords: ["milk", "gatas", "cheese", "keso", "butter", "mantikilya", "cream", "yogurt", "evaporated", "condensed", "kesong puti"] },
   { label: "Bread & Grains", keywords: ["rice", "bigas", "kanin", "bread", "tinapay", "pandesal", "flour", "harina", "oat", "corn", "mais", "cereal", "tortilla", "malagkit", "glutinous", "breadcrumbs", "wheat", "barley"] },
-  { label: "Condiments and Sauces", keywords: ["sauce", "soy", "toyo", "vinegar", "suka", "patis", "fish sauce", "bagoong", "ketchup", "catsup", "mayo", "mustard", "oyster sauce", "salt", "asin", "pepper", "paminta", "sugar", "asukal", "oil", "mantika", "seasoning", "bouillon", "cube", "msg", "vetsin", "gravy", "dressing", "paste", "honey", "syrup"] },
+  { label: "Condiments and Sauces", keywords: ["sauce", "soy", "toyo", "vinegar", "suka", "patis", "fish sauce", "bagoong", "ketchup", "catsup", "mayo", "mayonnaise", "mustard", "oyster sauce", "sesame oil", "peanut oil", "salt", "asin", "pepper", "paminta", "sugar", "asukal", "oil", "mantika", "seasoning", "bouillon", "cube", "msg", "vetsin", "gravy", "dressing", "paste", "honey", "syrup"] },
+  { label: "Nuts & Seeds", keywords: ["peanut", "mani", "almond", "cashew", "kasoy", "walnut", "pistachio", "pili", "pili nut", "macadamia", "hazelnut", "pecan", "nut", "sesame", "linga", "chia", "flaxseed", "sunflower seed", "pumpkin seed", "butong pakwan", "peanut butter"] },
   { label: "Fruits", keywords: ["apple", "mansanas", "banana", "saging", "mango", "mangga", "orange", "dalandan", "calamansi", "kalamansi", "lemon", "lime", "pineapple", "pinya", "papaya", "grape", "ubas", "watermelon", "pakwan", "melon", "strawberry", "avocado", "coconut", "niyog", "buko", "guava", "bayabas", "jackfruit", "langka", "tamarind", "sampalok", "rambutan", "lanzones", "durian", "atis", "chico", "santol", "pomelo", "suha"] },
   { label: "Vegetables", keywords: ["onion", "sibuyas", "garlic", "bawang", "tomato", "kamatis", "potato", "patatas", "carrot", "cabbage", "repolyo", "pechay", "bok choy", "kangkong", "spinach", "lettuce", "eggplant", "talong", "ampalaya", "bitter gourd", "squash", "kalabasa", "sitaw", "string bean", "okra", "malunggay", "moringa", "ginger", "luya", "sayote", "chayote", "radish", "labanos", "cucumber", "pipino", "bell pepper", "chili", "sili", "mushroom", "kabute", "gabi", "taro", "kamote", "sweet potato", "upo", "patola", "bean sprout", "togue", "celery", "leek", "scallion", "spring onion", "dahon", "broccoli", "cauliflower", "corn on the cob", "lemongrass", "tanglad", "basil", "bamboo", "labong", "puso ng saging", "banana heart", "jicama", "singkamas"] },
 ];
@@ -196,7 +208,9 @@ export const suggestPantryCategory = (name: string): string | null => {
     for (const kw of keywords) {
       if (best && kw.length <= best.length) continue;
       const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (new RegExp(`(^|[^a-z])${escaped}(s|es)?($|[^a-z])`).test(lower)) {
+      // Plurals: "eggs", "tomatoes", and "-y" → "-ies" ("strawberries").
+      const plural = /[^aeiou]y$/.test(kw) ? `(${escaped}|${escaped.slice(0, -1)}ies)` : `${escaped}(s|es)?`;
+      if (new RegExp(`(^|[^a-z])${plural}($|[^a-z])`).test(lower)) {
         best = { label, length: kw.length };
       }
     }

@@ -15,6 +15,7 @@ import { sanitizeFoodNameInput } from "../../utils/validation";
 import { hainAlert } from "../../components/hainAlert";
 import { matchesFoodSearch } from "../../utils/foodSearch";
 import { SkeletonChips } from "../../components/Skeleton";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 
 // ─── Common allergens ─────────────────────────────────────────────────────────
 
@@ -248,6 +249,8 @@ export default function AllergensScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Keeps the "Other" field above the keyboard */}
+      <KeyboardAvoidingView style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 140 }}
@@ -419,6 +422,7 @@ export default function AllergensScreen() {
           )}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Save button — fixed at bottom */}
       <View className="absolute bottom-6 left-0 right-0 px-5 pb-8 pt-5 bg-gray-50">

@@ -60,7 +60,7 @@ app.use(
   }),
 );
 app.use(
-  ["/ino", "/meals/suggest", "/meal-plan/generate", "/recipe-draft", "/feed/posts/check"],
+  ["/ino", "/meals/suggest", "/meal-plan/generate", "/recipe-draft", "/feed/posts/check", "/pantry/voice-items"],
   rateLimit({
     windowMs: 60 * 1000,
     max: 30,

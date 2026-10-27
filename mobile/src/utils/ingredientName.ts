@@ -19,6 +19,8 @@ const nameWords = (name: string) =>
 
 // "tomatoes" → "tomato", "eggs" → "egg" — so plural and singular both count.
 const singular = (word: string) => {
+  // "strawberries" → "strawberry", "cherries" → "cherry"
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 4 && word.endsWith("oes")) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
   return word;

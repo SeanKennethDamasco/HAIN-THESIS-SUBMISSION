@@ -11,6 +11,9 @@ import { cacheUserSnapshot, getCachedUserSnapshot } from "../api/tokenStorage";
 import { useFeedStore } from "./feedStore";
 import { useUIStore } from "./uiStore";
 import { getApiErrorMessage } from "../api/errorMessage";
+import { usePantryStore } from "./pantryStore";
+import { useGroceryStore } from "./groceryStore";
+import { useMealPlanStore } from "./mealPlanStore";
 
 interface AuthState {
   user: User | null;
@@ -138,9 +141,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     set({ isLoading: true });
-    // Drop the previous session's feed so logging back in (as anyone) loads
-    // fresh posts instead of showing the old list.
+    // Drop the previous session's data so the next account (or the same one
+    // logging back in) loads its own: feed, pantry, suggestions, grocery
+    // folders and meal plans.
     useFeedStore.getState().resetFeed();
+    usePantryStore.getState().reset();
+    useGroceryStore.getState().reset();
+    useMealPlanStore.getState().reset();
     try {
       await authApi.logout();
       set({

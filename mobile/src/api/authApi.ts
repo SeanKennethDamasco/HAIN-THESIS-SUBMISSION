@@ -103,11 +103,9 @@ export const authApi = {
       credentials,
     );
 
-    await persistSession(
-      response.data.accessToken,
-      response.data.refreshToken,
-      Boolean(credentials.rememberMe),
-    );
+    // Stay signed in until the user logs out (closing the app no longer
+    // signs them out). "Remember me" only keeps the email on the login form.
+    await persistSession(response.data.accessToken, response.data.refreshToken, true);
 
     return response.data;
   },

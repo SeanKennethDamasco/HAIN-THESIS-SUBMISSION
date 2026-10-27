@@ -126,10 +126,20 @@ export const pantryApi = {
    */
   getFoodWords: (): Promise<string[]> =>
     cached(
-      "pantry:food-words",
+      // v2: the list now has fruits like "strawberry" (older phones cached one without).
+      "pantry:food-words:v2",
       async () => (await ApiCLient.get<{ words: string[] }>("/pantry/food-words")).data.words,
       { ttlMs: 7 * 24 * 60 * 60 * 1000, persist: true },
     ),
+
+  /**
+   * Voice add (test): turns what the user said ("dalawang kilo ng manok at
+   * tatlong itlog") into items for the Add to Pantry form. Nothing is saved.
+   */
+  voiceItems: async (
+    text: string,
+  ): Promise<{ items: { name: string; quantity: string; unit: string }[]; skipped: string[] }> =>
+    (await ApiCLient.post("/pantry/voice-items", { text }, { timeout: 30000 })).data,
 
   /** Records that the user opened a specific AI suggestion's detail view. */
   acceptSuggestion: async (suggestionId: string): Promise<void> => {

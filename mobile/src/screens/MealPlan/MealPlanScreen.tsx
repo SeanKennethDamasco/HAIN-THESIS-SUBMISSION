@@ -16,6 +16,7 @@ import {
   ActivityIndicator,
   LayoutAnimation,
   Animated,
+  AppState,
   Dimensions,
   InteractionManager,
   Easing,
@@ -155,6 +156,24 @@ const MealPlanScreen = () => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("today");
   const navigation = useNavigation<any>();
+  // Keep the strip on today's date: when the app comes back on a new day
+  // (it can stay open overnight), jump to the new today.
+  const todayKeyRef = useRef(format(new Date(), "yyyy-MM-dd"));
+  useEffect(() => {
+    const syncToday = () => {
+      const key = format(new Date(), "yyyy-MM-dd");
+      if (key !== todayKeyRef.current) {
+        todayKeyRef.current = key;
+        setSelectedDate(new Date());
+      }
+    };
+    const sub = AppState.addEventListener("change", (state) => state === "active" && syncToday());
+    const unsubscribeFocus = navigation.addListener("focus", syncToday);
+    return () => {
+      sub.remove();
+      unsubscribeFocus();
+    };
+  }, [navigation]);
   const theme = useTheme();
   const {
     currentMealPlan,
@@ -1129,6 +1148,8 @@ const MealPlanScreen = () => {
 
   // Freemium's "Limited" browse: the server sent only the top recipes.
   const [recipesLimited, setRecipesLimited] = useState(false);
+  // The slot being filled ("Breakfast", ...): browse shows dishes for that meal.
+  const browseMealTypeRef = useRef<string | undefined>(undefined);
   const fetchBrowseRecipes = async (search?: string) => {
     setRecipesLoading(true);
     try {
@@ -1136,8 +1157,11 @@ const MealPlanScreen = () => {
         // Browsing/searching is interactive — 600 rows (each with full
         // ingredients/instructions) was making this screen slow to load.
         limit: "100",
+        // Only dishes that fit the user's diet, allergens and dislikes.
+        personalize: "1",
       };
       if (search?.trim()) params.search = search.trim();
+      if (browseMealTypeRef.current) params.meal_type = browseMealTypeRef.current;
       const response = await ApiClient.get("/meals/browse", { params });
       setRecipes(shuffleArray(response.data || []));
       setRecipesLimited(response.headers?.["x-results-limited"] === "true");
@@ -1206,6 +1230,7 @@ const MealPlanScreen = () => {
       selectionToastTimer.current = null;
     }
     setShowMealSelection(true);
+    browseMealTypeRef.current = mealAssignments[dateKey]?.[slotIndex]?.label;
     // Use AI suggestions if the toggle is on, otherwise browse DB
     if (usePantry) {
       await fetchAISuggestions(mealAssignments[dateKey]?.[slotIndex]?.label);

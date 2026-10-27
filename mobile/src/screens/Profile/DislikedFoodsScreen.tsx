@@ -15,6 +15,7 @@ import { sanitizeFoodNameInput } from "../../utils/validation";
 import { hainAlert } from "../../components/hainAlert";
 import { matchesFoodSearch } from "../../utils/foodSearch";
 import { SkeletonChips } from "../../components/Skeleton";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 
 // ─── Common food items ────────────────────────────────────────────────────────
 
@@ -153,6 +154,9 @@ export default function DislikedFoodsScreen() {
   const [selected, setSelected] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
+  // "Other": type a food that isn't in the list.
+  const [showOther, setShowOther] = useState(false);
+  const [otherText, setOtherText] = useState("");
   const [isFetching, setIsFetching] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -252,6 +256,8 @@ export default function DislikedFoodsScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Keeps the "Other" field above the keyboard */}
+      <KeyboardAvoidingView style={{ flex: 1 }}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 140 }}
@@ -380,9 +386,52 @@ export default function DislikedFoodsScreen() {
                 </TouchableOpacity>
               );
             })}
+            {!searchQuery.trim() && (
+              <TouchableOpacity
+                onPress={() => setShowOther((v) => !v)}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Other: add a food that isn't listed"
+                className={`flex-row items-center rounded-full px-3 py-2 border ${
+                  showOther ? "border-[#E8763A]" : "border-gray-200"
+                } bg-white`}
+              >
+                <Text className="text-sm font-medium mr-1.5 text-gray-700">Other</Text>
+                <Ionicons name={showOther ? "chevron-up" : "create-outline"} size={16} color="#6B7280" />
+              </TouchableOpacity>
+            )}
           </View>
+
+          {showOther && !searchQuery.trim() && (
+            <View className="flex-row items-center mt-3 gap-2">
+              <TextInput
+                className="flex-1 bg-white border border-gray-200 rounded-2xl px-4 py-3 text-sm text-gray-700"
+                placeholder="Type a food you don't eat (e.g. ampalaya)"
+                placeholderTextColor="#9CA3AF"
+                value={otherText}
+                onChangeText={(text) => setOtherText(sanitizeFoodNameInput(text))}
+                returnKeyType="done"
+                autoFocus
+                onSubmitEditing={() => {
+                  addFromDropdown(otherText);
+                  setOtherText("");
+                }}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  addFromDropdown(otherText);
+                  setOtherText("");
+                }}
+                disabled={!otherText.trim()}
+                className={`rounded-2xl px-4 py-3 bg-[#194132] ${otherText.trim() ? "" : "opacity-40"}`}
+              >
+                <Text className="text-white text-sm font-semibold">Add</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Save button — fixed at bottom */}
       <View className="absolute bottom-6 left-0 right-0 px-5 pb-8 pt-5 bg-gray-50">

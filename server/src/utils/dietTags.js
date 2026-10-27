@@ -63,3 +63,17 @@ export function verifiedDietaryTags(tags, recipeTexts) {
   }
   return out;
 }
+
+/**
+ * For user posts: drops only the diet claims the ingredients contradict
+ * ("Egg-Free" on a dish with eggs, "Dairy-Free" with cheese) and keeps every
+ * other tag as written (cuisine, "High-Carb", "Lunch"…).
+ */
+export function removeContradictedTags(tags, recipeTexts) {
+  const list = Array.isArray(tags) ? tags : [];
+  const kept = new Set(verifiedDietaryTags(list, recipeTexts).map((t) => t.toLowerCase()));
+  return list.filter((raw) => {
+    const tag = CANONICAL.get(String(raw ?? "").trim().toLowerCase());
+    return !tag || kept.has(tag.toLowerCase());
+  });
+}

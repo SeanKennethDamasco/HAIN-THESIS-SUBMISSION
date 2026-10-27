@@ -320,8 +320,11 @@ const OfficialRecipeDetailScreen = () => {
 
               {/* Check (in pantry) or Plus (missing) */}
               {ing.inPantry ? (
-                <View style={styles.checkBtn}>
-                  <Ionicons name="checkmark" size={16} color="#fff" />
+                <View
+                  style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}
+                  accessibilityLabel={`${ing.name} is in your pantry`}
+                >
+                  <Ionicons name="checkmark" size={22} color="#16A34A" />
                 </View>
               ) : (
                 <TouchableOpacity
@@ -499,12 +502,6 @@ const styles = StyleSheet.create({
   ingAmount:   { fontSize: 13, color: "#6b7280", flexShrink: 0 },
 
   // Check / Plus buttons
-  checkBtn: {
-    width: 34, height: 34, borderRadius: 17,
-    backgroundColor: ORANGE,
-    alignItems: "center", justifyContent: "center",
-    flexShrink: 0,
-  },
   plusBtn: {
     width: 34, height: 34, borderRadius: 17,
     backgroundColor: ORANGE,

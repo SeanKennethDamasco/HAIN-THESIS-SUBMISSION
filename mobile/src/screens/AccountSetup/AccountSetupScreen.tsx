@@ -32,42 +32,12 @@ import {
   sanitizeDisplayNameInput,
   sanitizeProfileBioInput,
 } from "../../utils/validation";
-import { DIET_OPTIONS } from "../../constants/dietaryOptions";
+import { DIET_OPTIONS, isDietDisabled, toggleDiet } from "../../constants/dietaryOptions";
+import { ALL_INTERESTS, INTEREST_GROUPS } from "../../constants/interestOptions";
 import { hainAlert } from "../../components/hainAlert";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 const TOTAL_STEPS = 6;
-
-// Matches the app's stated scope (see TermsAndPrivacyScreen): international
-// cuisine covers American, Italian, Japanese, Korean, and Chinese; Filipino
-// cuisine is broken out by region.
-const INTEREST_GROUPS: { label: string; items: string[] }[] = [
-  {
-    label: "International Cuisine",
-    items: ["American", "Italian", "Japanese", "Korean", "Chinese"],
-  },
-  {
-    label: "Filipino Cuisine",
-    items: [
-      "Tagalog",
-      "Ilocano",
-      "Kapampangan",
-      "Bicolano",
-      "Visayan",
-      "Mindanaoan",
-    ],
-  },
-  {
-    label: "Other",
-    items: [
-      "Healthy Eating",
-      "Baking & Desserts",
-      "Quick & Easy Meals",
-      "Advanced Cooking",
-      "Meal Preparation",
-    ],
-  },
-];
 
 const Allergens = [
   "Milk",
@@ -504,12 +474,31 @@ const AccountSetupScreen = () => {
     </View>
   );
 
+  const allInterestsSelected = ALL_INTERESTS.every((i) => selectedInterests.includes(i));
+
   const renderInterests = () => (
     <View className="flex-1 px-5">
       <Text className="text-sm font-montserrat text-gray-500 mb-6">
         Select topics you&apos;re interested in so we can recommend great
         recipes.
       </Text>
+      <TouchableOpacity
+        className={`flex-row items-center p-4 rounded-xl border mb-4 ${
+          allInterestsSelected ? "border-primary-500 bg-primary-50" : "border-gray-200 bg-gray-50"
+        }`}
+        onPress={() => setSelectedInterests(allInterestsSelected ? [] : [...ALL_INTERESTS])}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: allInterestsSelected }}
+      >
+        <View
+          className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
+            allInterestsSelected ? "bg-primary-500 border-primary-500" : "border-gray-300"
+          }`}
+        >
+          {allInterestsSelected && <Ionicons name="checkmark" size={16} color="#fff" />}
+        </View>
+        <Text className="text-base font-montserrat-semibold text-gray-800">Select all</Text>
+      </TouchableOpacity>
       {INTEREST_GROUPS.map((group) => (
         <View key={group.label} className="mb-2">
           <Text className="text-xs font-montserrat-semibold text-gray-400 uppercase tracking-wide mb-2">
@@ -557,6 +546,9 @@ const AccountSetupScreen = () => {
       </Text>
       {DIET_OPTIONS.map((option) => {
         const isSelected = selectedPrefs.includes(option.key);
+        // "No Restrictions" turns the others off; Vegan, Vegetarian and
+        // Pescatarian rule each other out.
+        const disabled = isDietDisabled(option.key, selectedPrefs);
         return (
           <TouchableOpacity
             key={option.key}
@@ -564,8 +556,10 @@ const AccountSetupScreen = () => {
               isSelected
                 ? "border-primary-500 bg-primary-50"
                 : "border-gray-200 bg-gray-50"
-            }`}
-            onPress={() => toggleItem(setSelectedPrefs, option.key)}
+            } ${disabled ? "opacity-40" : ""}`}
+            disabled={disabled}
+            accessibilityState={{ disabled, checked: isSelected }}
+            onPress={() => setSelectedPrefs((prev) => toggleDiet(prev, option.key))}
           >
             <View
               className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${

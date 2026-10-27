@@ -23,6 +23,7 @@ import ApiClient from "../../api/client";
 import { Recipe } from "../../api/recipesApi";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
+import { useAuthStore } from "../../store/authStore";
 import MealPlanBrowseMealsScreen from "./MealPlanBrowseMealsScreen";
 import MealPlanDishDetailScreen from "./MealPlanDishDetailScreen";
 import MealPlanSelectedDishesScreen from "./MealPlanSelectedDishesScreen";
@@ -115,12 +116,37 @@ const BrowseRecipeScreen = ({
   // below) instead of round-tripping to the server on every keystroke.
   // Freemium's "Limited" browse: the server sent only the top recipes.
   const [recipesLimited, setRecipesLimited] = useState(false);
-  const fetchBrowseRecipes = async () => {
+  // "For you": only dishes that match the user's Interests (on by default
+  // when they picked some); "All" mixes every cuisine.
+  const hasInterests = (useAuthStore((s) => s.user?.interests) ?? []).length > 0;
+  const [forYou, setForYou] = useState(hasInterests);
+  const [forYouAvailable, setForYouAvailable] = useState(hasInterests);
+  // Assigning to a Breakfast/Lunch/Dinner/Snack slot: only dishes for that meal.
+  const slotMealType = useMealPlanDraftStore((s) =>
+    s.selectionTarget
+      ? s.mealAssignments[s.selectionTarget.dateKey]?.[s.selectionTarget.slotIndex]?.label
+      : undefined,
+  );
+  const fetchBrowseRecipes = async (options: { newMix?: boolean } = {}) => {
     setRecipesLoading(true);
     try {
-      const response = await ApiClient.get("/meals/browse", { params: { limit: "600" } });
+      const params: Record<string, string> = {
+        limit: "600",
+        // Only dishes that fit the user's diet, allergens and dislikes.
+        personalize: "1",
+      };
+      if (forYou && hasInterests) params.for_you = "1";
+      if (slotMealType) params.meal_type = slotMealType;
+      // Pull to refresh: a different mix of dishes.
+      if (options.newMix) params.seed = String(Date.now());
+      const response = await ApiClient.get("/meals/browse", { params });
       setRecipes(shuffleArray(response.data || []));
       setRecipesLimited(response.headers?.["x-results-limited"] === "true");
+      // No dish matches the interests: hide "For you" and show everything.
+      if (params.for_you && response.headers?.["x-for-you"] === "false") {
+        setForYouAvailable(false);
+        setForYou(false);
+      }
     } catch {
       setRecipes([]);
     } finally {
@@ -130,7 +156,8 @@ const BrowseRecipeScreen = ({
 
   useEffect(() => {
     fetchBrowseRecipes();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forYou, slotMealType]);
 
   useEffect(() => {
     return () => {
@@ -698,9 +725,12 @@ const BrowseRecipeScreen = ({
           recipesRefreshing={recipesRefreshing}
           refreshRecipes={async () => {
             setRecipesRefreshing(true);
-            await fetchBrowseRecipes();
+            await fetchBrowseRecipes({ newMix: true });
             setRecipesRefreshing(false);
           }}
+          forYouAvailable={forYouAvailable}
+          forYou={forYou}
+          setForYou={setForYou}
           renderRecipeCard={renderRecipeCard}
           onConfirmSelection={handleConfirmSelection}
           embedded={embedded}

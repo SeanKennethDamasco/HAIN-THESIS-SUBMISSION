@@ -17,6 +17,7 @@ import { mealPlanApi } from "../../api/mealPlanApi";
 import { MealPlanStackParamList } from "../../navigation/types";
 import { hainAlert } from "../../components/hainAlert";
 import { handlePlanLimitError } from "../../utils/planUpsell";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 
 export default function MealPlanAssignRouteScreen() {
   const navigation = useNavigation<NavigationProp<MealPlanStackParamList>>();
@@ -327,6 +328,8 @@ export default function MealPlanAssignRouteScreen() {
         animationType="fade"
         onRequestClose={closeAddMealTypeModal}
       >
+        {/* Moves the dialog up when the keyboard opens */}
+        <KeyboardAvoidingView style={{ flex: 1 }}>
         <TouchableOpacity
           activeOpacity={1}
           onPress={closeAddMealTypeModal}
@@ -373,6 +376,7 @@ export default function MealPlanAssignRouteScreen() {
             </View>
           </TouchableOpacity>
         </TouchableOpacity>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

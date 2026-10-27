@@ -47,6 +47,17 @@ const EXTRA_FOOD_WORDS = [
   "baka", "isda", "hipon", "gatas", "keso", "tinapay", "harina", "asukal", "asin", "paminta",
   "mantika", "suka", "toyo", "patis", "bagoong", "sibuyas", "bawang", "kamatis", "luya",
   "sili", "bihon", "canton", "sotanghon", "misua", "miki", "pandesal", "kimchi", "quinoa",
+  // Fruits and other common produce
+  "strawberry", "blueberry", "raspberry", "blackberry", "cranberry", "cherry", "grape", "pear",
+  "peach", "plum", "apricot", "kiwi", "pineapple", "papaya", "watermelon", "melon", "cantaloupe",
+  "avocado", "guava", "bayabas", "lanzones", "rambutan", "durian", "jackfruit", "langka",
+  "pomelo", "suha", "chico", "atis", "santol", "duhat", "mangosteen", "dragonfruit", "lychee",
+  "coconut", "buko", "niyog", "dalandan", "dayap", "lime", "tangerine", "mandarin", "fig",
+  "date", "raisin", "prune", "pomegranate", "persimmon", "starfruit", "balimbing", "kamias",
+  "sampalok", "tamarind", "saging", "mangga", "pakwan", "melon",
+  "broccoli", "cauliflower", "spinach", "celery", "zucchini", "mushroom", "corn", "mais",
+  "okra", "radish", "labanos", "beans", "peas", "chickpeas", "lentils", "asparagus", "kale",
+  "peanuts", "walnut", "pistachio", "macadamia", "hazelnut", "sesame", "chia", "flaxseed",
 ];
 
 const CACHE_MS = 6 * 60 * 60 * 1000;
@@ -63,6 +74,8 @@ export function nameWords(name) {
 
 // "tomatoes" → "tomato", "eggs" → "egg" — so plural and singular both count.
 function singular(word) {
+  // "strawberries" → "strawberry", "cherries" → "cherry"
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (word.length > 4 && word.endsWith("oes")) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
   return word;

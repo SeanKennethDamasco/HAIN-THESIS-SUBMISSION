@@ -6,6 +6,9 @@ import {
   MealSuggestion,
 } from "../api/pantryApi";
 
+// Dishes shown since the app opened (see fetchMealSuggestions).
+const seenSuggestionNames = new Set<string>();
+
 interface PantryState {
   items: PantryItem[];
   mealSuggestions: MealSuggestion[];
@@ -24,6 +27,8 @@ interface PantryState {
   removeItem: (pantryId: string) => Promise<void>;
   fetchMealSuggestions: (options?: { refresh?: boolean; source?: "pantry" | "grocery" }) => Promise<void>;
   clearError: () => void;
+  /** Forget the signed-out account's pantry and suggestions (logout). */
+  reset: () => void;
 }
 
 /**
@@ -159,12 +164,16 @@ export const usePantryStore = create<PantryState>((set, get) => ({
     const { refresh = false, source = "pantry" } = options;
     set({ isLoadingSuggestions: true, error: null });
     try {
-      // On refresh, tell the server which dishes are already on screen so it
-      // can surface new ones instead of re-ranking the same top matches.
-      const excludeNames = refresh
-        ? get().mealSuggestions.map((s) => s.name)
-        : undefined;
+      // On refresh, tell the server every dish already shown this session
+      // (not just the ones on screen) so each refresh brings new dishes
+      // instead of going back and forth between the same few.
+      if (refresh) get().mealSuggestions.forEach((s) => seenSuggestionNames.add(s.name));
+      const excludeNames = refresh ? Array.from(seenSuggestionNames) : undefined;
       const suggestions = await pantryApi.getMealSuggestions({ source, excludeNames });
+      // Everything that fits has been shown: start the rotation over.
+      if (refresh && suggestions.length > 0 && suggestions.every((s) => seenSuggestionNames.has(s.name))) {
+        seenSuggestionNames.clear();
+      }
       // Replace, don't merge — every suggestion here was just computed
       // against the current pantry. Splicing in the previous batch would
       // keep showing cards built from a pantry state that may no longer be
@@ -197,4 +206,17 @@ export const usePantryStore = create<PantryState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+
+  reset: () => {
+    seenSuggestionNames.clear();
+    set({
+      items: [],
+      mealSuggestions: [],
+      mealSuggestionHistory: [],
+      mealSuggestionHistoryIndex: -1,
+      isLoading: false,
+      isLoadingSuggestions: false,
+      error: null,
+    });
+  },
 }));

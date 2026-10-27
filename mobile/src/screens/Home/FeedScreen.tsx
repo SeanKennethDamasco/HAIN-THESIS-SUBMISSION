@@ -61,6 +61,7 @@ import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import AmountInput from "../../components/AmountInput";
 import { SkeletonList, SkeletonPosts } from "../../components/Skeleton";
+import { userStorageKey } from "../../utils/userStorageKey";
 
 // Freemium sees one ad card after every N posts (Basic and Pro are ad-free).
 const ADS_EVERY_N_POSTS = 5;
@@ -140,6 +141,8 @@ const FeedScreen = () => {
     // mechanism already used after creating a post) instead of always the
     // same latest-first list, so re-tapping Feed actually surfaces
     // different content, not just the identical top page again.
+    // Back to the top first, so the reloaded posts are what the user sees.
+    feedListRef.current?.scrollToOffset({ offset: 0, animated: true });
     loadData(true, { randomize: true });
   }, [feedRefreshTrigger]);
 
@@ -288,7 +291,8 @@ const FeedScreen = () => {
   );
 
   // ── Recent searches persistence ────────────────────────────────────────
-  const RECENT_KEY = "hain_recent_searches";
+  // Per account, so another account on this phone doesn't see it.
+  const RECENT_KEY = userStorageKey("hain_recent_searches");
 
   const loadRecentSearches = useCallback(async () => {
     try {
@@ -1414,7 +1418,6 @@ const FeedScreen = () => {
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => {
-            feedListRef.current?.scrollToOffset({ offset: 0, animated: true });
             useFeedRefreshStore.getState().fire();
           }}
         >

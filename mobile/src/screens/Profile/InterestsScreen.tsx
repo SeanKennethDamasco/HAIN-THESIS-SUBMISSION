@@ -13,13 +13,7 @@ import { useUIStore } from "../../store/uiStore";
 import { hainAlert } from "../../components/hainAlert";
 import { SkeletonChips } from "../../components/Skeleton";
 
-const INTEREST_OPTIONS = [
-  "Filipino Cuisine",
-  "Healthy Eating",
-  "Quick & Easy Meals",
-  "Baking & Desserts",
-  "Meal Prep",
-];
+import { ALL_INTERESTS, INTEREST_GROUPS, normalizeInterests } from "../../constants/interestOptions";
 
 export default function InterestsScreen() {
   const navigation = useNavigation();
@@ -43,9 +37,12 @@ export default function InterestsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Same choices as onboarding; older saved names are read as the new ones.
+  const saved = normalizeInterests(user?.interests);
   useEffect(() => {
-    setSelected(user?.interests ?? []);
+    setSelected(normalizeInterests(user?.interests));
   }, [user]);
+  const allSelected = ALL_INTERESTS.every((i) => selected.includes(i));
 
   const toggleInterest = (interest: string) => {
     setSelected((prev) =>
@@ -56,8 +53,8 @@ export default function InterestsScreen() {
   };
 
   const hasChanged =
-    JSON.stringify([...(user?.interests ?? [])].sort()) !==
-    JSON.stringify([...selected].sort());
+    JSON.stringify([...saved].sort()) !== JSON.stringify([...selected].sort()) ||
+    JSON.stringify([...(user?.interests ?? [])].sort()) !== JSON.stringify([...saved].sort());
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -107,28 +104,52 @@ export default function InterestsScreen() {
         </View>
 
         <View className="px-5 gap-4">
-          {INTEREST_OPTIONS.map((option) => {
-            const isSelected = selected.includes(option);
-            return (
-              <TouchableOpacity
-                key={option}
-                onPress={() => toggleInterest(option)}
-                activeOpacity={0.75}
-                className={`bg-white rounded-2xl p-4 border shadow-sm ${
-                  isSelected ? "border-[#E8763A]" : "border-gray-100"
-                }`}
-              >
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-base font-semibold text-gray-800 flex-1 pr-3">
-                    {option}
-                  </Text>
-                  {isSelected && (
-                    <Ionicons name="checkmark-circle" size={22} color="#E8763A" />
-                  )}
-                </View>
-              </TouchableOpacity>
-            );
-          })}
+          <TouchableOpacity
+            onPress={() => setSelected(allSelected ? [] : [...ALL_INTERESTS])}
+            activeOpacity={0.75}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: allSelected }}
+            className={`bg-white rounded-2xl p-4 border shadow-sm ${
+              allSelected ? "border-[#E8763A]" : "border-gray-100"
+            }`}
+          >
+            <View className="flex-row items-center justify-between">
+              <Text className="text-base font-bold text-gray-800 flex-1 pr-3">Select all</Text>
+              {allSelected && <Ionicons name="checkmark-circle" size={22} color="#E8763A" />}
+            </View>
+          </TouchableOpacity>
+
+          {INTEREST_GROUPS.map((group) => (
+            <View key={group.label} className="gap-3">
+              <Text className="text-xs font-semibold text-gray-400 uppercase tracking-wide mt-2">
+                {group.label}
+              </Text>
+              {group.items.map((option) => {
+                const isSelected = selected.includes(option);
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    onPress={() => toggleInterest(option)}
+                    activeOpacity={0.75}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isSelected }}
+                    className={`bg-white rounded-2xl p-4 border shadow-sm ${
+                      isSelected ? "border-[#E8763A]" : "border-gray-100"
+                    }`}
+                  >
+                    <View className="flex-row items-center justify-between">
+                      <Text className="text-base font-semibold text-gray-800 flex-1 pr-3">
+                        {option}
+                      </Text>
+                      {isSelected && (
+                        <Ionicons name="checkmark-circle" size={22} color="#E8763A" />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ))}
         </View>
       </ScrollView>
 

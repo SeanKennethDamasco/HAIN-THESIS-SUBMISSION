@@ -1,8 +1,13 @@
 import { create } from "zustand";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { groceryApi } from "../api/groceryApi";
+import { userStorageKey } from "../utils/userStorageKey";
 
-const FOLDERS_STORAGE_KEY = "@hain_grocery_folders";
+// Folders live on the phone, one list per account. The old shared key is
+// read once per account and only the folders holding that account's items
+// are taken (see loadFolders).
+const LEGACY_FOLDERS_KEY = "@hain_grocery_folders";
+const foldersKey = () => userStorageKey(LEGACY_FOLDERS_KEY);
 
 // ─── Exported Types ───────────────────────────────────────────────────────────
 
@@ -59,6 +64,9 @@ interface GroceryState {
   /** Load persisted folders from AsyncStorage into state. */
   loadFolders: () => Promise<void>;
 
+  /** Forget the signed-out account's folders (logout). */
+  reset: () => void;
+
   /** Persist a new folder to AsyncStorage and add to state. */
   createFolder: (folder: Omit<GroceryFolder, "itemCount">) => Promise<void>;
 
@@ -88,20 +96,35 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
   loadFolders: async () => {
     set({ isLoadingFolders: true });
     try {
-      const raw = await AsyncStorage.getItem(FOLDERS_STORAGE_KEY);
-      const folders: GroceryFolder[] = raw ? JSON.parse(raw) : [];
+      const key = foldersKey();
+      const raw = await AsyncStorage.getItem(key);
+      let folders: GroceryFolder[] = raw ? JSON.parse(raw) : [];
+      if (!raw && key !== LEGACY_FOLDERS_KEY) {
+        // Before folders were per account: keep only the old folders that
+        // hold this account's grocery items.
+        const legacyRaw = await AsyncStorage.getItem(LEGACY_FOLDERS_KEY);
+        const legacy: GroceryFolder[] = legacyRaw ? JSON.parse(legacyRaw) : [];
+        if (legacy.length) {
+          const items = await groceryApi.getGroceryItems().catch(() => []);
+          const mine = new Set(items.map((item) => parseGroceryMeta(item.notes).folderId));
+          folders = legacy.filter((f) => mine.has(f.id));
+        }
+        await AsyncStorage.setItem(key, JSON.stringify(folders));
+      }
       set({ folders, isLoadingFolders: false });
     } catch {
       set({ folders: [], isLoadingFolders: false });
     }
   },
 
+  reset: () => set({ folders: [], isLoadingFolders: false }),
+
   createFolder: async (folderData) => {
     const newFolder: GroceryFolder = { ...folderData, itemCount: 0 };
     const updated = [...get().folders, newFolder];
     set({ folders: updated });
     try {
-      await AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated));
+      await AsyncStorage.setItem(foldersKey(), JSON.stringify(updated));
     } catch {
       // state is updated; storage failure is non-critical
     }
@@ -111,7 +134,7 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
     const updated = get().folders.filter((f) => f.id !== id);
     set({ folders: updated });
     try {
-      await AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated));
+      await AsyncStorage.setItem(foldersKey(), JSON.stringify(updated));
     } catch {}
   },
 
@@ -120,7 +143,7 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
       f.id === folderId ? { ...f, itemCount: count } : f,
     );
     set({ folders: updated });
-    AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated)).catch(() => {});
+    AsyncStorage.setItem(foldersKey(), JSON.stringify(updated)).catch(() => {});
   },
 
   renameFolder: async (folderId, newName) => {
@@ -129,7 +152,7 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
     );
     set({ folders: updated });
     try {
-      await AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated));
+      await AsyncStorage.setItem(foldersKey(), JSON.stringify(updated));
     } catch {}
   },
 
@@ -145,7 +168,7 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
         ).length,
       }));
       set({ folders: updated });
-      await AsyncStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(updated));
+      await AsyncStorage.setItem(foldersKey(), JSON.stringify(updated));
     } catch {
       // counts stay stale on network error — non-critical
     }
