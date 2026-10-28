@@ -12,7 +12,7 @@ import {
   wordMatchedAllergens,
 } from "../utils/allergens.js";
 import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
-import { verifiedDietaryTags } from "../utils/dietTags.js";
+import { meetsDiets, tagOnlyDiets, verifiedDietaryTags } from "../utils/dietTags.js";
 import { interestMatches, loadFoodProfile, normalizedCuisine, recipeFitsProfile } from "../utils/foodProfile.js";
 import { TAGALOG_TO_ENGLISH } from "../utils/tagalogIngredients.js";
 import {
@@ -121,7 +121,11 @@ export async function generateMealSuggestions({
   const filters = {};
   if (region) filters.region = region;
   if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
-  if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
+  // Only tag-only diets (Low-Carb, Keto, High-Protein) filter the vector
+  // query; Vegetarian, Halal, Dairy-Free… are checked on the ingredients in
+  // 5b (the data has no Halal tags, so requiring them returned nothing).
+  const tagDiets = tagOnlyDiets(requiredDietaryTags);
+  if (tagDiets.length > 0) filters.requireDietaryTags = tagDiets;
 
   const searchFilipinoAndAll = async (f) =>
     mergeRecipesById(
@@ -278,15 +282,19 @@ export async function generateMealSuggestions({
     });
   }
 
-  // 5b. Filter by dietary restrictions — exact tag equality (closed
-  // vocabulary from dietaryTagMap), not substring: a recipe tagged just
-  // "Dairy" must NOT satisfy a "Dairy-Free" requirement, which the old
-  // bidirectional .includes() check incorrectly allowed.
+  // 5b. Filter by dietary restrictions (utils/dietTags.js meetsDiets):
+  // Vegetarian, Vegan, Halal, Dairy-Free… are checked on the ingredients
+  // (pork for Halal, cheese for Dairy-Free); Low-Carb/Keto/High-Protein need
+  // the recipe's own verified tag.
   if (requiredDietaryTags.length > 0) {
-    filtered = filtered.filter((s) => {
-      const recipeTags = s._dietaryTags.map((t) => t.trim().toLowerCase());
-      return requiredDietaryTags.every((tag) => recipeTags.includes(tag.trim().toLowerCase()));
-    });
+    filtered = filtered.filter((s) =>
+      meetsDiets(requiredDietaryTags, s._dietaryTags, [
+        s.name,
+        ...s._allergens,
+        ...s.ingredients.map((i) => i.name),
+        ...s._englishIngs,
+      ]),
+    );
   }
 
   // 6. If pantry has items, keep only recipes with at least 1 matched

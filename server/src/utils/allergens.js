@@ -74,7 +74,7 @@ const RULES = {
     notThis: [
       /\b(rice|glutinous\s+rice|corn|cassava|tapioca|potato|almond|coconut|chickpea|mung\s+bean)\s+(flour|noodles?)\b/g,
     ],
-    contains: /\b(wheat|gluten|flour|harina|all-purpose|breadcrumbs?|bread\s+crumbs?|panko|bread|pandesal|pasta|spaghetti|macaroni|lasagna|tortellini|ravioli|couscous|semolina|ramen|somen|udon|odong|miki|misua|miswa|lomi|canton|jajangmyeon|egg\s+noodles?|wheat\s+noodles?|wonton|lumpia\s+wrappers?|spring\s+roll\s+wrappers?|dough|pancake\s+mix|buchimgaru|soy\s+sauce|toyo|shoyu|seitan|crackers?)\b/,
+    contains: /\b(wheat|gluten|flour|harina|all-purpose|breadcrumbs?|bread\s+crumbs?|panko|bread|pandesal|pasta|spaghetti|macaroni|lasagna|tortellini|ravioli|couscous|semolina|ramen|somen|udon|odong|miki|misua|miswa|lomi|canton|jajangmyeon|egg\s+noodles?|wheat\s+noodles?|yellow\s+noodles?|lusay|mami|chow\s+mein|lo\s+mein|wonton|lumpia\s+wrappers?|spring\s+roll\s+wrappers?|dough|pancake\s+mix|buchimgaru|soy\s+sauce|toyo|shoyu|seitan|crackers?)\b/,
   },
   soybean: {
     contains: /\b(soy|soya|soybeans?|toyo|shoyu|tamari|tofu|tokwa|taho|tausi|miso|natto|edamame|tempeh|bean\s+curd|doenjang|denjang|chunjang|gochujang|ssamjang|ganjang|kongnamul|teriyaki|hoisin|black\s+bean\s+(sauce|paste))\b/,

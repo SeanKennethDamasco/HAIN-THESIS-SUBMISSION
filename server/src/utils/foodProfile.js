@@ -1,5 +1,6 @@
 import { query } from "../../db.js";
-import { verifiedDietaryTags } from "./dietTags.js";
+import { meetsDiets, verifiedDietaryTags } from "./dietTags.js";
+import { TAGALOG_TO_ENGLISH } from "./tagalogIngredients.js";
 import { recipeAllergenConflicts, wordMatchedAllergens } from "./allergens.js";
 import { hasWordOverlap } from "./ingredientMatch.js";
 import { normalizeIngredients } from "./recipeIngredients.js";
@@ -67,23 +68,40 @@ export function recipeDietTags(recipe) {
   return verifiedDietaryTags(recipe.dietary_tags, recipeTexts(recipe).all);
 }
 
+// "giniling na baboy (ground pork), or beef" → the whole text, the part
+// outside the brackets, the bracketed part and each "or" option, so a
+// dislike of "pork" finds "ground pork" in the brackets.
+const textParts = (text) => {
+  const s = String(text ?? "").toLowerCase();
+  const inner = [...s.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]);
+  const outer = s.replace(/\([^)]*\)/g, " ");
+  return [s, outer, ...inner, ...[outer, ...inner].flatMap((p) => p.split(/,|;|\/|\bor\b|\bo\b/))]
+    .map((p) => p.trim())
+    .filter(Boolean);
+};
+
+// A disliked food and its Tagalog/English names ("pork" ↔ "baboy").
+const foodNames = (food) => {
+  const f = String(food).toLowerCase().trim();
+  const names = new Set([f]);
+  if (TAGALOG_TO_ENGLISH[f]) names.add(TAGALOG_TO_ENGLISH[f]);
+  for (const [tl, en] of Object.entries(TAGALOG_TO_ENGLISH)) if (en === f) names.add(tl);
+  return [...names];
+};
+
 /**
  * Safe and allowed for this user: no allergen, no disliked food, and every
- * diet they follow (checked against the ingredients, not just the tags).
+ * diet they follow (checked against the ingredients, see meetsDiets).
  */
 export function recipeFitsProfile(recipe, profile) {
   const { ingredients, all } = recipeTexts(recipe);
   if (profile.allergens.length && recipeAllergenConflicts(profile.allergens, all).length) return false;
 
-  const avoid = [...wordMatchedAllergens(profile.allergens), ...profile.dislikes];
-  const words = [recipe.title, ...ingredients].map((t) => String(t).toLowerCase());
-  if (avoid.some((a) => words.some((w) => hasWordOverlap(w, a)))) return false;
+  const avoid = [...wordMatchedAllergens(profile.allergens), ...profile.dislikes].flatMap(foodNames);
+  const parts = [recipe.title, ...ingredients].flatMap(textParts);
+  if (avoid.some((a) => parts.some((p) => hasWordOverlap(p, a)))) return false;
 
-  if (profile.requiredDietTags.length) {
-    const tags = verifiedDietaryTags(recipe.dietary_tags, all).map((t) => t.toLowerCase());
-    if (!profile.requiredDietTags.every((t) => tags.includes(t.toLowerCase()))) return false;
-  }
-  return true;
+  return meetsDiets(profile.requiredDietTags, recipe.dietary_tags, all);
 }
 
 // ─── Cuisine ─────────────────────────────────────────────────────────────────

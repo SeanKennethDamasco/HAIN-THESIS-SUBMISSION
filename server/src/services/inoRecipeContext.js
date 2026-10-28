@@ -26,7 +26,7 @@ import {
 } from "../utils/allergens.js";
 import { hasWordOverlap } from "../utils/ingredientMatch.js";
 import { areCanonicalIngredientsSame, normalizeIngredients } from "../utils/recipeIngredients.js";
-import { verifiedDietaryTags } from "../utils/dietTags.js";
+import { meetsDiets, tagOnlyDiets } from "../utils/dietTags.js";
 import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
 
 const MAX_RECIPES = 4;
@@ -113,9 +113,14 @@ export async function findRecipesForIno({ userId, message }) {
   // 2. Retrieve, with allergens and diet filtered inside the vector query.
   const filters = {};
   if (allergens.length) filters.excludeAllergens = userAllergenFilterValues(allergens);
-  if (requiredDiet.length) filters.requireDietaryTags = requiredDiet;
-  let rows = await searchRecipesPinecone(embedding, 24, filters);
-  if (rows.length === 0 && Object.keys(filters).length) rows = await searchRecipesPinecone(embedding, 24, {});
+  // Only tag-only diets (Low-Carb…) go in the vector filter; the rest
+  // (Vegetarian, Halal…) are checked on the ingredients below — the data
+  // lacks those tags, so filtering by them returned nothing.
+  const tagDiets = tagOnlyDiets(requiredDiet);
+  if (tagDiets.length) filters.requireDietaryTags = tagDiets;
+  const topK = requiredDiet.length ? 48 : 24;
+  let rows = await searchRecipesPinecone(embedding, topK, filters);
+  if (rows.length === 0 && Object.keys(filters).length) rows = await searchRecipesPinecone(embedding, topK, {});
 
   // 3. Re-check each recipe on its database row (defense in depth).
   const avoidWords = [...dislikes, ...wordMatchedAllergens(allergens)];
@@ -125,8 +130,7 @@ export async function findRecipesForIno({ userId, message }) {
     if (recipeAllergenConflicts(allergens, terms).length) return false;
     if (avoidWords.some((avoid) => terms.some((t) => hasWordOverlap(t, avoid)))) return false;
     if (requiredDiet.length) {
-      const tags = verifiedDietaryTags(asList(r.dietary_tags), [r.title, ...terms]);
-      if (!requiredDiet.every((tag) => tags.includes(tag))) return false;
+      if (!meetsDiets(requiredDiet, asList(r.dietary_tags), [r.title, ...terms])) return false;
     }
     return true;
   });
