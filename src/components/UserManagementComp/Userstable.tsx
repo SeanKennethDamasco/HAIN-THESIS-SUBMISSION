@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import ConfirmationModal from "./Modals/ConfirmationModal";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 import UserProfileDrawer from "./UserProfileDrawer";
 import Pagination from "../Pagination";
+import { createModerationSubmitter, restorationAction, type ModerationAction } from "./userModeration";
 
 type UserStatus =
   | "active"
@@ -84,7 +85,7 @@ function ActionButtons({
 }: {
   status: UserStatus;
   user: User;
-  onAction: (type: "suspend" | "ban" | "unban", user: User) => void;
+  onAction: (type: ModerationAction, user: User) => void;
 }) {
   const isBanned = status === "banned";
   const isSuspended = status === "suspended";
@@ -102,7 +103,7 @@ function ActionButtons({
       ) : (
         <>
           <button
-            onClick={() => onAction(isSuspended ? "unban" : "suspend", user)}
+            onClick={() => onAction(isSuspended ? restorationAction(status) : "suspend", user)}
             aria-label={`${isSuspended ? "Restore access for" : "Suspend"} ${user.display_name}`}
             className="px-3 py-1.5 text-xs font-bold text-[#D97706] hover:bg-orange-50 border border-[#D97706]/20 rounded transition-colors"
           >
@@ -131,12 +132,18 @@ export default function UsersTable({
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [actionSubmitting, setActionSubmitting] = useState(false);
+  const submitModeration = useRef(createModerationSubmitter()).current;
+  const listRequestVersion = useRef(0);
+  const [actionError, setActionError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const successRef = useRef<HTMLDivElement>(null);
+  const [refreshUsers, setRefreshUsers] = useState(0);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const limit = 10;
 
   const [modal, setModal] = useState<{
     isOpen: boolean;
-    type: "suspend" | "ban" | "unban";
+    type: ModerationAction;
     user: { name: string; id: string; image?: string };
   }>({
     isOpen: false,
@@ -144,7 +151,9 @@ export default function UsersTable({
     user: { name: "", id: "" },
   });
 
-  const openModal = (type: "suspend" | "ban" | "unban", user: User) => {
+  const openModal = (type: ModerationAction, user: User) => {
+    setActionError("");
+    setSuccessMessage("");
     setModal({
       isOpen: true,
       type,
@@ -156,52 +165,46 @@ export default function UsersTable({
     });
   };
 
-  const handleAction = async (userId: string, action: string) => {
-    try {
-      const res = await axios.post(
-        `${import.meta.env.VITE_API_URL}/api/users/${userId}/moderate`,
-        { action },
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
-
-      const statusMap: Record<string, UserStatus> = {
-        ban: "banned",
-        suspend: "suspended",
-        unban: "active",
-      };
-      const nextStatus = res.data.user?.status || statusMap[action] || action;
-
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.user_id === userId
-            ? { ...u, status: nextStatus as UserStatus }
-            : u,
-        ),
-      );
-
-      if (onActionSuccess) {
-        onActionSuccess();
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const handleConfirm = async (userId: string) => {
-    const actionMap = {
-      suspend: "suspend", // Backend expects "suspend", then the backend updates DB to "suspended"
-      ban: "ban", // Backend expects "ban", then updates DB to "banned"
-      unban: "unban", // Backend expects "unban", then updates DB to "active"
-    };
-
+    setActionSubmitting(true);
+    setActionError("");
+    let result;
     try {
-      setActionSubmitting(true);
-      await handleAction(userId, actionMap[modal.type]);
-      setModal((prev) => ({ ...prev, isOpen: false }));
-    } finally {
+      result = await submitModeration(modal.type, async (action) => {
+        const res = await axios.post(
+          `${import.meta.env.VITE_API_URL}/api/users/${userId}/moderate`,
+          { action },
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        return res.data.user?.status;
+      });
+    } catch (err) {
+      const message = axios.isAxiosError(err)
+        ? (typeof err.response?.data?.message === "string"
+            ? err.response.data.message
+            : "Could not confirm the update. Refresh the user list before retrying.")
+        : err instanceof Error ? err.message : "Could not update this account.";
+      setActionError(message);
       setActionSubmitting(false);
+      return;
     }
+    if (result.kind === "busy") return;
+    listRequestVersion.current += 1;
+    setUsers((prev) => prev.map((user) =>
+      user.user_id === userId ? { ...user, status: result.status } : user,
+    ));
+    setModal((prev) => ({ ...prev, isOpen: false }));
+    setSuccessMessage(`Account status updated for ${modal.user.name}.`);
+    setActionSubmitting(false);
+    setRefreshUsers((prev) => prev + 1);
+    onActionSuccess?.();
   };
+
+  useEffect(() => {
+    if (!successMessage) return;
+    const timer = window.setTimeout(() => successRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [successMessage]);
 
   const { search, status, tier, tierSort, dateFrom, dateTo } = filters;
 
@@ -210,6 +213,7 @@ export default function UsersTable({
   }, [search, status, tier, tierSort, dateFrom, dateTo]);
 
   useEffect(() => {
+    const requestVersion = ++listRequestVersion.current;
     const fetchUsers = async () => {
       try {
         setLoading(true);
@@ -241,6 +245,7 @@ export default function UsersTable({
             ? fetchedTotal
             : fetchedUsers.length;
 
+        if (requestVersion !== listRequestVersion.current) return;
         setUsers(fetchedUsers);
         setTotal(
           !hasActiveFilters &&
@@ -252,11 +257,12 @@ export default function UsersTable({
       } catch (err) {
         console.error("API Error:", err);
       } finally {
-        setLoading(false);
+        if (requestVersion === listRequestVersion.current) setLoading(false);
       }
     };
     if (token) fetchUsers();
-  }, [token, search, status, tier, tierSort, dateFrom, dateTo, currentPage]);
+    return () => { listRequestVersion.current += 1; };
+  }, [token, search, status, tier, tierSort, dateFrom, dateTo, currentPage, refreshUsers]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const skeletonRows = Array.from({ length: 8 }, (_, index) => index);
@@ -266,6 +272,12 @@ export default function UsersTable({
       delayMs={340}
       className="bg-white rounded-xl border border-slate-200 mt-4 shadow-sm overflow-hidden flex flex-col h-[min(750px,calc(100vh-220px))] min-h-[560px]"
     >
+      {successMessage && (
+        <div ref={successRef} tabIndex={-1} role="status" className="border-b border-green-100 bg-green-50 px-4 py-3 text-sm text-green-800">
+          {successMessage}
+          <button type="button" className="ml-3 underline" onClick={() => setSuccessMessage("")}>Dismiss</button>
+        </div>
+      )}
       <div className="flex-1 overflow-x-auto overflow-y-auto hide-scrollbar relative bg-white">
         <table className="w-full min-w-[820px] text-left border-separate border-spacing-0">
           <thead>
@@ -401,6 +413,7 @@ export default function UsersTable({
         type={modal.type}
         user={modal.user}
         isSubmitting={actionSubmitting}
+        error={actionError}
         onClose={() => {
           if (actionSubmitting) return;
           setModal((prev) => ({ ...prev, isOpen: false }));

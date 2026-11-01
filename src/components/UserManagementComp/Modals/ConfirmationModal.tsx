@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 
 interface UserData {
@@ -7,13 +7,14 @@ interface UserData {
   image?: string;
 }
 
-type UserAction = "suspend" | "ban" | "unban";
+type UserAction = "suspend" | "ban" | "unban" | "unsuspend";
 
 interface ModalProps {
   isOpen: boolean;
   type: UserAction;
   user: UserData;
   isSubmitting?: boolean;
+  error?: string;
   onClose: () => void;
   onConfirm: (userId: string) => void;
 }
@@ -27,6 +28,12 @@ const modalConfig: Record<
     confirmClassName: string;
   }
 > = {
+  unsuspend: {
+    title: "Unsuspend User",
+    message: "This will restore the user's access to the platform.",
+    confirmText: "Unsuspend User",
+    confirmClassName: "bg-slate-800 hover:bg-slate-700",
+  },
   unban: {
     title: "Unban User",
     message: "This will restore the user's access to the platform.",
@@ -57,9 +64,15 @@ const ConfirmationModal: React.FC<ModalProps> = ({
   type,
   user,
   isSubmitting = false,
+  error,
   onClose,
   onConfirm,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  const submittingRef = useRef(isSubmitting);
+  useEffect(() => { onCloseRef.current = onClose; submittingRef.current = isSubmitting; }, [onClose, isSubmitting]);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isLeaving, setIsLeaving] = useState(false);
 
@@ -81,14 +94,41 @@ const ConfirmationModal: React.FC<ModalProps> = ({
     return () => window.clearTimeout(closeTimer);
   }, [isOpen, shouldRender]);
 
+  useEffect(() => {
+    if (!isOpen || !shouldRender) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!submittingRef.current) onCloseRef.current();
+      }
+      if (event.key !== "Tab") return;
+      const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+      if (buttons.length === 0) { event.preventDefault(); dialogRef.current?.focus(); return; }
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("keydown", onKeyDown); if (previous?.isConnected) previous.focus(); };
+  }, [isOpen, shouldRender]);
+
+  useEffect(() => {
+    if (isOpen && isSubmitting) dialogRef.current?.focus();
+  }, [isOpen, isSubmitting]);
+
   if (!shouldRender) return null;
 
   const current = modalConfig[type];
 
   const handleClose = () => {
     if (isSubmitting) return;
-    setIsLeaving(true);
-    window.setTimeout(onClose, 180);
+    onClose();
   };
 
   const handleConfirm = () => {
@@ -145,6 +185,12 @@ const ConfirmationModal: React.FC<ModalProps> = ({
       />
 
       <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="user-moderation-title"
+        aria-describedby="user-moderation-description"
         className="relative z-10 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
         style={{
           width: "min(420px, calc(100vw - 32px))",
@@ -155,8 +201,8 @@ const ConfirmationModal: React.FC<ModalProps> = ({
       >
         <div className="border-b border-slate-100 px-6 py-5">
           <div className="min-w-0">
-            <h3 className="text-lg font-bold text-slate-900">{current.title}</h3>
-            <p className="mt-1 text-sm leading-5 text-slate-500">
+            <h3 id="user-moderation-title" className="text-lg font-bold text-slate-900">{current.title}</h3>
+            <p id="user-moderation-description" className="mt-1 text-sm leading-5 text-slate-500">
               {current.message}
             </p>
           </div>
@@ -183,9 +229,11 @@ const ConfirmationModal: React.FC<ModalProps> = ({
             </div>
           </div>
 
+          {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
           <div className="mt-6 flex items-center justify-end gap-3">
             <button
               type="button"
+              ref={cancelRef}
               onClick={handleClose}
               disabled={isSubmitting}
               className="rounded-md border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
