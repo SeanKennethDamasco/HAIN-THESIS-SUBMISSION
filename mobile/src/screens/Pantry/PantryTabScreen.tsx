@@ -40,11 +40,14 @@ import {
   findPantryCategoryDef,
   suggestPantryCategory,
 } from "../../constants/groceryCategories";
+import { pantryApi } from "../../api/pantryApi";
 import type { CreatePantryItemData, PantryItem } from "../../api/pantryApi";
 import {
   useFoodWords,
   validateIngredientName,
 } from "../../utils/ingredientName";
+import { dietConflict } from "../../utils/dietConflict";
+import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 import { OfficialRecipe } from "../../api/feedApi";
 import { recipesApi } from "../../api/recipesApi";
 import authApi from "../../api/authApi";
@@ -526,9 +529,9 @@ const PantryTabScreen = () => {
   const [newItemQuantity, setNewItemQuantity] = useState("");
   const [newItemUnit, setNewItemUnit] = useState<UnitType>("kg");
   const [showUnitPicker, setShowUnitPicker] = useState(false);
-  const [newItemPantryCategory, setNewItemPantryCategory] = useState(
-    PANTRY_CATEGORIES[0].label,
-  );
+  // "Others" until the name suggests a category (it used to start at Meat,
+  // so e.g. a peanut was saved as Meat).
+  const [newItemPantryCategory, setNewItemPantryCategory] = useState("Others");
   const [showPantryCategoryPicker, setShowPantryCategoryPicker] =
     useState(false);
   const [newItemBestBefore, setNewItemBestBefore] = useState("");
@@ -668,7 +671,7 @@ const PantryTabScreen = () => {
     setNewItemServings("");
     setNewItemQuantity("");
     setNewItemUnit("kg");
-    setNewItemPantryCategory(PANTRY_CATEGORIES[0].label);
+    setNewItemPantryCategory("Others");
     setShowPantryCategoryPicker(false);
     setCategoryTouched(false);
     setNewItemBestBefore("");
@@ -703,8 +706,7 @@ const PantryTabScreen = () => {
     setNewItemName(name);
     setSubmitNameError(null);
     if (!categoryTouched) {
-      const suggestion = suggestPantryCategory(name);
-      if (suggestion) setNewItemPantryCategory(suggestion);
+      setNewItemPantryCategory(suggestPantryCategory(name) ?? "Others");
     }
   };
 
@@ -840,6 +842,15 @@ const PantryTabScreen = () => {
         { confirmText: "Add Anyway" },
       );
     }
+    // e.g. pork for a Vegetarian: ask before adding it.
+    const conflict = dietConflict(name, user?.dietary_restrictions);
+    if (conflict) {
+      return hainConfirm(
+        "Doesn't Fit Your Diet",
+        `You follow a ${conflict.diet} diet, and "${name}" has ${conflict.what}. Add it anyway?`,
+        { confirmText: "Add Anyway", cancelText: "Cancel" },
+      );
+    }
     return true;
   };
 
@@ -878,6 +889,52 @@ const PantryTabScreen = () => {
 
   const removeQueuedItem = (key: string) =>
     setQueuedItems((prev) => prev.filter((q) => q.key !== key));
+
+  // ── Voice add (test): say the items, they're added to the list below ──
+  const voice = useVoiceTranscription();
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [voiceParsing, setVoiceParsing] = useState(false);
+  const handleVoiceAdd = async () => {
+    if (voice.status === "transcribing" || voiceParsing) return;
+    if (voice.status === "idle") {
+      setVoiceNote(null);
+      await voice.start();
+      return;
+    }
+    const text = await voice.stop();
+    if (!text) return;
+    setVoiceParsing(true);
+    try {
+      const { items, skipped } = await pantryApi.voiceItems(text);
+      const added: (CreatePantryItemData & { key: string })[] = [];
+      for (const item of items) {
+        const already = [...queuedItems, ...added].some(
+          (q) => q.name.toLowerCase() === item.name.toLowerCase(),
+        );
+        if (already) continue;
+        // Same allergen / dislike / diet questions as typing it.
+        if (!(await confirmAllergensAndDislikes(item.name))) continue;
+        added.push({
+          key: `voice-${Date.now()}-${added.length}`,
+          name: item.name,
+          category: suggestPantryCategory(item.name) ?? "Others",
+          quantity: item.quantity || undefined,
+          unit: item.quantity ? item.unit : undefined,
+        });
+      }
+      setQueuedItems((prev) => [...prev, ...added]);
+      setVoiceNote(
+        (added.length
+          ? `Heard “${text}”. Added ${added.length} item${added.length > 1 ? "s" : ""} below — check them, then tap Add.`
+          : `Heard “${text}”, but no new foods to add.`) +
+          (skipped.length ? ` Not food: ${skipped.join(", ")}.` : ""),
+      );
+    } catch (error: any) {
+      setVoiceNote(error?.response?.data?.error || "Couldn't read that list. Try again, or type it.");
+    } finally {
+      setVoiceParsing(false);
+    }
+  };
 
   const handleAddItem = async () => {
     if (editingItem) {
@@ -2002,7 +2059,7 @@ const PantryTabScreen = () => {
                 color: excludeAllergens ? "#dc2626" : theme.textSecondary,
               }}
             >
-              Exclude dishes with allergens
+              Avoid dishes with allergens
             </Text>
           </View>
           <View
@@ -2984,6 +3041,56 @@ const PantryTabScreen = () => {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
+              {/* Voice add (test) */}
+              {!editingItem && activeTab !== "shoplist" && (
+                <View className="mb-6">
+                  <TouchableOpacity
+                    onPress={handleVoiceAdd}
+                    disabled={voice.status === "transcribing" || voiceParsing}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={voice.status === "recording" ? "Stop and add what you said" : "Add items by voice"}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      borderWidth: 1.5,
+                      borderColor: voice.status === "recording" ? "#dc2626" : "#194132",
+                      borderRadius: 14,
+                      paddingHorizontal: 14,
+                      paddingVertical: 12,
+                    }}
+                  >
+                    {voice.status === "transcribing" || voiceParsing ? (
+                      <ActivityIndicator size="small" color="#194132" />
+                    ) : (
+                      <Ionicons
+                        name={voice.status === "recording" ? "stop-circle-outline" : "mic-outline"}
+                        size={22}
+                        color={voice.status === "recording" ? "#dc2626" : "#194132"}
+                      />
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
+                        {voice.status === "recording"
+                          ? "Listening… tap to finish"
+                          : voice.status === "transcribing" || voiceParsing
+                            ? "Adding what you said…"
+                            : "Add by voice (test)"}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
+                        e.g. “Dalawang kilo ng manok at tatlong itlog”
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  {!!(voiceNote || voice.error) && (
+                    <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 8, lineHeight: 17 }}>
+                      {voiceNote || voice.error}
+                    </Text>
+                  )}
+                </View>
+              )}
+
               {/* Items already filled in with "Add another item" */}
               {queuedItems.length > 0 && (
                 <View className="mb-6">

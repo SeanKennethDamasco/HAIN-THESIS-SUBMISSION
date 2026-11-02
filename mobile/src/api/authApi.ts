@@ -1,10 +1,9 @@
-import ApiClient from "./client";
+import ApiClient, { refreshAccessToken } from "./client";
 import {
   clearSession,
   getAccessToken,
   getRefreshToken,
   persistSession,
-  shouldRememberSession,
 } from "./tokenStorage";
 
 export interface LoginCredentials {
@@ -103,11 +102,9 @@ export const authApi = {
       credentials,
     );
 
-    await persistSession(
-      response.data.accessToken,
-      response.data.refreshToken,
-      Boolean(credentials.rememberMe),
-    );
+    // Stay signed in until the user logs out (closing the app no longer
+    // signs them out). "Remember me" only keeps the email on the login form.
+    await persistSession(response.data.accessToken, response.data.refreshToken, true);
 
     return response.data;
   },
@@ -141,32 +138,6 @@ export const authApi = {
     return response.data;
   },
 
-  refreshSession: async (): Promise<{ accessToken: string; refreshToken: string }> => {
-    const refreshToken = await getRefreshToken();
-
-    if (!refreshToken) {
-      throw new Error("No refresh token available.");
-    }
-
-    const response = await ApiClient.post<{ accessToken: string; refreshToken: string }>(
-      "/auth/refresh",
-      { refreshToken },
-      {
-        headers: {
-          "x-skip-auth": "true",
-        },
-      },
-    );
-
-    await persistSession(
-      response.data.accessToken,
-      response.data.refreshToken,
-      await shouldRememberSession(),
-    );
-
-    return response.data;
-  },
-
   restoreSession: async (): Promise<boolean> => {
     const accessToken = await getAccessToken();
     if (accessToken) {
@@ -178,7 +149,9 @@ export const authApi = {
       return false;
     }
 
-    await authApi.refreshSession();
+    // Same refresh as the API client, so a launch on a bad connection or
+    // during a server hiccup keeps the session instead of dropping it.
+    await refreshAccessToken();
     return true;
   },
 

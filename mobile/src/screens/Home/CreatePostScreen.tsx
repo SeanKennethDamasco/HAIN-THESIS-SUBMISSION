@@ -50,11 +50,17 @@ const DEFAULT_OPTIONS: RecipeOptions = {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const SectionHeader = ({ icon, title, subtitle, onAdd }: { icon: string; title: string; subtitle?: string; onAdd?: () => void }) => (
+// Red asterisk after a required field's label.
+const Req = () => <Text style={{ color: "#dc2626" }}> *</Text>;
+
+const SectionHeader = ({ icon, title, subtitle, onAdd, required }: { icon: string; title: string; subtitle?: string; onAdd?: () => void; required?: boolean }) => (
   <View style={{ paddingHorizontal: 20, paddingTop: 28, paddingBottom: 12 }}>
     <View style={{ flexDirection: "row", alignItems: "center", marginBottom: subtitle ? 4 : 0 }}>
       <Ionicons name={icon as any} size={18} color="#194132" style={{ marginRight: 10 }} />
-      <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", flex: 1 }}>{title}</Text>
+      <Text style={{ fontSize: 15, fontWeight: "700", color: "#111827", flex: 1 }}>
+        {title}
+        {required && <Req />}
+      </Text>
       {onAdd && (
         <TouchableOpacity onPress={onAdd} activeOpacity={0.7} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
           <Ionicons name="add" size={20} color="#194132" />
@@ -166,7 +172,7 @@ const CreatePostScreen = () => {
       if (resubmitPost.instructions?.length) {
         setSteps(resubmitPost.instructions.map((t, i) => ({
           text: t,
-          imageUri: resubmitPost.stepImages?.[i] ?? undefined,
+          imageUri: resubmitPost.stepImages?.[i] || undefined,
         })));
       } else if (resubmitPost.steps?.length) {
         setSteps(resubmitPost.steps.map((t) => ({ text: t })));
@@ -195,6 +201,19 @@ const CreatePostScreen = () => {
   const isRecipeMode    = postMode === "recipe";
   const validIngredients = ingredients.filter((i) => i.name.trim());
   const validSteps = steps.filter((s) => s.text.trim());
+
+  // Step photos: one URL per step ("" = none), uploaded together on Share.
+  // Photos already online (resubmitting) are kept as they are.
+  const uploadStepImages = async (): Promise<string[] | null> => {
+    if (!isRecipeMode) return null;
+    return Promise.all(
+      validSteps.map(async (s) => {
+        if (!s.imageUri) return "";
+        if (/^https?:\/\//i.test(s.imageUri)) return s.imageUri;
+        return (await uploadApi.uploadImage(s.imageUri)).url;
+      }),
+    );
+  };
 
   // Live check: inappropriate words anywhere in the post, shown under the
   // caption as the user types (the full AI check runs on Share).
@@ -608,6 +627,8 @@ const CreatePostScreen = () => {
         }
       }
 
+      const stepImages = await uploadStepImages();
+
       // Build auto-tags from recipe metadata
       const autoTags: string[] = [];
       if (isRecipeMode) {
@@ -633,6 +654,7 @@ const CreatePostScreen = () => {
             }))
           : null,
         instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
+        stepImages,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         // Extended metadata
@@ -700,6 +722,8 @@ const CreatePostScreen = () => {
         }
       }
 
+      const stepImages = await uploadStepImages();
+
       const autoTags: string[] = [];
       if (isRecipeMode) {
         if (effectiveCuisine) autoTags.push(effectiveCuisine);
@@ -724,6 +748,7 @@ const CreatePostScreen = () => {
             }))
           : null,
         instructions: isRecipeMode && validSteps.length >= 2 ? validSteps : null,
+        stepImages,
         visibility:   postVisibility,
         postType:     isRecipeMode ? "recipe" : "simple",
         cuisine:      isRecipeMode ? effectiveCuisine || null : null,
@@ -980,6 +1005,7 @@ const CreatePostScreen = () => {
               </View>
               <Text style={{ fontSize: 15, fontWeight: "600", color: "#374151" }}>
                 {isRecipeMode ? "Add Dish Photo / Video" : "Add Photo or Video"}
+                {isRecipeMode && <Req />}
               </Text>
               <Text style={{ fontSize: 12, color: "#9ca3af", marginTop: 4 }}>PNG, JPEG · MP4 up to 5 min</Text>
             </TouchableOpacity>
@@ -1088,13 +1114,14 @@ const CreatePostScreen = () => {
               {recipeStep === 0 && (
               <>
               {/* ── 1. General Info ── */}
-              <SectionHeader icon="information-circle-outline" title="General Info" />
+              <SectionHeader icon="information-circle-outline" title="General Info" subtitle="Fields marked * are required" />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {/* Dish Title */}
                 <View style={{ marginBottom: 16 }}>
                   <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>
                     Dish Title
+                    <Req />
                   </Text>
                   <TextInput
                     placeholder="Dish title"
@@ -1171,7 +1198,7 @@ const CreatePostScreen = () => {
               {recipeStep === 1 && (
               <>
               {/* ── 2. Ingredients ── */}
-              <SectionHeader icon="list-outline" title="Ingredients" onAdd={addIngredient} />
+              <SectionHeader icon="list-outline" title="Ingredients" onAdd={addIngredient} required />
 
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, paddingHorizontal: 20, marginTop: -4, marginBottom: 8 }}>
                 <Text style={{ fontSize: 12, color: "#9ca3af" }}>Show amounts as</Text>
@@ -1286,7 +1313,7 @@ const CreatePostScreen = () => {
               {recipeStep === 2 && (
               <>
               {/* ── 3. Method ── */}
-              <SectionHeader icon="flame-outline" title="Steps" subtitle="At least 2 steps · add a photo to any step" onAdd={addStep} />
+              <SectionHeader icon="flame-outline" title="Steps" subtitle="At least 2 steps · add a photo to any step" onAdd={addStep} required />
 
               <View style={{ paddingHorizontal: 20 }}>
                 {/* Steps */}
@@ -1573,6 +1600,14 @@ const CreatePostScreen = () => {
               <SectionHeader icon="pricetags-outline" title="Smart Tags" subtitle="AI-powered discoverability" />
 
               <View style={{ paddingHorizontal: 20 }}>
+                {/* AI tags can be wrong: ask the user to check them. */}
+                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, marginBottom: 14 }}>
+                  <Ionicons name="information-circle-outline" size={16} color="#6b7280" style={{ marginTop: 1 }} />
+                  <Text style={{ flex: 1, fontSize: 12, color: "#6b7280", lineHeight: 17 }}>
+                    These tags are suggested by AI and may not always be accurate. Please check them against your
+                    ingredients before sharing.
+                  </Text>
+                </View>
                 {/* Allergens */}
                 <View style={{ marginBottom: 16 }}>
                   <Text style={{ fontSize: 11, fontWeight: "600", color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 8 }}>

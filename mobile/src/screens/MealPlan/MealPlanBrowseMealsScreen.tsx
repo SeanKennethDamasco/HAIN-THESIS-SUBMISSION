@@ -44,6 +44,10 @@ type Props = {
   extraBottomPadding?: number;
   /** Freemium got only the top recipes; shows an upgrade note under the list. */
   resultsLimited?: boolean;
+  /** Shows a "For you" chip (dishes matching the user's Interests). */
+  forYouAvailable?: boolean;
+  forYou?: boolean;
+  setForYou?: (value: boolean) => void;
 };
 
 export default function MealPlanBrowseMealsScreen({
@@ -71,6 +75,9 @@ export default function MealPlanBrowseMealsScreen({
   hideSelectedButton = false,
   extraBottomPadding = 0,
   resultsLimited = false,
+  forYouAvailable = false,
+  forYou = false,
+  setForYou,
 }: Props) {
   return (
     <>
@@ -202,9 +209,17 @@ export default function MealPlanBrowseMealsScreen({
           scroll
           compact
           contentPadding={24}
-          options={["All", ...allFilterTags]}
-          value={activeCuisineFilter ?? "All"}
-          onChange={(tag) => setActiveCuisineFilter(tag === "All" ? null : tag)}
+          options={[...(forYouAvailable ? ["For you"] : []), "All", ...allFilterTags]}
+          value={activeCuisineFilter ?? (forYouAvailable && forYou ? "For you" : "All")}
+          onChange={(tag) => {
+            if (tag === "For you" || tag === "All") {
+              // "For you" = dishes matching your Interests; "All" = every cuisine.
+              setForYou?.(tag === "For you");
+              setActiveCuisineFilter(null);
+            } else {
+              setActiveCuisineFilter(tag);
+            }
+          }}
         />
       </View>
 

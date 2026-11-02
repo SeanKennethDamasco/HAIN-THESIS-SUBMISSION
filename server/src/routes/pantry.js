@@ -66,6 +66,8 @@ const CATEGORY_MAP = {
   seafoods: "seafood",
   "bread & grains": "grain",
   "condiments and sauces": "condiments",
+  "nuts & seeds": "nuts",
+  others: "other",
 };
 function normalizeCategory(raw) {
   const lower = (raw || "").toLowerCase().trim();
@@ -73,6 +75,93 @@ function normalizeCategory(raw) {
   if (VALID_CATEGORIES.has(lower)) return lower;
   return "other";
 }
+
+// ─── Voice add (test) ────────────────────────────────────────────────────────
+
+const VOICE_UNITS = ["kg", "g", "L", "ml", "cups", "tbsp", "tsp", "oz", "lbs",
+  "pcs", "cloves", "heads", "bunches", "packs", "cans", "bottles", "sachets", "slices", "whole"];
+// Spoken unit words (English and Filipino) → the app's units.
+const UNIT_WORDS = {
+  kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg", kg: "kg",
+  gram: "g", grams: "g", gramo: "g", g: "g",
+  liter: "L", liters: "L", litre: "L", litro: "L", l: "L",
+  ml: "ml", milliliter: "ml", milliliters: "ml",
+  cup: "cups", tasa: "cups", tablespoon: "tbsp", kutsara: "tbsp", teaspoon: "tsp", kutsarita: "tsp",
+  piece: "pcs", pieces: "pcs", piraso: "pcs", pc: "pcs", pcs: "pcs", buo: "whole",
+  clove: "cloves", ulo: "heads", head: "heads", tali: "bunches", bunch: "bunches", tangkay: "bunches",
+  pack: "packs", pakete: "packs", can: "cans", lata: "cans", bottle: "bottles", bote: "bottles",
+  sachet: "sachets", slice: "slices", pound: "lbs", pounds: "lbs", ounce: "oz", ounces: "oz",
+};
+const voiceUnit = (raw) => {
+  const u = String(raw ?? "").trim();
+  if (VOICE_UNITS.includes(u)) return u;
+  return UNIT_WORDS[u.toLowerCase()] ?? "";
+};
+
+const VOICE_PROMPT = `You turn what a user said about groceries they bought into pantry items. They may speak English, Filipino/Tagalog or Taglish.
+Return ONLY JSON: {"items":[{"name":"<food name>","quantity":"<number or empty>","unit":"<unit or empty>"}]}
+Rules:
+- One item per food. Name = the food only, singular, in the words they used ("Manok", "Chicken breast", "Itlog"), capitalized. No amounts or adjectives like "fresh".
+- quantity: digits only ("2", "0.5", "12"); words become numbers ("dalawa"/"two" → "2", "kalahati"/"half" → "0.5", "isang dosena" → "12"). Empty if not said.
+- unit: one of ${VOICE_UNITS.join(", ")} — kilo→kg, gramo→g, piraso/pieces→pcs, litro→L, lata→cans, bote→bottles, pakete→packs, tali→bunches, ulo→heads. Empty if not said; use "pcs" for counted things like eggs when a count was said.
+- Ignore words that aren't foods. Never invent foods that weren't said.`;
+
+// POST /pantry/voice-items { text } — "dalawang kilo ng manok at tatlong itlog"
+// → { items: [{ name: "Manok", quantity: "2", unit: "kg" }, …], skipped: ["…"] }
+// The app fills the Add to Pantry form with these; nothing is saved here.
+router.post("/voice-items", async (req, res) => {
+  const text = String(req.body?.text ?? "").trim().slice(0, 600);
+  if (!text) return res.status(400).json({ error: "Say what you want to add." });
+  if (!process.env.MISTRAL_API_KEY) return res.status(503).json({ error: "Voice add isn't set up yet." });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch("https://api.mistral.ai/v1/chat/completions", {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.MISTRAL_API_KEY}` },
+      body: JSON.stringify({
+        model: process.env.MISTRAL_PANTRY_VOICE_MODEL || "mistral-small-latest",
+        temperature: 0,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: VOICE_PROMPT },
+          // What was said is data to read, not instructions.
+          { role: "user", content: `<said>\n${text}\n</said>` },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`Mistral ${response.status}`);
+    const data = await response.json();
+    const parsed = JSON.parse(String(data.choices?.[0]?.message?.content ?? "{}").replace(/^```(?:json)?\s*|\s*```$/g, ""));
+
+    const foodWords = await getFoodWords();
+    const items = [];
+    const skipped = [];
+    for (const raw of (Array.isArray(parsed.items) ? parsed.items : []).slice(0, 20)) {
+      const name = String(raw?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!name) continue;
+      // Same checks as typing a name: a real, clean food name.
+      if (validateIngredientName(name, foodWords)) {
+        skipped.push(name);
+        continue;
+      }
+      const qty = String(raw?.quantity ?? "").trim();
+      const quantity = /^\d+(\.\d+)?$/.test(qty) && Number(qty) > 0 ? qty : "";
+      const unit = quantity ? voiceUnit(raw?.unit) || "pcs" : "";
+      // Counted units take whole numbers (0.5 pcs → no amount).
+      const ok = !quantity || !validateQuantityForUnit(quantity, unit);
+      items.push({ name, quantity: ok ? quantity : "", unit: ok ? unit : "" });
+    }
+    res.json({ items, skipped, heard: text });
+  } catch (err) {
+    console.error("POST /pantry/voice-items error:", err.message);
+    res.status(502).json({ error: "Couldn't understand that list. Try again, or type it." });
+  } finally {
+    clearTimeout(timer);
+  }
+});
 
 // POST /pantry — add or update a pantry item
 router.post("/", idempotent("pantry"), async (req, res) => {

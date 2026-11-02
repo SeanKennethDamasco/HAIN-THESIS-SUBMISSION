@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import Constants from "expo-constants";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import { feedApi } from "../../api/feedApi";
 
 type NotificationTapHandler = (data: Record<string, any>) => void;
@@ -17,15 +17,32 @@ const handledResponseIds = new Set<string>();
 // Screens that want to know a push just arrived (e.g. refresh the bell count).
 const receivedListeners = new Set<(data: Record<string, any>) => void>();
 
+// Expo Go on Android has no push notifications (and, since SDK 58, not the
+// native modules expo-notifications loads). appOwnership is deprecated and
+// no longer set, so check executionEnvironment.
 function isAndroidExpoGo(): boolean {
-  return Platform.OS === "android" && Constants.appOwnership === "expo";
+  return (
+    Platform.OS === "android" &&
+    (Constants.executionEnvironment === ExecutionEnvironment.StoreClient || Constants.appOwnership === "expo")
+  );
 }
 
+// Set when expo-notifications can't load in this app (e.g. a native module
+// missing in Expo Go), so we don't retry on every call.
+let notificationsUnavailable = false;
+
 async function getNotificationsModule(): Promise<ExpoNotificationsModule | null> {
-  if (Platform.OS === "web" || isAndroidExpoGo()) return null;
+  if (Platform.OS === "web" || isAndroidExpoGo() || notificationsUnavailable) return null;
   if (notificationsModule) return notificationsModule;
 
-  notificationsModule = await import("expo-notifications");
+  try {
+    notificationsModule = await import("expo-notifications");
+  } catch (err) {
+    // Notifications are off in this build; the rest of the app keeps working.
+    notificationsUnavailable = true;
+    console.log("[Notifications] Not available in this app:", err);
+    return null;
+  }
   notificationsModule.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowAlert: true,

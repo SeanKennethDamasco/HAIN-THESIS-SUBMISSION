@@ -3,6 +3,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { getUserTier, checkWeeklyLimit, trackUsage, hasTrackedMeta } from "../utils/subscriptionLimits.js";
 import { containsBlockedWord } from "../utils/blockedWords.js";
 import { RECIPE_OPTIONS } from "../utils/recipeOptions.js";
+import { removeContradictedTags } from "../utils/dietTags.js";
 
 /**
  * POST /recipe-draft — AI recipe writer for the Create Post → Recipe form.
@@ -266,6 +267,16 @@ router.post("/", async (req, res) => {
     }
 
     const draft = sanitizeDraft(raw);
+    // Diet tags must agree with the ingredients: the agent sometimes tags a
+    // dish with eggs "Egg-Free" or one with cheese "Dairy-Free".
+    const given = req.body?.recipe ?? {};
+    draft.dietary_tags = removeContradictedTags(draft.dietary_tags, [
+      given.title,
+      draft.title,
+      ...(Array.isArray(given.ingredients) ? given.ingredients : []).map((i) => i?.name),
+      ...draft.ingredients.map((i) => i.name),
+      ...draft.allergens,
+    ].filter(Boolean));
     // One talk = one step, even if the agent split it anyway.
     if (section === "step" && draft.steps.length > 1) draft.steps = [draft.steps.join(" ").slice(0, 500)];
     const missing =

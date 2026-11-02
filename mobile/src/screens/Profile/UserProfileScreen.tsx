@@ -34,6 +34,7 @@ import { hainAlert } from "../../components/hainAlert";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import { SkeletonProfile } from "../../components/Skeleton";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 type UserProfileRouteProp = RouteProp<FeedStackParamList, "UserProfile">;
 
 const UserProfileScreen = () => {
@@ -1063,7 +1064,8 @@ const UserProfileScreen = () => {
         transparent
         onRequestClose={() => { setShowReportModal(false); setShowOptionsMenu(false); }}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+        {/* Keeps the reason box above the keyboard (iPhone and Android) */}
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
           <SheetSlide style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             {/* Header */}
@@ -1078,7 +1080,7 @@ const UserProfileScreen = () => {
               Why are you reporting {displayName}?
             </Text>
             {/* Reasons */}
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {USER_REPORT_REASONS.map((reason) => (
                 <TouchableOpacity
                   key={reason.key}
@@ -1140,7 +1142,7 @@ const UserProfileScreen = () => {
               </TouchableOpacity>
             </View>
           </SheetSlide>
-        </View>
+        </KeyboardAvoidingView>
       </SheetModal>
 
       {/* ══ POST OPTIONS BOTTOM SHEET ══ */}
@@ -1377,7 +1379,8 @@ const UserProfileScreen = () => {
         transparent
         onRequestClose={() => setShowPostReportSheet(false)}
       >
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
+        {/* Keeps the reason box above the keyboard (iPhone and Android) */}
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.65)", paddingTop: insets.top }}>
           <SheetSlide style={{ flex: 1, backgroundColor: "white", borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: "hidden" }}>
             <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: "#e5e7eb", alignSelf: "center", marginTop: 12, marginBottom: 4 }} />
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}>
@@ -1390,7 +1393,7 @@ const UserProfileScreen = () => {
             <Text style={{ fontSize: 13, color: "#6b7280", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
               Why are you reporting this post?
             </Text>
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {POST_REPORT_REASONS.map((r) => (
                 <TouchableOpacity
                   key={r.key}
@@ -1443,7 +1446,7 @@ const UserProfileScreen = () => {
               </TouchableOpacity>
             </View>
           </SheetSlide>
-        </View>
+        </KeyboardAvoidingView>
       </SheetModal>
 
       {/* ── Comment Modal ── */}

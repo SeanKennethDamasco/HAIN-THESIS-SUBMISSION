@@ -6,7 +6,10 @@ import {
   StatusBar,
   ScrollView,
   Modal,
+  TextInput,
+  Platform,
 } from "react-native";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -77,9 +80,57 @@ const CookingAssistantScreen = () => {
   const [tipLoading, setTipLoading] = useState(false);
   const [showDoneModal, setShowDoneModal] = useState(false);
   const [doneStep, setDoneStep] = useState<"complete" | "pantry">("complete");
-  const [selectedToRemove, setSelectedToRemove] = useState<Set<string>>(new Set());
+  // After cooking: how much of each pantry ingredient is left ("" = keep
+  // as is), or used up (removed from the pantry).
+  const [leftovers, setLeftovers] = useState<Record<string, { left: string; usedAll: boolean }>>({});
   const [removingFromPantry, setRemovingFromPantry] = useState(false);
-  const { items: pantryItems, removeItem: removePantryItem } = usePantryStore();
+  const { items: pantryItems, removeItem: removePantryItem, updateItem: updatePantryItem } = usePantryStore();
+
+  // Pantry items this recipe used.
+  const usedPantryItems = pantryItems.filter((item) =>
+    (matched_ingredients || []).some((ing) =>
+      item.ingredient_name.toLowerCase().includes(ing.toLowerCase()) ||
+      ing.toLowerCase().includes(item.ingredient_name.toLowerCase())
+    )
+  );
+
+  // "1 1/2" → 1.5, "1/4" → 0.25, "2" → 2; null if it isn't a number.
+  const toNumber = (value: unknown): number | null => {
+    const text = String(value ?? "").trim();
+    const mixed = text.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+    if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+    const fraction = text.match(/^(\d+)\/(\d+)$/);
+    if (fraction) return Number(fraction[1]) / Number(fraction[2]);
+    const n = parseFloat(text);
+    return Number.isFinite(n) ? n : null;
+  };
+  const roundAmount = (n: number) => String(Math.round(n * 100) / 100);
+
+  // Starting point for each item: what's left after taking out the recipe's
+  // amount (when the units match), otherwise the current amount to edit.
+  const startPantryUpdate = () => {
+    const next: Record<string, { left: string; usedAll: boolean }> = {};
+    for (const item of usedPantryItems) {
+      const have = toNumber(item.quantity);
+      const recipeIng = (ingredients || []).find((ing) =>
+        ing.name.toLowerCase().includes(item.ingredient_name.toLowerCase()) ||
+        item.ingredient_name.toLowerCase().includes(ing.name.toLowerCase())
+      );
+      const used = recipeIng && (recipeIng.unit || "").toLowerCase() === (item.unit || "").toLowerCase()
+        ? toNumber(recipeIng.amount)
+        : null;
+      if (have == null) {
+        next[item.pantry_id] = { left: "", usedAll: false };
+      } else if (used != null) {
+        const left = Math.max(0, have - used);
+        next[item.pantry_id] = { left: roundAmount(left), usedAll: left === 0 };
+      } else {
+        next[item.pantry_id] = { left: roundAmount(have), usedAll: false };
+      }
+    }
+    setLeftovers(next);
+    setDoneStep("pantry");
+  };
 
   // ── Timer state ──────────────────────────────────────────────────────────
   const [timerTotal, setTimerTotal] = useState<number | null>(null);
@@ -536,17 +587,7 @@ const CookingAssistantScreen = () => {
 
                 {/* Update pantry button */}
                 <TouchableOpacity
-                  onPress={() => {
-                    const used = (matched_ingredients || []);
-                    const inPantry = pantryItems.filter((item) =>
-                      used.some((ing) =>
-                        item.ingredient_name.toLowerCase().includes(ing.toLowerCase()) ||
-                        ing.toLowerCase().includes(item.ingredient_name.toLowerCase())
-                      )
-                    );
-                    setSelectedToRemove(new Set(inPantry.map((i) => i.pantry_id)));
-                    setDoneStep("pantry");
-                  }}
+                  onPress={startPantryUpdate}
                   style={{
                     backgroundColor: "#f3f4f6",
                     borderRadius: 16,
@@ -599,65 +640,71 @@ const CookingAssistantScreen = () => {
               </>
             ) : (
               <>
-                {/* Pantry update step */}
+                {/* Pantry update step: set what's left of each ingredient */}
+                <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
                 <Text style={{ fontSize: 18, fontWeight: "800", color: "#111827", marginBottom: 4 }}>
                   Update Pantry
                 </Text>
                 <Text style={{ fontSize: 13, color: "#9ca3af", marginBottom: 16 }}>
-                  Select ingredients to remove from your pantry.
+                  How much of each ingredient is left? Tap “Used all” to take it out of your pantry.
                 </Text>
 
-                <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
-                  {pantryItems
-                    .filter((item) =>
-                      (matched_ingredients || []).some((ing) =>
-                        item.ingredient_name.toLowerCase().includes(ing.toLowerCase()) ||
-                        ing.toLowerCase().includes(item.ingredient_name.toLowerCase())
-                      )
-                    )
-                    .map((item) => {
-                      const selected = selectedToRemove.has(item.pantry_id);
-                      return (
-                        <TouchableOpacity
-                          key={item.pantry_id}
-                          onPress={() =>
-                            setSelectedToRemove((prev) => {
-                              const next = new Set(prev);
-                              next.has(item.pantry_id) ? next.delete(item.pantry_id) : next.add(item.pantry_id);
-                              return next;
-                            })
-                          }
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            paddingVertical: 12,
-                            borderBottomWidth: 1,
-                            borderBottomColor: "#f3f4f6",
-                            gap: 12,
-                          }}
-                          activeOpacity={0.7}
-                        >
-                          <View style={{
-                            width: 22, height: 22, borderRadius: 6,
-                            borderWidth: 2,
-                            borderColor: selected ? "#194132" : "#d1d5db",
-                            backgroundColor: selected ? "#194132" : "white",
-                            alignItems: "center", justifyContent: "center",
-                          }}>
-                            {selected && <Ionicons name="checkmark" size={13} color="white" />}
-                          </View>
+                <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {usedPantryItems.length === 0 && (
+                    <Text style={{ fontSize: 14, color: "#6b7280", paddingVertical: 12 }}>
+                      None of this recipe's ingredients are in your pantry.
+                    </Text>
+                  )}
+                  {usedPantryItems.map((item) => {
+                    const row = leftovers[item.pantry_id] ?? { left: "", usedAll: false };
+                    const setRow = (patch: Partial<typeof row>) =>
+                      setLeftovers((prev) => ({ ...prev, [item.pantry_id]: { ...row, ...patch } }));
+                    return (
+                      <View
+                        key={item.pantry_id}
+                        style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                           <View style={{ flex: 1 }}>
                             <Text style={{ fontSize: 14, fontWeight: "600", color: "#111827" }}>{item.ingredient_name}</Text>
-                            {item.quantity ? (
-                              <Text style={{ fontSize: 12, color: "#9ca3af" }}>{fmtAmount(item.quantity)} {item.unit || ""}</Text>
-                            ) : null}
+                            <Text style={{ fontSize: 12, color: "#9ca3af" }}>
+                              {item.quantity ? `You had ${fmtAmount(item.quantity)} ${item.unit || ""}` : "No amount saved"}
+                            </Text>
                           </View>
-                          <View style={{ backgroundColor: "#fee2e2", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
-                            <Text style={{ fontSize: 11, color: "#dc2626", fontWeight: "600" }}>Remove</Text>
+                          <TouchableOpacity
+                            onPress={() => setRow({ usedAll: !row.usedAll })}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: row.usedAll }}
+                            style={{
+                              flexDirection: "row", alignItems: "center", gap: 6,
+                              borderWidth: 1.5, borderColor: row.usedAll ? "#dc2626" : "#d1d5db",
+                              borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
+                            }}
+                          >
+                            <Ionicons name={row.usedAll ? "checkmark" : "trash-outline"} size={13} color={row.usedAll ? "#dc2626" : "#6b7280"} />
+                            <Text style={{ fontSize: 12, fontWeight: "600", color: row.usedAll ? "#dc2626" : "#374151" }}>Used all</Text>
+                          </TouchableOpacity>
+                        </View>
+                        {!row.usedAll && (
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 }}>
+                            <Text style={{ fontSize: 13, color: "#374151" }}>Left:</Text>
+                            <TextInput
+                              value={row.left}
+                              onChangeText={(t) => setRow({ left: t.replace(/[^0-9./ ]/g, "") })}
+                              placeholder={item.quantity ? fmtAmount(item.quantity) : "Amount"}
+                              placeholderTextColor="#9ca3af"
+                              keyboardType="decimal-pad"
+                              style={{
+                                minWidth: 80, borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 10,
+                                paddingHorizontal: 10, paddingVertical: 6, fontSize: 14, color: "#111827",
+                              }}
+                            />
+                            <Text style={{ fontSize: 13, color: "#6b7280" }}>{item.unit || ""}</Text>
                           </View>
-                        </TouchableOpacity>
-                      );
-                    })}
+                        )}
+                      </View>
+                    );
+                  })}
                 </ScrollView>
 
                 <View style={{ flexDirection: "row", gap: 12, marginTop: 20 }}>
@@ -668,22 +715,37 @@ const CookingAssistantScreen = () => {
                     <Text style={{ fontSize: 15, fontWeight: "600", color: "#374151" }}>Back</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    disabled={removingFromPantry}
+                    disabled={removingFromPantry || usedPantryItems.length === 0}
                     onPress={async () => {
                       setRemovingFromPantry(true);
-                      await Promise.allSettled([...selectedToRemove].map((id) => removePantryItem(id)));
+                      await Promise.allSettled(
+                        usedPantryItems.map((item) => {
+                          const row = leftovers[item.pantry_id];
+                          if (!row) return Promise.resolve();
+                          if (row.usedAll) return removePantryItem(item.pantry_id);
+                          const left = toNumber(row.left);
+                          if (left == null || String(left) === String(toNumber(item.quantity))) return Promise.resolve();
+                          if (left <= 0) return removePantryItem(item.pantry_id);
+                          // Keep the expiry date and unit as they were.
+                          return updatePantryItem(item.pantry_id, {
+                            quantity: roundAmount(left),
+                            unit: item.unit || undefined,
+                            expiryDate: item.expiry_date || undefined,
+                          });
+                        }),
+                      );
                       setRemovingFromPantry(false);
                       setDoneStep("complete");
-                      setSelectedToRemove(new Set());
                     }}
-                    style={{ flex: 2, backgroundColor: "#194132", borderRadius: 14, paddingVertical: 14, alignItems: "center", opacity: removingFromPantry ? 0.7 : 1 }}
+                    style={{ flex: 2, backgroundColor: "#194132", borderRadius: 14, paddingVertical: 14, alignItems: "center", opacity: removingFromPantry || usedPantryItems.length === 0 ? 0.6 : 1 }}
                   >
                     {removingFromPantry
                       ? <ActivityIndicator color="white" size="small" />
-                      : <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Remove Selected ({selectedToRemove.size})</Text>
+                      : <Text style={{ fontSize: 15, fontWeight: "700", color: "white" }}>Save Pantry</Text>
                     }
                   </TouchableOpacity>
                 </View>
+                </KeyboardAvoidingView>
               </>
             )}
           </SheetSlide>

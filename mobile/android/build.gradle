@@ -6,11 +6,11 @@ buildscript {
     mavenCentral()
   }
   dependencies {
+        classpath 'com.google.gms:google-services:4.4.4'
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
-    classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
-    // Firebase Cloud Messaging (Android push notifications)
-    classpath('com.google.gms:google-services:4.4.2')
+    def kotlinVersion = findProperty('android.kotlinVersion')
+    classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
   }
 }
 
@@ -19,24 +19,6 @@ allprojects {
     google()
     mavenCentral()
     maven { url 'https://www.jitpack.io' }
-  }
-}
-
-// The NDK version expo-root-project defaults to (27.0.12077973) is only
-// partially installed on this machine (missing source.properties).
-// Pin to a fully-installed NDK r27 build instead. expo-root-project
-// eagerly evaluates subprojects as part of applying it below, so this
-// listener must be registered first to catch each subproject's android
-// plugin application during that eager pass.
-ext {
-  ndkVersion = "27.1.12297006"
-}
-
-subprojects { subproject ->
-  ["com.android.library", "com.android.application"].each { pluginId ->
-    subproject.plugins.withId(pluginId) {
-      subproject.android.ndkVersion = "27.1.12297006"
-    }
   }
 }
 

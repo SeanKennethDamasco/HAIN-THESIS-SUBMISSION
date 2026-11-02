@@ -131,10 +131,12 @@ export default function OnboardingSuccessScreen() {
                 }}
                 className="items-center"
               >
+                {/* Ino, HAIN's own mascot (no AI-generated art — app store policy) */}
                 <Image
-                  source={require("../../../assets/images/chefCompleteProfile.png")}
-                  className=" w-screen h-80"
-                  resizeMode="contain"
+                  source={require("../../../assets/images/inoRobot.png")}
+                  style={{ width: 240, height: 265 }}
+                  contentFit="contain"
+                  accessibilityLabel="Ino, HAIN's cooking assistant"
                 />
                 <View className=" flex-row items-center gap-2   px-4 py-2">
                   <Ionicons

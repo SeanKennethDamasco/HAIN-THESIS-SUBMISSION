@@ -6,11 +6,14 @@ import {
   RegisterData,
   CompleteProfileData,
 } from "../api/authApi";
-import ApiClient, { isNetworkError } from "../api/client";
-import { cacheUserSnapshot, getCachedUserSnapshot } from "../api/tokenStorage";
+import ApiClient, { isNetworkError, setSessionExpiredCallback } from "../api/client";
+import { cacheUserSnapshot, getCachedUserSnapshot, getRefreshToken } from "../api/tokenStorage";
 import { useFeedStore } from "./feedStore";
 import { useUIStore } from "./uiStore";
 import { getApiErrorMessage } from "../api/errorMessage";
+import { usePantryStore } from "./pantryStore";
+import { useGroceryStore } from "./groceryStore";
+import { useMealPlanStore } from "./mealPlanStore";
 
 interface AuthState {
   user: User | null;
@@ -138,9 +141,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     set({ isLoading: true });
-    // Drop the previous session's feed so logging back in (as anyone) loads
-    // fresh posts instead of showing the old list.
+    // Drop the previous session's data so the next account (or the same one
+    // logging back in) loads its own: feed, pantry, suggestions, grocery
+    // folders and meal plans.
     useFeedStore.getState().resetFeed();
+    usePantryStore.getState().reset();
+    useGroceryStore.getState().reset();
+    useMealPlanStore.getState().reset();
     try {
       await authApi.logout();
       set({
@@ -198,23 +205,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isLoading: false,
       });
     } catch (error: any) {
-      // Weak/no connection at launch: a remembered session is still valid,
-      // so open Home with the last known profile (and show the connection
-      // banner) instead of dropping the user back to Login.
-      if (isNetworkError(error)) {
-        const cachedUser = await getCachedUserSnapshot<User>();
-        if (cachedUser) {
+      // The saved session is still there unless the server rejected it, so
+      // a weak connection or a server error (Render cold start) keeps the
+      // user on Home with the last known profile instead of going to Login.
+      if (await getRefreshToken()) {
+        const knownUser = get().user ?? (await getCachedUserSnapshot<User>());
+        if (knownUser) {
           set({
-            user: cachedUser,
+            user: knownUser,
             isAuthenticated: true,
-            profileCompleted: cachedUser.profile_completed ?? false,
+            profileCompleted: knownUser.profile_completed ?? false,
             showOnboardingSuccess: false,
             verificationExpiresAt: null,
             pendingSignupToken: null,
             pendingVerificationEmail: null,
             isLoading: false,
           });
-          useUIStore.getState().setConnectionIssue("unreachable");
+          if (isNetworkError(error)) {
+            useUIStore.getState().setConnectionIssue("unreachable");
+          }
           return;
         }
       }
@@ -379,6 +388,28 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   clearOnboardingSuccess: () => set({ showOnboardingSuccess: false }),
   clearAccountReactivated: () => set({ accountReactivated: false }),
 }));
+
+// The server rejected the saved session (password reset, or a year unused):
+// the tokens are already cleared, so leave the app the way logout does.
+// Without this the screens stayed "signed in" and every call failed with
+// "No token provided."
+setSessionExpiredCallback(() => {
+  if (!useAuthStore.getState().isAuthenticated) return;
+  useFeedStore.getState().resetFeed();
+  usePantryStore.getState().reset();
+  useGroceryStore.getState().reset();
+  useMealPlanStore.getState().reset();
+  useAuthStore.setState({
+    user: null,
+    isAuthenticated: false,
+    profileCompleted: false,
+    showOnboardingSuccess: false,
+    verificationExpiresAt: null,
+    pendingSignupToken: null,
+    pendingVerificationEmail: null,
+    isLoading: false,
+  });
+});
 
 // Keep a copy of the signed-in profile for remembered sessions, so a launch
 // without internet can still open Home (see loadUser).

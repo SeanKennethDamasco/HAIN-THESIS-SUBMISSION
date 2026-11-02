@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import Image from "./CachedImage";
 import Text from "./Text";
+import KeyboardAvoidingView from "./KeyboardAvoidingView";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -615,7 +616,8 @@ const MediaViewerContent: React.FC<Props> = ({
           style={[s.commentPanel, commentStyle]}
           pointerEvents={commentOpen ? "auto" : "none"}
         >
-          <View style={s.commentBlur}>
+          {/* Lifts the comment box above the keyboard */}
+          <KeyboardAvoidingView style={s.commentBlur}>
             <View style={s.peekAccentLine} />
             <View style={s.peekDragHandle} />
 
@@ -739,7 +741,7 @@ const MediaViewerContent: React.FC<Props> = ({
                 </TouchableOpacity>
               </View>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Animated.View>
 
         {/* ══ RECIPE PEEK PANEL ════════════════════════════════════════════ */}

@@ -84,8 +84,8 @@ export default function DeleteAccountScreen() {
       );
       setShowPasswordModal(false);
     } catch (error: any) {
-      if (error?.response?.status === 401) {
-        setPasswordError("Incorrect password.");
+      if (error?.response?.status === 400 || error?.response?.status === 401) {
+        setPasswordError(error.response.data?.error || "Incorrect password.");
       } else {
         setShowPasswordModal(false);
         hainAlert(

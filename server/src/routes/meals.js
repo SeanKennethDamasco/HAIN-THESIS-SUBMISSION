@@ -12,7 +12,8 @@ import {
   wordMatchedAllergens,
 } from "../utils/allergens.js";
 import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
-import { verifiedDietaryTags } from "../utils/dietTags.js";
+import { meetsDiets, tagOnlyDiets, verifiedDietaryTags } from "../utils/dietTags.js";
+import { interestMatches, loadFoodProfile, normalizedCuisine, recipeFitsProfile } from "../utils/foodProfile.js";
 import { TAGALOG_TO_ENGLISH } from "../utils/tagalogIngredients.js";
 import {
   PINECONE_MAX_TOP_K,
@@ -120,7 +121,11 @@ export async function generateMealSuggestions({
   const filters = {};
   if (region) filters.region = region;
   if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
-  if (requiredDietaryTags.length > 0) filters.requireDietaryTags = requiredDietaryTags;
+  // Only tag-only diets (Low-Carb, Keto, High-Protein) filter the vector
+  // query; Vegetarian, Halal, Dairy-Free… are checked on the ingredients in
+  // 5b (the data has no Halal tags, so requiring them returned nothing).
+  const tagDiets = tagOnlyDiets(requiredDietaryTags);
+  if (tagDiets.length > 0) filters.requireDietaryTags = tagDiets;
 
   const searchFilipinoAndAll = async (f) =>
     mergeRecipesById(
@@ -277,15 +282,19 @@ export async function generateMealSuggestions({
     });
   }
 
-  // 5b. Filter by dietary restrictions — exact tag equality (closed
-  // vocabulary from dietaryTagMap), not substring: a recipe tagged just
-  // "Dairy" must NOT satisfy a "Dairy-Free" requirement, which the old
-  // bidirectional .includes() check incorrectly allowed.
+  // 5b. Filter by dietary restrictions (utils/dietTags.js meetsDiets):
+  // Vegetarian, Vegan, Halal, Dairy-Free… are checked on the ingredients
+  // (pork for Halal, cheese for Dairy-Free); Low-Carb/Keto/High-Protein need
+  // the recipe's own verified tag.
   if (requiredDietaryTags.length > 0) {
-    filtered = filtered.filter((s) => {
-      const recipeTags = s._dietaryTags.map((t) => t.trim().toLowerCase());
-      return requiredDietaryTags.every((tag) => recipeTags.includes(tag.trim().toLowerCase()));
-    });
+    filtered = filtered.filter((s) =>
+      meetsDiets(requiredDietaryTags, s._dietaryTags, [
+        s.name,
+        ...s._allergens,
+        ...s.ingredients.map((i) => i.name),
+        ...s._englishIngs,
+      ]),
+    );
   }
 
   // 6. If pantry has items, keep only recipes with at least 1 matched
@@ -295,18 +304,24 @@ export async function generateMealSuggestions({
     ingredientNames.length > 0,
   );
 
-  // Fall back to unfiltered if preferences filtered out too many results
-  const finalPool = withMatches.length >= 3 ? withMatches : rankByRelevance(
-    ingredientNames.length > 0 ? suggestions.filter((s) => s.match_count > 0) : suggestions,
-    ingredientNames.length > 0,
-  );
+  // Too few pantry matches: add other dishes that still fit the user's diet,
+  // allergens and dislikes (pantry matches stay first). Never fall back to
+  // unfiltered dishes — a Vegetarian must not get meat dishes.
+  const finalPool = withMatches.length >= 3
+    ? withMatches
+    : uniqueSuggestionsByName([
+        ...withMatches,
+        ...rankByRelevance(filtered, ingredientNames.length > 0),
+      ]);
 
-  // Prefer dishes not already shown this session (variety on refresh), but
-  // fall back to repeats if excluding them would leave too few results.
+  // Refresh: dishes not shown yet this session come first, then the ones
+  // already seen, so every refresh brings new dishes while any are left.
   const unseenPool = excludeNames.size > 0
     ? finalPool.filter((s) => !excludeNames.has(s.name.toLowerCase()))
     : finalPool;
-  const rankedPool = unseenPool.length >= 5 ? unseenPool : finalPool;
+  const rankedPool = unseenPool.length > 0 && unseenPool.length < finalPool.length
+    ? [...unseenPool, ...finalPool.filter((s) => excludeNames.has(s.name.toLowerCase()))]
+    : finalPool;
 
   // Code ranking (best first), then the candidates handed to the AI: the
   // best Filipino dishes plus the best other matches from the whole index.
@@ -343,7 +358,14 @@ export async function generateMealSuggestions({
   // agent improves it: among dishes the rules rank equally, its picks (made
   // with the vector-search scores) come first, and its descriptions are
   // used. Without the agent, the code ranking and template text are used.
-  const finalSuggestions = composeFinalSuggestions(aiOrder, ranked, ingredientNames);
+  const composed = composeFinalSuggestions(aiOrder, ranked, ingredientNames);
+  // Unseen dishes stay in front after the rules re-order the list.
+  const finalSuggestions = excludeNames.size > 0
+    ? [
+        ...composed.filter((s) => !excludeNames.has(s.name.toLowerCase())),
+        ...composed.filter((s) => excludeNames.has(s.name.toLowerCase())),
+      ]
+    : composed;
   console.log(
     aiOrder.length > 0
       ? `Meal agent analyzed the candidates and picked ${aiOrder.length} dishes`
@@ -760,100 +782,130 @@ const sendBrowseResults = async (req, res, recipes) => {
   res.json(visible);
 };
 
-// GET /meals/browse — Browse all recipes from DB (for meal plan selection)
+// Same seed → same order, so a page reloads the same; a new seed (pull to
+// refresh) gives a new mix.
+function seededShuffle(list, seedText) {
+  let seed = 0;
+  for (const ch of String(seedText)) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) | 0;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const truthy = (v) => v === "1" || v === "true";
+
+// GET /meals/browse — Browse recipes (meal plan selection, recipe lookups)
+//   search, cuisine, region, meal_type, limit, offset
+//   personalize=1  only dishes that fit the user's diet, allergens and dislikes
+//   for_you=1      (with personalize) only dishes that fit the user's Interests;
+//                  header X-For-You says whether that was applied
+//   seed           order of the mixed list (no search); default changes daily
 router.get("/browse", async (req, res) => {
   try {
-    const cacheKey = JSON.stringify(
-      ["search", "cuisine", "region", "meal_type", "limit", "offset"].map((k) =>
-        String(req.query[k] ?? "").trim().toLowerCase(),
-      ),
-    );
-    const cached = recipeListCache.get(cacheKey);
-    if (cached) return sendBrowseResults(req, res, cached);
-
-    const {
-      search,
-      cuisine,
-      region,
-      meal_type,
-      limit = 100,
-      offset = 0,
-    } = req.query;
-
-    let sql = `
-      SELECT recipe_id, recipe_no, title, cuisine, region, ingredients, instructions,
-             cooking_time, servings, allergens, dietary_tags,
-             meal_type, substitution, ner, food_image, food_category, course_type, created_at
-      FROM recipes
-      WHERE 1=1
-    `;
-    const params = [];
-    let paramIndex = 1;
-
-    // Search ranks by relevance (exact → starts with → word starts with →
-    // contains). 1–2 letter queries only match at the start of a word, so
-    // "a" doesn't return nearly every recipe.
-    let orderBy = "cuisine, title ASC";
+    const { search, cuisine, region, meal_type, limit = 100, offset = 0 } = req.query;
     const term = String(search ?? "").trim().toLowerCase();
-    if (term) {
-      const escapedRe = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const escapedLike = term.replace(/[\\%_]/g, "\\$&");
-      // Spelling-tolerant too: "letson" finds "Lechon" (utils/foodSearch.js).
-      const fuzzy = foodSearchPattern(term);
-      sql += ` AND (LOWER(title) ~ $${paramIndex}
-                    OR ($${paramIndex + 4}::text IS NOT NULL AND ${foodSearchKeySql("title")} ~ $${paramIndex + 4}))`;
-      params.push(term.length < 3 ? `(^|[^a-z0-9])${escapedRe}` : escapedRe);
-      orderBy = `CASE
-          WHEN LOWER(title) = $${paramIndex + 1} THEN 0
-          WHEN LOWER(title) LIKE $${paramIndex + 2} THEN 1
-          WHEN LOWER(title) ~ $${paramIndex + 3} THEN 2
-          ELSE 3
-        END, title ASC`;
-      params.push(term, `${escapedLike}%`, `(^|[^a-z0-9])${escapedRe}`, fuzzy);
-      paramIndex += 5;
+
+    // Every approved recipe (or the search's ranked matches), cached; the
+    // per-user filters below run on the cached rows.
+    const rowsKey = JSON.stringify(["rows", term]);
+    let rows = recipeListCache.get(rowsKey);
+    if (!rows) {
+      let sql = `
+        SELECT recipe_id, recipe_no, title, cuisine, region, ingredients, instructions,
+               cooking_time, servings, allergens, dietary_tags,
+               meal_type, substitution, ner, food_image, food_category, course_type, created_at
+        FROM recipes
+        WHERE COALESCE(status, 'approved') = 'approved'
+      `;
+      const params = [];
+      let orderBy = "title ASC";
+      // Search ranks by relevance (exact → starts with → word starts with →
+      // contains). 1–2 letter queries only match at the start of a word, so
+      // "a" doesn't return nearly every recipe.
+      if (term) {
+        const escapedRe = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const escapedLike = term.replace(/[\\%_]/g, "\\$&");
+        // Spelling-tolerant too: "letson" finds "Lechon" (utils/foodSearch.js).
+        const fuzzy = foodSearchPattern(term);
+        sql += ` AND (LOWER(title) ~ $1 OR ($5::text IS NOT NULL AND ${foodSearchKeySql("title")} ~ $5))`;
+        params.push(term.length < 3 ? `(^|[^a-z0-9])${escapedRe}` : escapedRe);
+        orderBy = `CASE
+            WHEN LOWER(title) = $2 THEN 0
+            WHEN LOWER(title) LIKE $3 THEN 1
+            WHEN LOWER(title) ~ $4 THEN 2
+            ELSE 3
+          END, title ASC`;
+        params.push(term, `${escapedLike}%`, `(^|[^a-z0-9])${escapedRe}`, fuzzy);
+      }
+      rows = (await query(`${sql} ORDER BY ${orderBy}`, params)).rows;
+      recipeListCache.set(rowsKey, rows);
     }
 
+    let list = rows;
     if (cuisine) {
-      sql += ` AND LOWER(cuisine) = $${paramIndex}`;
-      params.push(cuisine.toLowerCase());
-      paramIndex++;
+      const wanted = String(cuisine).toLowerCase();
+      list = list.filter((r) => normalizedCuisine(r.cuisine, r.region).toLowerCase() === wanted);
     }
-
     if (region) {
-      sql += ` AND LOWER(region) = $${paramIndex}`;
-      params.push(region.toLowerCase());
-      paramIndex++;
+      const wanted = String(region).toLowerCase();
+      list = list.filter((r) => String(r.region ?? "").toLowerCase() === wanted);
+    }
+    // Breakfast/Lunch/Dinner/Snack: dishes tagged for that meal ("All Day"
+    // and "Brunch" count, see utils/mealTypes.js). Custom slot names don't filter.
+    if (meal_type && isStandardMealType(meal_type)) {
+      list = list.filter((r) => recipeSupportsMealType(r, meal_type));
     }
 
-    if (meal_type) {
-      sql += ` AND meal_type @> $${paramIndex}::jsonb`;
-      params.push(JSON.stringify([meal_type]));
-      paramIndex++;
+    if (truthy(req.query.personalize)) {
+      const profile = await loadFoodProfile(req.user.user_id);
+      list = list.filter((r) => recipeFitsProfile(r, profile));
+      let forYouApplied = false;
+      if (truthy(req.query.for_you) && profile.interests.length) {
+        const matches = list.filter((r) => interestMatches(r, profile.interests).length > 0);
+        if (matches.length > 0) {
+          list = matches;
+          forYouApplied = true;
+        }
+      }
+      res.set("X-For-You", forYouApplied ? "true" : "false");
     }
 
-    sql += ` ORDER BY ${orderBy} LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`;
-    params.push(parseInt(limit), parseInt(offset));
+    // No search: a mix of every cuisine (the old alphabetical order filled
+    // the first page with Algerian and American dishes).
+    if (!term) {
+      const seed = String(req.query.seed || new Date().toISOString().slice(0, 10));
+      list = seededShuffle(list, seed);
+    }
 
-    const result = await query(sql, params);
-
-    // Transform to a consistent shape for the mobile app
-    const recipes = result.rows.map((r) => {
+    const start = Math.max(0, parseInt(offset, 10) || 0);
+    const count = Math.max(1, Math.min(1000, parseInt(limit, 10) || 100));
+    const recipes = list.slice(start, start + count).map((r) => {
       const timeMatch = r.cooking_time?.match(/(\d+)/);
       const totalMinutes = timeMatch ? parseInt(timeMatch[1]) : 30;
+      const cuisineName = normalizedCuisine(r.cuisine, r.region) || r.cuisine;
 
       return {
         id: r.recipe_id,
         recipeNo: r.recipe_no,
         title: r.title,
-        description: `${r.region || "Filipino"} ${r.cuisine || ""} dish`,
+        description: `${r.region || "Filipino"} ${cuisineName || ""} dish`,
         ingredients: normalizeIngredients(r.ingredients).map(({ name, amount, unit }) => ({ name, amount, unit })),
         instructions: Array.isArray(r.instructions) ? r.instructions : [],
         prepTime: Math.floor(totalMinutes * 0.3),
         cookTime: Math.floor(totalMinutes * 0.7),
         servings: parseInt(r.servings) || 4,
-        cuisine: r.cuisine,
+        cuisine: cuisineName,
         region: r.region,
-        tags: [...(r.dietary_tags || []), r.cuisine, r.region].filter(Boolean),
+        tags: [...(r.dietary_tags || []), cuisineName, r.region].filter(Boolean),
         food_image: r.food_image || null,
         food_category: r.food_category || [],
         course_type: r.course_type || [],
@@ -863,7 +915,6 @@ router.get("/browse", async (req, res) => {
       };
     });
 
-    recipeListCache.set(cacheKey, recipes);
     await sendBrowseResults(req, res, recipes);
   } catch (err) {
     console.error("GET /meals/browse error:", err);

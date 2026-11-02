@@ -65,13 +65,17 @@ const WeekCalendar = ({
     }).start();
   }, [dayWidth, selectedIndex, pillX]);
 
-  useEffect(() => {
+  // Show the selected day's week. Also re-run once the strip's content is
+  // laid out: a scrollTo before that is ignored, which left the strip on the
+  // month's first week instead of today.
+  const scrollToSelectedWeek = () => {
     if (dayWidth === 0 || visibleWeekStartIndex < 0) return;
     scrollRef.current?.scrollTo({
       x: Math.max(0, visibleWeekStartIndex * dayWidth),
       animated: false,
     });
-  }, [dayWidth, visibleWeekStartIndex]);
+  };
+  useEffect(scrollToSelectedWeek, [dayWidth, visibleWeekStartIndex]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <View
@@ -88,6 +92,7 @@ const WeekCalendar = ({
         horizontal
         showsHorizontalScrollIndicator={false}
         snapToInterval={dayWidth * 7}
+        onContentSizeChange={scrollToSelectedWeek}
         disableIntervalMomentum
         decelerationRate="fast"
         contentContainerStyle={styles.monthRow}

@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { userStorageKey } from "./userStorageKey";
 
 /**
  * Search history. Typed queries are kept as text; profiles, posts and HAIN
@@ -11,8 +12,8 @@ export type RecentSearch =
   | { type: "post"; id: string; title: string; image?: string | null; isRecipePost?: boolean }
   | { type: "official"; id: string; title: string; image?: string | null };
 
-const KEY = "hain_recent_searches_v2";
-const LEGACY_KEY = "hain_recent_searches"; // plain strings
+// Per account: other accounts on the same phone don't see it.
+const KEY = () => userStorageKey("hain_recent_searches_v2");
 const MAX_ENTRIES = 10;
 
 export const recentSearchKey = (entry: RecentSearch) =>
@@ -20,19 +21,10 @@ export const recentSearchKey = (entry: RecentSearch) =>
 
 export async function loadRecentSearches(): Promise<RecentSearch[]> {
   try {
-    const raw = await AsyncStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((e) => e && typeof e.type === "string") : [];
-    }
-    // First run after the update: bring over the old text-only history.
-    const legacy = await AsyncStorage.getItem(LEGACY_KEY);
-    const texts: unknown = legacy ? JSON.parse(legacy) : [];
-    const migrated: RecentSearch[] = Array.isArray(texts)
-      ? texts.filter((t): t is string => typeof t === "string" && !!t.trim()).map((text) => ({ type: "query", text }))
-      : [];
-    await AsyncStorage.setItem(KEY, JSON.stringify(migrated));
-    return migrated;
+    const raw = await AsyncStorage.getItem(KEY());
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((e) => e && typeof e.type === "string") : [];
   } catch {
     return [];
   }
@@ -40,7 +32,7 @@ export async function loadRecentSearches(): Promise<RecentSearch[]> {
 
 export async function saveRecentSearches(entries: RecentSearch[]): Promise<void> {
   try {
-    await AsyncStorage.setItem(KEY, JSON.stringify(entries.slice(0, MAX_ENTRIES)));
+    await AsyncStorage.setItem(KEY(), JSON.stringify(entries.slice(0, MAX_ENTRIES)));
   } catch {}
 }
 

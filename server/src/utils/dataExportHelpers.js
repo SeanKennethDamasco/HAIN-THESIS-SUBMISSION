@@ -7,9 +7,9 @@ export function pickModuleKeys(requested, allowedKeys) {
   return allowedKeys.filter((key) => wanted.has(key));
 }
 
-/** e.g. hain-data-2026-10-10.json */
-export function exportFileName(date = new Date()) {
-  return `hain-data-${date.toISOString().slice(0, 10)}.json`;
+/** e.g. hain-data-2026-10-10.json (or .pdf) */
+export function exportFileName(date = new Date(), extension = "json") {
+  return `hain-data-${date.toISOString().slice(0, 10)}.${extension}`;
 }
 
 /** "ryan@gmail.com" → "r***@gmail.com", so the app can say where it went. */

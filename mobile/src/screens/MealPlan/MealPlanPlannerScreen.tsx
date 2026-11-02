@@ -12,6 +12,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { addDays, format } from "date-fns";
 import { sanitizeDisplayNameInput } from "../../utils/validation";
 import { containsBlockedWord, BLOCKED_WORD_MESSAGE } from "../../constants/blockedWords";
+import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 
 type Props = {
   editingPlanId: string | null;
@@ -90,9 +91,9 @@ export default function MealPlanPlannerScreen(props: Props) {
     !isSubmitting && !titleHasBlockedWord && !customMealTypeHasBlockedWord;
 
   return (
-    <View className="flex-1">
+    // Keeps the plan name and custom meal fields above the keyboard.
+    <KeyboardAvoidingView style={{ flex: 1 }}>
       <ScrollView
-        automaticallyAdjustKeyboardInsets
         className="flex-1 px-6 pt-4"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -405,6 +406,6 @@ export default function MealPlanPlannerScreen(props: Props) {
           )}
         </TouchableOpacity>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

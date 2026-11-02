@@ -257,7 +257,7 @@ const ImprovedLoginScreen = () => {
                   )}
                 </View>
                 <Text className="text-sm font-montserrat text-gray-500">
-                  Remember me?
+                  Remember my email
                 </Text>
               </TouchableOpacity>
 

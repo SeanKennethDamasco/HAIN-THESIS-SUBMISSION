@@ -10,7 +10,7 @@ import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useUIStore } from "../../store/uiStore";
-import { DIET_OPTIONS } from "../../constants/dietaryOptions";
+import { DIET_OPTIONS, isDietDisabled, toggleDiet } from "../../constants/dietaryOptions";
 import { hainAlert } from "../../components/hainAlert";
 import { SkeletonChips } from "../../components/Skeleton";
 
@@ -45,33 +45,9 @@ export default function DietaryChoicesScreen() {
     setSelected(user?.dietary_restrictions ?? []);
   }, [user]);
 
-  const MUTUALLY_EXCLUSIVE: Record<string, string[]> = {
-    vegan: ["vegetarian", "pescatarian"],
-    vegetarian: ["vegan", "pescatarian"],
-    pescatarian: ["vegan", "vegetarian"],
-  };
-
-  const toggle = (key: string) => {
-    setSelected((prev) => {
-      if (key === "no-restrictions") {
-        return prev.includes("no-restrictions") ? [] : ["no-restrictions"];
-      }
-      // Remove no-restrictions and any mutually exclusive keys
-      const exclusions = MUTUALLY_EXCLUSIVE[key] ?? [];
-      const cleaned = prev.filter((k) => k !== "no-restrictions" && !exclusions.includes(k));
-      return cleaned.includes(key)
-        ? cleaned.filter((k) => k !== key)
-        : [...cleaned, key];
-    });
-  };
-
-  const isDisabled = (key: string) => {
-    if (key === "no-restrictions") return false;
-    if (selected.includes("no-restrictions")) return true;
-    return Object.entries(MUTUALLY_EXCLUSIVE).some(
-      ([owner, blocked]) => blocked.includes(key) && selected.includes(owner),
-    );
-  };
+  // Shared with onboarding (constants/dietaryOptions.ts).
+  const toggle = (key: string) => setSelected((prev) => toggleDiet(prev, key));
+  const isDisabled = (key: string) => isDietDisabled(key, selected);
 
  const hasChanged =
     JSON.stringify([...(user?.dietary_restrictions ?? [])].sort()) !==

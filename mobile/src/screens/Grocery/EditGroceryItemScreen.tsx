@@ -32,6 +32,7 @@ import {
   PANTRY_CATEGORIES,
   CategoryIcon,
   GROCERY_TO_PANTRY_CATEGORY,
+  suggestPantryCategory,
 } from "../../constants/groceryCategories";
 import {
   groceryApi,
@@ -695,14 +696,17 @@ export default function EditGroceryItemScreen() {
     if (!hasChecked) return;
     setPantryItems(
       checkedItems.map((item) => {
-        // Map the grocery category to its pantry equivalent.
-        // null → user must choose (Shop, Meals & Recipe, No Category).
+        // The item's own name decides first ("Tofu" → Others, "Soy sauce" →
+        // Condiments), then the folder's category. Folders like Meals & Recipe
+        // or Shop hold mixed items, so their category alone isn't used.
         const pantryCategory =
-          GROCERY_TO_PANTRY_CATEGORY[item.category] ?? null;
+          suggestPantryCategory(item.name) ??
+          GROCERY_TO_PANTRY_CATEGORY[item.category] ??
+          "Others";
         return {
           id: item.id,
           name: item.name,
-          category: pantryCategory ?? "",   // "" triggers required-selection UI
+          category: pantryCategory,
           quantity: item.quantity || String(item.count),
           unit: item.unit,
           bestBefore: "",

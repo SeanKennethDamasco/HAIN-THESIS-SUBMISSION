@@ -5,6 +5,7 @@ import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import { foodSearchKeySql, foodSearchPattern } from "../utils/foodSearch.js";
 import { isIngredientSearch } from "../utils/foodNames.js";
+import { removeContradictedTags } from "../utils/dietTags.js";
 import { reviewPostContent } from "../services/postModeration.js";
 import {
   NotificationType,
@@ -252,6 +253,22 @@ export async function checkPost(req, res) {
   }
 }
 
+// Diet tags the recipe's own ingredients contradict are dropped ("Egg-Free"
+// on a dish with eggs, "Dairy-Free" with cheese); other tags stay.
+const recipeTexts = (title, ingredients, allergens) => [
+  title,
+  ...(Array.isArray(ingredients) ? ingredients : []).map((i) => (typeof i === "string" ? i : i?.name)),
+  ...(Array.isArray(allergens) ? allergens : []),
+].filter(Boolean);
+
+// One photo URL per step ("" = no photo), so each photo stays with its step.
+// Only https links (Cloudinary uploads) are kept.
+const cleanStepImages = (value, stepCount) =>
+  Array.from({ length: stepCount }, (_, i) => {
+    const url = Array.isArray(value) ? value[i] : null;
+    return typeof url === "string" && /^https:\/\/\S+$/i.test(url.trim()) ? url.trim() : "";
+  });
+
 /**
  * POST /feed/posts
  * Create a new post
@@ -304,9 +321,10 @@ export async function createPost(req, res) {
       video_url:    video        || null,
       post_type:    safePostType,
       visibility:   safeVisibility,
-      tags:         Array.isArray(tags) ? tags : [],
+      tags:         removeContradictedTags(Array.isArray(tags) ? tags : [], recipeTexts(title, ingredients, allergens)),
       ingredients:  Array.isArray(ingredients) ? ingredients : [],
       instructions: normalizedInstructions,
+      step_images:  safePostType === "recipe" ? cleanStepImages(stepImages, normalizedInstructions.length) : [],
       cuisine:      cuisine      || null,
       cooking_time: cooking_time != null ? Number(cooking_time) : null,
       servings:     servings     != null ? Number(servings)     : null,
@@ -314,7 +332,7 @@ export async function createPost(req, res) {
       course_type:  course_type  ?? [],
       food_category: food_category ?? [],
       allergens:    allergens    ?? [],
-      dietary_tags: dietary_tags ?? [],
+      dietary_tags: removeContradictedTags(dietary_tags ?? [], recipeTexts(title, ingredients, allergens)),
     });
 
     // Respond immediately — notification fires in the background
@@ -589,9 +607,14 @@ export async function resubmitPost(req, res) {
       video_url:    video        || null,
       cuisine, cooking_time, servings,
       meal_type, course_type, food_category,
-      allergens, dietary_tags,
+      allergens,
+      dietary_tags: removeContradictedTags(dietary_tags ?? [], recipeTexts(title, ingredients, allergens)),
       ingredients:  ingredients  || [],
       instructions: instructions || null,
+      // Older app versions don't send step photos: keep the saved ones.
+      step_images:  Array.isArray(req.body.stepImages)
+        ? cleanStepImages(req.body.stepImages, normalizeInstructionPayload(instructions).length)
+        : null,
       substitutions: substitutions || [],
     });
 

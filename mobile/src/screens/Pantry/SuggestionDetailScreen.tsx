@@ -770,7 +770,16 @@ const SuggestionDetailScreen = () => {
                         {ing.unit && ing.unit !== "pc" ? ` ${ing.unit}` : ""}
                       </Text>
 
-                      {/* Status button */}
+                      {/* Status: a green check when it's in the pantry,
+                          otherwise the orange add-to-grocery button */}
+                      {!missing ? (
+                        <View
+                          className="w-8 h-8 items-center justify-center"
+                          accessibilityLabel={`${ing.name} is in your pantry`}
+                        >
+                          <Ionicons name="checkmark" size={22} color="#16A34A" />
+                        </View>
+                      ) : (
                       <TouchableOpacity
                         onPress={() => missing && handleAddIngredient(ing.name)}
                         activeOpacity={
@@ -796,6 +805,7 @@ const SuggestionDetailScreen = () => {
                           />
                         )}
                       </TouchableOpacity>
+                      )}
                     </View>
 
                     {/* Substitutions panel */}
@@ -843,8 +853,8 @@ const SuggestionDetailScreen = () => {
                       <Text className="flex-1 text-sm text-gray-800">
                         {ing}
                       </Text>
-                      <View className="w-8 h-8 rounded-full bg-[#E8763A] items-center justify-center">
-                        <Ionicons name="checkmark" size={16} color="white" />
+                      <View className="w-8 h-8 items-center justify-center">
+                        <Ionicons name="checkmark" size={22} color="#16A34A" />
                       </View>
                     </View>
                   ))}

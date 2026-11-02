@@ -12,6 +12,8 @@ import {
 } from "react-native";
 import Image from "./CachedImage";
 import Text from "./Text";
+import InoText from "./InoText";
+import { plainInoText } from "../utils/inoText";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurTargetView, BlurView } from "expo-blur";
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Path, Stop } from "react-native-svg";
@@ -654,7 +656,8 @@ const InoVoiceModal: React.FC<Props> = ({
         shouldPlayInBackground: false,
       });
 
-      const res = await ApiClient.post<{ audio: string }>("/ino/speak", { text });
+      // Speak the words only, never the "**" around a dish name.
+      const res = await ApiClient.post<{ audio: string }>("/ino/speak", { text: plainInoText(text) });
       const base64 = res.data.audio;
       if (!base64) throw new Error("Empty audio");
 
@@ -672,7 +675,7 @@ const InoVoiceModal: React.FC<Props> = ({
     } catch (e) {
       console.error("[Voice] playReply error:", e);
       // Device voice as a fallback; the conversation goes on when it's done.
-      Speech.speak(stripEmojiForSpeech(text), {
+      Speech.speak(stripEmojiForSpeech(plainInoText(text)), {
         language: "en-US",
         pitch: 1.05,
         rate: 0.92,
@@ -930,9 +933,13 @@ const InoVoiceModal: React.FC<Props> = ({
                 <Text style={styles.youSaid} numberOfLines={2}>You: “{transcript}”</Text>
               )}
               {speaker && <Text style={styles.speakerLabel}>{speaker.toUpperCase()}</Text>}
-              <Text style={[styles.headline, speaker === "You" && styles.headlineUser]} numberOfLines={8}>
-                {speaker === "You" ? `“${headline}”` : headline}
-              </Text>
+              {speaker === "You" ? (
+                <Text style={[styles.headline, styles.headlineUser]} numberOfLines={8}>
+                  {`“${headline}”`}
+                </Text>
+              ) : (
+                <InoText text={headline} style={styles.headline} numberOfLines={8} />
+              )}
             </>
           ) : (
             <Text style={styles.headline}>

@@ -7,8 +7,10 @@ import {
   GenerateMealPlanRequest,
   ShoppingListItem,
 } from '../api/mealPlanApi';
+import { userStorageKey } from '../utils/userStorageKey';
 
-const ACTIVE_MEAL_PLAN_ID_KEY = '@hain_active_meal_plan_id';
+// Per account: the plan last activated by this account on this phone.
+const activePlanKey = () => userStorageKey('@hain_active_meal_plan_id');
 
 const toDateKey = (date = new Date()) => format(date, 'yyyy-MM-dd');
 
@@ -18,6 +20,8 @@ const isMealPlanEnded = (plan: MealPlan | null) => {
 };
 
 interface MealPlanState {
+  /** Forget the signed-out account's plans (logout). */
+  reset: () => void;
   currentMealPlan: MealPlan | null;
   mealPlans: MealPlan[];
   shoppingList: ShoppingListItem[];
@@ -82,6 +86,9 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
   isLoading: false,
   error: null,
 
+  reset: () =>
+    set({ currentMealPlan: null, mealPlans: [], shoppingList: [], editMealPlanDraft: null, isLoading: false, error: null }),
+
   setCurrentMealPlan: (plan) => {
     // An ended plan can't be the active one (its days are all past); it's
     // reused onto new dates instead. Leave the current plan as it is —
@@ -90,9 +97,9 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
 
     set({ currentMealPlan: plan });
     if (plan?.id) {
-      AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, plan.id).catch(() => {});
+      AsyncStorage.setItem(activePlanKey(), plan.id).catch(() => {});
     } else {
-      AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY).catch(() => {});
+      AsyncStorage.removeItem(activePlanKey()).catch(() => {});
     }
     syncActivePlan(plan?.id ?? null);
   },
@@ -121,13 +128,13 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
     try {
       const activeMealPlanId =
         get().currentMealPlan?.id ||
-        (await AsyncStorage.getItem(ACTIVE_MEAL_PLAN_ID_KEY));
+        (await AsyncStorage.getItem(activePlanKey()));
       const mealPlan = activeMealPlanId
         ? await mealPlanApi.getMealPlanById(activeMealPlanId)
         : await mealPlanApi.getCurrentMealPlan();
 
       if (isMealPlanEnded(mealPlan)) {
-        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+        await AsyncStorage.removeItem(activePlanKey());
         set({ currentMealPlan: null, isLoading: false });
         return;
       }
@@ -135,7 +142,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
       set({ currentMealPlan: mealPlan, isLoading: false });
     } catch (error: any) {
       try {
-        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+        await AsyncStorage.removeItem(activePlanKey());
         const mealPlan = await mealPlanApi.getCurrentMealPlan();
         if (isMealPlanEnded(mealPlan)) {
           set({ currentMealPlan: null, isLoading: false });
@@ -217,9 +224,9 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
           state.currentMealPlan?.id === id ? null : state.currentMealPlan,
         isLoading: false,
       }));
-      const activeMealPlanId = await AsyncStorage.getItem(ACTIVE_MEAL_PLAN_ID_KEY);
+      const activeMealPlanId = await AsyncStorage.getItem(activePlanKey());
       if (activeMealPlanId === id) {
-        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+        await AsyncStorage.removeItem(activePlanKey());
       }
       // Otherwise the server's next "current plan" (the newest other plan)
       // would quietly take its place on the Schedule tab.
@@ -243,7 +250,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
         mealPlans,
         isLoading: false,
       });
-      await AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, reusedPlan.id);
+      await AsyncStorage.setItem(activePlanKey(), reusedPlan.id);
       syncActivePlan(reusedPlan.id);
       return reusedPlan;
     } catch (error: any) {
@@ -271,7 +278,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
         isLoading: false,
       }));
       if (isMealPlanEnded(updatedPlan)) {
-        await AsyncStorage.removeItem(ACTIVE_MEAL_PLAN_ID_KEY);
+        await AsyncStorage.removeItem(activePlanKey());
       }
       return updatedPlan;
     } catch (error: any) {
@@ -335,7 +342,7 @@ export const useMealPlanStore = create<MealPlanState>((set, get) => ({
       ]);
       set({ currentMealPlan: mealPlan, mealPlans, isLoading: false });
       if (mealPlan?.id) {
-        await AsyncStorage.setItem(ACTIVE_MEAL_PLAN_ID_KEY, mealPlan.id);
+        await AsyncStorage.setItem(activePlanKey(), mealPlan.id);
       }
     } catch (error: any) {
       set({

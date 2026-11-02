@@ -666,6 +666,7 @@ export const feedApi = {
       tags:          data.tags,
       ingredients:   data.ingredients,
       instructions:  data.instructions,
+      stepImages:    data.stepImages,
       visibility:    data.visibility,
       post_type:     data.postType,
       cuisine:       data.cuisine,

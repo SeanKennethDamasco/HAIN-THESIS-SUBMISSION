@@ -57,3 +57,34 @@ export const DIET_OPTIONS: DietOption[] = [
     description: "No specific dietary restrictions or preferences.",
   },
 ];
+
+export const NO_RESTRICTIONS = "no-restrictions";
+
+// Diets that can't be followed together: Vegan excludes Vegetarian and
+// Pescatarian (and the other way around).
+const DIET_CONFLICTS: Record<string, string[]> = {
+  vegan: ["vegetarian", "pescatarian"],
+  vegetarian: ["vegan", "pescatarian"],
+  pescatarian: ["vegan", "vegetarian"],
+};
+
+/**
+ * Greyed out: "No Restrictions" is picked (every other diet is off), or a
+ * picked diet conflicts with this one. "No Restrictions" itself stays
+ * tappable — picking it clears the others.
+ */
+export function isDietDisabled(key: string, selected: string[]): boolean {
+  if (key === NO_RESTRICTIONS) return false;
+  if (selected.includes(NO_RESTRICTIONS)) return true;
+  return selected.some((picked) => DIET_CONFLICTS[picked]?.includes(key));
+}
+
+/** The selection after tapping `key`, keeping conflicting diets out. */
+export function toggleDiet(selected: string[], key: string): string[] {
+  if (key === NO_RESTRICTIONS) {
+    return selected.includes(NO_RESTRICTIONS) ? [] : [NO_RESTRICTIONS];
+  }
+  const blocked = DIET_CONFLICTS[key] ?? [];
+  const cleaned = selected.filter((k) => k !== NO_RESTRICTIONS && !blocked.includes(k));
+  return cleaned.includes(key) ? cleaned.filter((k) => k !== key) : [...cleaned, key];
+}
