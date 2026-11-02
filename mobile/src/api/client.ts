@@ -102,7 +102,16 @@ export function setSessionExpiredCallback(cb: () => void) {
   onSessionExpiredCallback = cb;
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+/**
+ * True only when the server rejected the refresh token itself (logged out,
+ * password reset, or expired). Anything else — offline, timeout, Render cold
+ * start 5xx — leaves the session alone; it will work on the next try.
+ */
+function isSessionRejected(error: any): boolean {
+  return error?.response?.status === 401;
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       const refreshToken = await getRefreshToken();
@@ -138,10 +147,11 @@ async function refreshAccessToken(): Promise<string | null> {
         return response.data.accessToken;
       } catch (error) {
         // Only a real rejection from the server ends the session. A dropped
-        // or slow connection must not sign the user out — the refresh token
-        // is still valid and will work once the network is back.
-        if (!isNetworkError(error)) {
+        // connection or a server error must not sign the user out — the
+        // refresh token is still valid and will work on the next try.
+        if (isSessionRejected(error)) {
           await clearSession();
+          onSessionExpiredCallback?.();
         }
         throw error;
       } finally {
@@ -221,7 +231,9 @@ apiClient.interceptors.response.use(
       try {
         const nextAccessToken = await refreshAccessToken();
         if (!nextAccessToken) {
-          await clearSession();
+          // No refresh token stored, so there is no session to keep (e.g. a
+          // wrong password on the login screen). The callback only acts if
+          // the app still thinks someone is signed in.
           onSessionExpiredCallback?.();
           return Promise.reject(error);
         }
@@ -229,20 +241,14 @@ apiClient.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
         return apiClient(originalRequest);
       } catch (refreshError) {
-        if (isNetworkError(refreshError)) {
-          // Couldn't reach the server to refresh — keep the session.
-          return Promise.reject(refreshError);
-        }
-        await clearSession();
-        onSessionExpiredCallback?.();
+        // refreshAccessToken already ended the session if the server
+        // rejected it; any other failure keeps the user signed in.
         return Promise.reject(refreshError);
       }
     }
 
-    if (error.response?.status === 401) {
-      await clearSession();
-      onSessionExpiredCallback?.();
-    }
+    // A 401 on a retried request comes with a fresh token, so it is not a
+    // session problem — never sign the user out for it.
     return Promise.reject(error);
   },
 );

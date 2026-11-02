@@ -31,8 +31,10 @@ dotenv.config();
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
-const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 30);
-const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 5);
+// Sliding: every refresh pushes the expiry out again, so a session only ends
+// on logout, a password reset, or a full year without opening the app.
+const REFRESH_TOKEN_EXPIRES_IN_DAYS = Number(process.env.REFRESH_TOKEN_EXPIRES_IN_DAYS || 365);
+const MAX_ACTIVE_REFRESH_TOKENS_PER_USER = Number(process.env.MAX_ACTIVE_REFRESH_TOKENS_PER_USER || 50);
 const VERIFICATION_CODE_EXPIRES_IN_MINUTES = 15;
 const GOOGLE_WEB_CLIENT_ID = process.env.GOOGLE_WEB_CLIENT_ID;
 const rateLimitStore = new Map();
@@ -1085,7 +1087,8 @@ export async function changePassword(req, res) {
 
     const result = await query("SELECT password_hash FROM users WHERE user_id = $1", [req.user.user_id]);
     const match = await bcrypt.compare(currentPassword, result.rows[0].password_hash);
-    if (!match) return res.status(401).json({ error: "Incorrect current password." });
+    // 400, not 401: the app treats 401 as "session expired".
+    if (!match) return res.status(400).json({ error: "Incorrect current password." });
 
     const salt = await bcrypt.genSalt(10);
     const newHash = await bcrypt.hash(newPassword, salt);
@@ -1173,7 +1176,8 @@ export async function deleteAccount(req, res) {
     const passwordHash = userResult.rows[0]?.password_hash;
     const passwordMatches = passwordHash && await bcrypt.compare(password, passwordHash);
     if (!passwordMatches) {
-      return res.status(401).json({ error: "Incorrect password." });
+      // 400, not 401: the app treats 401 as "session expired".
+      return res.status(400).json({ error: "Incorrect password." });
     }
 
     await client.query("BEGIN");
@@ -1538,21 +1542,23 @@ export async function refresh(req, res) {
       return res.status(401).json({ error: "Refresh token has expired." });
     }
 
+    // Keep the same refresh token and extend it. Rotating it here logged
+    // phones out whenever the reply was lost on a weak connection: the server
+    // had already revoked the old token the phone was still holding.
     await query(
       `UPDATE refresh_tokens
-       SET revoked_at = NOW(), last_used_at = NOW()
+       SET last_used_at = NOW(),
+           expires_at = NOW() + ($2 * INTERVAL '1 day')
        WHERE id = $1`,
-      [record.id],
+      [record.id, REFRESH_TOKEN_EXPIRES_IN_DAYS],
     );
-
-    const nextRefreshToken = await issueRefreshToken(record.user_id);
 
     const accessToken = signAccessToken({
       user_id: record.user_id,
       email: record.email,
     });
 
-    return res.json({ accessToken, refreshToken: nextRefreshToken });
+    return res.json({ accessToken, refreshToken });
   } catch (err) {
     console.error("[POST /auth/refresh] Error:", err.message);
     return res.status(500).json({ error: "Internal server error." });
