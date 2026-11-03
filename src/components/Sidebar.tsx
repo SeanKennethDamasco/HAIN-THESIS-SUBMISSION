@@ -9,6 +9,7 @@ type ActiveView =
   | "users"
   | "content"
   | "recipes"
+  | "ads"
   | "reports"
   | "settings"
   | "notifications"
@@ -30,6 +31,7 @@ const navItems = [
 const managementItems = [
   { label: "Users", icon: "people", view: "users" as ActiveView },
   { label: "Recipes", icon: "menu_book", view: "recipes" as ActiveView },
+  { label: "Ads", icon: "campaign", view: "ads" as ActiveView },
   {
     label: "Content Moderation",
     icon: "restaurant_menu",
@@ -50,6 +52,7 @@ const viewRoles: Record<ActiveView, string[]> = {
   users: ["super_admin", "admin"],
   content: ["super_admin", "admin", "moderator"],
   recipes: ["super_admin", "admin"],
+  ads: ["super_admin", "admin"],
   reports: ["super_admin", "admin", "moderator"],
   settings: ["super_admin", "admin", "moderator"],
   notifications: ["super_admin", "admin", "moderator"],

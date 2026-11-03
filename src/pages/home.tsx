@@ -15,6 +15,7 @@ const Settings = lazy(() => import("../Admin/Settings"));
 const Notifications = lazy(() => import("../Admin/Notifications"));
 const AuditLogs = lazy(() => import("../Admin/AuditLogs"));
 const Recipes = lazy(() => import("../Admin/Recipes"));
+const Ads = lazy(() => import("../Admin/Ads"));
 const AdminManagement = lazy(() => import("../Admin/AdminManagement"));
 
 type ActiveView =
@@ -23,6 +24,7 @@ type ActiveView =
   | "users"
   | "content"
   | "recipes"
+  | "ads"
   | "reports"
   | "settings"
   | "notifications"
@@ -40,6 +42,7 @@ const activeViews: ActiveView[] = [
   "users",
   "content",
   "recipes",
+  "ads",
   "reports",
   "settings",
   "notifications",
@@ -53,6 +56,7 @@ const viewRoles: Record<ActiveView, string[]> = {
   users: ["super_admin", "admin"],
   content: ["super_admin", "admin", "moderator"],
   recipes: ["super_admin", "admin"],
+  ads: ["super_admin", "admin"],
   reports: ["super_admin", "admin", "moderator"],
   settings: ["super_admin", "admin", "moderator"],
   notifications: ["super_admin", "admin", "moderator"],
@@ -71,6 +75,7 @@ const pageTitles: Record<string, string> = {
   users: "HAIN Admin - Users",
   content: "HAIN Admin - Content Moderation",
   recipes: "HAIN Admin - Recipes",
+  ads: "HAIN Admin - Ads",
   reports: "HAIN Admin - Reports",
   settings: "HAIN Admin - Settings",
   notifications: "HAIN Admin - Notifications",
@@ -202,6 +207,7 @@ const Home = () => {
             <ContentModeration initialType={contentInitialType} />
           )}
           {activeView === "recipes" && <Recipes />}
+          {activeView === "ads" && <Ads />}
           {activeView === "reports" && (
             <Reports
               initialView={reportsInitialView}
