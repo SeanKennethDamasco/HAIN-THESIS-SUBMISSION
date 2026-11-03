@@ -14,6 +14,7 @@ import recipeMetadataEnrichmentRoutes from "./routes/recipeMetadataEnrichment";
 import recipeAutomationRoutes from "./routes/recipeAutomation";
 import moderationRoutes from "./routes/moderation";
 import adminsRoutes from "./routes/admins";
+import adsRoutes from "./routes/ads";
 import pool from "./db/neon";
 import { maintenanceMode } from "./middleware/maintenanceMode";
 import { startPendingPostPoller } from "./moderation/pendingPostPoller";
@@ -92,6 +93,7 @@ app.use("/api/recipe-automation", recipeAutomationRoutes);
 app.use("/api/audit-logs", auditLogsRoutes);
 app.use("/api/moderation", moderationRoutes);
 app.use("/api/admins", adminsRoutes);
+app.use("/api/ads", adsRoutes);
 
 app.get("/health", (_, res) => {
   res.json({ status: "ok" });

@@ -34,6 +34,7 @@
     "test:mistral-metadata-generator": "ts-node src/services/mistralMetadataGenerator.test.ts",
     "test:recipe-rule-based-metadata": "ts-node src/services/recipeRuleBasedMetadata.test.ts",
     "test:recipe-automation-cron-auth": "ts-node src/services/recipeAutomationCronAuth.test.ts",
+    "test:admin-ads": "ts-node src/routes/adminAds.test.ts && ts-node src/routes/adminAdsManagement.test.ts",
     "test:security": "ts-node src/security.test.ts"
   },
   "keywords": [],
@@ -42,12 +43,14 @@
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
     "openai": "^7.5.0",
     "pg": "^8.20.0"
   },
@@ -56,6 +59,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.3.0",
     "@types/node": "^25.4.0",
     "@types/pg": "^8.18.0",
     "nodemon": "^3.1.14",
