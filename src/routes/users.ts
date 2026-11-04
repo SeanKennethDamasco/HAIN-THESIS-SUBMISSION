@@ -3,6 +3,7 @@ import pool from "../db/neon";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
+import { moderateLegacyUserInTransaction, LegacyModerationError, type LegacyModerationAction } from "../moderation/legacyModerationAction";
 
 const router = Router();
 const userManagementAccess = requireRole(["super_admin", "admin"]);
@@ -140,120 +141,74 @@ router.post(
     const userId = Array.isArray(req.params.userId)
       ? req.params.userId[0]
       : req.params.userId;
-    const { action, reason = null, suspendedUntil = null, banType = null } = req.body;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { action } = body;
     const adminId = (req as any).user.id;
-    const allowedActions = new Set(["suspend", "ban", "unban", "unsuspend"]);
+    const allowedActions = new Set<LegacyModerationAction>(["suspend", "ban", "unban", "unsuspend"]);
 
-    if (!allowedActions.has(action)) {
+    if (typeof action !== "string" || !allowedActions.has(action as LegacyModerationAction)) {
       return res.status(400).json({ message: "Invalid moderation action" });
     }
+    if (["policyVersion", "policyAcknowledged", "violationCategory", "severity", "overrideReason", "protective"].some((key) => body[key] != null)) {
+      return res.status(409).json({ message: "This server build does not support policy-enforced moderation. Deploy a matching policy-capable server before using this client." });
+    }
 
-    const client = await pool.connect();
+    const reasonValue = body.reason;
+    if (reasonValue != null && typeof reasonValue !== "string") {
+      return res.status(400).json({ message: "Reason must be text" });
+    }
+    const reason = typeof reasonValue === "string" ? reasonValue.trim() : "";
+    if (reason.length < 10) return res.status(400).json({ message: "A moderation reason of at least 10 characters is required" });
+    if (reason.length > 2000) return res.status(400).json({ message: "Reason must be 2000 characters or fewer" });
+
+    const daysValue = body.durationDays;
+    let durationDays: number | null = null;
+    if (daysValue != null) {
+      durationDays = typeof daysValue === "number" ? daysValue : Number(daysValue);
+      if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 90) {
+        return res.status(400).json({ message: "Suspension duration must be a whole number from 1 to 90 days" });
+      }
+    }
+    if (action === "suspend" && durationDays == null) {
+      return res.status(400).json({ message: "Suspension duration is required" });
+    }
+    if (action !== "suspend" && durationDays != null) {
+      return res.status(400).json({ message: "durationDays is only valid for a suspension" });
+    }
 
     try {
-      await client.query("BEGIN");
-
-      // 1. Sync sa user_moderation table
-      const userResult = await client.query(
-        `SELECT user_id, email, username, display_name, status
-         FROM users
-         WHERE user_id = $1 AND deleted_at IS NULL`,
-        [userId],
-      );
-
-      if (userResult.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res.status(404).json({ message: "User not found" });
-      }
-
-      const existing = await client.query(
-        "SELECT id FROM user_moderation WHERE user_id = $1",
-        [userId],
-      );
-      const targetUser = userResult.rows[0];
-
-      if (existing.rows.length > 0) {
-        await client.query(
-          `UPDATE user_moderation 
-           SET status = $1, reason = $2, suspended_until = $3, ban_type = $4, 
-               actioned_by = $5, updated_at = NOW()
-           WHERE user_id = $6`,
-          [
-            action,
-            reason,
-            suspendedUntil || null,
-            banType || null,
-            adminId,
-            userId,
-          ],
-        );
-      } else {
-        await client.query(
-          `INSERT INTO user_moderation 
-            (user_id, status, reason, suspended_until, ban_type, actioned_by)
-            VALUES ($1, $2, $3, $4, $5, $6)`,
-          [
-            userId,
-            action,
-            reason,
-            suspendedUntil || null,
-            banType || null,
-            adminId,
-          ],
-        );
-      }
-
-      // 2. I-SYNC ANG STATUS SA USERS TABLE
-      // Kung 'suspend' ang action, 'suspended' dapat ang status sa users table
-      let finalStatus = action;
-      if (action === "unban" || action === "unsuspend") {
-        finalStatus = "active";
-      } else if (action === "suspend") {
-        finalStatus = "suspended";
-      } else if (action === "ban") {
-        finalStatus = "banned";
-      }
-
-      const updatedUser = await client.query(
-        `UPDATE users
-         SET status = $1, is_active = $2
-         WHERE user_id = $3
-         RETURNING user_id, status, is_active`,
-        [finalStatus, finalStatus === "active", userId],
-      );
-
-      await logAdminAction(
+      const result = await moderateLegacyUserInTransaction(
+        pool,
         {
+          userId,
           adminId,
-          module: "moderation",
-          action: `user_${action}`,
-          entityType: "user",
-          entityId: userId,
-          description: `Updated user ${targetUser.display_name || targetUser.username || targetUser.email} to ${finalStatus}.`,
-          metadata: {
-            userId,
-            previousStatus: targetUser.status,
-            nextStatus: finalStatus,
-            reason,
-            suspendedUntil: suspendedUntil || null,
-            banType: banType || null,
-          },
-          ...getAuditRequestDetails(req),
+          action: action as LegacyModerationAction,
+          reason,
+          durationDays,
         },
-        client,
+        async (client, event) => logAdminAction(
+          {
+            adminId,
+            module: "moderation",
+            action: event.action,
+            entityType: "user",
+            entityId: userId,
+            description: event.description,
+            metadata: event.metadata,
+            ...getAuditRequestDetails(req),
+          },
+          client,
+        ),
       );
-
-      await client.query("COMMIT");
       res.json({
         message: "User status updated successfully",
-        user: updatedUser.rows[0],
+        user: result.user,
+        revokedRefreshTokens: result.revokedRefreshTokens,
       });
     } catch (err) {
-      await client.query("ROLLBACK");
+      if (err instanceof LegacyModerationError) return res.status(err.statusCode).json({ message: err.message });
       console.error("Moderation Error:", err);
       res.status(500).json({ message: "Server error" });
-    } finally {
-      client.release();
     }
   },
 );

@@ -5,6 +5,9 @@ import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { isUuid, normalizeString, quoteIdentifier } from "../security";
+import { applyLegacyModerationAction, LegacyModerationError } from "../moderation/legacyModerationAction";
+import { reportSanctionAction } from "../moderation/reportSanction";
+import { parseReportPaging, reportPagination } from "./reportListQuery";
 import {
   MODERATION_SAFE_THRESHOLD,
   MODERATION_UNSAFE_THRESHOLD,
@@ -175,10 +178,6 @@ const restorableEffects: Record<string, { table: string; idColumn: string }> = {
   remove_recipe_comment: { table: "comments", idColumn: "comment_id" },
   remove_recipe: { table: "recipes", idColumn: "recipe_id" },
   remove_ai_suggestion: { table: "ai_suggestions", idColumn: "suggestion_id" },
-  suspend_user: { table: "users", idColumn: "user_id" },
-  ban_user: { table: "users", idColumn: "user_id" },
-  upsert_user_suspension: { table: "user_moderation", idColumn: "user_id" },
-  upsert_user_ban: { table: "user_moderation", idColumn: "user_id" },
 };
 
 const selectForRestore = async (
@@ -235,113 +234,6 @@ const toAuditEffect = (effect: EnforcementEffect) => ({
   id: effect.id,
   previous: effect.previous,
 });
-
-const upsertUserModeration = async (
-  client: PoolClient,
-  userId: string,
-  action: "suspend" | "ban",
-  reason: string,
-  adminId: string,
-  suspendedUntilSql: string | null,
-) => {
-  const existing = await client.query(
-    "SELECT * FROM user_moderation WHERE user_id::text = $1 FOR UPDATE",
-    [userId],
-  );
-
-  if ((existing.rowCount ?? 0) > 0) {
-    await client.query(
-      `UPDATE user_moderation
-       SET status = $2,
-           reason = $3,
-           suspended_until = ${suspendedUntilSql ?? "NULL"},
-           ban_type = $4,
-           actioned_by = $5,
-           updated_at = NOW()
-       WHERE user_id::text = $1`,
-      [
-        userId,
-        action,
-        reason,
-        action === "suspend" ? "temporary" : "permanent",
-        adminId,
-      ],
-    );
-  } else {
-    await client.query(
-      `INSERT INTO user_moderation (
-         user_id, status, reason, suspended_until, ban_type, actioned_by, updated_at
-       )
-       VALUES ($1, $2, $3, ${suspendedUntilSql ?? "NULL"}, $4, $5, NOW())`,
-      [
-        userId,
-        action,
-        reason,
-        action === "suspend" ? "temporary" : "permanent",
-        adminId,
-      ],
-    );
-  }
-
-  return existing.rows[0] ?? null;
-};
-
-const applyUserEnforcement = async (
-  client: PoolClient,
-  userId: string | null,
-  mode: "suspend" | "ban",
-  reason: string,
-  adminId: string,
-): Promise<EnforcementEffect[]> => {
-  if (!userId) return [];
-
-  const effects: EnforcementEffect[] = [];
-  const userColumns = await getTableColumns("users", client);
-  const previousUser = await selectForRestore(client, "users", "user_id", userId, userColumns);
-
-  if (!previousUser || previousUser.deleted_at) return effects;
-
-  const finalStatus = mode === "suspend" ? "suspended" : "banned";
-  const setClauses = ["status = $2"];
-  const values: any[] = [userId, finalStatus];
-
-  if (hasColumn(userColumns, "is_active")) {
-    values.push(false);
-    setClauses.push(`is_active = $${values.length}`);
-  }
-
-  if (hasColumn(userColumns, "updated_at")) {
-    setClauses.push("updated_at = NOW()");
-  }
-
-  await client.query(
-    `UPDATE users SET ${setClauses.join(", ")} WHERE user_id::text = $1`,
-    values,
-  );
-
-  effects.push({
-    id: userId,
-    previous: previousUser,
-    action: mode === "suspend" ? "suspend_user" : "ban_user",
-  });
-
-  const previousModeration = await upsertUserModeration(
-    client,
-    userId,
-    mode,
-    reason,
-    adminId,
-    mode === "suspend" ? "NOW() + INTERVAL '7 days'" : null,
-  );
-
-  effects.push({
-    id: userId,
-    previous: previousModeration,
-    action: mode === "suspend" ? "upsert_user_suspension" : "upsert_user_ban",
-  });
-
-  return effects;
-};
 
 const applyPostRemoval = async (
   client: PoolClient,
@@ -509,38 +401,46 @@ const applyReportResolutionEffects = async (
   report: any,
   resolution: string,
   adminId: string,
+  reason: string,
+  durationDays: number | null,
+  req: Request,
 ): Promise<EnforcementEffect[]> => {
   const reportType = report.report_type as ReportType;
-  const reason = `Report ${report.report_id} resolved as ${resolution}.`;
 
   if (reportType === "post") {
     if (resolution === "content_removed") return applyPostRemoval(client, report);
-    if (resolution === "temporary_suspend_posting") {
-      return applyUserEnforcement(client, report.target_owner_user_id, "suspend", reason, adminId);
-    }
-    if (resolution === "permanent_ban_posting") {
-      return applyUserEnforcement(client, report.target_owner_user_id, "ban", reason, adminId);
-    }
   }
 
   if (reportType === "comment") {
     if (resolution === "remove_comment") return applyCommentRemoval(client, report);
-    if (resolution === "ban_user_from_commenting") {
-      return applyUserEnforcement(client, report.target_owner_user_id, "ban", reason, adminId);
-    }
   }
 
   if (reportType === "recipe" && resolution === "remove_recipe") {
     return applyRecipeRemoval(client, report, adminId);
   }
 
-  if (reportType === "user") {
-    if (resolution === "restrict_profile") {
-      return applyUserEnforcement(client, String(report.target_id), "suspend", reason, adminId);
-    }
-    if (resolution === "ban_user") {
-      return applyUserEnforcement(client, String(report.target_id), "ban", reason, adminId);
-    }
+  const accountAction = reportSanctionAction(reportType, resolution);
+  if (accountAction) {
+    const offenderId = report.report_type === "user" ? report.target_id : report.target_owner_user_id;
+    if (!offenderId) throw new LegacyModerationError(409, "The reported account is no longer available for moderation.");
+    const userId = String(offenderId);
+    const result = await applyLegacyModerationAction(client, {
+      userId,
+      adminId: Number(adminId),
+      action: accountAction,
+      reason,
+      durationDays: accountAction === "suspend" ? durationDays : null,
+    }, async (event) => logAdminAction({
+      adminId: Number(adminId),
+      module: "moderation",
+      action: event.action,
+      entityType: "user",
+      entityId: userId,
+      description: event.description,
+      metadata: { ...event.metadata, reportId: report.report_id },
+      ...getAuditRequestDetails(req),
+    }, client));
+    return [{ id: userId, previous: null, action: `account_${accountAction}` }, { id: userId, previous: null, action: `revoked_refresh_tokens_${result.revokedRefreshTokens}` }];
   }
 
   return [];
@@ -559,13 +459,6 @@ const ownerSelect = (columns: Set<string>, alias: string) => {
 
   return ownerColumn ? `${alias}.${ownerColumn}::text` : "NULL::text";
 };
-
-const optionalTextColumn = (
-  columns: Set<string>,
-  alias: string,
-  column: string,
-  jsonKey: string,
-) => (columns.has(column) ? `'${jsonKey}', ${alias}.${column}` : `'${jsonKey}', NULL`);
 
 interface ResolvedTarget {
   targetId: string;
@@ -896,6 +789,8 @@ router.post("/", verifyToken, reportAccess, async (req: Request, res: Response) 
 router.get("/", verifyToken, reportAccess, async (req: Request, res: Response) => {
   try {
     const { status = "", report_type = "", priority = "", search = "" } = req.query;
+    const paging = parseReportPaging(req.query);
+    if (paging.error !== undefined) return res.status(400).json({ message: paging.error });
     const params: any[] = [];
     const conditions: string[] = [];
 
@@ -945,6 +840,17 @@ router.get("/", verifyToken, reportAccess, async (req: Request, res: Response) =
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS total
+       FROM reports r
+       LEFT JOIN users reporter ON reporter.user_id = r.reporter_user_id
+       LEFT JOIN users owner ON owner.user_id = r.target_owner_user_id
+       ${whereClause}`,
+      params,
+    );
+    const total = Number(countResult.rows[0]?.total ?? 0);
+    const paginatedParams = [...params, paging.limit, paging.offset];
 
     const result = await pool.query(
       `
@@ -1066,13 +972,13 @@ router.get("/", verifyToken, reportAccess, async (req: Request, res: Response) =
           ON r.report_type = 'user'
           AND user_target.user_id = r.target_id
         ${whereClause}
-        ORDER BY r.created_at DESC
-        LIMIT 200
+        ORDER BY ${paging.orderBy}
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}
       `,
-      params,
+      paginatedParams,
     );
 
-    res.json({ reports: result.rows });
+    res.json({ reports: result.rows, pagination: reportPagination(paging.page, paging.limit, total) });
   } catch (err) {
     console.error("Error fetching reports:", err);
     res.status(500).json({ message: "Server error" });
@@ -1425,8 +1331,13 @@ router.patch("/:reportId/review", verifyToken, reportAccess, async (req: Request
 router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Request, res: Response) => {
   const reportId = normalizeString(req.params.reportId);
   const adminId = getAuthUserId(req);
-  const resolution = normalizeString(req.body.resolution);
-  const resolutionNotes = normalizeString(req.body.resolution_notes) || null;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const resolution = normalizeString(body.resolution);
+  const resolutionNotes = normalizeString(body.resolution_notes);
+  const suspensionResolutions = new Set(["temporary_suspend_posting", "restrict_profile"]);
+  const isAccountSanction = reportSanctionAction("post", resolution) !== null ||
+    reportSanctionAction("comment", resolution) !== null ||
+    reportSanctionAction("user", resolution) !== null;
 
   if (!isUuid(reportId)) {
     return res.status(400).json({ message: "Invalid reportId" });
@@ -1438,6 +1349,20 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
 
   if (!resolution) {
     return res.status(400).json({ message: "resolution is required" });
+  }
+  if (resolutionNotes.length < 10 || resolutionNotes.length > 2000) {
+    return res.status(400).json({ message: "A resolution reason between 10 and 2000 characters is required" });
+  }
+  const rawDuration = body.durationDays;
+  const durationDays = rawDuration == null ? null : typeof rawDuration === "number" ? rawDuration : Number(rawDuration);
+  if (suspensionResolutions.has(resolution) && (!Number.isInteger(durationDays) || durationDays! < 1 || durationDays! > 90)) {
+    return res.status(400).json({ message: "Suspension duration must be a whole number from 1 to 90 days" });
+  }
+  if (!suspensionResolutions.has(resolution) && rawDuration != null) {
+    return res.status(400).json({ message: "durationDays is only valid for an account suspension" });
+  }
+  if (isAccountSanction && !["super_admin", "admin"].includes(String((req as any).user?.role ?? ""))) {
+    return res.status(403).json({ message: "Only an administrator can apply account restrictions from a report" });
   }
 
   const client = await pool.connect();
@@ -1457,9 +1382,9 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
       return res.status(404).json({ message: "Report not found" });
     }
 
-    if (report.status === "resolved") {
+    if (report.status === "resolved" || report.status === "dismissed") {
       await client.query("ROLLBACK");
-      return res.status(409).json({ message: "Report is already resolved" });
+      return res.status(409).json({ message: "Report is already closed" });
     }
 
     const reportType = report.report_type as ReportType;
@@ -1474,6 +1399,9 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
       report,
       resolution,
       adminId,
+      resolutionNotes,
+      durationDays,
+      req,
     );
 
     await client.query(
@@ -1489,6 +1417,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
           resolution,
           previous_status: report.status,
           report_type: reportType,
+          moderation_sanction: isAccountSanction,
           enforcement_effects: enforcementEffects.map(toAuditEffect),
         }),
       ],
@@ -1497,7 +1426,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
     const updated = await client.query(
       `
         UPDATE reports
-        SET status = 'resolved',
+        SET status = $5,
             resolution = $2,
             resolution_notes = $3,
             reviewed_by = COALESCE(reviewed_by, $4),
@@ -1506,7 +1435,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
         WHERE report_id = $1
         RETURNING *
       `,
-      [reportId, resolution, resolutionNotes, adminId],
+      [reportId, resolution, resolutionNotes, adminId, resolution === "dismissed" ? "dismissed" : "resolved"],
     );
 
     await createReportUserNotification(client, report, resolution, adminId);
@@ -1523,7 +1452,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
           reportId,
           reportType,
           previousStatus: report.status,
-          nextStatus: "resolved",
+          nextStatus: resolution === "dismissed" ? "dismissed" : "resolved",
           resolution,
           resolutionNotes,
           enforcementEffects,
@@ -1536,11 +1465,12 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
     await client.query("COMMIT");
 
     res.json({
-      message: "Report resolved",
+      message: resolution === "dismissed" ? "Report dismissed" : "Report resolved",
       report: updated.rows[0],
     });
   } catch (err) {
     await client.query("ROLLBACK");
+    if (err instanceof LegacyModerationError) return res.status(err.statusCode).json({ message: err.message });
     console.error("Error resolving report:", err);
     res.status(500).json({ message: "Server error" });
   } finally {
@@ -1598,6 +1528,10 @@ router.patch("/:reportId/undo-resolution", verifyToken, reportAccess, async (req
       latestResolution.rows[0]?.metadata?.previous_status === "pending"
         ? "pending"
         : "under_review";
+    if (latestResolution.rows[0]?.metadata?.moderation_sanction === true) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ message: "Account restrictions cannot be undone from a report. Use User Management to lift the restriction with a reason." });
+    }
     const enforcementEffects = Array.isArray(
       latestResolution.rows[0]?.metadata?.enforcement_effects,
     )
