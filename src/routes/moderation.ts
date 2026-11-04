@@ -10,6 +10,8 @@ import {
   type ContentClassification,
 } from "../moderation/classifyContent";
 
+import { applyLegacyModerationAction, LegacyModerationError } from "../moderation/legacyModerationAction";
+
 const router = Router();
 const moderationAccess = requireRole(["super_admin", "admin", "moderator"]);
 const FLAGGED_CONTENT_TOGGLE_KEY = "auto_approve_reject_flagged_content";
@@ -672,48 +674,19 @@ router.post("/queue/:id/resolve", verifyToken, moderationAccess, async (req: Req
 
     if (resolution === "action_taken" && flag.content_type === "username") {
       const reason = `Suspended after scanner flag. Matched words: ${(flag.matched_words || []).join(", ")}.`;
-      const userUpdate = await client.query(
-        `UPDATE users
-         SET status = 'suspended',
-             is_active = FALSE,
-             updated_at = NOW()
-         WHERE user_id::text = $1
-         AND deleted_at IS NULL
-         RETURNING user_id`,
-        [flag.content_id],
-      );
-
-      if (userUpdate.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res.status(404).json({ message: "Flagged user target not found" });
+      if (!["super_admin", "admin"].includes(String((req as any).user?.role ?? ""))) {
+        throw new LegacyModerationError(403, "Only an administrator can suspend an account from a scanner flag.");
       }
-
-      const existingModeration = await client.query(
-        "SELECT id FROM user_moderation WHERE user_id::text = $1 LIMIT 1",
-        [flag.content_id],
-      );
-
-      if ((existingModeration.rowCount ?? 0) > 0) {
-        await client.query(
-          `UPDATE user_moderation
-           SET status = 'suspend',
-               reason = $2,
-               suspended_until = NOW() + INTERVAL '7 days',
-               ban_type = 'temporary',
-               actioned_by = $3,
-               updated_at = NOW()
-           WHERE user_id::text = $1`,
-          [flag.content_id, reason, adminId],
-        );
-      } else {
-        await client.query(
-          `INSERT INTO user_moderation (
-             user_id, status, reason, suspended_until, ban_type, actioned_by, updated_at
-           )
-           VALUES ($1, 'suspend', $2, NOW() + INTERVAL '7 days', 'temporary', $3, NOW())`,
-          [flag.content_id, reason, adminId],
-        );
-      }
+      await applyLegacyModerationAction(client, {
+        userId: String(flag.content_id), adminId: Number(adminId),
+        action: "suspend", reason, durationDays: 7,
+      }, async (event) => logAdminAction({
+        adminId, module: "moderation", action: event.action,
+        entityType: "user", entityId: flag.content_id,
+        description: event.description,
+        metadata: { ...event.metadata, flagId: id, sanctionScope: "account" },
+        ...getAuditRequestDetails(req),
+      }, client));
 
       enforcementAction = "suspend_user";
     }
@@ -768,6 +741,7 @@ router.post("/queue/:id/resolve", verifyToken, moderationAccess, async (req: Req
     res.json({ success: true });
   } catch (err) {
     await client.query("ROLLBACK");
+    if (err instanceof LegacyModerationError) return res.status(err.statusCode).json({ message: err.message });
     console.error(err);
     res.status(500).json({ message: "Server error" });
   } finally {

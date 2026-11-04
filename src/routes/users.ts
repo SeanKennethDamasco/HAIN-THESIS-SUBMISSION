@@ -4,6 +4,7 @@ import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { moderateLegacyUserInTransaction, LegacyModerationError, type LegacyModerationAction } from "../moderation/legacyModerationAction";
+import { restoreAccountInTransaction } from "../moderation/restoreAccount";
 
 const router = Router();
 const userManagementAccess = requireRole(["super_admin", "admin"]);
@@ -84,44 +85,21 @@ router.patch(
       : req.params.userId;
     const adminId = (req as any).user?.id ?? null;
     try {
-      const result = await pool.query(
-        `UPDATE users 
-       SET deletion_requested_at = NULL, 
-           status = 'active' -- I-reset ang status sa active
-       WHERE user_id = $1 AND deleted_at IS NULL
-       RETURNING user_id, email, username, display_name`,
-        [userId],
-      );
-
-      if (result.rowCount === 0) {
-        return res
-          .status(404)
-          .json({ message: "User not found or already deleted" });
-      }
-
-      const restoredUser = result.rows[0];
-      await logAdminAction({
-        adminId,
-        module: "moderation",
-        action: "restore_account",
-        entityType: "user",
-        entityId: restoredUser.user_id,
-        description: `Restored deletion request for ${restoredUser.display_name || restoredUser.username || restoredUser.email}.`,
-        metadata: {
-          userId: restoredUser.user_id,
-          email: restoredUser.email,
-          username: restoredUser.username,
-          displayName: restoredUser.display_name,
-        },
-        ...getAuditRequestDetails(req),
+      const restoredUser = await restoreAccountInTransaction(pool, userId, async (client, event) => {
+        await logAdminAction({
+          adminId, module: "moderation", action: event.action, entityType: "user", entityId: userId,
+          description: event.description, metadata: event.metadata, ...getAuditRequestDetails(req),
+        }, client);
       });
 
       res.json({
         success: true,
+        user: restoredUser,
         message:
           "Account restoration successful. Deletion request has been cancelled.",
       });
     } catch (err) {
+      if (err instanceof LegacyModerationError) return res.status(err.statusCode).json({ message: err.message });
       console.error("Error restoring account:", err);
       res.status(500).json({ message: "Server error" });
     }

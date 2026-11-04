@@ -49,12 +49,12 @@ const allowedResolutions: Record<ReportType, Set<string>> = {
 const resolutionDisplayLabels: Record<string, string> = {
   warning_issued: "warning",
   content_removed: "content removal",
-  temporary_suspend_posting: "temporary posting suspension",
-  permanent_ban_posting: "permanent posting ban",
+  temporary_suspend_posting: "temporary account suspension",
+  permanent_ban_posting: "permanent account ban",
   remove_comment: "comment removal",
-  ban_user_from_commenting: "commenting ban",
-  restrict_profile: "profile restriction",
-  ban_user: "user ban",
+  ban_user_from_commenting: "permanent account ban",
+  restrict_profile: "temporary account suspension",
+  ban_user: "permanent account ban",
   keep_recipe: "recipe kept",
   remove_recipe: "recipe removal",
   dismissed: "dismissal",
@@ -1365,6 +1365,12 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
     return res.status(403).json({ message: "Only an administrator can apply account restrictions from a report" });
   }
 
+  // Historical database resolution identifiers are retained, but callers must explicitly
+  // acknowledge their account-wide meaning. Older ambiguous clients fail safely.
+  if (isAccountSanction && body.sanction_scope !== "account") {
+    return res.status(400).json({ message: "This action restricts the whole account. Confirm sanction_scope as account to continue." });
+  }
+
   const client = await pool.connect();
 
   try {
@@ -1394,6 +1400,12 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
       return res.status(400).json({ message: "Invalid resolution for report_type" });
     }
 
+    const accountAction = reportSanctionAction(reportType, resolution);
+    const accountRestriction = accountAction ? {
+      scope: "account", action: accountAction,
+      status: accountAction === "ban" ? "banned" : "suspended",
+      durationDays: accountAction === "suspend" ? durationDays : null,
+    } : null;
     const enforcementEffects = await applyReportResolutionEffects(
       client,
       report,
@@ -1418,6 +1430,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
           previous_status: report.status,
           report_type: reportType,
           moderation_sanction: isAccountSanction,
+          account_restriction: accountRestriction,
           enforcement_effects: enforcementEffects.map(toAuditEffect),
         }),
       ],
@@ -1447,7 +1460,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
         action: "resolve_report",
         entityType: "report",
         entityId: reportId,
-        description: `Resolved ${reportType} report ${reportId} as ${resolution}.`,
+        description: `Resolved ${reportType} report ${reportId} as ${resolutionDisplayLabels[resolution] ?? resolution}.`,
         metadata: {
           reportId,
           reportType,
@@ -1456,6 +1469,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
           resolution,
           resolutionNotes,
           enforcementEffects,
+          accountRestriction,
         },
         ...getAuditRequestDetails(req),
       },
@@ -1467,6 +1481,7 @@ router.patch("/:reportId/resolve", verifyToken, reportAccess, async (req: Reques
     res.json({
       message: resolution === "dismissed" ? "Report dismissed" : "Report resolved",
       report: updated.rows[0],
+      accountRestriction,
     });
   } catch (err) {
     await client.query("ROLLBACK");
