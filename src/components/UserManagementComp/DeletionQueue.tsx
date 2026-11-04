@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
@@ -12,6 +12,7 @@ interface DeletionEntry {
   profileImageUrl: string | null;
   requestDate: string;
   daysRemaining: number;
+  status: string;
 }
 
 export default function DeletionQueue() {
@@ -20,9 +21,15 @@ export default function DeletionQueue() {
   const [total, setTotal] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const restorePending = useRef(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [loadError, setLoadError] = useState("");
   const limit = 5;
 
-  const fetchQueue = async () => {
+  const fetchQueue = useCallback(async () => {
+    setLoadError("");
     try {
       setLoading(true);
       const params = new URLSearchParams({
@@ -48,33 +55,46 @@ export default function DeletionQueue() {
       setTotal(fetchedTotal);
     } catch (err) {
       console.error("Failed to fetch deletion queue:", err);
+      setLoadError("Unable to refresh deletion requests. Reload the list before acting again.");
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    if (token) fetchQueue();
   }, [token, currentPage]);
 
+  useEffect(() => {
+    if (token) void fetchQueue();
+  }, [token, fetchQueue]);
+
   const handleRestore = async (userId: string, username: string) => {
+    if (restorePending.current) return;
     const confirmRestore = window.confirm(
       `Restore account of @${username}? This cancels the deletion request.`,
     );
     if (!confirmRestore) return;
+    restorePending.current = true;
+    setRestoring(userId);
+    setError("");
+    setSuccess("");
 
     try {
       const baseUrl = import.meta.env.VITE_API_URL;
-      await axios.patch(
+      const response = await axios.patch(
         `${baseUrl}/api/users/${userId}/restore`,
         {},
         {
           headers: { Authorization: `Bearer ${token}` },
         },
       );
-      fetchQueue();
-    } catch {
-      alert("Failed to restore account.");
+      if (response.data?.user?.status !== "active" || response.data?.user?.is_active !== true || response.data?.user?.deletion_requested_at !== null) {
+        throw new Error("The server did not confirm restoration. Refresh the list before retrying.");
+      }
+      setSuccess(`Deletion request cancelled for @${username}. Account restored.`);
+      await fetchQueue();
+    } catch (err) {
+      setError(axios.isAxiosError(err) ? err.response?.data?.message || "Unable to restore this account. Please retry." : err instanceof Error ? err.message : "Unable to restore this account.");
+    } finally {
+      restorePending.current = false;
+      setRestoring(null);
     }
   };
 
@@ -87,6 +107,9 @@ export default function DeletionQueue() {
       delayMs={420}
       className={`mt-8 flex w-full flex-col ${compactEmpty ? "" : "h-[600px]"}`}
     >
+      {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
+      {loadError && <p role="alert" className="mb-3 text-sm text-red-700">{loadError} <button type="button" onClick={() => void fetchQueue()} disabled={loading || Boolean(restoring)} className="underline">Retry list</button></p>}
+      {success && <p role="status" className="mb-3 text-sm text-green-800">{success}</p>}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-slate-400">
@@ -238,11 +261,12 @@ export default function DeletionQueue() {
                       <td className="px-6 py-4 text-right">
                         <button
                           onClick={() =>
-                            handleRestore(entry.userId, entry.username)
+                            void handleRestore(entry.userId, entry.username)
                           }
-                          className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 border border-slate-200 rounded transition-colors active:scale-95"
+                          disabled={Boolean(restoring) || entry.status !== "pending_deletion" || entry.daysRemaining <= 0 || Boolean(loadError)}
+                          className="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 border border-slate-200 rounded transition-colors disabled:opacity-50"
                         >
-                          Restore Account
+                          {restoring === entry.userId ? "Restoring..." : "Restore Account"}
                         </button>
                       </td>
                     </tr>
@@ -277,7 +301,7 @@ export default function DeletionQueue() {
             totalItems={total}
             pageSize={limit}
             itemLabel="accounts"
-            disabled={loading}
+            disabled={loading || Boolean(restoring)}
             onPageChange={setCurrentPage}
           />
         )}

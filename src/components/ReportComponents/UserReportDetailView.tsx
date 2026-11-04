@@ -62,8 +62,8 @@ export type UserResolution = "warning_issued" | "restrict_profile" | "ban_user" 
 
 export const userResolutionLabels: Record<UserResolution, string> = {
   warning_issued: "Warn",
-  restrict_profile: "Restrict Profile",
-  ban_user: "Ban User",
+  restrict_profile: "Suspend Account",
+  ban_user: "Ban Account",
   dismissed: "Dismiss",
 };
 
@@ -415,8 +415,8 @@ const UserReportDetailView = ({
             disabled={!detail || isSubmitting}
             items={[
               { label: "Warn", onClick: () => onResolve("warning_issued"), variant: "warn" },
-              { label: "Restrict Profile", onClick: () => onResolve("restrict_profile"), variant: "remove" },
-              { label: "Ban User", onClick: () => onResolve("ban_user"), variant: "danger" },
+              { label: "Suspend Account", onClick: () => onResolve("restrict_profile"), variant: "remove" },
+              { label: "Ban Account", onClick: () => onResolve("ban_user"), variant: "danger" },
               { label: "Dismiss", onClick: () => onResolve("dismissed"), variant: "neutral" },
             ]}
           />
