@@ -11,7 +11,7 @@ interface UseReportRefreshNoticeParams<TReport extends ReportRecord> {
   reportType: ReportType;
   reports: TReport[];
   enabled: boolean;
-  onApplyReports: (reports: TReport[]) => void;
+  onRefresh: () => Promise<void> | void;
   intervalMs?: number;
 }
 
@@ -20,7 +20,7 @@ export const useReportRefreshNotice = <TReport extends ReportRecord>({
   reportType,
   reports,
   enabled,
-  onApplyReports,
+  onRefresh,
   intervalMs = 5000,
 }: UseReportRefreshNoticeParams<TReport>) => {
   const [latestReports, setLatestReports] = useState<TReport[]>([]);
@@ -106,9 +106,7 @@ export const useReportRefreshNotice = <TReport extends ReportRecord>({
     try {
       isCheckingRef.current = true;
       setIsChecking(true);
-      const nextReports =
-        latestReports.length > 0 ? latestReports : await fetchLatestReports();
-      onApplyReports(nextReports);
+      await onRefresh();
       setHasNewReports(false);
       setLatestReports([]);
     } catch (err) {
@@ -117,7 +115,7 @@ export const useReportRefreshNotice = <TReport extends ReportRecord>({
       isCheckingRef.current = false;
       setIsChecking(false);
     }
-  }, [fetchLatestReports, latestReports, onApplyReports, reportType]);
+  }, [onRefresh, reportType]);
 
   const newReportCount = latestReports.filter(
     (report) => !currentIds.has(report.report_id),

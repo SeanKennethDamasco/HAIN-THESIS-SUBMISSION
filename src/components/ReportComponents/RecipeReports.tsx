@@ -35,7 +35,9 @@ interface PendingConfirmation {
   message: string;
   confirmText: string;
   variant: ActionVariant;
-  onConfirm: () => void;
+  requireReason?: boolean;
+  requireDuration?: boolean;
+  onConfirm: (decision?: { reason?: string; durationDays?: number }) => void;
 }
 
 const Thumbnail = ({ src, alt }: { src?: string | null; alt: string }) => {
@@ -69,6 +71,7 @@ const RecipeReports = ({
   const { token } = useAuth();
   const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<RecipeReport[]>([]);
+  const [totalReports, setTotalReports] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -94,7 +97,7 @@ const RecipeReports = ({
     try {
       setLoading(true);
       setError("");
-      const params = new URLSearchParams({ report_type: "recipe" });
+      const params = new URLSearchParams({ report_type: "recipe", page: String(currentPage), limit: String(ITEMS_PER_PAGE) });
       if (statusFilter) params.set("status", statusFilter);
       if (search) params.set("search", search);
       const response = await fetch(
@@ -106,32 +109,32 @@ const RecipeReports = ({
 
       if (!response.ok) throw new Error("Failed to fetch recipe reports");
 
-      const data: { reports?: RecipeReport[] } = await response.json();
-      setReports(Array.isArray(data.reports) ? data.reports : []);
+      const data: { reports?: RecipeReport[]; pagination?: { total?: number } } = await response.json();
+      const pageReports = Array.isArray(data.reports) ? data.reports : [];
+      if (!pageReports.length && currentPage > 1) { setCurrentPage((page) => Math.max(1, page - 1)); return; }
+      setReports(pageReports);
+      setTotalReports(Number(data.pagination?.total ?? pageReports.length));
     } catch (err) {
       console.error("Recipe reports fetch failed:", err);
       setError("Unable to load recipe reports.");
     } finally {
       setLoading(false);
     }
-  }, [token, statusFilter, search]);
+  }, [token, statusFilter, search, currentPage]);
 
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [reports.length]);
-
   const handleStartReview = async () => {
     if (!token || !selectedReport) return;
     setIsStartingReview(true);
     try {
-      await fetch(
+      const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${selectedReport.report_id}/review`,
         { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
       );
+      if (!response.ok) throw new Error("Unable to start report review. Please retry.");
       setDetail((prev) =>
         prev ? { ...prev, report: { ...prev.report, status: "under_review" } } : prev,
       );
@@ -140,7 +143,9 @@ const RecipeReports = ({
           r.report_id === selectedReport.report_id ? { ...r, status: "under_review" } : r,
         ),
       );
-    } catch { /* silently fail */ } finally {
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to start report review. Please retry.");
+    } finally {
       setIsStartingReview(false);
     }
   };
@@ -150,10 +155,10 @@ const RecipeReports = ({
     reportType: "recipe",
     reports,
     enabled: !loading && !error && !selectedReport,
-    onApplyReports: setReports,
+    onRefresh: fetchReports,
   });
 
-  const openDetail = async (report: RecipeReport) => {
+  const openDetail = useCallback(async (report: RecipeReport) => {
     if (!token) return;
 
     setSelectedReport(report);
@@ -181,7 +186,7 @@ const RecipeReports = ({
     } finally {
       setDetailLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (
@@ -197,7 +202,7 @@ const RecipeReports = ({
       reports.find((item) => item.report_id === initialReportId) ??
       ({ report_id: initialReportId } as RecipeReport);
     openDetail(report);
-  }, [initialReportId, navigationKey, reports, token]);
+  }, [initialReportId, navigationKey, openDetail, reports, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;
@@ -216,7 +221,6 @@ const RecipeReports = ({
     const label = recipeResolutionLabels[resolution];
     setPendingConfirmation({
       title: `${label} Report`,
-      message: `Apply "${label}" to this recipe report? The affected user will receive a notification record.`,
       confirmText: label,
       variant:
         resolution === "remove_recipe"
@@ -224,7 +228,9 @@ const RecipeReports = ({
           : resolution === "dismissed"
             ? "neutral"
             : "neutral",
-      onConfirm: () => executeResolve(report, resolution, label),
+      requireReason: true,
+      message: `Apply "${label}" to this recipe report? Enter the case reason below.`,
+      onConfirm: (decision) => { if (decision?.reason) void executeResolve(report, resolution, label, decision.reason); },
     });
   };
 
@@ -232,13 +238,13 @@ const RecipeReports = ({
     report: RecipeReport,
     resolution: RecipeResolution,
     label: string,
+    reason: string,
   ) => {
     if (!token || submittingReportId) return;
 
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
-      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
         {
@@ -249,7 +255,7 @@ const RecipeReports = ({
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${label} from admin recipe reports detail view.`,
+            resolution_notes: reason,
           }),
         },
       );
@@ -263,6 +269,7 @@ const RecipeReports = ({
       setDetail(null);
       setDetailError("");
       setActionError("");
+      setPendingConfirmation(null);
       await fetchReports();
       setActionSuccess(`${label} completed. The user notification was recorded.`);
     } catch (err) {
@@ -291,7 +298,6 @@ const RecipeReports = ({
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
-      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/undo-resolution`,
         {
@@ -309,6 +315,7 @@ const RecipeReports = ({
       setDetail(null);
       setDetailError("");
       setActionError("");
+      setPendingConfirmation(null);
       await fetchReports();
       setActionSuccess("Admin action undone. The report was returned for review.");
     } catch (err) {
@@ -342,18 +349,18 @@ const RecipeReports = ({
           variant={pendingConfirmation?.variant}
           isSubmitting={Boolean(submittingReportId)}
           onCancel={() => setPendingConfirmation(null)}
-          onConfirm={() => pendingConfirmation?.onConfirm()}
+          requireReason={pendingConfirmation?.requireReason}
+          requireDuration={pendingConfirmation?.requireDuration}
+          error={actionError}
+          onConfirm={(decision) => pendingConfirmation?.onConfirm(decision)}
         />
       </>
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(reports.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(totalReports / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
-  const paginated = reports.slice(
-    (safePage - 1) * ITEMS_PER_PAGE,
-    safePage * ITEMS_PER_PAGE,
-  );
+  const paginated = reports;
 
   if (loading) {
     return <ReportTableSkeleton withThumbnail firstColumnAvatar={false} />;
@@ -371,7 +378,7 @@ const RecipeReports = ({
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {["pending", "under_review", "resolved"].map((s) => (
+        {["pending", "under_review", "resolved", "dismissed"].map((s) => (
           <button key={s} onClick={() => { setStatusFilter(s); setCurrentPage(1); }}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${statusFilter === s ? "bg-primary text-white" : "border border-slate-200 bg-white text-slate-600 hover:border-primary/50 hover:bg-[#E1ECE7] hover:text-primary"}`}>
             {s.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
@@ -404,7 +411,7 @@ const RecipeReports = ({
             currentPage={safePage}
             totalPages={totalPages}
             visibleCount={paginated.length}
-            totalCount={reports.length}
+            totalCount={totalReports}
             onPageChange={setCurrentPage}
           />
         }

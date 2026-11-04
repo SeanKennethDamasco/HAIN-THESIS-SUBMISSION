@@ -35,7 +35,9 @@ interface PendingConfirmation {
   message: string;
   confirmText: string;
   variant: ActionVariant;
-  onConfirm: () => void;
+  requireReason?: boolean;
+  requireDuration?: boolean;
+  onConfirm: (decision?: { reason?: string; durationDays?: number }) => void;
 }
 
 const UserReports = ({
@@ -48,6 +50,7 @@ const UserReports = ({
   const { token } = useAuth();
   const openedInitialReportId = useRef<string | undefined>(undefined);
   const [reports, setReports] = useState<UserReport[]>([]);
+  const [totalReports, setTotalReports] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -73,7 +76,7 @@ const UserReports = ({
     try {
       setLoading(true);
       setError("");
-      const params = new URLSearchParams({ report_type: "user" });
+      const params = new URLSearchParams({ report_type: "user", page: String(currentPage), limit: String(ITEMS_PER_PAGE) });
       if (statusFilter) params.set("status", statusFilter);
       if (search) params.set("search", search);
       const response = await fetch(
@@ -85,32 +88,32 @@ const UserReports = ({
 
       if (!response.ok) throw new Error("Failed to fetch user reports");
 
-      const data: { reports?: UserReport[] } = await response.json();
-      setReports(Array.isArray(data.reports) ? data.reports : []);
+      const data: { reports?: UserReport[]; pagination?: { total?: number } } = await response.json();
+      const pageReports = Array.isArray(data.reports) ? data.reports : [];
+      if (!pageReports.length && currentPage > 1) { setCurrentPage((page) => Math.max(1, page - 1)); return; }
+      setReports(pageReports);
+      setTotalReports(Number(data.pagination?.total ?? pageReports.length));
     } catch (err) {
       console.error("User reports fetch failed:", err);
       setError("Unable to load user reports.");
     } finally {
       setLoading(false);
     }
-  }, [token, statusFilter, search]);
+  }, [token, statusFilter, search, currentPage]);
 
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [reports.length]);
-
   const handleStartReview = async () => {
     if (!token || !selectedReport) return;
     setIsStartingReview(true);
     try {
-      await fetch(
+      const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${selectedReport.report_id}/review`,
         { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
       );
+      if (!response.ok) throw new Error("Unable to start report review. Please retry.");
       setDetail((prev) =>
         prev ? { ...prev, report: { ...prev.report, status: "under_review" } } : prev,
       );
@@ -119,7 +122,9 @@ const UserReports = ({
           r.report_id === selectedReport.report_id ? { ...r, status: "under_review" } : r,
         ),
       );
-    } catch { /* silently fail */ } finally {
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Unable to start report review. Please retry.");
+    } finally {
       setIsStartingReview(false);
     }
   };
@@ -129,10 +134,10 @@ const UserReports = ({
     reportType: "user",
     reports,
     enabled: !loading && !error && !selectedReport,
-    onApplyReports: setReports,
+    onRefresh: fetchReports,
   });
 
-  const openDetail = async (report: UserReport) => {
+  const openDetail = useCallback(async (report: UserReport) => {
     if (!token) return;
 
     setSelectedReport(report);
@@ -160,7 +165,7 @@ const UserReports = ({
     } finally {
       setDetailLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (
@@ -176,7 +181,7 @@ const UserReports = ({
       reports.find((item) => item.report_id === initialReportId) ??
       ({ report_id: initialReportId } as UserReport);
     openDetail(report);
-  }, [initialReportId, navigationKey, reports, token]);
+  }, [initialReportId, navigationKey, openDetail, reports, token]);
 
   const closeDetail = () => {
     if (submittingReportId) return;
@@ -192,7 +197,6 @@ const UserReports = ({
     const label = userResolutionLabels[resolution];
     setPendingConfirmation({
       title: `${label} Report`,
-      message: `Apply "${label}" to this user report? The affected user will receive a notification record.`,
       confirmText: label,
       variant:
         resolution === "warning_issued"
@@ -202,7 +206,14 @@ const UserReports = ({
             : resolution === "dismissed"
               ? "neutral"
               : "danger",
-      onConfirm: () => executeResolve(report, resolution, label),
+      requireReason: true,
+      requireDuration: resolution === "restrict_profile",
+      message: resolution === "restrict_profile"
+        ? "This applies an account suspension for the selected duration. Enter the case reason below."
+        : resolution === "ban_user"
+          ? "This applies an account ban. Enter the case reason below."
+          : `Apply "${label}" to this user report? Enter the case reason below.`,
+      onConfirm: (decision) => { if (decision?.reason) void executeResolve(report, resolution, label, decision.reason, decision.durationDays); },
     });
   };
 
@@ -210,13 +221,14 @@ const UserReports = ({
     report: UserReport,
     resolution: UserResolution,
     label: string,
+    reason: string,
+    durationDays?: number,
   ) => {
     if (!token || submittingReportId) return;
 
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
-      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/resolve`,
         {
@@ -227,7 +239,8 @@ const UserReports = ({
           },
           body: JSON.stringify({
             resolution,
-            resolution_notes: `${label} from admin user reports detail view.`,
+            resolution_notes: reason,
+            ...(durationDays ? { durationDays } : {}),
           }),
         },
       );
@@ -241,6 +254,7 @@ const UserReports = ({
       setDetail(null);
       setDetailError("");
       setActionError("");
+      setPendingConfirmation(null);
       await fetchReports();
       setActionSuccess(`${label} completed. The user notification was recorded.`);
     } catch (err) {
@@ -269,7 +283,6 @@ const UserReports = ({
     try {
       setSubmittingReportId(report.report_id);
       setActionError("");
-      setPendingConfirmation(null);
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/api/reports/${report.report_id}/undo-resolution`,
         {
@@ -287,6 +300,7 @@ const UserReports = ({
       setDetail(null);
       setDetailError("");
       setActionError("");
+      setPendingConfirmation(null);
       await fetchReports();
       setActionSuccess("Admin action undone. The report was returned for review.");
     } catch (err) {
@@ -320,18 +334,18 @@ const UserReports = ({
           variant={pendingConfirmation?.variant}
           isSubmitting={Boolean(submittingReportId)}
           onCancel={() => setPendingConfirmation(null)}
-          onConfirm={() => pendingConfirmation?.onConfirm()}
+          requireReason={pendingConfirmation?.requireReason}
+          requireDuration={pendingConfirmation?.requireDuration}
+          error={actionError}
+          onConfirm={(decision) => pendingConfirmation?.onConfirm(decision)}
         />
       </>
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(reports.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(totalReports / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
-  const paginated = reports.slice(
-    (safePage - 1) * ITEMS_PER_PAGE,
-    safePage * ITEMS_PER_PAGE,
-  );
+  const paginated = reports;
 
   if (loading) return <ReportTableSkeleton withThumbnail={false} firstColumnAvatar />;
 
@@ -347,7 +361,7 @@ const UserReports = ({
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {["pending", "under_review", "resolved"].map((s) => (
+        {["pending", "under_review", "resolved", "dismissed"].map((s) => (
           <button key={s} onClick={() => { setStatusFilter(s); setCurrentPage(1); }}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${statusFilter === s ? "bg-primary text-white" : "border border-slate-200 bg-white text-slate-600 hover:border-primary/50 hover:bg-[#E1ECE7] hover:text-primary"}`}>
             {s.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
@@ -380,7 +394,7 @@ const UserReports = ({
             currentPage={safePage}
             totalPages={totalPages}
             visibleCount={paginated.length}
-            totalCount={reports.length}
+            totalCount={totalReports}
             onPageChange={setCurrentPage}
           />
         }
