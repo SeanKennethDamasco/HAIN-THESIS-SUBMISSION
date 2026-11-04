@@ -8,6 +8,10 @@ interface UserData {
 }
 
 type UserAction = "suspend" | "ban" | "unban" | "unsuspend";
+export interface ModerationDecision {
+  reason: string;
+  durationDays?: number;
+}
 
 interface ModalProps {
   isOpen: boolean;
@@ -16,7 +20,7 @@ interface ModalProps {
   isSubmitting?: boolean;
   error?: string;
   onClose: () => void;
-  onConfirm: (userId: string) => void;
+  onConfirm: (userId: string, decision: ModerationDecision) => void;
 }
 
 const modalConfig: Record<
@@ -42,13 +46,13 @@ const modalConfig: Record<
   },
   suspend: {
     title: "Suspend User",
-    message: "This will temporarily restrict the user's access.",
+    message: "This blocks the user's account for the selected duration. Existing sessions may remain active until Mobile authentication checks account status.",
     confirmText: "Suspend User",
     confirmClassName: "bg-amber-500 hover:bg-amber-600",
   },
   ban: {
     title: "Ban User",
-    message: "This will block the user from accessing the platform.",
+    message: "This permanently blocks the user's account until an authorized administrator unbans them.",
     confirmText: "Ban User",
     confirmClassName: "bg-red-600 hover:bg-red-700",
   },
@@ -69,12 +73,22 @@ const ConfirmationModal: React.FC<ModalProps> = ({
   onConfirm,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const submittingRef = useRef(isSubmitting);
   useEffect(() => { onCloseRef.current = onClose; submittingRef.current = isSubmitting; }, [onClose, isSubmitting]);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isLeaving, setIsLeaving] = useState(false);
+  const [reason, setReason] = useState("");
+  const [durationDays, setDurationDays] = useState("7");
+
+  useEffect(() => {
+    if (isOpen) {
+      setReason("");
+      setDurationDays("7");
+    }
+  }, [isOpen, type, user.id]);
 
   useEffect(() => {
     if (isOpen) {
@@ -96,18 +110,18 @@ const ConfirmationModal: React.FC<ModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !shouldRender) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    cancelRef.current?.focus();
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    reasonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         if (!submittingRef.current) onCloseRef.current();
       }
       if (event.key !== "Tab") return;
-      const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
-      if (buttons.length === 0) { event.preventDefault(); dialogRef.current?.focus(); return; }
-      const first = buttons[0];
-      const last = buttons[buttons.length - 1];
+      const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('textarea:not(:disabled), select:not(:disabled), button:not(:disabled)') ?? []);
+      if (focusable.length === 0) { event.preventDefault(); dialogRef.current?.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
       if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
         event.preventDefault(); last.focus();
       } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
@@ -115,7 +129,15 @@ const ConfirmationModal: React.FC<ModalProps> = ({
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); if (previous?.isConnected) previous.focus(); };
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      const previous = previousFocusRef.current;
+      if (previous?.isConnected) previous.focus();
+      else {
+        const fallback = document.querySelector<HTMLElement>("main");
+        if (fallback) { fallback.tabIndex = -1; fallback.focus(); }
+      }
+    };
   }, [isOpen, shouldRender]);
 
   useEffect(() => {
@@ -132,9 +154,14 @@ const ConfirmationModal: React.FC<ModalProps> = ({
   };
 
   const handleConfirm = () => {
-    if (isSubmitting) return;
-    onConfirm(user.id);
+    const trimmedReason = reason.trim();
+    const days = Number(durationDays);
+    if (isSubmitting || trimmedReason.length < 10 || trimmedReason.length > 2000 || (type === "suspend" && (!Number.isInteger(days) || days < 1 || days > 90))) return;
+    onConfirm(user.id, { reason: trimmedReason, ...(type === "suspend" ? { durationDays: days } : {}) });
   };
+  const trimmedReason = reason.trim();
+  const invalidReason = trimmedReason.length < 10 || trimmedReason.length > 2000;
+  const invalidDuration = type === "suspend" && (!Number.isInteger(Number(durationDays)) || Number(durationDays) < 1 || Number(durationDays) > 90);
 
   return ReactDOM.createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
@@ -202,7 +229,7 @@ const ConfirmationModal: React.FC<ModalProps> = ({
         <div className="border-b border-slate-100 px-6 py-5">
           <div className="min-w-0">
             <h3 id="user-moderation-title" className="text-lg font-bold text-slate-900">{current.title}</h3>
-            <p id="user-moderation-description" className="mt-1 text-sm leading-5 text-slate-500">
+            <p id="user-moderation-description" className="mt-1 text-sm leading-5 text-slate-600">
               {current.message}
             </p>
           </div>
@@ -229,11 +256,36 @@ const ConfirmationModal: React.FC<ModalProps> = ({
             </div>
           </div>
 
-          {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
+          <div className="mt-5 space-y-3">
+            <div>
+              <label htmlFor="user-moderation-reason" className="block text-sm font-semibold text-slate-800">Reason (required)</label>
+              <textarea
+                ref={reasonRef}
+                id="user-moderation-reason"
+                aria-describedby="user-moderation-reason-help"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                maxLength={2000}
+                rows={3}
+                disabled={isSubmitting}
+                className="mt-1 w-full resize-y rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-slate-100"
+              />
+              <p id="user-moderation-reason-help" className="mt-1 text-xs text-slate-500">Enter 10–2000 characters. This reason is recorded in the moderation audit log.</p>
+              {invalidReason && <p role="alert" className="mt-1 text-xs text-red-700">Enter a reason between 10 and 2000 characters.</p>}
+            </div>
+            {type === "suspend" && (
+              <div>
+                <label htmlFor="user-suspension-duration" className="block text-sm font-semibold text-slate-800">Suspension duration (required)</label>
+                <select id="user-suspension-duration" value={durationDays} onChange={(event) => setDurationDays(event.target.value)} disabled={isSubmitting} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-slate-100">
+                  {[1, 3, 7, 30, 90].map((days) => <option key={days} value={days}>{days} day{days === 1 ? "" : "s"}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+          {error && <p role="alert" aria-live="assertive" className="mt-4 text-sm text-red-700">{error}</p>}
           <div className="mt-6 flex items-center justify-end gap-3">
             <button
               type="button"
-              ref={cancelRef}
               onClick={handleClose}
               disabled={isSubmitting}
               className="rounded-md border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
@@ -243,7 +295,7 @@ const ConfirmationModal: React.FC<ModalProps> = ({
             <button
               type="button"
               onClick={handleConfirm}
-              disabled={isSubmitting}
+              disabled={isSubmitting || invalidReason || invalidDuration}
               className={`rounded-md px-4 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${current.confirmClassName}`}
             >
               {isSubmitting ? "Processing..." : current.confirmText}

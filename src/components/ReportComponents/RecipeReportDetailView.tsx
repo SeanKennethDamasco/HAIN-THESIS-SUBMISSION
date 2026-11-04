@@ -11,6 +11,7 @@ import {
   reportDetailTitleClass,
   startReviewButtonClass,
 } from "./ReportTableUI";
+import { canUndoReportResolution } from "./reportDecision";
 
 export interface ReportUser {
   display_name: string | null;
@@ -23,6 +24,7 @@ export interface RecipeReport {
   target_subtype: "recipe_master" | "ai_suggestion" | null;
   reason_category: string;
   reason_text: string | null;
+  resolution?: string | null;
   status?: string;
   created_at: string;
   reporter: ReportUser | null;
@@ -789,15 +791,16 @@ const RecipeReportDetailView = ({
       )}
 
       <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-6 py-4">
-        {report?.status === "resolved" ? (
+        {report?.status === "resolved" || report?.status === "dismissed" ? (
           <>
             <p className="mr-auto text-sm text-slate-400 italic">
-              This report has already been resolved.
+              {report.status === "dismissed" ? "This report was dismissed." : "This report has already been resolved."}
+              {report.status === "resolved" && !canUndoReportResolution(report.resolution) ? " Account restrictions can only be lifted from User Management." : ""}
             </p>
-            <ReportActionsMenu
+            {report.status === "resolved" && canUndoReportResolution(report.resolution) && <ReportActionsMenu
               disabled={!detail || isSubmitting}
               items={[{ label: "Undo Action", onClick: onUndoResolution, variant: "neutral" }]}
-            />
+            />}
           </>
         ) : (
           <ReportActionsMenu

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
-import ConfirmationModal from "./Modals/ConfirmationModal";
+import ConfirmationModal, { type ModerationDecision } from "./Modals/ConfirmationModal";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
 import UserProfileDrawer from "./UserProfileDrawer";
 import Pagination from "../Pagination";
@@ -165,7 +165,7 @@ export default function UsersTable({
     });
   };
 
-  const handleConfirm = async (userId: string) => {
+  const handleConfirm = async (userId: string, decision: ModerationDecision) => {
     setActionSubmitting(true);
     setActionError("");
     let result;
@@ -173,7 +173,7 @@ export default function UsersTable({
       result = await submitModeration(modal.type, async (action) => {
         const res = await axios.post(
           `${import.meta.env.VITE_API_URL}/api/users/${userId}/moderate`,
-          { action },
+          { action, reason: decision.reason, ...(decision.durationDays ? { durationDays: decision.durationDays } : {}) },
           { headers: { Authorization: `Bearer ${token}` } },
         );
         return res.data.user?.status;
@@ -188,7 +188,10 @@ export default function UsersTable({
       setActionSubmitting(false);
       return;
     }
-    if (result.kind === "busy") return;
+    if (result.kind === "busy") {
+      setActionSubmitting(false);
+      return;
+    }
     listRequestVersion.current += 1;
     setUsers((prev) => prev.map((user) =>
       user.user_id === userId ? { ...user, status: result.status } : user,

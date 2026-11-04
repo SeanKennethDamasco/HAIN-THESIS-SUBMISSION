@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import type { CSSProperties, ReactNode } from "react";
 import {
@@ -22,6 +22,7 @@ const STATUS_STYLES: Record<string, string> = {
   pending:      "bg-amber-50 text-amber-700 border-amber-200",
   under_review: "bg-[#E5F2EC] text-primary border-primary/20",
   resolved:     "bg-emerald-50 text-emerald-700 border-emerald-200",
+  dismissed:    "bg-slate-100 text-slate-600 border-slate-300",
 };
 
 export const ReportStatusBadge = ({ status }: { status?: string | null }) => {
@@ -39,6 +40,7 @@ export const ReportStatusBadge = ({ status }: { status?: string | null }) => {
 const ACTION_LABELS: Record<string, string> = {
   review_started: "Started Review",
   resolved:       "Resolved",
+  dismissed:      "Dismissed",
   undo_resolution: "Undid Action",
 };
 
@@ -257,8 +259,11 @@ interface ReportConfirmationModalProps {
   confirmText: string;
   isSubmitting?: boolean;
   variant?: ActionVariant;
+  requireReason?: boolean;
+  requireDuration?: boolean;
+  error?: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (decision: { reason?: string; durationDays?: number }) => void;
 }
 
 const confirmationButtonClasses: Record<ActionVariant, string> = {
@@ -275,10 +280,66 @@ export const ReportConfirmationModal = ({
   confirmText,
   isSubmitting = false,
   variant = "neutral",
+  requireReason = false,
+  requireDuration = false,
+  error = "",
   onCancel,
   onConfirm,
 }: ReportConfirmationModalProps) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const titleId = useId();
+  const messageId = useId();
+  const reasonId = useId();
+  const durationId = useId();
+  const [reason, setReason] = useState("");
+  const [durationDays, setDurationDays] = useState("7");
+  const [showValidation, setShowValidation] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setReason("");
+    setDurationDays("7");
+    setShowValidation(false);
+    const timer = window.setTimeout(() => (requireReason ? reasonRef.current : dialogRef.current)?.focus(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [isOpen, title, requireReason]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!isSubmitting) onCancel();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('textarea:not(:disabled), select:not(:disabled), button:not(:disabled)'));
+      if (!focusable.length) { event.preventDefault(); dialogRef.current.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialogRef.current.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isSubmitting, onCancel]);
   if (!isOpen) return null;
+
+  const trimmedReason = reason.trim();
+  const reasonInvalid = requireReason && (trimmedReason.length < 10 || trimmedReason.length > 2000);
+  const duration = Number(durationDays);
+  const durationInvalid = requireDuration && (!Number.isInteger(duration) || duration < 1 || duration > 90);
+  const handleConfirm = () => {
+    if (isSubmitting) return;
+    if (reasonInvalid || durationInvalid) { setShowValidation(true); return; }
+    onConfirm({ ...(requireReason ? { reason: trimmedReason } : {}), ...(requireDuration ? { durationDays: duration } : {}) });
+  };
 
   const portalRoot = document.getElementById("portal") ?? document.body;
 
@@ -291,12 +352,26 @@ export const ReportConfirmationModal = ({
         onClick={onCancel}
         disabled={isSubmitting}
       />
-      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId} tabIndex={-1} className="relative z-10 w-full max-w-md overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
         <div className="border-b border-slate-100 px-6 py-5">
-          <h3 className="text-lg font-bold text-slate-900">{title}</h3>
-          <p className="mt-2 text-sm leading-6 text-slate-500">{message}</p>
+          <h3 id={titleId} className="text-lg font-bold text-slate-900">{title}</h3>
+          <p id={messageId} className="mt-2 text-sm leading-6 text-slate-600">{message}</p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4">
+        <div className="space-y-4 px-6 py-5">
+          {requireReason && <div>
+            <label htmlFor={reasonId} className="block text-sm font-semibold text-slate-800">Resolution reason (required)</label>
+            <textarea ref={reasonRef} id={reasonId} maxLength={2000} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} disabled={isSubmitting} aria-describedby={`${reasonId}-help`} className="mt-1 w-full resize-y rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-slate-100" />
+            <p id={`${reasonId}-help`} className="mt-1 text-xs text-slate-500">Enter 10–2000 characters. This is saved in the report action history.</p>
+            {showValidation && reasonInvalid && <p role="alert" className="mt-1 text-xs text-red-700">Enter a reason between 10 and 2000 characters.</p>}
+          </div>}
+          {requireDuration && <div>
+            <label htmlFor={durationId} className="block text-sm font-semibold text-slate-800">Account suspension duration (required)</label>
+            <select id={durationId} value={durationDays} onChange={(event) => setDurationDays(event.target.value)} disabled={isSubmitting} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-slate-100">
+              {[1, 3, 7, 30, 90].map((days) => <option key={days} value={days}>{days} day{days === 1 ? "" : "s"}</option>)}
+            </select>
+          </div>}
+          {error && <p role="alert" aria-live="assertive" className="text-sm text-red-700">{error}</p>}
+          <div className="flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
@@ -307,12 +382,13 @@ export const ReportConfirmationModal = ({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            disabled={isSubmitting}
+            onClick={handleConfirm}
+            disabled={isSubmitting || Boolean(reasonInvalid) || Boolean(durationInvalid)}
             className={`rounded-md px-4 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-70 ${confirmationButtonClasses[variant]}`}
           >
             {isSubmitting ? "Processing..." : confirmText}
           </button>
+          </div>
         </div>
       </div>
     </div>,
@@ -335,7 +411,7 @@ export const ReportToast = ({ message, onClose }: ReportToastProps) => {
   if (!message) return null;
 
   return (
-    <div className="fixed right-4 top-4 z-[110] w-[min(360px,calc(100vw-32px))] rounded-lg border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-700 shadow-xl">
+    <div role="status" aria-live="polite" className="fixed right-4 top-4 z-[110] w-[min(360px,calc(100vw-32px))] rounded-lg border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-700 shadow-xl">
       <div className="flex items-start gap-3">
         <span className="material-icons mt-0.5 text-emerald-600" style={{ fontSize: "18px" }}>
           check_circle
