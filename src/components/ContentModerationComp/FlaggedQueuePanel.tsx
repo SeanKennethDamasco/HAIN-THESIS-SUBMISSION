@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
@@ -62,20 +62,43 @@ const formatDate = (value: string) =>
 const getActionLabel = (type: FlaggedItem["content_type"]) => {
   if (type === "post") return "Reject Post";
   if (type === "comment") return "Remove Comment";
-  return "Suspend User";
+  return "Suspend Account (7 days)";
 };
 
 function DetailModal({
   item,
   resolving,
+  error,
+  canSuspend,
   onClose,
   onResolve,
 }: {
   item: FlaggedItem;
   resolving: boolean;
+  error: string;
+  canSuspend: boolean;
   onClose: () => void;
   onResolve: (resolution: "cleared" | "action_taken") => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, []);
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); if (!resolving) onClose(); }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const buttons = Array.from(dialogRef.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+      const first = buttons[0], last = buttons[buttons.length - 1];
+      if (!first) { event.preventDefault(); dialogRef.current.focus(); }
+      else if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, [onClose, resolving]);
   const title =
     item.content_type === "username"
       ? "Flagged Username"
@@ -91,6 +114,7 @@ function DetailModal({
       `}</style>
       <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
       <div
+        ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="flag-detail-title" tabIndex={-1}
         className="relative z-10 flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl"
         style={{ animation: "flagModalIn 240ms cubic-bezier(0.16,1,0.3,1) both" }}
       >
@@ -112,7 +136,7 @@ function DetailModal({
                 {item.severity}
               </span>
             </div>
-            <h3 className="mt-2 truncate text-lg font-bold text-slate-900">
+            <h3 id="flag-detail-title" className="mt-2 truncate text-lg font-bold text-slate-900">
               {title}
             </h3>
             <p className="mt-1 text-xs text-slate-400">
@@ -121,6 +145,7 @@ function DetailModal({
           </div>
           <button
             onClick={onClose}
+            disabled={resolving}
             className="rounded-md px-3 py-1.5 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-600"
           >
             Close
@@ -210,6 +235,7 @@ function DetailModal({
           </div>
         </div>
 
+        {error && <p role="alert" className="px-5 py-3 text-sm text-red-700">{error}</p>}
         <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
           <button
             onClick={() => onResolve("cleared")}
@@ -220,7 +246,7 @@ function DetailModal({
           </button>
           <button
             onClick={() => onResolve("action_taken")}
-            disabled={resolving}
+            disabled={resolving || (item.content_type === "username" && !canSuspend)}
             className="inline-flex h-9 items-center gap-1.5 rounded-md bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
           >
             {getActionLabel(item.content_type)}
@@ -233,7 +259,10 @@ function DetailModal({
 }
 
 export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number }) {
-  const { token } = useAuth();
+  const { token, admin } = useAuth();
+  const canSuspend = admin?.role === "admin" || admin?.role === "super_admin";
+  const pending = useRef(false);
+  const [error, setError] = useState("");
   const [items, setItems] = useState<FlaggedItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -260,12 +289,20 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
     } finally {
       setLoading(false);
     }
-  }, [token, page, typeFilter, refreshKey]);
+  }, [token, page, typeFilter]);
 
-  useEffect(() => { fetchQueue(); }, [fetchQueue]);
+  useEffect(() => { void fetchQueue(); }, [fetchQueue, refreshKey]);
   useEffect(() => { setPage(1); }, [typeFilter]);
 
   const resolve = async (id: string, resolution: "cleared" | "action_taken") => {
+    if (pending.current) return;
+    const item = items.find((entry) => entry.id === id);
+    if (resolution === "action_taken" && item?.content_type === "username") {
+      if (!canSuspend) { setError("Only an administrator can suspend an account."); return; }
+      if (!window.confirm("Suspend this entire account for 7 days? Existing active restrictions will not be replaced.")) return;
+    }
+    pending.current = true;
+    setError("");
     setResolving(id);
     try {
       await axios.post(
@@ -276,7 +313,10 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
       setItems((prev) => prev.filter((item) => item.id !== id));
       setTotal((value) => Math.max(0, value - 1));
       if (viewItem?.id === id) setViewItem(null);
+    } catch (err) {
+      setError(axios.isAxiosError(err) ? err.response?.data?.message || "Unable to resolve this flag. Please retry." : "Unable to resolve this flag. Please retry.");
     } finally {
+      pending.current = false;
       setResolving(null);
     }
   };
@@ -285,6 +325,7 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
 
   return (
     <div className="space-y-4">
+      {error && !viewItem && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="rounded-lg border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-center md:justify-between">
           <div>
@@ -423,14 +464,14 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
                         </button>
                         <button
                           onClick={() => resolve(item.id, "cleared")}
-                          disabled={resolving === item.id}
+                          disabled={Boolean(resolving)}
                           className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                         >
                           Clear
                         </button>
                         <button
                           onClick={() => resolve(item.id, "action_taken")}
-                          disabled={resolving === item.id}
+                          disabled={Boolean(resolving) || (item.content_type === "username" && !canSuspend)}
                           className="inline-flex h-8 items-center gap-1 rounded-md bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
                         >
                           {getActionLabel(item.content_type)}
@@ -460,8 +501,10 @@ export default function FlaggedQueuePanel({ refreshKey }: { refreshKey?: number 
       {viewItem && (
         <DetailModal
           item={viewItem}
-          resolving={resolving === viewItem.id}
-          onClose={() => setViewItem(null)}
+          resolving={Boolean(resolving)}
+          error={error}
+          canSuspend={canSuspend}
+          onClose={() => { if (!pending.current) setViewItem(null); }}
           onResolve={(resolution) => resolve(viewItem.id, resolution)}
         />
       )}

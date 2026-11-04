@@ -1,3 +1,4 @@
+import { isAccountSanctionResolution, verifyReportSanctionResponse } from "./reportDecision";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import UserReportDetailView, {
@@ -58,6 +59,7 @@ const UserReports = ({
   const [actionSuccess, setActionSuccess] = useState("");
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
+  const resolvePending = useRef(false);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<UserReport | null>(null);
   const [detail, setDetail] = useState<UserReportDetailResponse | null>(null);
@@ -196,7 +198,7 @@ const UserReports = ({
 
     const label = userResolutionLabels[resolution];
     setPendingConfirmation({
-      title: `${label} Report`,
+      title: isAccountSanctionResolution(resolution) ? label : `${label} Report`,
       confirmText: label,
       variant:
         resolution === "warning_issued"
@@ -209,9 +211,9 @@ const UserReports = ({
       requireReason: true,
       requireDuration: resolution === "restrict_profile",
       message: resolution === "restrict_profile"
-        ? "This applies an account suspension for the selected duration. Enter the case reason below."
+        ? "This suspends access to the entire account for the selected duration. Enter the case reason below."
         : resolution === "ban_user"
-          ? "This applies an account ban. Enter the case reason below."
+          ? "This bans access to the entire account until an administrator unbans it. Enter the case reason below."
           : `Apply "${label}" to this user report? Enter the case reason below.`,
       onConfirm: (decision) => { if (decision?.reason) void executeResolve(report, resolution, label, decision.reason, decision.durationDays); },
     });
@@ -224,7 +226,8 @@ const UserReports = ({
     reason: string,
     durationDays?: number,
   ) => {
-    if (!token || submittingReportId) return;
+    if (!token || submittingReportId || resolvePending.current) return;
+    resolvePending.current = true;
 
     try {
       setSubmittingReportId(report.report_id);
@@ -240,6 +243,7 @@ const UserReports = ({
           body: JSON.stringify({
             resolution,
             resolution_notes: reason,
+            ...(isAccountSanctionResolution(resolution) ? { sanction_scope: "account" } : {}),
             ...(durationDays ? { durationDays } : {}),
           }),
         },
@@ -249,6 +253,8 @@ const UserReports = ({
         const data = await response.json().catch(() => null);
         throw new Error(data?.message || "Failed to resolve user report");
       }
+
+      verifyReportSanctionResponse(resolution, await response.json());
 
       setSelectedReport(null);
       setDetail(null);
@@ -261,6 +267,7 @@ const UserReports = ({
       console.error("User report action failed:", err);
       setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
     } finally {
+      resolvePending.current = false;
       setSubmittingReportId(null);
     }
   };
