@@ -28,6 +28,8 @@ import {
   MotionPanel,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
+import { escapeCsvCell } from "../utils/csv";
+import { getReportPeriodDateRange } from "../utils/reportDateRange";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -69,19 +71,6 @@ const formatReportMonth = (value: string): string => {
   if (Number.isNaN(date.getTime())) return value;
   const month = date.toLocaleString("en-PH", { month: "long" });
   return `${month}, ${date.getFullYear()}`;
-};
-
-const getReportPeriodDateRange = (value: string) => {
-  const [startValue, endValue = startValue] = value.split("..");
-  const [startYear, startMonth] = startValue.split("-").map(Number);
-  const [endYear, endMonth] = endValue.split("-").map(Number);
-  const start = new Date(startYear, startMonth - 1, 1);
-  const end = new Date(endYear, endMonth, 0);
-
-  return {
-    startDate: start.toISOString().slice(0, 10),
-    endDate: end.toISOString().slice(0, 10),
-  };
 };
 
 const loadImageDataUrl = async (url: string) => {
@@ -830,8 +819,6 @@ const STATUS_META: Record<
 const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) => {
   const [status, setStatus] = useState<BackupStatus | null>(initialStatus);
   const [loading, setLoading] = useState(!initialStatus);
-  const [backing, setBacking] = useState(false);
-  const [backupError, setBackupError] = useState("");
 
   const fetchStatus = async () => {
     setLoading(true);
@@ -859,25 +846,8 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
     }
   }, [initialStatus]);
 
-  const handleBackupNow = async () => {
-    setBacking(true);
-    setBackupError("");
-    try {
-      const res = await fetch(`${API_URL}/api/settings/backup-now`, {
-        method: "POST",
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error("Backup failed");
-      await fetchStatus();
-    } catch {
-      setBackupError("Backup failed. Please try again.");
-    } finally {
-      setBacking(false);
-    }
-  };
-
   const backupState = (status?.status ?? "").toLowerCase();
-  const backupOk = backupState === "" || backupState === "completed";
+  const backupOk = backupState === "success" || backupState === "completed";
 
   return (
     <div
@@ -945,10 +915,10 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
           </span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: "0.875rem", fontWeight: 500, color: "white" }}>
-              Last backup integrity check
+              Backup history (does not verify restoreability)
             </div>
             <div style={{ fontSize: "0.75rem", color: "#C8D5CE", marginTop: "4px" }}>
-              {status?.notes || "Live backup metadata is loaded from the backend."}
+              {status?.notes || (status ? "Historical metadata only. Restore verification is unavailable." : "No backup history is available. Execution is not configured.")}
             </div>
           </div>
         </div>
@@ -965,7 +935,7 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
             justifyContent: "center",
           }}
         >
-          {backupOk ? (
+          {status && backupOk ? (
             <svg
               width="13"
               height="13"
@@ -1019,8 +989,7 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
 
       <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
         <button
-          onClick={handleBackupNow}
-          disabled={backing || loading}
+          disabled
           style={{
             width: "80%",
             padding: "8px 0",
@@ -1029,18 +998,16 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
             border: "none",
             color: "white",
             fontWeight: 700,
-            cursor: backing || loading ? "not-allowed" : "pointer",
-            opacity: backing || loading ? 0.6 : 1,
+            cursor: "not-allowed",
+            opacity: 0.6,
             transition: "opacity 0.2s",
           }}
         >
-          {backing ? "Backing up..." : "Backup Now"}
+          Backup execution unavailable
         </button>
-        {backupError && (
-          <p style={{ fontSize: "0.75rem", color: "#FCA5A5", margin: 0 }}>
-            {backupError}
-          </p>
-        )}
+        <p style={{ fontSize: "0.75rem", color: "#FDE68A", margin: 0 }} role="status">
+          No approved backup service is configured. This control cannot create backups.
+        </p>
       </div>
     </div>
   );
@@ -1063,6 +1030,7 @@ const ExportCard = ({
   const [pendingExportType, setPendingExportType] = useState<"pdf" | "csv" | null>(null);
   const [loadingExportMonths, setLoadingExportMonths] = useState(false);
   const [availableExportMonths, setAvailableExportMonths] = useState<ReportMonthOption[]>([]);
+  const [exportError, setExportError] = useState("");
 
   useEffect(() => {
     setStartDate(defaultStartDate);
@@ -1128,7 +1096,7 @@ const ExportCard = ({
 
   const fetchExportRows = async (periodRange?: { startDate: string; endDate: string }) => {
     const res = await fetch(buildUrl(periodRange), { headers: authHeaders() });
-    if (!res.ok) return { rows: [], exportedAt: new Date().toISOString() };
+    if (!res.ok) throw new Error(`Analytics export failed (${res.status})`);
     const data = await res.json();
     const rows = Array.isArray(data) ? data : data.data ?? [];
     return {
@@ -1223,6 +1191,7 @@ const ExportCard = ({
 
   const handleExportCSV = async (reportMonth: string) => {
     setExporting("csv");
+    setExportError("");
     try {
       const periodRange = getReportPeriodDateRange(reportMonth);
       const { rows, exportedAt } = await fetchExportRows(periodRange);
@@ -1241,9 +1210,7 @@ const ExportCard = ({
               headers
                 .map((header) => {
                   const val = extractCellValue(row, header);
-                  return val.includes(",") || val.includes('"')
-                    ? `"${val.replace(/"/g, '""')}"`
-                    : val;
+                  return escapeCsvCell(val);
                 })
                 .join(","),
             )
@@ -1257,6 +1224,9 @@ const ExportCard = ({
       a.download = `${reportType.replace(/\s+/g, "_")}_${startDate}_${endDate}.csv`;
       a.click();
       URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error(error);
+      setExportError("Unable to export the selected analytics report. Please retry.");
     } finally {
       setExporting(null);
     }
@@ -1393,6 +1363,7 @@ const ExportCard = ({
       </div>
 
       <div style={{ display: "flex", gap: "12px", marginTop: "auto" }}>
+        {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
         <button
           onClick={() => openExportMonthModal("pdf")}
           disabled={exporting !== null || !reportType}
