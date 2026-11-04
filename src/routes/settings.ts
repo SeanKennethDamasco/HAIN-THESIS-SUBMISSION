@@ -568,36 +568,10 @@ router.get(
 );
 
 router.post("/backup-now", verifyToken, superAdminOnly, async (req: Request, res: Response) => {
-  try {
-    const adminId = (req as any).user?.id ?? null;
-    const result = await pool.query(
-      `INSERT INTO system_backups (backup_type, status, integrity_status, started_at, completed_at, triggered_by, created_at)
-       VALUES ('manual', 'success', 'passed', NOW(), NOW(), $1, NOW())
-       RETURNING *`,
-      [adminId ? String(adminId) : null],
-    );
-
-    await logAdminAction({
-      adminId: (req as any).user?.id ?? null,
-      module: "backups",
-      action: "create_backup",
-      entityType: "system_backup",
-      entityId: result.rows[0]?.backup_id ?? null,
-      description: "Triggered a manual system backup.",
-      metadata: {
-        backupId: result.rows[0]?.backup_id ?? null,
-        backupType: result.rows[0]?.backup_type ?? null,
-        status: result.rows[0]?.status ?? null,
-        integrityStatus: result.rows[0]?.integrity_status ?? null,
-      },
-      ...getAuditRequestDetails(req),
-    });
-
-    res.status(201).json({ backup: result.rows[0] });
-  } catch (err) {
-    console.error("Error creating backup:", err);
-    res.status(500).json({ message: "Server error" });
-  }
+  res.status(503).json({
+    code: "BACKUP_EXECUTION_UNAVAILABLE",
+    message: "Backup execution is not configured. No backup was started or recorded.",
+  });
 });
 
 router.get("/diagnostics", verifyToken, superAdminOnly, async (req: Request, res: Response) => {

@@ -238,7 +238,8 @@ router.get(
             subscription_tier,
             first_name,
             last_name,
-            created_at
+            created_at,
+            last_login_at
           FROM users
           WHERE user_id = $1 AND deleted_at IS NULL`,
           [userId],

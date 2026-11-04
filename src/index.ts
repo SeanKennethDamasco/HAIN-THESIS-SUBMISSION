@@ -15,9 +15,9 @@ import recipeAutomationRoutes from "./routes/recipeAutomation";
 import moderationRoutes from "./routes/moderation";
 import adminsRoutes from "./routes/admins";
 import adsRoutes from "./routes/ads";
-import pool from "./db/neon";
 import { maintenanceMode } from "./middleware/maintenanceMode";
 import { startPendingPostPoller } from "./moderation/pendingPostPoller";
+import { startAutomationIfEnabled } from "./moderation/automationConfig";
 
 dotenv.config();
 
@@ -32,42 +32,6 @@ const allowedOrigins = [
     .map((origin) => origin.trim())
     .filter(Boolean),
 ];
-
-const initDb = async () => {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS system_backups (
-      backup_id        SERIAL PRIMARY KEY,
-      backup_type      VARCHAR(50)  NOT NULL DEFAULT 'manual',
-      status           VARCHAR(50)  NOT NULL DEFAULT 'success',
-      integrity_status VARCHAR(50)  NOT NULL DEFAULT 'passed',
-      started_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-      completed_at     TIMESTAMPTZ,
-      file_path        TEXT,
-      notes            TEXT,
-      triggered_by     VARCHAR(100),
-      created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-    );
-    ALTER TABLE system_backups
-      ADD COLUMN IF NOT EXISTS triggered_by VARCHAR(100);
-    CREATE INDEX IF NOT EXISTS idx_system_backups_created_at
-      ON system_backups(created_at DESC);
-
-    CREATE TABLE IF NOT EXISTS system_diagnostics (
-      diagnostic_id SERIAL PRIMARY KEY,
-      error_message TEXT        NOT NULL,
-      diagnostics   TEXT,
-      status        VARCHAR(20) NOT NULL DEFAULT 'INFO',
-      source_module VARCHAR(100),
-      logged_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS idx_system_diagnostics_logged_at
-      ON system_diagnostics(logged_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_system_diagnostics_status
-      ON system_diagnostics(status);
-  `);
-  console.log("DB tables verified.");
-};
 
 // The deployed API sits behind a single reverse proxy. This keeps client IPs
 // accurate for login rate limiting without trusting arbitrary proxy chains.
@@ -111,14 +75,10 @@ app.use(
   },
 );
 
-initDb()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-      startPendingPostPoller();
-    });
-  })
-  .catch((err) => {
-    console.error("Failed to initialize DB tables:", err);
-    process.exit(1);
-  });
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+  const pollerSetting = startAutomationIfEnabled(process.env.AUTO_MODERATION_ENABLED, startPendingPostPoller);
+  if (pollerSetting === "invalid") {
+    console.error("AUTO_MODERATION_ENABLED must be true or false; automated moderation remains disabled.");
+  }
+});
