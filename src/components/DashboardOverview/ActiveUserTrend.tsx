@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AreaChart,
   Area,
@@ -10,6 +10,7 @@ import {
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
+import { asRecord, formatCount, toCountOrNull } from "./statsSafety";
 
 type Range = "7 Days" | "28 Days" | "60 Days";
 
@@ -50,7 +51,7 @@ const ActiveUserTrend = ({
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const fetchTrend = async () => {
+  const fetchTrend = useCallback(async () => {
     if (!token) return;
 
     try {
@@ -60,7 +61,33 @@ const ActiveUserTrend = ({
         `${import.meta.env.VITE_API_URL}/api/stats/active-users?range=${rangeMap[activeRange]}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      setTrend(res.data);
+      const body = asRecord(res.data);
+      const counts = {
+        avgDaily: toCountOrNull(body.avgDaily),
+        peakDaily: toCountOrNull(body.peakDaily),
+        total: toCountOrNull(body.total),
+        totalDailyActivity: toCountOrNull(body.totalDailyActivity),
+        uniqueUsers: toCountOrNull(body.uniqueUsers),
+      };
+      if (Object.values(counts).some((value) => value === null) || !Array.isArray(body.data)) {
+        throw new Error("The server returned incomplete activity metrics.");
+      }
+      const data = body.data.map((point) => {
+        const row = asRecord(point);
+        const users = toCountOrNull(row.users);
+        if (typeof row.date !== "string" || !row.date || users === null) {
+          throw new Error("The server returned an invalid activity point.");
+        }
+        return { date: row.date, users };
+      });
+      setTrend({
+        data,
+        avgDaily: counts.avgDaily as number,
+        peakDaily: counts.peakDaily as number,
+        total: counts.total as number,
+        totalDailyActivity: counts.totalDailyActivity as number,
+        uniqueUsers: counts.uniqueUsers as number,
+      });
       setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error(err);
@@ -68,11 +95,11 @@ const ActiveUserTrend = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeRange, token]);
 
   useEffect(() => {
-    fetchTrend();
-  }, [token, activeRange, refreshKey]);
+    void fetchTrend();
+  }, [fetchTrend, refreshKey]);
 
   return (
     <MotionPanel
@@ -117,7 +144,7 @@ const ActiveUserTrend = ({
                 {loading ? (
                   <SkeletonBlock className="h-8 w-20" />
                 ) : (
-                  trend.uniqueUsers.toLocaleString()
+                  error ? "N/A" : formatCount(trend.uniqueUsers)
                 )}
               </span>
             </div>
@@ -130,19 +157,19 @@ const ActiveUserTrend = ({
             <div>
               <p className="text-xs text-slate-400">Avg. Daily</p>
               <p className="text-sm font-bold text-slate-800">
-                {loading ? "N/A" : trend.avgDaily.toLocaleString()}
+                {loading || error ? "N/A" : formatCount(trend.avgDaily)}
               </p>
             </div>
             <div>
               <p className="text-xs text-slate-400">Peak Daily</p>
               <p className="text-sm font-bold" style={{ color: "#D97706" }}>
-                {loading ? "N/A" : trend.peakDaily.toLocaleString()}
+                {loading || error ? "N/A" : formatCount(trend.peakDaily)}
               </p>
             </div>
             <div>
               <p className="text-xs text-slate-400">Total Activity</p>
               <p className="text-sm font-bold text-slate-800">
-                {loading ? "N/A" : trend.totalDailyActivity.toLocaleString()}
+                {loading || error ? "N/A" : formatCount(trend.totalDailyActivity)}
               </p>
             </div>
           </div>

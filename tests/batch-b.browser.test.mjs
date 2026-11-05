@@ -208,3 +208,24 @@ test("Settings CSV retains selected report type and month filters; failed export
     assert.match(exportCalls[0], /endDate=2026-10-31/);
   } finally { await context.close(); }
 });
+
+// Dashboard Overview regression: malformed secondary metrics remain unavailable,
+// while unrelated KPI cards and navigation stay usable. All API responses are mocked.
+test("Overview isolates malformed tier and activity metrics without blanking valid KPIs", async () => {
+  const healthy = { health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0, api: { status: "online" }, database: { status: "online", responseTime: 20 }, backupWarning: false };
+  const respond = url => {
+    if (url.pathname.endsWith("/stats/user-tiers")) return { body: {} };
+    if (url.pathname.endsWith("/stats/active-users")) return { body: { data: [null], uniqueUsers: 4 } };
+    return dashboardMock(healthy)(url);
+  };
+  const { context, page, diagnostics } = await open("dashboard", respond);
+  try {
+    await page.getByText("Total Registered Users").waitFor();
+    await page.getByText("Tier Distribution Unavailable").waitFor();
+    await page.getByText("Trend Unavailable").waitFor();
+    assert.equal(await page.getByText("Total Registered Users").count(), 1);
+    assert.deepEqual(diagnostics.pageErrors, []);
+  } finally {
+    await context.close();
+  }
+});
