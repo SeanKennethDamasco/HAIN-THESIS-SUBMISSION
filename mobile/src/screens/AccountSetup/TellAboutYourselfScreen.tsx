@@ -131,17 +131,13 @@ const TellAboutYourselfScreen = () => {
                 return (
                   <TouchableOpacity
                     key={g}
-                    className={`py-4 rounded-xl border items-center ${
-                      isSelected
-                        ? "border-primary-500 bg-primary-50"
-                        : "border-gray-200 bg-gray-50"
-                    }`}
+                    className={`py-4 rounded-xl items-center ${isSelected ? "bg-primary-500" : "bg-gray-50"}`}
                     style={{ width: isLastOddItem ? "100%" : "48%" }}
                     onPress={() => setGender(g)}
                   >
                     <Text
                       className={`text-base font-medium ${
-                        isSelected ? "text-primary-700" : "text-gray-600"
+                        isSelected ? "text-white" : "text-gray-600"
                       }`}
                     >
                       {g}

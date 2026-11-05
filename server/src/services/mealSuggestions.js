@@ -17,12 +17,14 @@ const MEAL_AGENT_ID = process.env.MISTRAL_MEAL_AGENT_ID || process.env.MISTRAL_A
  * null if the call fails or returns nothing usable — the caller then uses
  * the code ranking, so suggestions never depend on the AI.
  */
-export async function selectSuggestionsWithAi({ candidates, pantryNames, mealType }) {
+export async function selectSuggestionsWithAi({ candidates, pantryNames, mealType, interests = [] }) {
   if (!process.env.MISTRAL_API_KEY || !MEAL_AGENT_ID || candidates.length === 0) return null;
 
   const context = {
     pantry: pantryNames,
     meal_type: mealType || null,
+    // The user's Interests — prefer candidates whose `fits_interests` is set.
+    user_interests: interests,
     candidates: candidates.map((s) => ({
       recipe_id: s.recipe_id,
       name: s.name,
@@ -33,6 +35,7 @@ export async function selectSuggestionsWithAi({ candidates, pantryNames, mealTyp
       matched_ingredients: s.matched_ingredients,
       missing_ingredients: s.missing_ingredients.slice(0, 8),
       match_count: s.match_count,
+      fits_interests: s.interest_matches || [],
       // How close the dish is to the pantry in the Pinecone vector search (0-100).
       vector_similarity: s.similarity_score,
     })),

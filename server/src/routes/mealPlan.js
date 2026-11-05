@@ -11,7 +11,13 @@ import { canonicalIngredientName, normalizeIngredients } from "../utils/recipeIn
 import { isStandardMealType, recipeSupportsMealType } from "../utils/mealTypes.js";
 import { isSameIngredient } from "../utils/ingredientMatch.js";
 import { recipeAllergenConflicts, wordMatchedAllergens } from "../utils/allergens.js";
-import { interestMatches, loadFoodProfile, recipeFitsProfile } from "../utils/foodProfile.js";
+import {
+  hasMatchableInterests,
+  interestCuisineValues,
+  interestMatches,
+  loadFoodProfile,
+  recipeFitsProfile,
+} from "../utils/foodProfile.js";
 
 const router = Router();
 router.use(authMiddleware);
@@ -157,7 +163,8 @@ function scoreRecipeForSlot({
   recipe,
   pantryNames,
   pantryWeight = 8,
-  interests = [],
+  fitsInterests = false,
+  favourFilipino = true,
   requestedMealType,
   globallyUsedRecipeIds,
   dailyUsedRecipeIds,
@@ -175,11 +182,14 @@ function scoreRecipeForSlot({
   let score = 0;
   score += exactMealTypeMatch ? 25 : 5;
   // Generated plans favour Filipino dishes (big enough to beat a small
-  // pantry/time edge, not the "don't repeat" penalties below).
-  if (String(recipe.cuisine || "").toLowerCase() === "filipino") score += 30;
+  // pantry/time edge, not the "don't repeat" penalties below) — unless the
+  // user picked a cuisine/region Interest, which then decides instead.
+  if (favourFilipino && String(recipe.cuisine || "").toLowerCase() === "filipino") score += 30;
   score += pantryMatchCount * pantryWeight;
   // Dishes that fit the user's Interests (cuisine, region, quick meals…).
-  if (interests.length && interestMatches(recipe, interests).length > 0) score += 15;
+  // Slots already pick from those dishes first (see generateMealPlanDraft);
+  // this keeps them on top when a slot has to mix.
+  if (fitsInterests) score += 40;
   score -= missingCount * 2;
   score -= Math.floor(totalMinutes / 15);
 
@@ -251,7 +261,9 @@ async function generateMealPlanDraft({
     .map((f) => String(f).trim().toLowerCase())
     .filter(Boolean);
 
-  // Only dishes that fit the user's diet, allergens and dislikes.
+  // Only dishes that fit the user's diet, allergens and dislikes — ALWAYS.
+  // The Settings switches that show allergen / disliked dishes in browse
+  // lists never reach this: an AI-generated plan never includes them.
   const allRecipes = recipesResult.rows.filter((recipe) => recipeFitsProfile(recipe, profile));
   const recipes = userAllergens.length > 0 || userDislikes.length > 0
     ? allRecipes.filter((recipe) => {
@@ -267,6 +279,17 @@ async function generateMealPlanDraft({
         );
       })
     : allRecipes;
+  // Interests decide which dishes each slot picks from FIRST: with a
+  // "Japanese" interest every slot gets a Japanese dish while there's one
+  // for that meal not used yet today. Checked once per recipe.
+  const useInterests = hasMatchableInterests(profile.interests);
+  const fitsInterests = new Set(
+    useInterests
+      ? recipes.filter((r) => interestMatches(r, profile.interests).length > 0).map((r) => r.recipe_id)
+      : [],
+  );
+  const favourFilipino = interestCuisineValues(profile.interests).length === 0;
+
   const entries = [];
   const globallyUsedRecipeIds = new Set();
   const currentDate = new Date(`${startDate}T00:00:00`);
@@ -281,9 +304,13 @@ async function generateMealPlanDraft({
       // meal — no falling back to e.g. a dinner dish for Breakfast. A custom
       // slot the user named themselves has no matching recipe tags, so it
       // can use any dish.
-      const candidatePool = isStandardMealType(mealType)
+      const slotPool = isStandardMealType(mealType)
         ? recipes.filter((recipe) => recipeSupportsMealType(recipe, mealType))
         : recipes;
+      const interestPool = slotPool.filter((recipe) => fitsInterests.has(recipe.recipe_id));
+      const candidatePool = interestPool.some((recipe) => !dailyUsedRecipeIds.has(recipe.recipe_id))
+        ? interestPool
+        : slotPool;
 
       const rankedCandidates = candidatePool
         .map((recipe) => ({
@@ -292,7 +319,8 @@ async function generateMealPlanDraft({
             recipe,
             pantryNames,
             pantryWeight,
-            interests: profile.interests,
+            fitsInterests: fitsInterests.has(recipe.recipe_id),
+            favourFilipino,
             requestedMealType: mealType,
             globallyUsedRecipeIds,
             dailyUsedRecipeIds,

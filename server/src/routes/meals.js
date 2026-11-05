@@ -13,7 +13,14 @@ import {
 } from "../utils/allergens.js";
 import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
 import { meetsDiets, tagOnlyDiets, verifiedDietaryTags } from "../utils/dietTags.js";
-import { interestMatches, loadFoodProfile, normalizedCuisine, recipeFitsProfile } from "../utils/foodProfile.js";
+import {
+  hasMatchableInterests,
+  interestCuisineValues,
+  interestMatches,
+  loadFoodProfile,
+  normalizedCuisine,
+  recipeProfileConflicts,
+} from "../utils/foodProfile.js";
 import { TAGALOG_TO_ENGLISH } from "../utils/tagalogIngredients.js";
 import {
   PINECONE_MAX_TOP_K,
@@ -27,6 +34,8 @@ import {
   buildAiCandidates,
   composeFinalSuggestions,
   isFilipinoDish,
+  isInterestDish,
+  preferredRule,
   rankByRelevance,
   uniqueSuggestionsByName,
 } from "../services/suggestionRanking.js";
@@ -40,6 +49,9 @@ import {
 } from "../utils/subscriptionLimits.js";
 
 const router = Router();
+
+// A user with Interests gets at least this many dishes that fit them.
+const MIN_INTEREST_DISHES = 5;
 
 router.use(authMiddleware);
 
@@ -59,11 +71,25 @@ export async function generateMealSuggestions({
   dietaryRestrictions = [],
   dislikedFoods = [],
   allergens = [],
+  interests = [],
+  // Settings → Meal Suggestions. Off (default): dishes with the user's
+  // allergens / disliked foods are left out. On: they're kept, marked
+  // (allergen_warning / disliked_warning) and put at the bottom.
+  showAllergenDishes = false,
+  showDislikedDishes = false,
   region = null,
   mealType = null,
   excludeNames = new Set(),
   cacheKeyPrefix = "pantry",
 }) {
+  // Interests (Settings → Interests: "Japanese", "Ilocano", "Quick & Easy
+  // Meals"…) decide which dishes come FIRST — see steps 3, 6 and the final
+  // list. Diet, allergens and dislikes still filter every dish.
+  const userInterests = (Array.isArray(interests) ? interests : [])
+    .map((i) => String(i).trim())
+    .filter(Boolean);
+  const useInterests = hasMatchableInterests(userInterests);
+  const firstRule = preferredRule(useInterests);
   // dietary_restrictions = diet types to follow (Vegetarian, Vegan, Low-Carb, etc.)
   // dislikedFoods        = specific foods to AVOID ("Not to my liking")
   // allergens            = user's allergens — also must be excluded from suggestions
@@ -78,10 +104,8 @@ export async function generateMealSuggestions({
   ];
   // Matched word by word; allergen categories ("milk", "soybean") are
   // matched by meaning instead (recipeAllergenConflicts).
-  const wordMatchAvoid = [
-    ...dislikedFoodsRaw.map((f) => f.toLowerCase()),
-    ...wordMatchedAllergens(userAllergens),
-  ];
+  const dislikeTerms = dislikedFoodsRaw.map((f) => String(f).toLowerCase());
+  const allergenWordTerms = wordMatchedAllergens(userAllergens);
 
   // Canonical dietary tag vocabulary — computed up front so it can both
   // filter the Pinecone query (retrieval time) and re-check the DB-verified
@@ -103,6 +127,7 @@ export async function generateMealSuggestions({
   console.log("User pantry ingredients:", ingredientNames);
   console.log("User dietary restrictions:", userDietaryRestrictions);
   console.log("User foods to avoid:", userFoodsToAvoid);
+  console.log("User interests:", userInterests);
 
   // 2. Embed ALL of the user's pantry ingredients into one query vector.
   const pantryText = ingredientNames.length > 0
@@ -120,18 +145,27 @@ export async function generateMealSuggestions({
   // both queries so unsafe recipes never enter the pool.
   const filters = {};
   if (region) filters.region = region;
-  if (userAllergens.length > 0) filters.excludeAllergens = userAllergenFilterValues(userAllergens);
+  if (userAllergens.length > 0 && !showAllergenDishes) {
+    filters.excludeAllergens = userAllergenFilterValues(userAllergens);
+  }
   // Only tag-only diets (Low-Carb, Keto, High-Protein) filter the vector
   // query; Vegetarian, Halal, Dairy-Free… are checked on the ingredients in
   // 5b (the data has no Halal tags, so requiring them returned nothing).
   const tagDiets = tagOnlyDiets(requiredDietaryTags);
   if (tagDiets.length > 0) filters.requireDietaryTags = tagDiets;
 
+  // Cuisine interests get their own search too ("Japanese" → every
+  // Japanese dish, ranked by the pantry), so they're in the pool even when
+  // the whole-index search is crowded by other cuisines.
+  const interestCuisines = interestCuisineValues(userInterests).filter((c) => c !== "Filipino");
   const searchFilipinoAndAll = async (f) =>
     mergeRecipesById(
       ...(await Promise.all([
         searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, { ...f, cuisine: "Filipino" }),
         searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, f),
+        ...(interestCuisines.length > 0
+          ? [searchRecipesPinecone(pantryEmbedding, PINECONE_MAX_TOP_K, { ...f, cuisine: interestCuisines })]
+          : []),
       ])),
     );
 
@@ -239,6 +273,8 @@ export async function generateMealSuggestions({
       match_count: matched.length,
       match_percent: matchPercent,
       match_weight: matchedWeight,
+      // Which of the user's Interests this dish fits ("Japanese", "Quick & Easy Meals").
+      interest_matches: useInterests ? interestMatches(r, userInterests) : [],
       food_image: r.food_image || null,
       similarity_score: parseFloat((r.similarity * 100).toFixed(1)),
       ingredients: structuredIngredients,
@@ -269,17 +305,24 @@ export async function generateMealSuggestions({
   //     this re-checks the DB-verified rows in case metadata drifted.)
   //     Allergen categories are also matched by meaning (utils/allergens.js),
   //     so "Milk" excludes a recipe tagged "dairy" and "Soybean" one using toyo.
+  // Each dish's conflicts, kept for the warnings shown on its card.
+  const conflictsOf = (s) => {
+    const recipeAllergens = s._allergens.map((a) => String(a).toLowerCase());
+    const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
+    const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
+    const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
+    const hits = (terms) => terms.filter((avoid) => allTerms.some((term) => hasWordOverlap(term, avoid)));
+    return {
+      allergens: [...new Set([...recipeAllergenConflicts(userAllergens, allTerms), ...hits(allergenWordTerms)])],
+      dislikes: [...new Set(hits(dislikeTerms))],
+    };
+  };
+  for (const s of filtered) s._conflicts = conflictsOf(s);
   if (userFoodsToAvoid.length > 0) {
-    filtered = filtered.filter((s) => {
-      const recipeAllergens = s._allergens.map((a) => String(a).toLowerCase());
-      const dbIngNames = s.ingredients.map((i) => (i.name || "").toLowerCase());
-      const englishIngNames = s._englishIngs; // accurate English names from Pinecone NER
-      const allTerms = [...recipeAllergens, ...dbIngNames, ...englishIngNames];
-      if (recipeAllergenConflicts(userAllergens, allTerms).length > 0) return false;
-      return !wordMatchAvoid.some((avoid) =>
-        allTerms.some((term) => hasWordOverlap(term, avoid)),
-      );
-    });
+    filtered = filtered.filter((s) =>
+      (showAllergenDishes || s._conflicts.allergens.length === 0) &&
+      (showDislikedDishes || s._conflicts.dislikes.length === 0),
+    );
   }
 
   // 5b. Filter by dietary restrictions (utils/dietTags.js meetsDiets):
@@ -307,10 +350,19 @@ export async function generateMealSuggestions({
   // Too few pantry matches: add other dishes that still fit the user's diet,
   // allergens and dislikes (pantry matches stay first). Never fall back to
   // unfiltered dishes — a Vegetarian must not get meat dishes.
+  // Interests: if few dishes fit them AND use the pantry, add the closest
+  // ones that fit them anyway (they show what's missing), so a "Japanese"
+  // user always gets Japanese dishes.
+  const interestDishesWithMatches = useInterests ? withMatches.filter(isInterestDish).length : 0;
+  const interestTopUp = useInterests && interestDishesWithMatches < MIN_INTEREST_DISHES
+    ? rankByRelevance(filtered.filter((s) => isInterestDish(s) && !withMatches.includes(s)), false)
+        .slice(0, MIN_INTEREST_DISHES - interestDishesWithMatches)
+    : [];
   const finalPool = withMatches.length >= 3
-    ? withMatches
+    ? uniqueSuggestionsByName([...withMatches, ...interestTopUp])
     : uniqueSuggestionsByName([
         ...withMatches,
+        ...interestTopUp,
         ...rankByRelevance(filtered, ingredientNames.length > 0),
       ]);
 
@@ -324,9 +376,10 @@ export async function generateMealSuggestions({
     : finalPool;
 
   // Code ranking (best first), then the candidates handed to the AI: the
-  // best Filipino dishes plus the best other matches from the whole index.
+  // best dishes for the user's Interests (or Filipino dishes) plus the best
+  // other matches from the whole index.
   const ranked = uniqueSuggestionsByName(rankedPool);
-  const candidatePool = buildAiCandidates(ranked, ingredientNames);
+  const candidatePool = buildAiCandidates(ranked, ingredientNames, firstRule);
 
   // Template description first — kept for any dish the AI doesn't describe.
   for (const s of ranked) {
@@ -345,6 +398,7 @@ export async function generateMealSuggestions({
     candidates: candidatePool,
     pantryNames: ingredientNames,
     mealType,
+    interests: useInterests ? userInterests : [],
   });
 
   const byId = new Map(candidatePool.map((s) => [s.recipe_id, s]));
@@ -358,14 +412,20 @@ export async function generateMealSuggestions({
   // agent improves it: among dishes the rules rank equally, its picks (made
   // with the vector-search scores) come first, and its descriptions are
   // used. Without the agent, the code ranking and template text are used.
-  const composed = composeFinalSuggestions(aiOrder, ranked, ingredientNames);
+  const composed = composeFinalSuggestions(aiOrder, ranked, ingredientNames, firstRule);
   // Unseen dishes stay in front after the rules re-order the list.
-  const finalSuggestions = excludeNames.size > 0
+  const orderedSuggestions = excludeNames.size > 0
     ? [
         ...composed.filter((s) => !excludeNames.has(s.name.toLowerCase())),
         ...composed.filter((s) => excludeNames.has(s.name.toLowerCase())),
       ]
     : composed;
+  // Dishes kept despite an allergen / disliked food (Settings) go last.
+  const isFlagged = (s) => s._conflicts.allergens.length > 0 || s._conflicts.dislikes.length > 0;
+  const finalSuggestions = [
+    ...orderedSuggestions.filter((s) => !isFlagged(s)),
+    ...orderedSuggestions.filter(isFlagged),
+  ];
   console.log(
     aiOrder.length > 0
       ? `Meal agent analyzed the candidates and picked ${aiOrder.length} dishes`
@@ -385,21 +445,15 @@ export async function generateMealSuggestions({
   );
 
   // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
-  const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, ...rest }) => {
-    const allTerms = [...(_allergens.map((a) => String(a).toLowerCase())), ...rest.ingredients.map((i) => (i.name || "").toLowerCase()), ..._englishIngs];
-    const dislikedFound = [...new Set([
-      ...wordMatchAvoid.filter((avoid) =>
-        allTerms.some((term) => hasWordOverlap(term, avoid)),
-      ),
-      ...recipeAllergenConflicts(userAllergens, allTerms),
-    ])];
-    return {
-      ...rest,
-      // Shown on the suggestion card (e.g. "Halal", "Gluten-Free").
-      dietary_tags: [...new Set(_dietaryTags.map((t) => String(t).trim()).filter(Boolean))],
-      disliked_warning: dislikedFound.length > 0 ? dislikedFound : undefined,
-    };
-  });
+  const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, _conflicts, ...rest }) => ({
+    ...rest,
+    // Shown on the suggestion card (e.g. "Halal", "Gluten-Free").
+    dietary_tags: [...new Set(_dietaryTags.map((t) => String(t).trim()).filter(Boolean))],
+    // The user's allergens / disliked foods in this dish (only when they
+    // chose to see such dishes) — the card shows a warning ribbon.
+    allergen_warning: _conflicts.allergens.length > 0 ? _conflicts.allergens : undefined,
+    disliked_warning: _conflicts.dislikes.length > 0 ? _conflicts.dislikes : undefined,
+  }));
 
   return {
     suggestions: cleanSuggestions,
@@ -448,7 +502,7 @@ router.post("/suggest", async (req, res) => {
             [req.user.user_id],
           ),
       query(
-        `SELECT dietary_restrictions, food_preferences, disliked_foods, allergen_profile FROM users WHERE user_id = $1`,
+        `SELECT dietary_restrictions, food_preferences, disliked_foods, allergen_profile, interests FROM users WHERE user_id = $1`,
         [req.user.user_id],
       ),
     ]);
@@ -504,6 +558,9 @@ router.post("/suggest", async (req, res) => {
       dietaryRestrictions: Array.isArray(userProfile.dietary_restrictions) ? userProfile.dietary_restrictions : [],
       dislikedFoods: dislikedFoodsRaw,
       allergens: Array.isArray(userProfile.allergen_profile) ? userProfile.allergen_profile : [],
+      interests: Array.isArray(userProfile.interests) ? userProfile.interests : [],
+      showAllergenDishes: req.body.showAllergenDishes === true,
+      showDislikedDishes: req.body.showDislikedDishes === true,
       region,
       mealType,
       excludeNames,
@@ -803,9 +860,46 @@ function seededShuffle(list, seedText) {
 
 const truthy = (v) => v === "1" || v === "true";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// POST /meals/profile-conflicts { recipeIds } → { conflicts: { [recipe_id]:
+// { allergens, dislikes } } } — the user's allergens / disliked foods in each
+// dish (only dishes that have some). Used by Assign Meals to warn on dishes
+// already placed in a plan.
+router.post("/profile-conflicts", async (req, res) => {
+  try {
+    const ids = [...new Set((Array.isArray(req.body.recipeIds) ? req.body.recipeIds : [])
+      .map((id) => String(id))
+      .filter((id) => UUID_RE.test(id)))].slice(0, 300);
+    if (ids.length === 0) return res.json({ conflicts: {} });
+
+    const [profile, rows] = await Promise.all([
+      loadFoodProfile(req.user.user_id),
+      query(
+        `SELECT recipe_id, title, ingredients, allergens, dietary_tags FROM recipes WHERE recipe_id = ANY($1::uuid[])`,
+        [ids],
+      ),
+    ]);
+    const conflicts = {};
+    for (const recipe of rows.rows) {
+      const c = recipeProfileConflicts(recipe, profile);
+      if (c.allergens.length || c.dislikes.length) {
+        conflicts[recipe.recipe_id] = { allergens: c.allergens, dislikes: c.dislikes };
+      }
+    }
+    res.json({ conflicts });
+  } catch (err) {
+    console.error("POST /meals/profile-conflicts error:", err);
+    res.status(500).json({ error: "Failed to check dishes." });
+  }
+});
+
 // GET /meals/browse — Browse recipes (meal plan selection, recipe lookups)
 //   search, cuisine, region, meal_type, limit, offset
 //   personalize=1  only dishes that fit the user's diet, allergens and dislikes
+//   show_allergens=1 / show_disliked=1  (with personalize) keep dishes with the
+//                  user's allergens / disliked foods, marked and listed last
+//                  (Settings → Meal Suggestions)
 //   for_you=1      (with personalize) only dishes that fit the user's Interests;
 //                  header X-For-You says whether that was applied
 //   seed           order of the mixed list (no search); default changes daily
@@ -865,25 +959,48 @@ router.get("/browse", async (req, res) => {
       list = list.filter((r) => recipeSupportsMealType(r, meal_type));
     }
 
+    // Recipes that fit the user's Interests (personalize only).
+    let forYouIds = new Set();
+    // recipe_id → the user's allergens / disliked foods in it (shown dishes only).
+    const conflictsById = new Map();
     if (truthy(req.query.personalize)) {
       const profile = await loadFoodProfile(req.user.user_id);
-      list = list.filter((r) => recipeFitsProfile(r, profile));
+      const showAllergens = truthy(req.query.show_allergens);
+      const showDisliked = truthy(req.query.show_disliked);
+      list = list.filter((r) => {
+        const c = recipeProfileConflicts(r, profile);
+        if (!c.dietOk) return false;
+        if (c.allergens.length && !showAllergens) return false;
+        if (c.dislikes.length && !showDisliked) return false;
+        if (c.allergens.length || c.dislikes.length) conflictsById.set(r.recipe_id, c);
+        return true;
+      });
+      if (hasMatchableInterests(profile.interests)) {
+        forYouIds = new Set(
+          list.filter((r) => interestMatches(r, profile.interests).length > 0).map((r) => r.recipe_id),
+        );
+      }
       let forYouApplied = false;
-      if (truthy(req.query.for_you) && profile.interests.length) {
-        const matches = list.filter((r) => interestMatches(r, profile.interests).length > 0);
-        if (matches.length > 0) {
-          list = matches;
-          forYouApplied = true;
-        }
+      if (truthy(req.query.for_you) && forYouIds.size > 0) {
+        list = list.filter((r) => forYouIds.has(r.recipe_id));
+        forYouApplied = true;
       }
       res.set("X-For-You", forYouApplied ? "true" : "false");
     }
 
     // No search: a mix of every cuisine (the old alphabetical order filled
-    // the first page with Algerian and American dishes).
+    // the first page with Algerian and American dishes) — with the dishes
+    // that fit the user's Interests first, so they lead every meal plan list.
     if (!term) {
       const seed = String(req.query.seed || new Date().toISOString().slice(0, 10));
       list = seededShuffle(list, seed);
+      if (forYouIds.size > 0) {
+        list = [...list.filter((r) => forYouIds.has(r.recipe_id)), ...list.filter((r) => !forYouIds.has(r.recipe_id))];
+      }
+    }
+    // Dishes kept despite an allergen / disliked food go last.
+    if (conflictsById.size > 0) {
+      list = [...list.filter((r) => !conflictsById.has(r.recipe_id)), ...list.filter((r) => conflictsById.has(r.recipe_id))];
     }
 
     const start = Math.max(0, parseInt(offset, 10) || 0);
@@ -912,6 +1029,11 @@ router.get("/browse", async (req, res) => {
         mealType: r.meal_type || [],
         cookingTime: r.cooking_time,
         createdAt: r.created_at,
+        // Fits the user's Interests (personalize only) — the app keeps these first.
+        forYou: forYouIds.has(r.recipe_id),
+        // The user's allergens / disliked foods in it — the card shows a warning ribbon.
+        allergenWarning: conflictsById.get(r.recipe_id)?.allergens || [],
+        dislikedWarning: conflictsById.get(r.recipe_id)?.dislikes || [],
       };
     });
 

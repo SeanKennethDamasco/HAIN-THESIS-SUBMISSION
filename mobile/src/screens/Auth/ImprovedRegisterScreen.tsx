@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   Platform,
   ScrollView,
-  Modal,
   ActivityIndicator,
 } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
@@ -34,6 +33,7 @@ import {
   toISODate,
 } from "../../utils/age";
 import { hainAlert } from "../../components/hainAlert";
+import AuthLoadingOverlay from "../../components/AuthLoadingOverlay";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 interface PasswordRule {
@@ -84,6 +84,8 @@ const ImprovedRegisterScreen = () => {
   // Flag under-18 right away, before the rest of the form is filled in.
   const isUnderAge = !!birthdate && !isOldEnough(birthdate);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  // True only while the sign-up request runs (shows the loading card).
+  const [isSigningUp, setIsSigningUp] = useState(false);
   const [isVerifyingGoogleAccount, setIsVerifyingGoogleAccount] = useState(false);
   const passwordTouched = password.length > 0;
   const confirmTouched = confirmPassword.length > 0;
@@ -194,14 +196,17 @@ const ImprovedRegisterScreen = () => {
       return;
     }
 
+    setIsSigningUp(true);
     try {
       await register({
         email: normalizedEmail,
         password,
         dateOfBirth: toISODate(birthdate),
       });
+      setIsSigningUp(false);
       navigation.navigate("VerifyEmail" as never);
     } catch (error: any) {
+      setIsSigningUp(false);
       hainAlert(
         "Registration Failed",
         getApiErrorMessage(error, "Please try again"),
@@ -262,7 +267,7 @@ const ImprovedRegisterScreen = () => {
   };
 
   return (
-    <>
+    <View className="flex-1 bg-primary-800">
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-primary-800"
@@ -566,9 +571,14 @@ const ImprovedRegisterScreen = () => {
               onPress={handleRegister}
               disabled={!canSubmit}
             >
-              <Text className="text-white text-base font-montserrat-semibold">
-                {isLoading ? "Creating account..." : "Sign Up"}
-              </Text>
+              {isSigningUp ? (
+                <View className="flex-row items-center">
+                  <ActivityIndicator size="small" color="#fff" style={{ marginRight: 8 }} />
+                  <Text className="text-white text-base font-montserrat-semibold">Creating account…</Text>
+                </View>
+              ) : (
+                <Text className="text-white text-base font-montserrat-semibold">Sign Up</Text>
+              )}
             </TouchableOpacity>
 
             {/* Divider */}
@@ -622,19 +632,11 @@ const ImprovedRegisterScreen = () => {
       </ScrollView>
     </KeyboardAvoidingView>
 
-    {/* Loader shown while checking whether this Google account already
-        has a HAIN account, before deciding whether to sign them up. */}
-    <Modal visible={isVerifyingGoogleAccount} transparent animationType="fade">
-      <View className="flex-1 items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,0.65)" }}>
-        <View className="bg-white rounded-3xl px-8 py-7 items-center" style={{ shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 16, elevation: 8 }}>
-          <ActivityIndicator size="large" color="#194132" />
-          <Text className="mt-4 text-sm font-montserrat-medium text-gray-700">
-            Verifying your Google account...
-          </Text>
-        </View>
-      </View>
-    </Modal>
-    </>
+    <AuthLoadingOverlay visible={isSigningUp} title="Creating your account…" />
+    {/* While checking whether this Google account already has a HAIN
+        account, before deciding whether to sign them up. */}
+    <AuthLoadingOverlay visible={isVerifyingGoogleAccount} title="Verifying your Google account…" />
+    </View>
   );
 };
 

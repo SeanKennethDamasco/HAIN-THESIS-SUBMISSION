@@ -48,7 +48,10 @@ export async function searchRecipesPinecone(embedding, limit = 30, filters = {})
     pineconeFilter.region = { $eq: filters.region };
   }
 
-  if (filters.cuisine) {
+  // One cuisine, or several (the user's interests: ["Japanese", "Korean"]).
+  if (Array.isArray(filters.cuisine) && filters.cuisine.length > 0) {
+    pineconeFilter.cuisine = { $in: filters.cuisine };
+  } else if (filters.cuisine && !Array.isArray(filters.cuisine)) {
     pineconeFilter.cuisine = { $eq: filters.cuisine };
   }
 
@@ -104,7 +107,7 @@ export async function searchRecipesPinecone(embedding, limit = 30, filters = {})
     `SELECT
        recipe_id, title, cuisine, region, ingredients, instructions,
        cooking_time, servings, allergens, dietary_tags,
-       meal_type, course_type, substitution, food_image
+       meal_type, course_type, food_category, substitution, food_image
      FROM recipes
      WHERE recipe_id = ANY($1::uuid[]) OR title = ANY($2::text[])`,
     [ids, titles],

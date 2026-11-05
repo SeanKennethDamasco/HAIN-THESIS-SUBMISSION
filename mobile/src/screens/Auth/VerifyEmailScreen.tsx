@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   View,
   TextInput,
@@ -6,35 +6,57 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
-  ImageBackground,
 } from "react-native";
+import Svg, { Circle } from "react-native-svg";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
-import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
+import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuthStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorMessage";
 import { hainAlert } from "../../components/hainAlert";
 
-function formatCountdown(targetIso: string | null) {
-  if (!targetIso) {
-    return null;
-  }
+const CODE_LENGTH = 6;
+const ACCENT = "#46A759";
+const ACTIVE_BORDER = "#8FD19C";
+const BOX_BORDER = "#E5E7EB";
 
-  const msRemaining = new Date(targetIso).getTime() - Date.now();
-  if (!Number.isFinite(msRemaining)) {
-    return null;
-  }
+function msUntil(targetIso: string | null) {
+  if (!targetIso) return null;
+  const ms = new Date(targetIso).getTime() - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : null;
+}
 
-  if (msRemaining <= 0) {
-    return "Expired";
-  }
-
-  const totalSeconds = Math.ceil(msRemaining / 1000);
+function formatMs(ms: number) {
+  const totalSeconds = Math.ceil(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Small ring that empties as the code's time runs out. */
+function TimerRing({ progress }: { progress: number }) {
+  const size = 18;
+  const stroke = 2.5;
+  const r = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * r;
+  return (
+    <Svg width={size} height={size} style={{ transform: [{ rotate: "-90deg" }] }}>
+      <Circle cx={size / 2} cy={size / 2} r={r} stroke={BOX_BORDER} strokeWidth={stroke} fill="none" />
+      <Circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        stroke={ACCENT}
+        strokeWidth={stroke}
+        fill="none"
+        strokeLinecap="round"
+        strokeDasharray={`${circumference} ${circumference}`}
+        strokeDashoffset={circumference * (1 - progress)}
+      />
+    </Svg>
+  );
 }
 
 export default function VerifyEmailScreen() {
@@ -53,20 +75,23 @@ export default function VerifyEmailScreen() {
   } = useAuthStore();
   const [code, setCode] = useState("");
   const [isResending, setIsResending] = useState(false);
+  const [isFocused, setIsFocused] = useState(true);
   const [, setNow] = useState(Date.now());
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  const countdown = formatCountdown(verificationExpiresAt);
+  // Full time for the ring = time left when this code arrived (or was resent).
+  const totalMs = useMemo(() => msUntil(verificationExpiresAt), [verificationExpiresAt]);
+  const remainingMs = msUntil(verificationExpiresAt);
+  const isExpired = remainingMs === 0;
+  const progress = totalMs && remainingMs !== null ? remainingMs / totalMs : 0;
 
-  const handleVerify = async () => {
-    if (!/^\d{6}$/.test(code.trim())) {
+  const handleVerify = async (value = code) => {
+    if (isLoading) return;
+    if (!/^\d{6}$/.test(value.trim())) {
       hainAlert(
         "Invalid Code",
         "Enter the 6-digit verification code sent to your email.",
@@ -75,7 +100,7 @@ export default function VerifyEmailScreen() {
     }
 
     try {
-      const message = await verifyEmail(code.trim());
+      const message = await verifyEmail(value.trim());
       hainAlert("Success", message);
     } catch (error: any) {
       hainAlert(
@@ -85,11 +110,20 @@ export default function VerifyEmailScreen() {
     }
   };
 
+  // Typing the 6th digit verifies right away — no extra tap needed.
+  const handleCodeChange = (text: string) => {
+    const digits = text.replace(/[^\d]/g, "").slice(0, CODE_LENGTH);
+    setCode(digits);
+    if (digits.length === CODE_LENGTH && code.length < CODE_LENGTH) handleVerify(digits);
+  };
+
   const handleResend = async () => {
+    if (isResending) return;
     setIsResending(true);
     try {
       const message = await resendVerification();
       setCode("");
+      inputRef.current?.focus();
       hainAlert("Verification Sent", message);
     } catch (error: any) {
       hainAlert(
@@ -101,6 +135,7 @@ export default function VerifyEmailScreen() {
     }
   };
 
+  // Back = leave verification (back to sign up, or log out).
   const handleExit = async () => {
     const hasPendingSignup = Boolean(pendingSignupToken);
     await logout();
@@ -109,140 +144,143 @@ export default function VerifyEmailScreen() {
     }
   };
 
+  const email = pendingVerificationEmail || user?.email;
+  const canConfirm = code.length === CODE_LENGTH && !isLoading;
+
   return (
-    <SafeAreaView className="flex-1 bg-[#474646]">
+    <SafeAreaView className="flex-1 bg-white" edges={["top", "bottom"]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         className="flex-1"
       >
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24 }}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <View className="flex-1 bg-white rounded-b-[40px]">
-            <View className="items-center mb-8">
-              <ImageBackground
-                source={require("../../../assets/images/detailes.png")}
-                resizeMode="cover"
-                className="w-full h-96 items-center justify-center"
-              >
-                <Image
-                  source={require("../../../assets/images/otprobbot.png")}
-                  className="w-80 h-96 mt-36"
-                  resizeMode="contain"
-                />
-              </ImageBackground>
+          <View className="flex-1 w-full max-w-[480px] self-center">
+            <TouchableOpacity
+              onPress={handleExit}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel={pendingSignupToken ? "Back to sign up" : "Log out"}
+              className="self-start mt-4 mb-8"
+            >
+              <Ionicons name="arrow-back" size={24} color="#111827" />
+            </TouchableOpacity>
 
-              <Text className="text-3xl font-bold mt-5 text-gray-800 mb-2">
-                OTP Verification
-              </Text>
-              <Text className="text-sm text-gray-500 text-center leading-6 self-stretch">
-                We've sent a 6-digit verification code to
-              </Text>
-              <Text
-                className="text-sm font-semibold text-gray-700 text-center leading-6 self-stretch"
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                {pendingVerificationEmail || user?.email}
-              </Text>
-              <View className="mt-4 w-full rounded-2xl  px-4 py-3">
-                <Text className="mt-1 text-center text-xs text-black-700">
-                  {countdown && countdown !== "Expired"
-                    ? `Expires in: ${countdown}`
-                    : countdown === "Expired"
-                      ? "This code has expired. Request a new one below."
-                      : "Use the latest code only. Older codes stop working after resend."}
-                </Text>
-              </View>
-            </View>
+            <Text className="text-2xl font-montserrat-bold text-gray-900 mb-3">
+              Enter OTP
+            </Text>
+            <Text className="text-base font-montserrat text-gray-500 leading-6">
+              Enter the 6-digit OTP code that we sent to
+            </Text>
+            <Text
+              className="text-base font-montserrat-semibold text-gray-900 leading-6 mb-8"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {email}
+            </Text>
 
-            <View className="mb-5 px-6">
-              <Text className="text-sm font-semibold text-gray-800 mb-4">
-                Verification Code
-              </Text>
-
-              <TouchableOpacity
-                activeOpacity={1}
-                onPress={() => inputRef.current?.focus()}
-              >
-                <View className="flex-row justify-between">
-                  {[0, 1, 2, 3, 4, 5].map((index) => (
+            {/* Code boxes */}
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={() => inputRef.current?.focus()}
+              accessibilityLabel="Verification code"
+            >
+              <View className="flex-row justify-between">
+                {Array.from({ length: CODE_LENGTH }, (_, index) => {
+                  const digit = code[index];
+                  const isActive =
+                    isFocused &&
+                    (code.length === index || (index === CODE_LENGTH - 1 && code.length === CODE_LENGTH));
+                  return (
                     <View
                       key={index}
-                      className={`w-14 h-14 rounded-xl border-2 items-center justify-center
-            ${code.length === index ? "border-amber-500" : "border-gray-300"}`}
+                      style={{
+                        width: "14.5%",
+                        height: 54,
+                        borderRadius: 12,
+                        borderWidth: isActive ? 1.5 : 1,
+                        borderColor: isActive ? ACTIVE_BORDER : BOX_BORDER,
+                        backgroundColor: "#fff",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
                     >
-                      <Text className="text-2xl font-bold text-gray-800">
-                        {code[index] || ""}
-                      </Text>
+                      {digit ? (
+                        <Text className="text-lg font-montserrat-medium text-gray-900">{digit}</Text>
+                      ) : isActive ? (
+                        <View style={{ width: 1.5, height: 20, backgroundColor: "#111827" }} />
+                      ) : (
+                        <Text className="text-lg font-montserrat text-gray-400">-</Text>
+                      )}
                     </View>
-                  ))}
-                </View>
+                  );
+                })}
+              </View>
 
-                {/* Hidden Input */}
-                <TextInput
-                  ref={inputRef}
-                  value={code}
-                  onChangeText={(text) =>
-                    setCode(text.replace(/[^\d]/g, "").slice(0, 6))
-                  }
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  caretHidden
-                  autoFocus
-                  style={{
-                    position: "absolute",
-                    opacity: 0,
-                    width: 1,
-                    height: 1,
-                  }}
-                />
+              {/* Hidden input that receives the digits */}
+              <TextInput
+                ref={inputRef}
+                value={code}
+                onChangeText={handleCodeChange}
+                onFocus={() => setIsFocused(true)}
+                onBlur={() => setIsFocused(false)}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="sms-otp"
+                maxLength={CODE_LENGTH}
+                caretHidden
+                autoFocus
+                style={{ position: "absolute", opacity: 0, width: 1, height: 1 }}
+              />
+            </TouchableOpacity>
+
+            {/* Timer + resend */}
+            <View className="flex-row items-center justify-between mt-5">
+              <View className="flex-row items-center">
+                {remainingMs !== null && (
+                  <>
+                    <TimerRing progress={progress} />
+                    <Text
+                      className={`ml-2 text-sm font-montserrat-medium ${isExpired ? "text-red-600" : "text-gray-800"}`}
+                    >
+                      {isExpired ? "Code expired" : formatMs(remainingMs)}
+                    </Text>
+                  </>
+                )}
+              </View>
+              <TouchableOpacity onPress={handleResend} disabled={isResending} hitSlop={8}>
+                {isResending ? (
+                  <ActivityIndicator size="small" color={ACCENT} />
+                ) : (
+                  <Text className="text-sm font-montserrat-semibold" style={{ color: ACCENT }}>
+                    Resend code
+                  </Text>
+                )}
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              className={`bg-amber-500 rounded-xl py-4 mx-10 items-center mb-4 ${
-                isLoading ? "opacity-60" : ""
-              }`}
-              onPress={handleVerify}
-              disabled={isLoading}
-            >
-              {isLoading ? (
-                <ActivityIndicator color="white" />
-              ) : (
-                <Text className="text-white text-base font-semibold">
-                  Verify Email
-                </Text>
-              )}
-            </TouchableOpacity>
+            <View className="flex-1" />
 
             <TouchableOpacity
-              className={`bg-gray-100 rounded-xl py-4 mx-10 items-center mb-4 ${
-                isResending ? "opacity-60" : ""
-              }`}
-              onPress={handleResend}
-              disabled={isResending}
+              onPress={() => handleVerify()}
+              disabled={!canConfirm}
+              activeOpacity={0.85}
+              className="rounded-xl py-4 items-center mt-8 mb-6"
+              style={{ backgroundColor: ACCENT, opacity: canConfirm || isLoading ? 1 : 0.5 }}
             >
-              {isResending ? (
-                <ActivityIndicator color="#194132" />
+              {isLoading ? (
+                <ActivityIndicator color="#fff" />
               ) : (
-                <Text className="text-[#194132] text-base font-semibold">
-                  Resend Code
-                </Text>
+                <Text className="text-white text-base font-montserrat-semibold">Confirm</Text>
               )}
             </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-      <TouchableOpacity className="items-center py-10" onPress={handleExit}>
-        <Text className="text-md text-white">
-          Use a different email?{" "}
-          <Text className="font-semibold text-secondary-500">
-            {pendingSignupToken ? "Back to sign up" : "Log out"}
-          </Text>
-        </Text>
-      </TouchableOpacity>
     </SafeAreaView>
   );
 }

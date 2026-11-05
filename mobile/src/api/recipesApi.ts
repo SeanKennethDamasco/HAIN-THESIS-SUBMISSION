@@ -50,6 +50,11 @@ export interface Recipe {
   mealType?: string[];
   difficulty?: string;
   image?: string;
+  /** Fits the user's Interests (set by /meals/browse with personalize=1). */
+  forYou?: boolean;
+  /** The user's allergens / disliked foods in it — only when Settings shows such dishes. */
+  allergenWarning?: string[];
+  dislikedWarning?: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

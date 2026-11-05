@@ -13,8 +13,9 @@ import {
   PanResponder,
 } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
-import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
+import LoadingModal from "../../components/LoadingModal";
+import { GroceryAddLoader } from "../../components/HainLoaders";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -38,13 +39,11 @@ import {
   groceryApi,
   GroceryItem as APIGroceryItem,
 } from "../../api/groceryApi";
-import { pantryApi, MealSuggestion } from "../../api/pantryApi";
 import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
 import { showPantryChange } from "../../components/PantryChangePopup";
 import { showPlanLimit } from "../../utils/planUpsell";
-import { useAuthStore } from "../../store/authStore";
 import { containsBlockedWord } from "../../constants/blockedWords";
 import { onOfflineSynced } from "../../utils/offlineSync";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
@@ -415,15 +414,8 @@ export default function EditGroceryItemScreen() {
   const [items, setItems]               = useState<GroceryItem[]>([]);
   const [isLoadingItems, setIsLoading]  = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [recipeIdeas, setRecipeIdeas]           = useState<MealSuggestion[]>([]);
-  const [isLoadingRecipeIdeas, setIsLoadingRecipeIdeas] = useState(false);
-  // Recipe Ideas is a Pro feature. Free and Basic users see blurred preview
-  // cards (plain recipe photos — no AI call, so it doesn't use their weekly
-  // AI suggestions) and an offer to upgrade when they tap.
-  const subscriptionTier = useAuthStore((s) => s.user?.subscription_tier ?? "free");
-  const canSeeRecipeIdeas = subscriptionTier === "pro" || subscriptionTier === "premium";
-  const [lockedPreviewImages, setLockedPreviewImages] = useState<string[]>([]);
-
+  // How many items the add-item sheet is saving (for the loader's title).
+  const [savingCount, setSavingCount] = useState(0);
   const uncheckedItems = items.filter((i) => i.state === "unchecked");
   const checkedItems   = items.filter((i) => i.state === "checked");
   const addedItems     = items.filter((i) => i.state === "added");
@@ -499,90 +491,6 @@ export default function EditGroceryItemScreen() {
 
   // Offline changes just reached the server — reload so rows get their real ids.
   useEffect(() => onOfflineSynced(() => { loadGroceryItems(); }), [loadGroceryItems]);
-
-  // Surface recipe ideas based on this folder's items (skip meal folders —
-  // those already came from a specific recipe).
-  useEffect(() => {
-    if (isMealFolder || items.length === 0) {
-      setRecipeIdeas([]);
-      return;
-    }
-    let cancelled = false;
-    if (!canSeeRecipeIdeas) {
-      // Locked: just a few recipe photos to blur behind the lock — from the
-      // cached recipe list, not the AI.
-      const firstItem = items[0]?.name;
-      const toImages = (list: { food_image?: string }[]) =>
-        list.map((r) => r.food_image).filter((u): u is string => !!u).slice(0, 3);
-      recipesApi
-        .getRecipes({ search: firstItem, limit: 6 })
-        .then(async (found) => {
-          const images = toImages(found);
-          return images.length > 0 ? images : toImages(await recipesApi.getRecipes({ limit: 6 }));
-        })
-        .then((images) => {
-          if (!cancelled) setLockedPreviewImages(images);
-        })
-        .catch(() => {
-          if (!cancelled) setLockedPreviewImages([]);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-    setIsLoadingRecipeIdeas(true);
-    const ingredientNames = Array.from(new Set(items.map((i) => i.name)));
-    pantryApi
-      .suggestForIngredients(ingredientNames)
-      .then((suggestions) => {
-        if (!cancelled) setRecipeIdeas(suggestions.slice(0, 5));
-      })
-      .catch(() => {
-        if (!cancelled) setRecipeIdeas([]);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingRecipeIdeas(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMealFolder, items.length, canSeeRecipeIdeas]);
-
-  const showRecipeIdeasUpsell = () =>
-    hainAlert(
-      "Unlock Recipe Ideas",
-      "Upgrade to HAIN Pro to see dishes you can cook with this grocery list, plus unlimited AI meal suggestions and meal plans.",
-      [
-        { text: "Not now", style: "cancel" },
-        {
-          text: "See Plans",
-          onPress: () =>
-            navigation.navigate("Main", {
-              screen: "ProfileTab",
-              params: { screen: "Subscriptions", params: { initialPlan: "pro" } },
-            }),
-        },
-      ],
-      { icon: "lock-closed-outline", variant: "confirm" },
-    );
-
-  const openRecipeIdea = (suggestion: MealSuggestion) => {
-    navigation.navigate("SuggestionDetail", {
-      recipeId: suggestion.recipe_id,
-      suggestionId: suggestion.suggestion_id,
-      name: suggestion.name,
-      description: suggestion.description,
-      food_image: suggestion.food_image,
-      cooking_time: suggestion.cooking_time,
-      servings: suggestion.servings,
-      region: suggestion.region,
-      matched_ingredients: suggestion.matched_ingredients,
-      missing_ingredients: suggestion.missing_ingredients,
-      ingredients: suggestion.ingredients,
-      instructions: suggestion.instructions,
-    });
-  };
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
 
@@ -975,6 +883,7 @@ export default function EditGroceryItemScreen() {
   // the list so the user can retry.
   const saveNewItems = async (extra: typeof queuedItems) => {
     const toSave = [...queuedItems, ...extra];
+    setSavingCount(toSave.length);
     setIsSubmitting(true);
     let saved = 0;
     try {
@@ -1347,6 +1256,15 @@ export default function EditGroceryItemScreen() {
         </KeyboardAvoidingView>
       </SafeAreaView>
         </SheetPage>
+        {/* Grocery-bag loader over the dimmed, blurred sheet while new items
+            save. Inside the sheet's Modal: a root-level overlay would sit
+            underneath it. */}
+        <LoadingModal
+          visible={isSubmitting && !editingItemId}
+          label={savingCount > 1 ? `Adding ${savingCount} items` : "Adding item"}
+        >
+          <GroceryAddLoader count={savingCount} />
+        </LoadingModal>
       </SheetModal>
   );
 
@@ -2010,134 +1928,6 @@ export default function EditGroceryItemScreen() {
           </View>
         ) : (
           <>
-            {/* Recipe Ideas — locked (blurred) for Free and Basic plans */}
-            {!canSeeRecipeIdeas && !isMealFolder && (
-              <View style={{ marginBottom: 20 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
-                  <Text
-                    style={{
-                      fontSize: 11, fontWeight: "700", color: "#9ca3af",
-                      letterSpacing: 0.8, textTransform: "uppercase",
-                    }}
-                  >
-                    Recipe Ideas
-                  </Text>
-                  <View
-                    style={{
-                      flexDirection: "row", alignItems: "center", gap: 3,
-                      backgroundColor: "#194132", borderRadius: 999,
-                      paddingHorizontal: 7, paddingVertical: 2, marginLeft: 8,
-                    }}
-                  >
-                    <Ionicons name="lock-closed" size={9} color="#fff" />
-                    <Text style={{ fontSize: 9, fontWeight: "800", color: "#fff", letterSpacing: 0.5 }}>
-                      PRO
-                    </Text>
-                  </View>
-                </View>
-                <TouchableOpacity activeOpacity={0.85} onPress={showRecipeIdeasUpsell}>
-                  <View style={{ flexDirection: "row" }} pointerEvents="none">
-                    {[0, 1, 2].map((i) => (
-                      <View
-                        key={i}
-                        style={{
-                          width: 150, marginRight: 12, backgroundColor: "#fff",
-                          borderRadius: 14, overflow: "hidden",
-                          borderWidth: 1, borderColor: "#f3f4f6",
-                        }}
-                      >
-                        {lockedPreviewImages[i] ? (
-                          <Image
-                            source={{ uri: lockedPreviewImages[i] }}
-                            style={{ width: "100%", height: 90 }}
-                            resizeMode="cover"
-                            blurRadius={22}
-                          />
-                        ) : (
-                          <View style={{ width: "100%", height: 90, backgroundColor: "#f3e6dc" }} />
-                        )}
-                        {/* Placeholder lines instead of the dish name */}
-                        <View style={{ padding: 10, gap: 6 }}>
-                          <View style={{ height: 10, width: "85%", borderRadius: 5, backgroundColor: "#eceef1" }} />
-                          <View style={{ height: 8, width: "45%", borderRadius: 4, backgroundColor: "#f1f2f4" }} />
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                  {/* Lock over the cards */}
-                  <View
-                    pointerEvents="none"
-                    style={{
-                      position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-                      alignItems: "center", justifyContent: "center",
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row", alignItems: "center", gap: 8,
-                        backgroundColor: "rgba(25, 65, 50, 0.92)",
-                        borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10,
-                      }}
-                    >
-                      <Ionicons name="lock-closed" size={16} color="#fff" />
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>
-                        Unlock with HAIN Pro
-                      </Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            )}
-            {canSeeRecipeIdeas && (isLoadingRecipeIdeas || recipeIdeas.length > 0) && (
-              <View style={{ marginBottom: 20 }}>
-                <Text
-                  style={{
-                    fontSize: 11, fontWeight: "700", color: "#9ca3af",
-                    letterSpacing: 0.8, marginBottom: 10, textTransform: "uppercase",
-                  }}
-                >
-                  Recipe Ideas
-                </Text>
-                {isLoadingRecipeIdeas ? (
-                  <ActivityIndicator size="small" color="#c2622a" />
-                ) : (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    {recipeIdeas.map((suggestion, index) => (
-                      <TouchableOpacity
-                        key={`${suggestion.name}-${index}`}
-                        onPress={() => openRecipeIdea(suggestion)}
-                        style={{
-                          width: 150, marginRight: 12, backgroundColor: "#fff",
-                          borderRadius: 14, overflow: "hidden",
-                          borderWidth: 1, borderColor: "#f3f4f6",
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        {suggestion.food_image ? (
-                          <Image
-                            source={{ uri: suggestion.food_image }}
-                            style={{ width: "100%", height: 90 }}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <View style={{ width: "100%", height: 90, backgroundColor: "#fef3ec", alignItems: "center", justifyContent: "center" }}>
-                            <MaterialCommunityIcons name="silverware-fork-knife" size={28} color="#c2622a" />
-                          </View>
-                        )}
-                        <View style={{ padding: 10 }}>
-                          <Text style={{ fontSize: 13, fontWeight: "700", color: "#1f2937" }} numberOfLines={2}>
-                            {suggestion.name}
-                          </Text>
-                          <Text style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>
-                            {suggestion.cooking_time}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                )}
-              </View>
-            )}
             {visibleSections.map((section, index) =>
               renderSection(section.label, section.sectionItems, index === 0),
             )}

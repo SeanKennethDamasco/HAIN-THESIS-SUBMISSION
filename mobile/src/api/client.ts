@@ -10,9 +10,30 @@ import {
 } from "./tokenStorage";
 import { useUIStore } from "../store/uiStore";
 
+export const OFFLINE_MESSAGE = "Can't connect right now. Check your internet connection and try again.";
+export const TIMEOUT_MESSAGE = "Your connection is slow and the request timed out. Please try again.";
+
+// Native wording for "never reached the server". Expo's fetch on Android
+// fails with e.g. "fetch failed: java.net.UnknownHostException: Unable to
+// resolve host …", which axios doesn't turn into its own "Network Error".
+const NETWORK_FAILURE_PATTERN =
+  /network|timeout|timed out|fetch failed|load failed|unable to resolve host|unknownhost|hostname|offline|failed to connect|could not connect|connection (refused|reset|abort|closed|lost)|socket|ssl|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN/i;
+// Axios errors raised before sending (bad config) — not connection problems.
+const NON_NETWORK_AXIOS_CODES = new Set([
+  "ERR_CANCELED", "ERR_BAD_OPTION", "ERR_BAD_OPTION_VALUE", "ERR_INVALID_URL", "ERR_NOT_SUPPORT", "ERR_DEPRECATED",
+]);
+
 /** True for failures where the server never answered (offline, DNS, timeout). */
 export function isNetworkError(error: any): boolean {
-  return !!error && !error.response && (error.code === "ECONNABORTED" || error.message === "Network Error" || error.name === "AbortError" || error.code === "ERR_NETWORK" || error.code === "ETIMEDOUT" || /network|timeout/i.test(error.message ?? ""));
+  if (!error || error.response || error.code === "ERR_CANCELED") return false;
+  if (["ECONNABORTED", "ERR_NETWORK", "ETIMEDOUT"].includes(error.code) || error.name === "AbortError") return true;
+  if (NETWORK_FAILURE_PATTERN.test(`${error.message ?? ""} ${error.cause?.message ?? ""}`)) return true;
+  // An axios request that got no response at all.
+  return error.isAxiosError === true && !NON_NETWORK_AXIOS_CODES.has(error.code);
+}
+
+function isTimeoutError(error: any): boolean {
+  return error?.code === "ECONNABORTED" || error?.code === "ETIMEDOUT" || /timeout|timed out/i.test(error?.message ?? "");
 }
 
 // A request still pending after this long shows the "slow connection" banner.
@@ -108,7 +129,12 @@ export function setSessionExpiredCallback(cb: () => void) {
  * start 5xx — leaves the session alone; it will work on the next try.
  */
 function isSessionRejected(error: any): boolean {
-  return error?.response?.status === 401;
+  const status = error?.response?.status;
+  const errorMessage = error?.response?.data?.error || "";
+  
+  // Reject session on 401 (token invalid/expired) OR 403 (account banned/suspended/deactivated)
+  return status === 401 || 
+         (status === 403 && (errorMessage.includes("banned") || errorMessage.includes("suspended") || errorMessage.includes("deactivated")));
 }
 
 export async function refreshAccessToken(): Promise<string | null> {
@@ -220,10 +246,35 @@ apiClient.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
-    settleRequest(originalRequest, !isNetworkError(error));
+    const networkFailure = isNetworkError(error);
+    settleRequest(originalRequest, !networkFailure);
+    // Screens often show `err.message` — never let them show raw native text
+    // like "java.net.UnknownHostException". The original stays on
+    // `originalMessage` for debugging.
+    if (networkFailure) {
+      error.originalMessage = error.message;
+      error.message = isTimeoutError(error) ? TIMEOUT_MESSAGE : OFFLINE_MESSAGE;
+      if (__DEV__) console.warn(`[api] ${originalRequest?.url ?? "request"} failed: ${error.originalMessage}`);
+    }
     const status = error.response?.status;
     const skipAuth = originalRequest?.headers?.["x-skip-auth"] === "true";
     const isRefreshCall = originalRequest?.url?.includes("/auth/refresh");
+
+    // Handle 403 Forbidden - Account banned/suspended/deactivated
+    if (status === 403 && !skipAuth) {
+      const errorData = error.response?.data;
+      const errorMessage = errorData?.error || "";
+      
+      // Check if this is an account restriction error
+      if (errorMessage.includes("banned") || errorMessage.includes("suspended") || errorMessage.includes("deactivated")) {
+        // Force logout by clearing the session
+        await clearSession();
+        onSessionExpiredCallback?.();
+        
+        // Re-throw the error so the UI can show the specific message
+        return Promise.reject(error);
+      }
+    }
 
     if (status === 401 && originalRequest && !originalRequest._retry && !skipAuth && !isRefreshCall) {
       originalRequest._retry = true;
