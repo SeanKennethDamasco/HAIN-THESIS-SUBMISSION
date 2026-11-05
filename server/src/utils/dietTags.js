@@ -24,9 +24,12 @@ const MEAT =
   /\b(pork|baboy|chicken|manok|beef|baka|carne|veal|bacon|ham|hams|sausages?|longganisa|chorizo|tocino|tapa|lamb|mutton|goat(?!['’]?s?\s+(cheese|milk))|kambing|turkey|duck|pato|liver|atay|gizzards?|tripe|oxtail|chicharon|chicharr[oó]n|lechon|hotdogs?|spam|corned|venison|lard|gelatin|bone\s+marrow|(?<!coconut\s)meat|karne|liempo|kasim|pigue|giniling|sirloin|tenderloin|brisket|(?<!(tuna|salmon|cauliflower)\s)steak|bistek|pugo|quails?|palaka|frogs?|rabbit|kalabaw|carabao|dugo|blood|isaw|bulaklak|pata|sisig|batchoy|dinuguan|hens?|capon|goose|poultry|siomai|siopao|shumai|humba|carbonara|guanciale|pancetta|prosciutto|salami|pepperoni|pastrami|jam[oó]n|kamaru|crickets?|insects?|balut)\b/;
 // Seafood the allergen list doesn't name (not fish or shellfish allergens).
 const SEAFOOD_EXTRA = /\b(saltfish|bacalao|bacalhau|stockfish|sea\s+cucumbers?|balatan|sea\s+urchins?|uni|tuyo|tinapa)\b/;
-// Not halal: pork and alcohol.
+// Not halal (checked from the ingredients): pork and pork products, blood,
+// gelatin (usually pork), and alcohol. The ingredients can't say how meat
+// was slaughtered, so dishes that pass are shown as "Halal-friendly", not
+// certified Halal.
 const NOT_HALAL =
-  /\b(pork|baboy|bacon|ham|hams|longganisa|chorizo|tocino|lard|lechon|chicharon|chicharr[oó]n|hotdogs?|spam|liempo|kasim|pigue|pata|sisig|dinuguan|bagnet|humba|wine|beer|rum|sake|mirin|brandy|vodka|whisk(e)?y|liquor)\b/;
+  /\b(pork|baboy|bacon|ham|hams|longganisa|chorizo|tocino|lard|lechon|chicharon|chicharr[oó]n|hotdogs?|spam|liempo|kasim|pigue|pata|sisig|dinuguan|bagnet|humba|pancetta|prosciutto|guanciale|salami|pepperoni|jam[oó]n|char\s+siu|cha\s+siu|blood|dugo|gelatin|gelatine|wine|beer|rum|sake|mirin|brandy|vodka|whisk(e)?y|liquor|liqueur|soju|makgeolli|shaoxing|tequila|gin|cognac|champagne|lambanog|tuba|tapuy|basi)\b/;
 const HONEY = /\b(honey|pulot)\b/;
 
 /**
@@ -46,6 +49,14 @@ export function verifiedDietaryTags(tags, recipeTexts) {
     out.push(tag);
   }
   return out;
+}
+
+/**
+ * Does the recipe's ingredients fit this diet ("Halal", "Vegan"…)? Only
+ * for diets the ingredients can answer; others return false.
+ */
+export function ingredientsFitDiet(tag, recipeTexts) {
+  return dietFits(recipeTexts)[tag] === true;
 }
 
 /** Which ingredient-checkable diets the recipe fits ({ Vegetarian: true, Halal: false, … }). */

@@ -2,6 +2,7 @@ import { query } from "../../db.js";
 import { normalizeIngredients } from "./recipeIngredients.js";
 import { BLOCKED_WORDS, containsBlockedWord } from "./blockedWords.js";
 import { TAGALOG_TO_ENGLISH } from "./tagalogIngredients.js";
+import { levenshtein } from "./ingredientMatch.js";
 
 /**
  * Checks that a pantry ingredient name is a real, clean, single food name.
@@ -58,7 +59,19 @@ const EXTRA_FOOD_WORDS = [
   "broccoli", "cauliflower", "spinach", "celery", "zucchini", "mushroom", "corn", "mais",
   "okra", "radish", "labanos", "beans", "peas", "chickpeas", "lentils", "asparagus", "kale",
   "peanuts", "walnut", "pistachio", "macadamia", "hazelnut", "sesame", "chia", "flaxseed",
+  // Offered in Settings → Allergens / Disliked Foods but not in any recipe yet
+  "shellfish", "crustacean", "mollusc", "beet", "endive", "parsnip", "kohlrabi", "rapini", "arugula",
+  "kadios", "pako", "bataw", "nectarine", "honeydew", "siniguelas", "guyabano", "lansones",
+  "millet", "spelt", "venison", "rabbit", "galunggong", "dalag", "lapu", "maya", "alimango",
+  "danggit", "talangka", "balut", "espada", "samaral", "apahap", "pampano", "lobster", "halibut",
+  "swordfish", "herring", "trout", "bass", "flounder", "seitan", "edamame", "whey", "ghee",
+  "achuete", "sriracha", "pesto", "sambal", "recado", "sampaloc", "cloves", "fenugreek", "nata",
+  "coco", "kaong", "macapuno", "gluten", "dairy", "lactose", "soy", "soya", "nuts", "horse",
 ];
+
+// Whole names that are foods even though their word is skipped as a unit
+// elsewhere ("3 cloves of garlic") — the spice itself.
+const EXACT_FOOD_NAMES = new Set(["cloves", "clove"]);
 
 const CACHE_MS = 6 * 60 * 60 * 1000;
 let cached = { words: null, expiresAt: 0 };
@@ -142,6 +155,124 @@ export function validateIngredientName(rawName, foodWords) {
     const isFood = nameWords(name).some((w) => foodWords.has(w) || foodWords.has(singular(w)));
     if (!isFood) {
       return `"${name}" doesn't look like a food ingredient. Check the spelling, or use its common name (e.g. "rice", "chicken").`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks a list of foods the user typed or picked (Allergens, Disliked
+ * Foods). Returns { error } for the first bad entry — offensive words,
+ * symbols, gibberish, not a food — or { values } (trimmed, no duplicates,
+ * "None" left out). Same rules as pantry names (validateIngredientName).
+ */
+export function validateFoodList(raw, foodWords, label = "entries") {
+  const values = [];
+  const seen = new Set();
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const name = String(item ?? "").trim();
+    const key = name.toLowerCase();
+    if (!name || key === "none" || seen.has(key)) continue;
+    if (containsBlockedWord(name)) {
+      return { error: `One of your ${label} uses words that aren't allowed. Please remove it.` };
+    }
+    if (!EXACT_FOOD_NAMES.has(key) && validateIngredientName(name, foodWords)) {
+      return { error: `"${name}" doesn't look like a food. Check the spelling, or use its common name.` };
+    }
+    seen.add(key);
+    values.push(name);
+  }
+  return { values };
+}
+
+// ─── Dish titles ─────────────────────────────────────────────────────────
+// A recipe post's title must be a real dish name: clean words, and at least
+// one word the app knows as a dish or food — words from HAIN's official
+// recipe titles ("adobo", "sinigang", "kare") plus the food vocabulary.
+// Mirrored in mobile/src/utils/dishTitle.ts (same rules and messages).
+
+export const MAX_DISH_TITLE_LENGTH = 80;
+let dishCache = { words: null, expiresAt: 0 };
+let dishBuilding = null;
+
+// The forms a title word is looked up by: as written, singular, and without
+// the Tagalog linker "-ng" ("adobong" → "adobo", "inihaw na" stays).
+export function dishWordForms(word) {
+  const w = String(word).toLowerCase();
+  const forms = new Set([w, singular(w)]);
+  if (w.length > 5 && w.endsWith("ng")) forms.add(w.slice(0, -2));
+  return [...forms];
+}
+
+/** Dish + food words, cached for a few hours; null if it can't be built. */
+export async function getDishWords() {
+  if (dishCache.words && dishCache.expiresAt > Date.now()) return dishCache.words;
+  if (!dishBuilding) {
+    dishBuilding = (async () => {
+      try {
+        const [foodWords, titles] = await Promise.all([
+          getFoodWords(),
+          query(`SELECT title FROM recipes WHERE source = 'official' AND COALESCE(status, 'approved') = 'approved'`),
+        ]);
+        const words = new Set(foodWords || []);
+        for (const row of titles.rows) {
+          nameWords(row.title).forEach((w) => {
+            if (NOT_FOOD_WORDS.has(w) || blockedSingleWords.has(w)) return;
+            dishWordForms(w).forEach((f) => words.add(f));
+          });
+        }
+        dishCache = { words, expiresAt: Date.now() + CACHE_MS };
+        return words;
+      } catch (err) {
+        console.error("Building dish vocabulary failed:", err.message);
+        return null;
+      } finally {
+        dishBuilding = null;
+      }
+    })();
+  }
+  return dishBuilding;
+}
+
+/** Closest known word to a misspelled one ("adbo" → "adobo"), or null. */
+export function suggestDishWord(word, dishWords) {
+  const w = String(word).toLowerCase();
+  if (!dishWords || w.length < 4) return null;
+  const maxDistance = w.length <= 5 ? 1 : 2;
+  let best = null;
+  let bestDistance = Infinity;
+  for (const candidate of dishWords) {
+    if (candidate[0] !== w[0] || Math.abs(candidate.length - w.length) > maxDistance) continue;
+    const d = levenshtein(w, candidate);
+    if (d <= maxDistance && d < bestDistance) {
+      best = candidate;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * Error message for a recipe title, or null if it's fine. `dishWords` null
+ * skips the "is it a dish?" check (the moderation check still runs).
+ */
+export function validateDishTitle(rawTitle, dishWords) {
+  const title = String(rawTitle ?? "").trim();
+  if (!title) return "Please add a dish title.";
+  if (containsBlockedWord(title)) return "Please use an appropriate dish title.";
+  if (!/^[\p{L}\p{N}\s'’().,&!-]+$/u.test(title)) return "Use letters and numbers only. No emoji or symbols.";
+  if ((title.match(/\p{L}/gu) || []).length < 3) return "Dish title is too short.";
+  if (title.length > MAX_DISH_TITLE_LENGTH) {
+    return `Dish title is too long (${MAX_DISH_TITLE_LENGTH} characters max).`;
+  }
+  if (dishWords) {
+    const words = nameWords(title);
+    const known = words.some((w) => dishWordForms(w).some((f) => dishWords.has(f)));
+    if (!known) {
+      const suggestion = words.map((w) => suggestDishWord(w, dishWords)).find(Boolean);
+      return suggestion
+        ? `"${title}" doesn't look like a dish name. Did you mean "${suggestion[0].toUpperCase()}${suggestion.slice(1)}"?`
+        : `"${title}" doesn't look like a dish name. Check the spelling, or use its common name (e.g. "Chicken Adobo").`;
     }
   }
   return null;

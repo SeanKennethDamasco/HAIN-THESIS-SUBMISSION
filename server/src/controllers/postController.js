@@ -4,7 +4,7 @@ import { createPost as createPostService, resubmitPost as resubmitPostService } 
 import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import { foodSearchKeySql, foodSearchPattern } from "../utils/foodSearch.js";
-import { isIngredientSearch } from "../utils/foodNames.js";
+import { getDishWords, isIngredientSearch, validateDishTitle } from "../utils/foodNames.js";
 import { removeContradictedTags } from "../utils/dietTags.js";
 import { reviewPostContent } from "../services/postModeration.js";
 import {
@@ -303,6 +303,12 @@ export async function createPost(req, res) {
       return res.status(400).json({ error: "A recipe post needs at least 2 cooking steps." });
     }
 
+    // A recipe's title must be a real dish name (no misspellings or flagged words).
+    if (safePostType === "recipe") {
+      const titleError = validateDishTitle(title, await getDishWords());
+      if (titleError) return res.status(400).json({ error: titleError, field: "title" });
+    }
+
     // Appropriate, ethical and about food? (Can't be skipped by the app.)
     const blocked = await moderationBlock(res, {
       title: title ?? "",
@@ -588,6 +594,12 @@ export async function resubmitPost(req, res) {
       allergens, dietary_tags,
       ingredients, instructions, substitutions,
     } = req.body;
+
+    // A recipe's title must be a real dish name (no misspellings or flagged words).
+    if (Array.isArray(instructions) && instructions.length) {
+      const titleError = validateDishTitle(title, await getDishWords());
+      if (titleError) return res.status(400).json({ error: titleError, field: "title" });
+    }
 
     const blocked = await moderationBlock(res, {
       title: title ?? "",
@@ -1352,6 +1364,7 @@ export async function getRelatedPosts(req, res) {
         COALESCE(p.tags, ARRAY[]::TEXT[]) AS tags,
         COALESCE(NULLIF(p.ingredients, '[]'::jsonb), r.ingredients, '[]'::jsonb) AS ingredients,
         COALESCE(r.instructions, ${instructionsAsTextArraySql("p.instructions")}, ARRAY[]::TEXT[]) AS instructions,
+        COALESCE(p.step_images, ARRAY[]::TEXT[]) AS step_images,
         COALESCE(p.likes_count, 0) AS likes_count,
         ${topLevelCommentsCountSql("p")} AS comments_count,
         COALESCE(p.visibility, 'public') AS visibility,
@@ -1392,6 +1405,8 @@ export async function getRelatedPosts(req, res) {
       ingredients: row.ingredients || [],
       instructions: row.instructions || [],
       steps: row.instructions || [],
+      // One photo URL per step ("" = none) — shown in the Instructions tab.
+      stepImages: row.step_images || [],
       likesCount: parseInt(row.likes_count),
       commentsCount: parseInt(row.comments_count),
       visibility: row.visibility,

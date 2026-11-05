@@ -14,6 +14,8 @@ import NotificationService from "./src/services/notifications/expoNotifications"
 import ConnectionBanner from "./src/components/ConnectionBanner";
 import HainAlertHost from "./src/components/HainAlertHost";
 import AppLoadingHost from "./src/components/AppLoadingHost";
+import SafeBoundary from "./src/components/SafeBoundary";
+import { Image, Text, TouchableOpacity, View } from "react-native";
 import GroceryFolderPickerHost from "./src/components/GroceryFolderPickerHost";
 import DishAddedPopup from "./src/components/DishAddedPopup";
 import PantryChangePopup from "./src/components/PantryChangePopup";
@@ -163,6 +165,14 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
+        {/* Any render error anywhere: quietly remount the app (up to 3× in
+            30s) instead of an error screen; then a friendly "Try again". */}
+        <SafeBoundary
+          name="App"
+          retryAfterMs={250}
+          maxRetries={3}
+          fallback={(retry) => <AppErrorFallback onRetry={retry} />}
+        >
         <NotificationToastProvider>
           <RootNavigator />
           {/* Centered loader over a dimmed, blurred screen (meal suggestions, meal plan) */}
@@ -180,7 +190,30 @@ export default function App() {
           <ConnectionBanner />
           <StatusBar style="auto" animated />
         </NotificationToastProvider>
+        </SafeBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/** Shown only if the app keeps failing to recover on its own. */
+function AppErrorFallback({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: "#ffffff", alignItems: "center", justifyContent: "center", padding: 32 }}>
+      <Image source={require("./assets/images/inoRobot.png")} style={{ width: 120, height: 132 }} resizeMode="contain" />
+      <Text style={{ marginTop: 16, fontSize: 18, color: "#194132", fontFamily: "Montserrat_700Bold", textAlign: "center" }}>
+        Ino needs a second
+      </Text>
+      <Text style={{ marginTop: 6, fontSize: 14, color: "#6b7280", fontFamily: "Montserrat_400Regular", textAlign: "center" }}>
+        Something didn&apos;t load right. Let&apos;s try that again.
+      </Text>
+      <TouchableOpacity
+        onPress={onRetry}
+        activeOpacity={0.8}
+        style={{ marginTop: 20, backgroundColor: "#CD6C37", borderRadius: 14, paddingHorizontal: 28, paddingVertical: 14 }}
+      >
+        <Text style={{ color: "#ffffff", fontSize: 16, fontFamily: "Montserrat_600SemiBold" }}>Try again</Text>
+      </TouchableOpacity>
+    </View>
   );
 }

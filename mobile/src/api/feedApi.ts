@@ -1,5 +1,6 @@
 import ApiClient from "./client";
 import { getRecipeDetailCached } from "./recipesApi";
+import { cached } from "../utils/apiCache";
 
 export interface FeedUser {
   id: string;
@@ -235,6 +236,17 @@ export const feedApi = {
     const response = await ApiClient.get<RecipeOptions>("/feed/posts/recipe-options");
     return response.data;
   },
+
+  /**
+   * Dish + food words a recipe title is checked against as it's typed (the
+   * same list the server checks). Same for everyone — cached on the phone.
+   */
+  getDishWords: (): Promise<string[]> =>
+    cached(
+      "feed:dish-words:v1",
+      async () => (await ApiClient.get<{ words: string[] }>("/feed/dish-words")).data.words,
+      { ttlMs: 7 * 24 * 60 * 60 * 1000, persist: true },
+    ),
 
   getFeed: async (
     limit = 15,

@@ -14,6 +14,7 @@ import { ChipGroup } from "../../components/filters/FilterControls";
 import { planLimits } from "../../constants/planLimits";
 import { openPlans } from "../../utils/planUpsell";
 import { SkeletonList } from "../../components/Skeleton";
+import AiDisclaimer from "../../components/AiDisclaimer";
 
 type Props = {
   selectionToastMessage: string;
@@ -240,7 +241,8 @@ export default function MealPlanBrowseMealsScreen({
           refreshing={recipesRefreshing}
           onRefresh={refreshRecipes}
           ListFooterComponent={
-            resultsLimited && displayedRecipes.length > 0 ? (
+            <>
+            {resultsLimited && displayedRecipes.length > 0 ? (
               <TouchableOpacity
                 onPress={() => openPlans("basic")}
                 activeOpacity={0.8}
@@ -253,7 +255,10 @@ export default function MealPlanBrowseMealsScreen({
                   <Text className="font-bold text-[#194132]">Upgrade to browse all</Text>
                 </Text>
               </TouchableOpacity>
-            ) : null
+            ) : null}
+            {/* "Use my pantry" lists dishes the AI picked */}
+            {usePantry && displayedRecipes.length > 0 && <AiDisclaimer style={{ marginTop: 14 }} />}
+            </>
           }
           ListEmptyComponent={
             <View className="items-center justify-center py-20">

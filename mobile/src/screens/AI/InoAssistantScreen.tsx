@@ -13,7 +13,9 @@ import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
+import { useNavigation, useRoute, RouteProp, useIsFocused } from "@react-navigation/native";
+import InoMascot, { InoMascotHandle } from "../../components/mascot/InoMascot";
+import { INO_FEATURES } from "../../config/inoFeatures";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../../navigation/types";
 import ApiClient from "../../api/client";
@@ -31,6 +33,7 @@ import * as Clipboard from "expo-clipboard";
 import InoText from "../../components/InoText";
 import { plainInoText } from "../../utils/inoText";
 import { useAuthStore } from "../../store/authStore";
+import AiDisclaimer from "../../components/AiDisclaimer";
 
 const BRAND_GREEN = "#194132";
 const MINT = "#2d6a4f";
@@ -512,6 +515,16 @@ const InoAssistantScreen = () => {
     );
   };
 
+  // ── Live Ino on the welcome screen (INO_FEATURES.inChat) ──────────────────
+  const isFocused = useIsFocused();
+  const chatIno = useRef<InoMascotHandle>(null);
+  useEffect(() => {
+    if (!INO_FEATURES.inChat || !isFocused) return;
+    // Wave hello (no bubble: the greeting text right below already says hi).
+    const t = setTimeout(() => chatIno.current?.play("greeting"), 450);
+    return () => clearTimeout(t);
+  }, [isFocused]);
+
   // ── Breathing glow behind Ino on the welcome screen ───────────────────────
   const orbPulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -548,7 +561,20 @@ const InoAssistantScreen = () => {
             elevation: 8,
           }}
         >
-          <Image source={require("../../../assets/images/ino.png")} style={{ width: 78, height: 78 }} contentFit="contain" />
+          {INO_FEATURES.inChat ? (
+            // Chef hat pokes out of the orb a little.
+            <View style={{ marginTop: -18 }}>
+              <InoMascot
+                ref={chatIno}
+                size={104}
+                active={isFocused}
+                sleepAfterMs={0}
+                tapMessages={["Ask me anything!", "What are we cooking?", "Kain tayo!", "I'm all ears!"]}
+              />
+            </View>
+          ) : (
+            <Image source={require("../../../assets/images/ino.png")} style={{ width: 78, height: 78 }} contentFit="contain" />
+          )}
         </LinearGradient>
       </View>
 
@@ -779,6 +805,8 @@ const InoAssistantScreen = () => {
               </View>
             </View>
           </View>
+          {/* Like ChatGPT: a quiet reminder under the composer */}
+          <AiDisclaimer style={{ marginBottom: Platform.OS === "ios" ? 4 : 10 }} />
         </SafeAreaView>
       </LinearGradient>
 

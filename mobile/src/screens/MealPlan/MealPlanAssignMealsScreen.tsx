@@ -12,6 +12,7 @@ import { format, isToday } from "date-fns";
 import ApiClient from "../../api/client";
 import { useAuthStore } from "../../store/authStore";
 import WarningRibbon, { dishWarningText, hasDishWarning } from "../../components/WarningRibbon";
+import AiDisclaimer from "../../components/AiDisclaimer";
 
 type DishConflicts = Record<string, { allergens: string[]; dislikes: string[] }>;
 
@@ -452,6 +453,8 @@ export default function MealPlanAssignMealsScreen({
             </Text>
           )}
         </TouchableOpacity>
+        {/* AI picked these dishes (Regenerate is only offered for AI plans) */}
+        {onRegenerate && <AiDisclaimer style={{ marginTop: 10 }} />}
       </View>
     </View>
   );
