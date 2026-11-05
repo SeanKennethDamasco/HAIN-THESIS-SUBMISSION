@@ -1,7 +1,11 @@
+import type { ReactNode } from "react";
+
 interface ConfirmActionModalProps {
   open: boolean;
   title?: string;
   message: string;
+  /** Optional structured content shown under the message. */
+  details?: ReactNode;
   confirmLabel?: string;
   danger?: boolean;
   loading?: boolean;
@@ -13,6 +17,7 @@ const ConfirmActionModal = ({
   open,
   title = "Confirm Action",
   message,
+  details,
   confirmLabel = "Confirm",
   danger = false,
   loading = false,
@@ -23,9 +28,15 @@ const ConfirmActionModal = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 px-4">
-      <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-2xl">
-        <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-action-title"
+        className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-2xl"
+      >
+        <h2 id="confirm-action-title" className="text-lg font-bold text-slate-900">{title}</h2>
         <p className="mt-3 text-sm leading-6 text-slate-600">{message}</p>
+        {details ? <div className="mt-4">{details}</div> : null}
 
         <div className="mt-6 flex justify-end gap-3">
           <button

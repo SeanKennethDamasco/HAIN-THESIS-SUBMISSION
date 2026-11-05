@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Footer from "../components/Footer";
 import {
   DashboardMotionStyles,
@@ -7,11 +7,10 @@ import {
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
 import ConfirmActionModal from "../components/ConfirmActionModal";
+import { ADMIN_ROLES, ROLE_ACCESS_SUMMARY, ROLE_LABELS as roleLabels, type AdminRole } from "../constants/adminRoles";
 
 const API_URL = import.meta.env.VITE_API_URL;
-const roles = ["super_admin", "admin", "moderator"] as const;
-
-type AdminRole = (typeof roles)[number];
+const roles = ADMIN_ROLES;
 
 interface AdminAccount {
   id: number;
@@ -52,23 +51,53 @@ interface AdminEditDraft {
 }
 
 interface ConfirmState {
+  title?: string;
   message: string;
+  details?: ReactNode;
   confirmLabel: string;
   danger?: boolean;
   onConfirm: () => Promise<void> | void;
 }
-
-const roleLabels: Record<AdminRole, string> = {
-  super_admin: "Super Admin",
-  admin: "Admin",
-  moderator: "Moderator",
-};
 
 const roleBadgeStyles: Record<AdminRole, string> = {
   super_admin: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   admin: "bg-sky-50 text-sky-700 ring-sky-200",
   moderator: "bg-amber-50 text-amber-700 ring-amber-200",
 };
+
+const RoleChangeSummary = ({
+  account,
+  name,
+  nextRole,
+}: {
+  account: AdminAccount;
+  name: string;
+  nextRole: AdminRole;
+}) => (
+  <div className="space-y-3 text-left" data-testid="role-change-summary">
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+      <p className="text-sm font-semibold text-slate-800">{name}</p>
+      <p className="text-xs text-slate-500">{account.email}</p>
+    </div>
+    <div className="flex items-center justify-center gap-3">
+      <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ring-1 ${roleBadgeStyles[account.role]}`}>
+        {roleLabels[account.role]}
+      </span>
+      <span className="material-icons text-slate-400" aria-hidden="true">arrow_forward</span>
+      <span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ring-1 ${roleBadgeStyles[nextRole]}`}>
+        {roleLabels[nextRole]}
+      </span>
+      <span className="sr-only">Current role {roleLabels[account.role]}, new role {roleLabels[nextRole]}</span>
+    </div>
+    <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-amber-800">New access</p>
+      <p className="mt-1 text-xs leading-5 text-amber-900">{ROLE_ACCESS_SUMMARY[nextRole]}</p>
+      <p className="mt-2 text-xs leading-5 text-amber-900">
+        They will be signed out and must sign in again before the new permissions apply.
+      </p>
+    </div>
+  </div>
+);
 
 const emptyForm = {
   email: "",
@@ -123,6 +152,17 @@ const AdminManagement = () => {
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editingAdmin, setEditingAdmin] = useState<AdminAccount | null>(null);
+  const [roleEditorOpen, setRoleEditorOpen] = useState(false);
+  const [proposedRole, setProposedRole] = useState<AdminRole | null>(null);
+  const [roleFeedback, setRoleFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const editingAdminId = editingAdmin?.id;
+
+  // Each Edit Admin session starts with the role editor closed.
+  useEffect(() => {
+    setRoleEditorOpen(false);
+    setProposedRole(null);
+    setRoleFeedback(null);
+  }, [editingAdminId]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -198,14 +238,18 @@ const AdminManagement = () => {
     loadRequests();
   }, [token]);
 
+  // Guards against a second click landing before the disabled state renders.
+  const confirmInFlightRef = useRef(false);
   const runConfirmed = async () => {
-    if (!confirmState) return;
+    if (!confirmState || confirmInFlightRef.current) return;
 
+    confirmInFlightRef.current = true;
     setConfirmLoading(true);
     try {
       await confirmState.onConfirm();
       setConfirmState(null);
     } finally {
+      confirmInFlightRef.current = false;
       setConfirmLoading(false);
     }
   };
@@ -244,9 +288,12 @@ const AdminManagement = () => {
   const changeRole = async (account: AdminAccount, nextRole: AdminRole) => {
     if (!token || account.role === nextRole || account.id === signedInAdmin?.id) return;
 
+    const name = [account.first_name, account.last_name].filter(Boolean).join(" ") || account.email;
     setConfirmState({
-      message: `Change ${account.email}'s role to ${roleLabels[nextRole]}?`,
-      confirmLabel: "Change Role",
+      title: "Change administrator role",
+      message: `${name} will move from ${roleLabels[account.role]} to ${roleLabels[nextRole]}. Their access changes as soon as you confirm.`,
+      details: <RoleChangeSummary account={account} name={name} nextRole={nextRole} />,
+      confirmLabel: "Change role",
       onConfirm: () => performRoleChange(account, nextRole),
     });
   };
@@ -267,10 +314,17 @@ const AdminManagement = () => {
         throw new Error(data?.message || "Unable to change admin role");
       }
 
-      setMessage(`Updated ${account.email} to ${roleLabels[nextRole]}.`);
+      const success = `Updated ${account.email} to ${roleLabels[nextRole]}.`;
+      setMessage(success);
+      setRoleFeedback({ kind: "success", text: success });
+      setEditingAdmin((current) => (current?.id === account.id ? { ...current, role: nextRole } : current));
+      setRoleEditorOpen(false);
+      setProposedRole(null);
       await loadAdmins({ silent: true });
     } catch (roleError) {
-      setError(roleError instanceof Error ? roleError.message : "Unable to change admin role");
+      const failure = roleError instanceof Error ? roleError.message : "Unable to change admin role";
+      setError(failure);
+      setRoleFeedback({ kind: "error", text: failure });
     }
   };
 
@@ -624,25 +678,13 @@ const AdminManagement = () => {
                                 <p className="mt-1 truncate text-xs text-slate-500">{account.email}</p>
                               </td>
                               <td className="px-4 py-4">
-                                {account.is_active && !isSelf ? (
-                                  <select
-                                    value={account.role}
-                                    onChange={(event) =>
-                                      changeRole(account, event.target.value as AdminRole)
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-                                  >
-                                    {roles.map((role) => (
-                                      <option key={role} value={role}>
-                                        {roleLabels[role]}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ring-1 ${roleBadgeStyles[account.role]}`}>
-                                    {roleLabels[account.role]}
-                                  </span>
-                                )}
+                                {/* Read-only: roles change only through Edit Admin > Change Role. */}
+                                <span
+                                  data-role={account.role}
+                                  className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ring-1 ${roleBadgeStyles[account.role]}`}
+                                >
+                                  {roleLabels[account.role]}
+                                </span>
                               </td>
                               <td className="px-4 py-4">
                                 <span
@@ -912,6 +954,99 @@ const AdminManagement = () => {
               </div>
             </div>
 
+            <section className="mt-6 rounded-lg border border-slate-200 p-4" aria-labelledby="edit-admin-role-heading">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 id="edit-admin-role-heading" className="text-xs font-bold uppercase tracking-wide text-slate-500">Role</h3>
+                  <span
+                    data-testid="edit-admin-current-role"
+                    className={`mt-2 inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ring-1 ${roleBadgeStyles[editingAdmin.role]}`}
+                  >
+                    {roleLabels[editingAdmin.role]}
+                  </span>
+                </div>
+                {!roleEditorOpen && editingAdmin.id !== signedInAdmin?.id ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleEditorOpen(true);
+                      setProposedRole(null);
+                      setRoleFeedback(null);
+                    }}
+                    className="inline-flex h-9 items-center rounded-lg border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Change Role
+                  </button>
+                ) : null}
+              </div>
+
+              {roleEditorOpen ? (
+                <div className="mt-4 space-y-3">
+                  <fieldset>
+                    <legend className="text-xs font-semibold text-slate-600">Select the new role</legend>
+                    <div className="mt-2 grid gap-2">
+                      {roles.map((role) => (
+                        <label
+                          key={role}
+                          className={`flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
+                            proposedRole === role ? "border-primary bg-primary/5" : "border-slate-200"
+                          } ${role === editingAdmin.role ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                        >
+                          <input
+                            type="radio"
+                            name="proposed-role"
+                            value={role}
+                            disabled={role === editingAdmin.role || confirmLoading}
+                            checked={proposedRole === role}
+                            onChange={() => setProposedRole(role)}
+                            className="mt-1"
+                          />
+                          <span>
+                            <span className="font-semibold text-slate-800">
+                              {roleLabels[role]}
+                              {role === editingAdmin.role ? " (current)" : ""}
+                            </span>
+                            <span className="block text-xs text-slate-500">{ROLE_ACCESS_SUMMARY[role]}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRoleEditorOpen(false);
+                        setProposedRole(null);
+                      }}
+                      className="inline-flex h-9 items-center rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    >
+                      Cancel role change
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!proposedRole || proposedRole === editingAdmin.role || confirmLoading}
+                      onClick={() => proposedRole && changeRole(editingAdmin, proposedRole)}
+                      className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Review change
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {roleFeedback ? (
+                <p
+                  role={roleFeedback.kind === "error" ? "alert" : "status"}
+                  className={`mt-3 rounded-md px-3 py-2 text-xs font-semibold ${
+                    roleFeedback.kind === "error" ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {roleFeedback.text}
+                </p>
+              ) : null}
+            </section>
+
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
@@ -933,7 +1068,9 @@ const AdminManagement = () => {
 
       <ConfirmActionModal
         open={Boolean(confirmState)}
+        title={confirmState?.title}
         message={confirmState?.message ?? ""}
+        details={confirmState?.details}
         confirmLabel={confirmState?.confirmLabel}
         danger={confirmState?.danger}
         loading={confirmLoading}
