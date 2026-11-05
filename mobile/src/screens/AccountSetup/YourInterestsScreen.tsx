@@ -7,6 +7,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { AccountSetupStackParamList } from "../../navigation/types";
 import { useProfileSetupStore } from "../../store/profileSetupStore";
+import { ALL_INTERESTS } from "../../constants/interestOptions";
 
 type Nav = NativeStackNavigationProp<
   AccountSetupStackParamList,
@@ -16,16 +17,8 @@ type Nav = NativeStackNavigationProp<
 const TOTAL_STEPS = 6;
 const CURRENT_STEP = 4;
 
-const INTERESTS = [
-  "International Dishes",
-  "Filipino Cuisine",
-  "Healthy Eating",
-  "tantadooo",
-  "Baking & Desserts",
-  "Quick & Easy Meals",
-  "Advanced Cooking",
-  "Meal Prep",
-];
+// Same choices as onboarding and Settings → Interests.
+const INTERESTS = ALL_INTERESTS;
 
 const YourInterestsScreen = () => {
   const navigation = useNavigation<Nav>();
@@ -101,11 +94,7 @@ const YourInterestsScreen = () => {
             return (
               <TouchableOpacity
                 key={item}
-                className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-                  isSelected
-                    ? "border-primary-500 bg-primary-50"
-                    : "border-gray-200 bg-gray-50"
-                }`}
+                className={`flex-row items-center p-4 rounded-xl bg-gray-50 mb-3`}
                 onPress={() => toggle(item)}
               >
                 <View

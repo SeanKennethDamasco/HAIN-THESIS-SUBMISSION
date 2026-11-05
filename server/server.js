@@ -86,6 +86,13 @@ app.use(express.urlencoded({ limit: "2mb", extended: true }));
 app.use(logger);
 
 // Routes
+// Images used in emails (the Ino mascot in the OTP emails). Email apps
+// load them from this public URL, so they must stay reachable.
+app.use(
+  "/email-assets",
+  express.static(path.join(__dirname, "public", "email"), { maxAge: "30d", fallthrough: false }),
+);
+
 app.use("/auth", authRouter);
 app.use("/pantry", pantryRouter);
 app.use("/meals", mealsRouter);

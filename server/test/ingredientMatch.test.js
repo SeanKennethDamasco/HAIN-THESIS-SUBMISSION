@@ -37,3 +37,45 @@ test("unrelated words that look alike don't match", () => {
   assert.equal(isSameIngredient("tomato", "potato"), false);
   assert.equal(isSameIngredient("bihon", "hipon"), false);
 });
+
+test("egg doesn't count for eggplant, however the recipe spells it", () => {
+  for (const name of ["Egg Plants", "egg plant", "egg-plant", "eggplant", "eggplants"]) {
+    assert.equal(isSameIngredient(name, "egg"), false, name);
+    assert.equal(isSameIngredient(name, "eggs"), false, name);
+    assert.equal(hasWordOverlap(name, "egg"), false, name); // egg allergy ≠ eggplant
+    assert.equal(isSameIngredient(name, "eggplant"), true, name);
+  }
+  assert.equal(isSameIngredient("Eggs", "egg"), true);
+});
+
+test("split compound names are one food", () => {
+  assert.equal(isSameIngredient("pine apple chunks", "apple"), false);
+  assert.equal(isSameIngredient("pine apple chunks", "pineapple"), true);
+  assert.equal(isSameIngredient("water melon", "water"), false);
+  assert.equal(isSameIngredient("lemon grass", "lemon"), false);
+  assert.equal(isSameIngredient("pepper corns", "pepper"), false);
+  assert.equal(isSameIngredient("water chestnuts", "water"), false);
+  assert.equal(isSameIngredient("bay leaves", "bay leaf"), true);
+});
+
+test("a base ingredient doesn't count for a different food made from it", () => {
+  assert.equal(isSameIngredient("salted egg", "egg"), false);
+  assert.equal(isSameIngredient("quail eggs", "eggs"), false);
+  assert.equal(isSameIngredient("sweet potato", "potato"), false);
+  assert.equal(isSameIngredient("green onions", "onion"), false);
+  assert.equal(isSameIngredient("banana leaves", "banana"), false);
+  assert.equal(isSameIngredient("peanut butter", "peanuts"), false);
+  assert.equal(isSameIngredient("peanut butter", "butter"), false);
+  assert.equal(isSameIngredient("bean sprouts", "beans"), false);
+  assert.equal(isSameIngredient("fish balls", "fish"), false);
+  assert.equal(isSameIngredient("corned beef", "beef"), false);
+  assert.equal(isSameIngredient("bread crumbs", "bread"), false);
+  assert.equal(isSameIngredient("lumpia wrapper", "lumpia"), false);
+  // …but plain variants of the same food still match
+  assert.equal(isSameIngredient("salted butter", "butter"), true);
+  assert.equal(isSameIngredient("unsalted butter", "butter"), true);
+  assert.equal(isSameIngredient("roasted peanuts", "peanuts"), true);
+  assert.equal(isSameIngredient("lettuce leaves", "lettuce"), true);
+  assert.equal(isSameIngredient("hard boiled eggs", "egg"), true);
+  assert.equal(isSameIngredient("sweet potatoes", "sweet potato"), true);
+});

@@ -441,10 +441,10 @@ const SuggestionDetailScreen = () => {
   const isMissing = (ingName: string | undefined) => {
     if (!ingName) return false;
     if (!hasPassedMatch) return !pantryHas(ingName, pantryNames);
-    const lower = ingName.toLowerCase();
-    return missing_ingredients.some(
-      (m) => m.toLowerCase().includes(lower) || lower.includes(m.toLowerCase()),
-    );
+    // Same strict matching as the pantry check: "Egg Plants" is the missing
+    // "eggplant", and "Eggs" isn't. (Substring checks missed the first and
+    // could hit unrelated names.)
+    return missing_ingredients.some((m) => pantryHas(ingName, [m]));
   };
 
   const handleAddIngredient = (ingName: string) => {

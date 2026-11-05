@@ -30,6 +30,8 @@ import MealPlanSelectedDishesScreen from "./MealPlanSelectedDishesScreen";
 
 import { showDishAdded } from "../../components/DishAddedPopup";
 import { matchesFoodSearch } from "../../utils/foodSearch";
+import WarningRibbon, { hasDishWarning } from "../../components/WarningRibbon";
+import { browseShowParams, useSuggestionPrefsStore } from "../../store/suggestionPrefsStore";
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const MEAL_SELECTION_CARD_THEMES = [
@@ -38,13 +40,29 @@ const MEAL_SELECTION_CARD_THEMES = [
   { background: "#EEEDFE", accent: "#534AB7", title: "#4338CA" },
 ];
 
-const shuffleArray = <T,>(arr: T[]): T[] => {
+const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+};
+
+// Mixes the list, but dishes that fit the user's Interests (the server
+// marks them `forYou`) stay in front, and dishes shown despite an allergen
+// or disliked food (Settings) stay last.
+const shuffleArray = <T,>(arr: T[]): T[] => {
+  const flagged = (item: T) => {
+    const r = item as { allergenWarning?: string[]; dislikedWarning?: string[] };
+    return hasDishWarning(r?.allergenWarning, r?.dislikedWarning);
+  };
+  const isForYou = (item: T) => Boolean((item as { forYou?: boolean })?.forYou) && !flagged(item);
+  return [
+    ...shuffle(arr.filter(isForYou)),
+    ...shuffle(arr.filter((item) => !isForYou(item) && !flagged(item))),
+    ...shuffle(arr.filter(flagged)),
+  ];
 };
 
 const getRecipeTotalTime = (recipe: Recipe): number => {
@@ -132,8 +150,10 @@ const BrowseRecipeScreen = ({
     try {
       const params: Record<string, string> = {
         limit: "600",
-        // Only dishes that fit the user's diet, allergens and dislikes.
+        // Only dishes that fit the user's diet, allergens and dislikes
+        // (unless Settings → Meal Suggestions shows allergen/disliked ones).
         personalize: "1",
+        ...browseShowParams(),
       };
       if (forYou && hasInterests) params.for_you = "1";
       if (slotMealType) params.meal_type = slotMealType;
@@ -154,10 +174,13 @@ const BrowseRecipeScreen = ({
     }
   };
 
+  // Settings → Meal Suggestions changes what the list may include.
+  const hideAllergenDishes = useSuggestionPrefsStore((st) => st.hideAllergenDishes);
+  const hideDislikedDishes = useSuggestionPrefsStore((st) => st.hideDislikedDishes);
   useEffect(() => {
     fetchBrowseRecipes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [forYou, slotMealType]);
+  }, [forYou, slotMealType, hideAllergenDishes, hideDislikedDishes]);
 
   useEffect(() => {
     return () => {
@@ -428,6 +451,8 @@ const BrowseRecipeScreen = ({
                   </Text>
                 </View>
               )}
+              {/* Shown despite an allergen / disliked food (Settings) */}
+              <WarningRibbon allergens={recipe.allergenWarning} dislikes={recipe.dislikedWarning} />
               {/* In your picks: small meal-plan mark */}
               {isSelected && (
                 <View
@@ -526,6 +551,8 @@ const BrowseRecipeScreen = ({
                 <Ionicons name="restaurant-outline" size={36} color="#d1d5db" />
               </View>
             )}
+            {/* Shown despite an allergen / disliked food (Settings) */}
+            <WarningRibbon allergens={recipe.allergenWarning} dislikes={recipe.dislikedWarning} />
             <View className="absolute top-2 right-2">
               {isSelected ? (
                 <View className="w-7 h-7 rounded-full bg-[#2F6B52] items-center justify-center">

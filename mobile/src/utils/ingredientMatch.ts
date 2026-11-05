@@ -5,10 +5,12 @@
 // lowercase word set — used for whole-word matching so short terms ("egg")
 // don't false-match inside longer words ("eggplant").
 export function tokenize(str: string) {
+  let text = String(str || "")
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ");
+  for (const [pattern, joined] of SPLIT_COMPOUNDS) text = text.replace(pattern, joined);
   return new Set(
-    String(str || "")
-      .toLowerCase()
-      .replace(/\([^)]*\)/g, " ")
+    text
       .split(/[^a-z0-9]+/)
       .filter(Boolean)
       .map(singular),
@@ -23,8 +25,28 @@ export function tokenize(str: string) {
 // not become "gata" (coconut milk).
 const NOT_PLURAL = new Set(["gatas"]);
 
+// Plurals the "-s" rule gets wrong ("leaves" → "leave", not "leaf").
+const IRREGULAR_PLURALS: Record<string, string> = { leaves: "leaf", loaves: "loaf", halves: "half" };
+
+// One-word foods that recipes often write as two words. Joined back into
+// one word before splitting, so "Egg Plants" is the word "eggplant" — not
+// "egg" + "plant", which made having eggs count as having eggplant.
+const SPLIT_COMPOUNDS: [RegExp, string][] = [
+  [/\begg[\s-]*plants?\b/g, "eggplant"],
+  [/\bpine[\s-]+apples?\b/g, "pineapple"],
+  [/\bwater[\s-]+melons?\b/g, "watermelon"],
+  [/\bwater[\s-]+chestnuts?\b/g, "waterchestnut"],
+  [/\bpepper[\s-]+corns?\b/g, "peppercorn"],
+  [/\blemon[\s-]+grass\b/g, "lemongrass"],
+  [/\bbutter[\s-]+nut\b/g, "butternut"],
+  [/\bbutter[\s-]+milk\b/g, "buttermilk"],
+  [/\bstraw[\s-]+berr(y|ies)\b/g, "strawberry"],
+  [/\bblue[\s-]+berr(y|ies)\b/g, "blueberry"],
+];
+
 function singular(word: string) {
   if (NOT_PLURAL.has(word)) return word;
+  if (IRREGULAR_PLURALS[word]) return IRREGULAR_PLURALS[word];
   if (word.length > 4 && word.endsWith("oes")) return word.slice(0, -2);
   if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
   return word;
@@ -105,7 +127,23 @@ const DIFFERENT_PRODUCT_WORDS = new Set([
   "bagoong", "patis", "sabaw", "gata", "dugo", "atay", "balat", "taba", "buto", "apdo",
   "tuwalya", "baga", "bato", "dila", "bituka", "puso",
   "suka", "gatas", "niyog", // "suka ng bigas" = rice vinegar, "gatas ng niyog" = coconut milk
+  // other foods made from / named after the base ingredient
+  "sprout", "blossom", "crumb", "wrapper", "nugget", "ball", "ketchup", "catsup",
+  "dressing", "mayonnaise", "butter", "corned",
 ]);
+
+// Two-word names that are a different food from either word alone, where
+// the extra word is too common to list above ("salted butter" is still
+// butter, but "salted egg" isn't egg). Matched on singular word sets.
+const DIFFERENT_PRODUCT_PHRASES = [
+  "salted egg", "century egg", "quail egg", "duck egg", "egg roll",
+  "sweet potato", "green onion", "spring onion",
+  "banana leaf", "peanut butter",
+].map((phrase) => phrase.split(" "));
+
+function containsPhrase(tokens: Set<string>, phraseWords: string[]) {
+  return phraseWords.every((w) => tokens.has(w));
+}
 
 /**
  * Strict pantry match: every word of the shorter name is in the longer one
@@ -121,7 +159,11 @@ export function isSameIngredient(a: string, b: string) {
     ...[...tokensA].filter((w) => !tokensB.has(w)),
     ...[...tokensB].filter((w) => !tokensA.has(w)),
   ];
-  return !extraWords.some((w) => DIFFERENT_PRODUCT_WORDS.has(w));
+  if (extraWords.some((w) => DIFFERENT_PRODUCT_WORDS.has(w))) return false;
+  // "egg" ↔ "salted egg": only one side is the two-word product.
+  return !DIFFERENT_PRODUCT_PHRASES.some(
+    (phrase) => containsPhrase(tokensA, phrase) !== containsPhrase(tokensB, phrase),
+  );
 }
 
 /**

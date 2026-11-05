@@ -1,7 +1,7 @@
 /**
  * Ranking rules for AI meal suggestions: relevance order, the shortlist sent
- * to the meal agent, and the final list (Filipino dishes first, every pantry
- * item covered). Moved out of routes/meals.js unchanged.
+ * to the meal agent, and the final list (the user's Interests first — or
+ * Filipino dishes for users without any — and every pantry item covered).
  */
 
 export function uniqueSuggestionsByName(suggestions) {
@@ -47,11 +47,15 @@ export const CATEGORY_WEIGHT = {
 
 // Final list rules (the meal agent's picks decide ties and add descriptions;
 // see step 7). MAX_SUGGESTIONS dishes:
-//   1. the first FILIPINO_FIRST are Filipino dishes using the most pantry items;
+//   1. the first ones are the PREFERRED dishes using the most pantry items —
+//      dishes that fit the user's Interests (up to INTEREST_FIRST; e.g. all
+//      Japanese for a "Japanese" interest), or Filipino dishes (up to
+//      FILIPINO_FIRST) for users with no Interests the app can match;
 //   2. every pantry item is used by at least one dish (so with pork + rice,
 //      rice dishes appear too, not only pork dishes);
 //   3. the rest are the dishes using the most pantry items, any cuisine.
 const FILIPINO_FIRST = 5;
+const INTEREST_FIRST = 10;
 const MAX_SUGGESTIONS = 15;
 
 // After code has matched and ranked every retrieved recipe against the
@@ -65,6 +69,19 @@ const AI_CANDIDATE_MAX = 60;
 
 export const isFilipinoDish = (s) => String(s?.cuisine || "").trim().toLowerCase() === "filipino";
 
+/** Fits at least one of the user's Interests (set as `interest_matches`). */
+export const isInterestDish = (s) => Array.isArray(s?.interest_matches) && s.interest_matches.length > 0;
+
+/**
+ * Which dishes go first: the user's Interests when they have any the app
+ * can match, otherwise Filipino dishes.
+ */
+export function preferredRule(useInterests) {
+  return useInterests
+    ? { isPreferred: isInterestDish, count: INTEREST_FIRST }
+    : { isPreferred: isFilipinoDish, count: FILIPINO_FIRST };
+}
+
 const uniqueList = (list) => [...new Set(list.filter(Boolean))];
 
 /** Dishes using more pantry items first; ties keep their current order. */
@@ -75,16 +92,17 @@ const usesPantryItem = (s, item) =>
   s.matched_ingredients.some((m) => m.toLowerCase() === item.toLowerCase());
 
 /**
- * The shortlist sent to the AI: the best Filipino dishes, the best few
- * dishes for each pantry item, then the best other matches.
+ * The shortlist sent to the AI: the best preferred dishes (Interests, or
+ * Filipino — see preferredRule), the best few dishes for each pantry item,
+ * then the best other matches.
  */
-export function buildAiCandidates(ranked, pantryNames) {
-  const filipino = ranked.filter(isFilipinoDish).slice(0, AI_CANDIDATES_PER_GROUP);
+export function buildAiCandidates(ranked, pantryNames, { isPreferred = isFilipinoDish } = {}) {
+  const preferred = ranked.filter(isPreferred).slice(0, AI_CANDIDATES_PER_GROUP);
   const perPantryItem = pantryNames.flatMap((item) =>
     ranked.filter((s) => usesPantryItem(s, item)).slice(0, AI_CANDIDATES_PER_PANTRY_ITEM),
   );
-  const others = ranked.filter((s) => !isFilipinoDish(s)).slice(0, AI_CANDIDATES_PER_GROUP);
-  return uniqueList([...filipino, ...perPantryItem, ...others]).slice(0, AI_CANDIDATE_MAX);
+  const others = ranked.filter((s) => !isPreferred(s)).slice(0, AI_CANDIDATES_PER_GROUP);
+  return uniqueList([...preferred, ...perPantryItem, ...others]).slice(0, AI_CANDIDATE_MAX);
 }
 
 /**
@@ -123,18 +141,24 @@ function balancedOrder(list, pantryNames) {
  * order), then the code ranking. The rules hold even if the AI doesn't
  * follow them.
  */
-export function composeFinalSuggestions(aiOrder, ranked, pantryNames) {
+export function composeFinalSuggestions(
+  aiOrder,
+  ranked,
+  pantryNames,
+  { isPreferred = isFilipinoDish, count = FILIPINO_FIRST } = {},
+) {
   const preference = byPantryUse(uniqueList([...aiOrder, ...ranked]));
 
-  // 1. Filipino dishes using the most pantry items, shared across items.
-  const filipinoFirst = balancedOrder(preference.filter(isFilipinoDish), pantryNames)
-    .slice(0, FILIPINO_FIRST);
-  const remaining = preference.filter((s) => !filipinoFirst.includes(s));
+  // 1. Preferred dishes (Interests, or Filipino) using the most pantry
+  //    items, shared across items.
+  const preferredFirst = balancedOrder(preference.filter(isPreferred), pantryNames)
+    .slice(0, count);
+  const remaining = preference.filter((s) => !preferredFirst.includes(s));
 
   // 2. For each pantry item no chosen dish uses yet, add the dish that
   //    uses it best.
   const rest = [];
-  const chosen = () => [...filipinoFirst, ...rest];
+  const chosen = () => [...preferredFirst, ...rest];
   for (const item of pantryNames) {
     if (chosen().length >= MAX_SUGGESTIONS) break;
     if (chosen().some((s) => usesPantryItem(s, item))) continue;
@@ -148,6 +172,6 @@ export function composeFinalSuggestions(aiOrder, ranked, pantryNames) {
     if (!rest.includes(s)) rest.push(s);
   }
 
-  // After the Filipino dishes: most pantry items first (ties keep the turns).
-  return [...filipinoFirst, ...byPantryUse(rest)];
+  // After the preferred dishes: most pantry items first (ties keep the turns).
+  return [...preferredFirst, ...byPantryUse(rest)];
 }

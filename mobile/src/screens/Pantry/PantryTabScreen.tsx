@@ -22,7 +22,7 @@ import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useNavigation, NavigationProp, useFocusEffect } from "@react-navigation/native";
+import { useNavigation, NavigationProp, useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { RootStackParamList } from "../../navigation/types";
 import { useFabStore } from "../../store/fabStore";
 import { usePantryStore } from "../../store/pantryStore";
@@ -54,7 +54,9 @@ import authApi from "../../api/authApi";
 import { useAuthStore } from "../../store/authStore";
 import { useTheme } from "../../hooks/useTheme";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
-import { showPantryChange } from "../../components/PantryChangePopup";
+import { hidePantryChange, showPantryChange } from "../../components/PantryChangePopup";
+import { useSuggestionPrefsStore } from "../../store/suggestionPrefsStore";
+import WarningRibbon, { dishWarningText, hasDishWarning } from "../../components/WarningRibbon";
 import { ensureGroceryFolderRoom } from "../../utils/planUpsell";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
@@ -76,6 +78,7 @@ import { matchesFoodSearch } from "../../utils/foodSearch";
 import { hasWordOverlap } from "../../utils/ingredientMatch";
 import { QUANTITY_UNITS, QuantityUnit, isWholeNumberUnit, validateAmountForUnit } from "../../constants/units";
 import { SkeletonCards, SkeletonGrid } from "../../components/Skeleton";
+import { useAppLoading } from "../../components/AppLoadingHost";
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -364,7 +367,9 @@ const PantryTabScreen = () => {
   );
   const [filterCategory, setFilterCategory] = useState<string>("All");
   const [filterExpiringSoon, setFilterExpiringSoon] = useState(false);
-  const [excludeAllergens, setExcludeAllergens] = useState(false);
+  // Settings → Meal Suggestions → "Hide dishes with my allergens / I dislike".
+  const excludeAllergens = useSuggestionPrefsStore((st) => st.hideAllergenDishes);
+  const excludeDisliked = useSuggestionPrefsStore((st) => st.hideDislikedDishes);
   const [filterMealType, setFilterMealType] = useState<string>("All");
   const [filterCuisine, setFilterCuisine] = useState<string>("All");
   const [filterFolderType, setFilterFolderType] = useState<string>("All");
@@ -414,6 +419,11 @@ const PantryTabScreen = () => {
     viewPreviousMealSuggestions,
     viewNextMealSuggestions,
   } = usePantryStore();
+
+  // Centered "Finding meals…" loader over a dimmed, blurred screen while AI
+  // suggestions load (drawn at the app root by AppLoadingHost).
+  const isFocused = useIsFocused();
+  useAppLoading("mealSuggestions", isLoadingSuggestions && isFocused);
 
   // Subscription limits state
   const [userTier, setUserTier] = useState<string>("free");
@@ -654,12 +664,17 @@ const PantryTabScreen = () => {
 
   const doRemoveItem = async (pantryId: string) => {
     const removedName = pantryItems.find((i) => i.pantry_id === pantryId)?.ingredient_name ?? "";
+    // Popup first, then the item leaves the list underneath it. (Before, the
+    // item vanished at once and the popup only came after the server
+    // answered — seconds later on a slow connection.)
+    await showPantryChange({ action: "removed", names: [removedName] });
+    setShowDetail(false);
+    setSelectedItem(null);
     try {
       await removeItem(pantryId);
-      setShowDetail(false);
-      setSelectedItem(null);
-      showPantryChange({ action: "removed", names: [removedName] });
     } catch {
+      // The store puts the item back; swap the popup for the error.
+      hidePantryChange();
       hainAlert("Error", "Failed to remove item");
     }
   };
@@ -890,7 +905,7 @@ const PantryTabScreen = () => {
   const removeQueuedItem = (key: string) =>
     setQueuedItems((prev) => prev.filter((q) => q.key !== key));
 
-  // ── Voice add (test): say the items, they're added to the list below ──
+  // ── Voice add: say the items, they're added to the list below ──
   const voice = useVoiceTranscription();
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [voiceParsing, setVoiceParsing] = useState(false);
@@ -1072,10 +1087,11 @@ const PantryTabScreen = () => {
         matchesCuisine(m.cuisine, filterCuisine),
     );
 
-    // "Not to my liking" foods are always left out, like on the server —
-    // this also drops already-loaded dishes right after the list changes.
+    // "Not to my liking" foods are left out (unless Settings shows them), like
+    // on the server — this also drops already-loaded dishes right after the
+    // list changes.
     const dislikes = (user?.disliked_foods ?? []).map((f) => f.trim()).filter(Boolean);
-    if (dislikes.length > 0) {
+    if (excludeDisliked && dislikes.length > 0) {
       meals = meals.filter((m) => {
         const names = [
           ...(m.ingredients ?? []).map((i) => i.name),
@@ -1086,20 +1102,14 @@ const PantryTabScreen = () => {
       });
     }
 
-    if (excludeAllergens) {
-      meals = meals.filter(
-        (m) => !m.disliked_warning || m.disliked_warning.length === 0,
-      );
-    } else {
-      // Sort allergen dishes to the bottom
-      meals.sort((a, b) => {
-        const aHas =
-          a.disliked_warning && a.disliked_warning.length > 0 ? 1 : 0;
-        const bHas =
-          b.disliked_warning && b.disliked_warning.length > 0 ? 1 : 0;
-        return aHas - bHas;
-      });
-    }
+    if (excludeAllergens) meals = meals.filter((m) => !m.allergen_warning?.length);
+    if (excludeDisliked) meals = meals.filter((m) => !m.disliked_warning?.length);
+    // Dishes shown despite an allergen / disliked food go to the bottom.
+    meals.sort(
+      (a, b) =>
+        Number(hasDishWarning(a.allergen_warning, a.disliked_warning)) -
+        Number(hasDishWarning(b.allergen_warning, b.disliked_warning)),
+    );
 
     if (sortBy === "name_asc") {
       meals.sort((a, b) => a.name.localeCompare(b.name));
@@ -1361,21 +1371,12 @@ const PantryTabScreen = () => {
 
   const renderIngredientGridCard = (item: PantryItem) => {
     const info = formatItemInfo(item);
-    const lowerName = item.ingredient_name.toLowerCase();
-    const allergens: string[] = user?.allergens || [];
-    const dislikes: string[] = user?.disliked_foods || [];
-    const isAllergen = allergens.some(
-      (a) =>
-        lowerName.includes(a.toLowerCase()) ||
-        a.toLowerCase().includes(lowerName),
-    );
-    const isDisliked =
-      !isAllergen &&
-      dislikes.some(
-        (d) =>
-          lowerName.includes(d.toLowerCase()) ||
-          d.toLowerCase().includes(lowerName),
-      );
+    // The user's allergens / disliked foods this item is — whole words, so
+    // an "egg" allergy doesn't mark "eggplant". Shown as the yellow ribbon.
+    const matchedAllergens = (user?.allergens || []).filter((a) => hasWordOverlap(item.ingredient_name, a));
+    const matchedDislikes = matchedAllergens.length
+      ? []
+      : (user?.disliked_foods || []).filter((d) => hasWordOverlap(item.ingredient_name, d));
 
     const isExpiringSoon = item.expiry_date
       ? new Date(item.expiry_date).getTime() - Date.now() <=
@@ -1389,11 +1390,7 @@ const PantryTabScreen = () => {
           backgroundColor: theme.bgCard,
           borderRadius: 16,
           borderWidth: 1,
-          borderColor: isAllergen
-            ? "#fecaca"
-            : isDisliked
-              ? "#000000"
-              : theme.border,
+          borderColor: theme.border,
           padding: 12,
           marginBottom: 12,
           shadowColor: "#000",
@@ -1408,11 +1405,7 @@ const PantryTabScreen = () => {
           style={{
             width: "100%",
             height: 88,
-            backgroundColor: isAllergen
-              ? "#fef2f2"
-              : isDisliked
-                ? "#fff7ed"
-                : theme.bgSubtle,
+            backgroundColor: theme.bgSubtle,
             borderRadius: 12,
             marginBottom: 8,
             justifyContent: "center",
@@ -1424,25 +1417,9 @@ const PantryTabScreen = () => {
             label={item.category ?? ""}
             size={40}
             context="pantry"
-            color={isAllergen ? "#ef4444" : isDisliked ? "#f97316" : "#194132"}
+            color="#194132"
           />
-          {(isAllergen || isDisliked) && (
-            <View
-              style={{
-                position: "absolute",
-                top: 6,
-                right: 6,
-                backgroundColor: isAllergen ? "#ef4444" : "#f97316",
-                borderRadius: 6,
-                paddingHorizontal: 5,
-                paddingVertical: 2,
-              }}
-            >
-              <Text style={{ color: "#fff", fontSize: 9, fontWeight: "700" }}>
-                {isAllergen ? "ALLERGEN" : "DISLIKE"}
-              </Text>
-            </View>
-          )}
+          <WarningRibbon allergens={matchedAllergens} dislikes={matchedDislikes} />
         </View>
         <Text
           style={{ fontSize: 13, fontWeight: "700", color: theme.text }}
@@ -1914,78 +1891,38 @@ const PantryTabScreen = () => {
         </View>
         <View className="mb-3" />
 
-        {/* AI suggestions usage card - always visible */}
+        {/* AI suggestions left — a plain line and a thin bar, no box */}
         {aiLimit === null ? (
-          <View
-            style={{
-              padding: 12,
-              marginBottom: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <Ionicons name="flash" size={14} color="#194132" />
-            <Text
-              style={{ fontSize: 13, fontWeight: "600", color: theme.text }}
-            >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2, paddingVertical: 4 }}>
+            <Ionicons name="flash-outline" size={15} color="#194132" />
+            <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
               Unlimited AI suggestions
             </Text>
-            <View
-              style={{
-                marginLeft: "auto" as any,
-                backgroundColor: "#194132",
-                paddingHorizontal: 8,
-                paddingVertical: 2,
-              }}
-            >
-              <Text style={{ fontSize: 10, fontWeight: "700", color: "#fff" }}>
-                PRO
-              </Text>
-            </View>
+            <Text style={{ marginLeft: "auto" as any, fontSize: 12, fontWeight: "700", color: "#194132", letterSpacing: 0.5 }}>
+              PRO
+            </Text>
           </View>
         ) : (
-          <View
-            style={{
-              backgroundColor: aiAtLimit
-                ? "#fef2f2"
-                : aiNearLimit
-                  ? "#fffbeb"
-                  : theme.primaryLight,
-              borderRadius: 12,
-              padding: 12,
-              marginBottom: 14,
-              borderWidth: 1,
-              borderColor: aiAtLimit
-                ? "#fecaca"
-                : aiNearLimit
-                  ? "#fde68a"
-                  : "#bbf7d0",
-            }}
-          >
+          <View style={{ paddingHorizontal: 2, paddingVertical: 4 }}>
             <View
               style={{
                 flexDirection: "row",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 7,
+                marginBottom: 8,
               }}
             >
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-              >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Ionicons
-                  name="flash"
-                  size={14}
-                  color={
-                    aiAtLimit ? "#ef4444" : aiNearLimit ? "#f59e0b" : "#194132"
-                  }
+                  name="flash-outline"
+                  size={15}
+                  color={aiAtLimit ? "#dc2626" : aiNearLimit ? "#d97706" : "#194132"}
                 />
                 <Text
                   style={{
                     fontSize: 13,
                     fontWeight: "600",
-                    color: aiAtLimit ? "#ef4444" : theme.text,
+                    color: aiAtLimit ? "#dc2626" : theme.text,
                   }}
                 >
                   {aiAtLimit
@@ -1999,7 +1936,7 @@ const PantryTabScreen = () => {
             </View>
             <View
               style={{
-                height: 5,
+                height: 3,
                 backgroundColor: theme.bgMuted,
                 borderRadius: 99,
                 overflow: "hidden",
@@ -2007,19 +1944,15 @@ const PantryTabScreen = () => {
             >
               <View
                 style={{
-                  height: 5,
+                  height: 3,
                   width: `${aiPct * 100}%` as any,
-                  backgroundColor: aiAtLimit
-                    ? "#ef4444"
-                    : aiNearLimit
-                      ? "#f59e0b"
-                      : "#194132",
+                  backgroundColor: aiAtLimit ? "#dc2626" : aiNearLimit ? "#d97706" : "#194132",
                   borderRadius: 99,
                 }}
               />
             </View>
             {aiAtLimit && (
-              <Text style={{ fontSize: 11, color: "#ef4444", marginTop: 6 }}>
+              <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 6 }}>
                 Upgrade to Pro for unlimited AI suggestions
               </Text>
             )}
@@ -2033,56 +1966,24 @@ const PantryTabScreen = () => {
           }}
         />
 
-        {/* Allergen filter toggle */}
-        <TouchableOpacity
-          onPress={() => setExcludeAllergens((v) => !v)}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            marginBottom: 5,
-          }}
-          activeOpacity={0.8}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Ionicons
-              name="warning-outline"
-              size={16}
-              color={excludeAllergens ? "#dc2626" : theme.textMuted}
-            />
-            <Text
-              style={{
-                fontSize: 13,
-                fontWeight: "600",
-                color: excludeAllergens ? "#dc2626" : theme.textSecondary,
-              }}
-            >
-              Avoid dishes with allergens
-            </Text>
-          </View>
-          <View
-            style={{
-              width: 40,
-              height: 24,
-              borderRadius: 12,
-              backgroundColor: excludeAllergens ? "#dc2626" : theme.bgMuted,
-              justifyContent: "center",
-              paddingHorizontal: 2,
-              alignItems: excludeAllergens ? "flex-end" : "flex-start",
-            }}
+        {/* Settings shows allergen / disliked dishes: say so above the list */}
+        {(!excludeAllergens || !excludeDisliked) && (
+          <TouchableOpacity
+            onPress={() => (navigation as any).navigate("ProfileTab", { screen: "AccountProfile" })}
+            activeOpacity={0.7}
+            style={{ flexDirection: "row", alignItems: "flex-start", paddingHorizontal: 2, marginBottom: 12 }}
           >
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                backgroundColor: "#fff",
-              }}
-            />
-          </View>
-        </TouchableOpacity>
+            <Ionicons name="alert-circle-outline" size={16} color="#d97706" style={{ marginRight: 6, marginTop: 1 }} />
+            <Text style={{ fontSize: 12.5, color: "#b45309", flex: 1, lineHeight: 17 }}>
+              {!excludeAllergens && !excludeDisliked
+                ? "Dishes with your allergens and foods you dislike are shown, marked with a yellow ribbon."
+                : !excludeAllergens
+                  ? "Dishes with your allergens are shown, marked ALLERGEN. Check the ingredients before cooking."
+                  : "Dishes with foods you dislike are shown, marked DISLIKED."}{" "}
+              <Text style={{ fontWeight: "700", color: "#b45309" }}>Settings</Text>
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {filteredMealSuggestions.length > 0 ? (
           filteredMealSuggestions.map((meal, index) => (
@@ -2142,38 +2043,8 @@ const PantryTabScreen = () => {
                       />
                     </View>
                   )}
-                  {meal.disliked_warning &&
-                    meal.disliked_warning.length > 0 && (
-                      <View
-                        style={{
-                          position: "absolute",
-                          top: 8,
-                          left: 8,
-                          backgroundColor: "#ef4444",
-                          borderRadius: 8,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                          flexDirection: "row",
-                          alignItems: "center",
-                        }}
-                      >
-                        <Ionicons
-                          name="warning-outline"
-                          size={12}
-                          color="#fff"
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text
-                          style={{
-                            color: "#fff",
-                            fontSize: 11,
-                            fontWeight: "700",
-                          }}
-                        >
-                          Contains: {meal.disliked_warning.join(", ")}
-                        </Text>
-                      </View>
-                    )}
+                  {/* Shown despite an allergen / disliked food (Settings) */}
+                  <WarningRibbon allergens={meal.allergen_warning} dislikes={meal.disliked_warning} />
                 </View>
                 <View className="p-4">
                   {/* Title + cooking time + region inline */}
@@ -2217,6 +2088,14 @@ const PantryTabScreen = () => {
                   <Text className="text-sm text-gray-600 dark:text-[#ebebf5] mt-1">
                     {meal.description}
                   </Text>
+                  {hasDishWarning(meal.allergen_warning, meal.disliked_warning) && (
+                    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
+                      <Ionicons name="alert-circle-outline" size={15} color="#d97706" style={{ marginRight: 5 }} />
+                      <Text style={{ fontSize: 13, fontWeight: "600", color: "#b45309", flex: 1 }}>
+                        {dishWarningText(meal.allergen_warning, meal.disliked_warning)}
+                      </Text>
+                    </View>
+                  )}
 
                   {/* Dietary tags — the user's own diets get a check */}
                   {meal.dietary_tags && meal.dietary_tags.length > 0 && (
@@ -2348,13 +2227,9 @@ const PantryTabScreen = () => {
             </TouchableOpacity>
           ))
         ) : isLoadingSuggestions ? (
-          <View>
-            {/* AI suggestions take a few seconds — say what's happening. */}
-            <Text className="text-sm text-gray-400 dark:text-[#8e8e93] text-center px-8 mt-2">
-              Finding meals from your pantry...
-            </Text>
-            <SkeletonCards count={3} padding={0} imageHeight={160} />
-          </View>
+          // The loading card itself is a centered overlay (see
+          // useAppLoading above); the page shows card placeholders.
+          <SkeletonCards count={3} padding={0} imageHeight={160} />
         ) : !searchQuery.trim() ? (
           <View className="items-center justify-center py-16">
             <Ionicons name="restaurant-outline" size={64} color="#d1d5db" />
@@ -3041,9 +2916,20 @@ const PantryTabScreen = () => {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-              {/* Voice add (test) */}
+              {/* Add by voice — same header + row look as the fields below */}
               {!editingItem && activeTab !== "shoplist" && (
                 <View className="mb-6">
+                  <View className="flex-row items-center mb-2">
+                    <Ionicons
+                      name="mic-outline"
+                      size={18}
+                      color="#194132"
+                      style={{ marginRight: 7 }}
+                    />
+                    <Text style={{ fontSize: 16, fontWeight: "600", color: theme.text }}>
+                      Add by Voice
+                    </Text>
+                  </View>
                   <TouchableOpacity
                     onPress={handleVoiceAdd}
                     disabled={voice.status === "transcribing" || voiceParsing}
@@ -3053,38 +2939,44 @@ const PantryTabScreen = () => {
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
-                      gap: 10,
-                      borderWidth: 1.5,
-                      borderColor: voice.status === "recording" ? "#dc2626" : "#194132",
+                      backgroundColor: theme.bgInput,
                       borderRadius: 14,
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
+                      paddingHorizontal: 16,
+                      minHeight: 56,
+                      paddingVertical: 10,
                     }}
                   >
+                    <View style={{ flex: 1, marginRight: 12 }}>
+                      <Text
+                        style={{
+                          fontSize: 16,
+                          color: voice.status === "recording" ? "#dc2626" : theme.text,
+                        }}
+                      >
+                        {voice.status === "recording"
+                          ? "Listening… tap to finish"
+                          : voice.status === "transcribing" || voiceParsing
+                            ? "Adding what you said…"
+                            : "Tap to say your items"}
+                      </Text>
+                      {voice.status === "idle" && (
+                        <Text style={{ fontSize: 13, color: theme.textFaint, marginTop: 2 }}>
+                          e.g. “Dalawang kilo ng manok at tatlong itlog”
+                        </Text>
+                      )}
+                    </View>
                     {voice.status === "transcribing" || voiceParsing ? (
                       <ActivityIndicator size="small" color="#194132" />
                     ) : (
                       <Ionicons
                         name={voice.status === "recording" ? "stop-circle-outline" : "mic-outline"}
-                        size={22}
+                        size={24}
                         color={voice.status === "recording" ? "#dc2626" : "#194132"}
                       />
                     )}
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 14, fontWeight: "600", color: theme.text }}>
-                        {voice.status === "recording"
-                          ? "Listening… tap to finish"
-                          : voice.status === "transcribing" || voiceParsing
-                            ? "Adding what you said…"
-                            : "Add by voice (test)"}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
-                        e.g. “Dalawang kilo ng manok at tatlong itlog”
-                      </Text>
-                    </View>
                   </TouchableOpacity>
                   {!!(voiceNote || voice.error) && (
-                    <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 8, lineHeight: 17 }}>
+                    <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 8, lineHeight: 18 }}>
                       {voiceNote || voice.error}
                     </Text>
                   )}

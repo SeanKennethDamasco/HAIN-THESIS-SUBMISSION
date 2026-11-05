@@ -21,6 +21,7 @@ export const NotificationType = Object.freeze({
   SUBSCRIPTION_DUE: "SUBSCRIPTION_DUE",
   HELP_REPLY: "HELP_REPLY",
   DELETION_UPDATE: "DELETION_UPDATE",
+  ADMIN_ACTION: "ADMIN_ACTION",
 });
 
 const TYPE_ALIASES = Object.freeze({
@@ -73,6 +74,7 @@ export function notificationCategory(type) {
     case NotificationType.SUBSCRIPTION_DUE:
     case NotificationType.HELP_REPLY:
     case NotificationType.DELETION_UPDATE:
+    case NotificationType.ADMIN_ACTION:
       return "account";
     default:
       return "system";
