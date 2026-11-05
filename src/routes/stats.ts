@@ -1,8 +1,10 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
-import { deriveSystemHealth } from "../monitoring/systemHealth";
+import { deriveVerifiedSystemHealth } from "../monitoring/systemHealthSummary";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
+import { loadBackupHealth } from "../services/backupEvidence";
+import { loadPipelineHealth } from "../services/pipelineHealth";
 import { getOptionalAllowedValue, parseBoundedInt, parseDateOnly } from "../security";
 
 const router = Router();
@@ -735,6 +737,8 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
         : Promise.resolve([]),
     ]);
 
+    const pipelines = await loadPipelineHealth();
+
     const warnings = [
       posts.pending_review > 0 ? `${posts.pending_review} content item(s) still need moderation.` : null,
       openReports > 0 ? `${openReports} report(s) are open.` : null,
@@ -752,6 +756,7 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
     res.json({
       generatedAt: new Date().toISOString(),
       health: warnings.length > 0 ? "warning" : "operational",
+      pipelines,
       warnings,
       mobile: {
         totalUsers: Number(users.total_users ?? 0),
@@ -820,6 +825,7 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
       system: {
         dbResponseTimeMs,
         latestBackup,
+        backupHealth: await loadBackupHealth((sql) => pool.query(sql)),
         recentAudit: recentAuditRows,
       },
       trends: {
@@ -1385,20 +1391,15 @@ router.get("/system", verifyToken, statsAccess, async (req: Request, res: Respon
     const lastBackup = latestBackup?.started_at
       ? String(latestBackup.started_at)
       : null;
-    const backupAgeHours = lastBackup
-      ? (Date.now() - new Date(lastBackup).getTime()) / (1000 * 60 * 60)
-      : null;
-    const backupState = String(latestBackup?.status ?? "").toLowerCase();
-    const backupWarning =
-      !lastBackup ||
-      backupState === "failed" ||
-      backupState === "error" ||
-      (backupAgeHours !== null && backupAgeHours > 24);
+    const backupHealth = await loadBackupHealth((sql) => pool.query(sql));
     const performanceWarning = dbResponseTime >= 1000;
-
-    const { criticalAlerts, warningAlerts, health } = deriveSystemHealth({
-      diagnosticsAvailable, activeErrors, backupWarning, performanceWarning,
+    const { criticalAlerts, warningAlerts, health } = deriveVerifiedSystemHealth({
+      diagnosticsAvailable,
+      activeErrors,
+      backupState: backupHealth.state,
+      performanceWarning,
     });
+    const backupWarning = backupHealth.state === "warning" || backupHealth.state === "critical";
 
     res.json({
       api: { status: "online" },
@@ -1414,6 +1415,7 @@ router.get("/system", verifyToken, statsAccess, async (req: Request, res: Respon
       underReviewReports: 0,
       highPriorityReports: 0,
       backupWarning,
+      backupHealth,
       diagnosticsAvailable,
       performanceWarning,
       lastBackup,
