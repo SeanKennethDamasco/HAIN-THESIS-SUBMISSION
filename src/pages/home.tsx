@@ -1,13 +1,14 @@
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
 import NotificationModal from "../components/notificationModal";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { PostType } from "../components/PostsComponents/PostsNavbar";
 import type { DashboardNavigationTarget } from "../components/DashboardOverview/StatsCard";
+import ErrorBoundary from "../components/ErrorBoundary";
 import { useAuth } from "../context/AuthContext";
 
 const DashboardOverview = lazy(() => import("../Admin/DashboardOverview"));
-const MobileHealth = lazy(() => import("../Admin/MobileHealth"));
+const SystemHealth = lazy(() => import("../Admin/SystemHealth"));
 const UserManagement = lazy(() => import("../Admin/UserManagement"));
 const ContentModeration = lazy(() => import("../Admin/ContentModeration"));
 const Reports = lazy(() => import("../Admin/Reports"));
@@ -71,7 +72,7 @@ const getDefaultViewForRole = (role?: string): ActiveView => {
 
 const pageTitles: Record<string, string> = {
   dashboard: "HAIN Admin - Overview",
-  mobileHealth: "HAIN Admin - Mobile Health",
+  mobileHealth: "HAIN Admin - System Health",
   users: "HAIN Admin - Users",
   content: "HAIN Admin - Content Moderation",
   recipes: "HAIN Admin - Recipes",
@@ -101,8 +102,10 @@ const Home = () => {
   const [reportsInitialReportId, setReportsInitialReportId] = useState<string | undefined>();
   const [reportsNavigationKey, setReportsNavigationKey] = useState(0);
 
-  const canAccessView = (view: ActiveView) =>
-    Boolean(admin?.role && viewRoles[view].includes(admin.role));
+  const canAccessView = useCallback(
+    (view: ActiveView) => Boolean(admin?.role && viewRoles[view].includes(admin.role)),
+    [admin],
+  );
 
   useEffect(() => {
     document.title = pageTitles[activeView];
@@ -114,7 +117,7 @@ const Home = () => {
       setSubView("");
       setActiveView(getDefaultViewForRole(admin.role));
     }
-  }, [admin?.role, activeView]);
+  }, [admin?.role, activeView, canAccessView]);
 
   const handleViewChange = (view: ActiveView) => {
     if (!canAccessView(view)) {
@@ -189,6 +192,8 @@ const Home = () => {
           onMenuClick={() => setSidebarOpen((prev) => !prev)}
         />
         <main className="flex-1 overflow-y-auto">
+          {/* Keyed by view so leaving a crashed page clears its error state. */}
+          <ErrorBoundary key={activeView} label={pageTitles[activeView]?.replace("HAIN Admin - ", "") ?? "This page"}>
           <Suspense
             fallback={
               <div className="grid min-h-full place-items-center p-8 text-sm font-medium text-secondary">
@@ -200,7 +205,7 @@ const Home = () => {
             <DashboardOverview onNavigate={handleDashboardNavigate} />
           )}
           {activeView === "mobileHealth" && (
-            <MobileHealth onNavigate={handleDashboardNavigate} />
+            <SystemHealth onNavigate={handleDashboardNavigate} />
           )}
           {activeView === "users" && <UserManagement />}
           {activeView === "content" && (
@@ -227,6 +232,7 @@ const Home = () => {
           {activeView === "audit" && <AuditLogs />}
           {activeView === "admins" && <AdminManagement />}
           </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 

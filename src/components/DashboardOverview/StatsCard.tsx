@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
+import { asRecord, formatCount, toCount, toCountOrNull } from "./statsSafety";
 
 interface RecipeStats {
   total: number;
@@ -20,29 +21,53 @@ interface ReportStats {
 
 export type DashboardNavigationTarget =
   | { view: "users" }
+  | { view: "recipes" }
   | { view: "settings" }
   | { view: "content"; type: "recipe" | "standard" }
   | { view: "reports"; reportView: "posts" };
 
 const StatValue = ({
   value,
+  loading,
   className,
   skeletonClassName,
 }: {
   value: number | null;
+  loading: boolean;
   className: string;
   skeletonClassName: string;
 }) => (
   <h3 className={className}>
-    {value !== null ? (
-      <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
-        {value.toLocaleString()}
-      </span>
-    ) : (
+    {loading ? (
       <SkeletonBlock className={skeletonClassName} />
+    ) : (
+      <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
+        {formatCount(value)}
+      </span>
     )}
   </h3>
 );
+
+const toRecipeStats = (data: unknown): RecipeStats => {
+  const body = asRecord(data);
+  return {
+    total: toCount(body.total),
+    pending: toCount(body.pending),
+    rejected: toCount(body.rejected),
+    revision: toCount(body.revision),
+  };
+};
+
+const toReportStats = (data: unknown): ReportStats => {
+  const body = asRecord(data);
+  return {
+    total: toCount(body.total),
+    open: toCount(body.open),
+    pending: toCount(body.pending),
+    underReview: toCount(body.underReview),
+    resolved: toCount(body.resolved),
+  };
+};
 
 const formatLastUpdated = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
@@ -57,41 +82,59 @@ const StatsCards: React.FC<{
   const [reportStats, setReportStats] = useState<ReportStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [failedCards, setFailedCards] = useState<string[]>([]);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     if (!token) return;
 
     setLoading(true);
     setError(null);
 
-    try {
-      const config = {
-        headers: { Authorization: `Bearer ${token}` },
-      };
-      const baseUrl = import.meta.env.VITE_API_URL;
+    const config = {
+      headers: { Authorization: `Bearer ${token}` },
+    };
+    const baseUrl = import.meta.env.VITE_API_URL;
 
-      const [usersRes, recipesRes, reportsRes] = await Promise.all([
-        axios.get(`${baseUrl}/api/stats/users`, config),
-        axios.get(`${baseUrl}/api/stats/recipes`, config),
-        axios.get(`${baseUrl}/api/stats/reports`, config),
-      ]);
+    // Each card loads independently so one failing endpoint only blanks its own card.
+    const [usersRes, recipesRes, reportsRes] = await Promise.allSettled([
+      axios.get(`${baseUrl}/api/stats/users`, config),
+      axios.get(`${baseUrl}/api/stats/recipes`, config),
+      axios.get(`${baseUrl}/api/stats/reports`, config),
+    ]);
 
-      setTotalUsers(usersRes.data.total);
-      setRecipeStats(recipesRes.data);
-      setReportStats(reportsRes.data);
-      setLastUpdated(new Date().toISOString());
-    } catch (err) {
-      console.error("Dashboard stats error:", err);
-      setError("Unable to load overview statistics.");
-    } finally {
-      setLoading(false);
+    const failed: string[] = [];
+    if (usersRes.status === "fulfilled") {
+      setTotalUsers(toCountOrNull(asRecord(usersRes.value.data).total));
+    } else {
+      setTotalUsers(null);
+      failed.push("users");
     }
-  };
+    if (recipesRes.status === "fulfilled") {
+      setRecipeStats(toRecipeStats(recipesRes.value.data));
+    } else {
+      setRecipeStats(null);
+      failed.push("recipes");
+    }
+    if (reportsRes.status === "fulfilled") {
+      setReportStats(toReportStats(reportsRes.value.data));
+    } else {
+      setReportStats(null);
+      failed.push("reports");
+    }
+
+    for (const result of [usersRes, recipesRes, reportsRes]) {
+      if (result.status === "rejected") console.error("Dashboard stats error:", result.reason);
+    }
+    setFailedCards(failed);
+    if (failed.length === 3) setError("Unable to load overview statistics.");
+    if (failed.length < 3) setLastUpdated(new Date().toISOString());
+    setLoading(false);
+  }, [token]);
 
   useEffect(() => {
-    fetchStats();
-  }, [token, refreshKey]);
+    void fetchStats();
+  }, [fetchStats, refreshKey]);
 
   if (error) {
     return (
@@ -134,7 +177,8 @@ const StatsCards: React.FC<{
             <span className="material-icons text-white">people_outline</span>
           </div>
           <StatValue
-            value={loading ? null : totalUsers}
+            value={totalUsers}
+            loading={loading}
             className="text-3xl font-bold"
             skeletonClassName="h-9 w-28 bg-white/30"
           />
@@ -158,12 +202,13 @@ const StatsCards: React.FC<{
           </div>
           <div className="text-right">
             <StatValue
-              value={loading ? null : (recipeStats?.total ?? null)}
+              value={recipeStats?.total ?? null}
+              loading={loading}
               className="text-2xl font-bold text-primary"
               skeletonClassName="ml-auto h-8 w-20"
             />
             <p className="text-secondary text-xs font-medium uppercase tracking-wider">
-              Published Recipes
+              Total Recipes
             </p>
           </div>
         </div>
@@ -171,19 +216,19 @@ const StatsCards: React.FC<{
           <div className="text-center">
             <p className="text-xs text-slate-500">Pending</p>
             <p className="font-bold text-primary-accent">
-              {!loading && recipeStats !== null ? recipeStats.pending.toLocaleString() : "N/A"}
+              {loading ? "N/A" : formatCount(recipeStats?.pending)}
             </p>
           </div>
           <div className="text-center border-x border-slate-200 px-2">
-            <p className="text-xs text-slate-500">Published</p>
+            <p className="text-xs text-slate-500">All recipes</p>
             <p className="font-bold text-primary">
-              {!loading && recipeStats !== null ? recipeStats.total.toLocaleString() : "N/A"}
+              {loading ? "N/A" : formatCount(recipeStats?.total)}
             </p>
           </div>
           <div className="text-center">
             <p className="text-xs text-slate-500">Rejected</p>
             <p className="font-bold text-red-500">
-              {!loading && recipeStats !== null ? recipeStats.rejected.toLocaleString() : "N/A"}
+              {loading ? "N/A" : formatCount(recipeStats?.rejected)}
             </p>
           </div>
         </div>
@@ -203,7 +248,8 @@ const StatsCards: React.FC<{
         </div>
         <div>
           <StatValue
-            value={loading ? null : (reportStats?.open ?? null)}
+            value={reportStats?.open ?? null}
+            loading={loading}
             className="text-3xl font-bold text-primary"
             skeletonClassName="h-9 w-24"
           />
@@ -221,6 +267,14 @@ const StatsCards: React.FC<{
       <p className="mt-3 text-right text-xs text-slate-400">
         {loading ? "Updating statistics..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
       </p>
+      {!loading && failedCards.length > 0 && (
+        <div className="mt-2 flex items-center justify-end gap-3 text-xs text-amber-700" role="status">
+          <span>Some statistics are unavailable ({failedCards.join(", ")}).</span>
+          <button onClick={fetchStats} className="font-semibold underline hover:text-amber-900">
+            Retry
+          </button>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useState,
   useEffect,
   useRef,
@@ -115,7 +116,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setAdmin(jwtDecode<AdminData>(newToken));
   };
 
-  const logout = async (options?: {
+  const logout = useCallback(async (options?: {
     notifyServer?: boolean;
     reason?: string;
   }) => {
@@ -155,7 +156,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     } finally {
       logoutInFlightRef.current = false;
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     const checkExpiry = () => {
@@ -170,7 +171,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     checkExpiry();
 
     return () => clearInterval(interval);
-  }, [token, navigate]);
+  }, [logout]);
 
   useEffect(() => {
     const originalFetch = window.fetch.bind(window);
@@ -206,7 +207,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => {
       window.fetch = originalFetch;
     };
-  }, [navigate]);
+  }, [logout]);
 
   useEffect(() => {
     if (!token) {
@@ -228,7 +229,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           },
         );
 
-        if (response.ok) {
+        // Only an explicit rejection ends the session. A 5xx is a server or database
+        // problem, which the next poll or request will settle.
+        if (response.status !== 401 && response.status !== 403) {
           return;
         }
 
@@ -256,7 +259,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [token, navigate]);
+  }, [token, logout]);
 
   return (
     <AuthContext.Provider
