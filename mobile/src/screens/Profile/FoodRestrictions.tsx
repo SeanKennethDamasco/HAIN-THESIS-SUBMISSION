@@ -4,6 +4,7 @@ import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation, NavigationProp, ParamListBase } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useAuthStore } from "../../store/authStore";
 
 type AppNavigation = NavigationProp<ParamListBase>;
 
@@ -11,6 +12,16 @@ type MenuItem = {
   title: string;
   onPress: (navigation: AppNavigation) => void;
   icon: keyof typeof Ionicons.glyphMap;
+  /** What's saved now, shown under the title. */
+  values: (user: ReturnType<typeof useAuthStore.getState>["user"]) => string[] | undefined;
+};
+
+// "Milk, Egg, Fish +2" — or "None".
+const summary = (values?: string[]) => {
+  const list = (values ?? []).filter(Boolean);
+  if (list.length === 0) return "None";
+  const shown = list.slice(0, 3).join(", ");
+  return list.length > 3 ? `${shown} +${list.length - 3}` : shown;
 };
 
 const menuItems: MenuItem[] = [
@@ -18,16 +29,19 @@ const menuItems: MenuItem[] = [
     icon: "warning-outline",
     title: "Allergens",
     onPress: (navigation) => navigation.navigate("AllergensScreen" as never),
+    values: (user) => user?.allergens,
   },
   {
     icon: "heart-dislike-outline",
     title: "Disliked Foods",
     onPress: (navigation) => navigation.navigate("DislikedFoodsScreen" as never),
+    values: (user) => user?.disliked_foods,
   },
 ];
 
 export default function FoodRestrictions() {
   const navigation = useNavigation<AppNavigation>();
+  const user = useAuthStore((s) => s.user);
 
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
@@ -63,11 +77,14 @@ export default function FoodRestrictions() {
                   }`}
                   onPress={() => item.onPress(navigation)}
                 >
-                  <View className="flex-row items-center">
-                    <View className="w-10 h-10 rounded-full bg-gray-100 justify-center items-center mr-3">
-                      <Ionicons name={item.icon} size={20} color="#6b7280" />
+                  <View className="flex-row items-center flex-1 mr-3">
+                    <Ionicons name={item.icon} size={22} color="#6b7280" style={{ marginRight: 14 }} />
+                    <View className="flex-1">
+                      <Text className="text-base text-gray-800">{item.title}</Text>
+                      <Text className="text-sm text-gray-400 mt-0.5" numberOfLines={1}>
+                        {summary(item.values(user))}
+                      </Text>
                     </View>
-                    <Text className="text-base text-gray-800">{item.title}</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={20} color="#d1d5db" />
                 </TouchableOpacity>

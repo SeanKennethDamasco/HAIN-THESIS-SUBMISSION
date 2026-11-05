@@ -1,28 +1,29 @@
-import React, { useState, useEffect } from "react";
-import {
-  View,
-  TouchableOpacity,
-  ScrollView,
-  TextInput,
-  ActivityIndicator } from "react-native";
-import Text from "../../components/Text";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useNavigation, useFocusEffect } from "@react-navigation/native";
-import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useState } from "react";
 import { useAuthStore } from "../../store/authStore";
-import { useUIStore } from "../../store/uiStore";
-import { sanitizeFoodNameInput } from "../../utils/validation";
-import { hainAlert } from "../../components/hainAlert";
-import { matchesFoodSearch } from "../../utils/foodSearch";
-import { SkeletonChips } from "../../components/Skeleton";
-import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
+import FoodListEditor, { FoodSection } from "../../components/FoodListEditor";
 
-// ─── Common allergens ─────────────────────────────────────────────────────────
+// ─── Major allergens ─────────────────────────────────────────────────────────
+// The internationally recognised major food allergens (US FDA "Big 9", plus
+// mustard and celery from the EU's 14). The saved names stay exactly as
+// before — the server maps them to recipes (server/src/utils/allergens.js),
+// so don't rename them. The hints say what each one covers.
 
-const COMMON_ALLERGENS = [
-  "Milk", "Egg", "Fish", "Shellfish", "Tree Nuts",
-  "Peanuts", "Wheat", "Soybean", "Sesame", "Mustard", "Celery", "Other",
-];
+const MAJOR_ALLERGENS: FoodSection = {
+  title: "Major allergens",
+  options: [
+    { value: "Milk", hint: "Cheese, butter, cream, yogurt" },
+    { value: "Egg", hint: "Eggs, mayonnaise, salted egg, balut" },
+    { value: "Fish", hint: "All fish, patis, bagoong" },
+    { value: "Shellfish", hint: "Shrimp, crab, squid, clams, mussels" },
+    { value: "Tree Nuts", hint: "Cashew, almond, walnut, pili" },
+    { value: "Peanuts", hint: "Peanuts, peanut butter, kare-kare sauce" },
+    { value: "Wheat", hint: "Flour, bread, pasta, soy sauce (gluten)" },
+    { value: "Soybean", hint: "Soy sauce, tofu, tokwa, taho, miso" },
+    { value: "Sesame", hint: "Sesame seeds, sesame oil, tahini" },
+    { value: "Mustard", hint: "Mustard, mustard seeds" },
+    { value: "Celery", hint: "Celery stalks, leaves and seeds" },
+  ],
+};
 
 // ─── Extended search list (shown in dropdown only) ───────────────────────────
 
@@ -122,12 +123,6 @@ const EXTENDED_FOODS = [
   "Ube Halaya", "Saba Banana", "Pinipig",
 ];
 
-// Combined list for allergen search (no duplicates)
-const ALL_SEARCHABLE_ALLERGENS = [
-  ...EXTENDED_FOODS.filter(
-    (f) => !COMMON_ALLERGENS.map((c) => c.toLowerCase()).includes(f.toLowerCase()),
-  ),
-];
 
 // Terms that are dietary labels, not food/ingredients
 const DIETARY_LABELS = new Set([
@@ -141,307 +136,29 @@ const DIETARY_LABELS = new Set([
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function AllergensScreen() {
-  const navigation = useNavigation();
   const { user, updateProfile, loadUser } = useAuthStore();
-  const setTabBarHidden = useUIStore((s) => s.setTabBarHidden);
-
-  const [selected, setSelected] = useState<string[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showDropdown, setShowDropdown] = useState(false);
   const [isFetching, setIsFetching] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const [showOtherInput, setShowOtherInput] = useState(false);
-  const [otherValue, setOtherValue] = useState("");
 
-  // Hide tab bar while on screen
-  useFocusEffect(
-    React.useCallback(() => {
-      setTabBarHidden(true);
-      return () => setTabBarHidden(false);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []),
-  );
-
-  // Fetch fresh user on mount
+  // Fresh profile on open
   useEffect(() => {
     loadUser().finally(() => setIsFetching(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync selections from loaded user
-  useEffect(() => {
-    setSelected(user?.allergens ?? []);
-  }, [user]);
-
-  const toggleAllergen = (item: string) => {
-    setSelected((prev) =>
-      prev.includes(item) ? prev.filter((f) => f !== item) : [...prev, item],
-    );
-  };
-
-  const removeAllergen = (item: string) => {
-    setSelected((prev) => prev.filter((f) => f !== item));
-  };
-
-  const addFromDropdown = (item: string) => {
-    const trimmed = item.trim();
-    if (!trimmed) return;
-    if (DIETARY_LABELS.has(trimmed.toLowerCase())) {
-      hainAlert("Invalid Entry", "Please enter a specific food or ingredient only.");
-      return;
-    }
-    if (!selected.map((s) => s.toLowerCase()).includes(trimmed.toLowerCase())) {
-      setSelected((prev) => [...prev, trimmed]);
-    }
-    setSearchQuery("");
-    setShowDropdown(false);
-  };
-
-  const hasChanged =
-    JSON.stringify([...(user?.allergens ?? [])].sort()) !==
-    JSON.stringify([...selected].sort());
-
-  const handleSave = async () => {
-    setIsSaving(true);
-    try {
-      await updateProfile({ allergens: selected });
-      hainAlert("Saved", "Your allergens have been updated.");
-    } catch (error: any) {
-      hainAlert(
-        "Error",
-        error.response?.data?.error || "Failed to save allergens.",
-      );
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const filteredAllergens = COMMON_ALLERGENS.filter((item) =>
-    matchesFoodSearch(item, searchQuery),
-  );
-
-  const dropdownItems = searchQuery.trim()
-    ? [...COMMON_ALLERGENS, ...ALL_SEARCHABLE_ALLERGENS]
-        .filter(
-          (item) =>
-            item.toLowerCase().startsWith(searchQuery.toLowerCase()) &&
-            !selected.map((s) => s.toLowerCase()).includes(item.toLowerCase()),
-        )
-        .sort((a, b) => a.localeCompare(b))
-    : [];
-
-  if (isFetching) {
-    return (
-      <SafeAreaView className="flex-1 bg-gray-50">
-        <SkeletonChips count={12} style={{ paddingTop: 56 }} />
-      </SafeAreaView>
-    );
-  }
-
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
-      {/* Header */}
-      <View className="flex-row items-center justify-between px-4 py-5">
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <View className="w-9 h-9 rounded-full bg-white border border-gray-200 items-center justify-center shadow-sm">
-            <Ionicons name="chevron-back" size={20} color="#374151" />
-          </View>
-        </TouchableOpacity>
-      </View>
-
-      {/* Keeps the "Other" field above the keyboard */}
-      <KeyboardAvoidingView style={{ flex: 1 }}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 140 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Title */}
-        <View className="px-5 mb-5">
-          <Text className="text-2xl font-bold text-[#194132] leading-tight">
-            Please let us know if you{"\n"}have any food allergens.
-          </Text>
-        </View>
-
-        {/* Search bar + dropdown */}
-        <View className="px-5 mb-5">
-          <View className="flex-row items-center bg-white border border-gray-200 rounded-2xl px-4 py-1.5 shadow-sm">
-            <Ionicons name="search-outline" size={18} color="#9CA3AF" />
-            <TextInput
-              className="flex-1 ml-2 text-sm text-gray-700"
-              placeholder="Search allergen to add..."
-              placeholderTextColor="#9CA3AF"
-              value={searchQuery}
-              onChangeText={(text) => {
-                const clean = sanitizeFoodNameInput(text);
-                setSearchQuery(clean);
-                setShowDropdown(clean.trim().length > 0);
-              }}
-              onFocus={() => setShowDropdown(searchQuery.trim().length > 0)}
-              returnKeyType="search"
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => { setSearchQuery(""); setShowDropdown(false); }}>
-                <Ionicons name="close-circle" size={18} color="#9CA3AF" />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* Dropdown list */}
-          {showDropdown && dropdownItems.length > 0 && (
-            <View className="bg-white border border-gray-200 rounded-2xl mt-1 shadow-md overflow-hidden">
-              {dropdownItems.map((item, index) => (
-                <TouchableOpacity
-                  key={item}
-                  onPress={() => addFromDropdown(item)}
-                  className={`flex-row items-center justify-between px-4 py-3 ${
-                    index < dropdownItems.length - 1 ? "border-b border-gray-100" : ""
-                  }`}
-                >
-                  <Text className="text-sm text-gray-700">{item}</Text>
-                  <Ionicons name="add-circle-outline" size={18} color="#E8763A" />
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-        </View>
-
-        {/* "My Allergens" — selected chips */}
-        {selected.length > 0 && (
-          <View className="px-5 mb-5">
-            <Text className="text-sm font-medium text-gray-500 mb-3">
-              My Allergens
-            </Text>
-            <View className="flex-row flex-wrap gap-2">
-              {selected.map((item) => (
-                <TouchableOpacity
-                  key={item}
-                  onPress={() => removeAllergen(item)}
-                  className="flex-row items-center bg-white border border-[#E8763A] rounded-full px-3 py-1.5"
-                >
-                  <Text className="text-sm font-medium text-[#194132] mr-1.5">
-                    {item}
-                  </Text>
-                  <Ionicons name="close-circle" size={15} color="#E8763A" />
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        )}
-
-        {/* Common allergens grid */}
-        <View className="px-5 mb-4">
-          <Text className="text-sm font-medium text-gray-500 mb-3">
-            Common Allergens
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            {filteredAllergens.map((item) => {
-              if (item === "Other") {
-                return (
-                  <TouchableOpacity
-                    key="Other"
-                    onPress={() => setShowOtherInput((v) => !v)}
-                    activeOpacity={0.75}
-                    className={`flex-row items-center rounded-full px-3 py-2 border ${
-                      showOtherInput
-                        ? "bg-[#E8763A] border-[#E8763A]"
-                        : "bg-white border-gray-200"
-                    }`}
-                  >
-                    <Text
-                      className={`text-sm font-medium mr-1.5 ${
-                        showOtherInput ? "text-white" : "text-gray-700"
-                      }`}
-                    >
-                      Other
-                    </Text>
-                    <Ionicons
-                      name={showOtherInput ? "chevron-up" : "add-circle-outline"}
-                      size={16}
-                      color={showOtherInput ? "white" : "#6B7280"}
-                    />
-                  </TouchableOpacity>
-                );
-              }
-              const isSelected = selected.includes(item);
-              return (
-                <TouchableOpacity
-                  key={item}
-                  onPress={() => toggleAllergen(item)}
-                  activeOpacity={0.75}
-                  className={`flex-row items-center rounded-full px-3 py-2 border ${
-                    isSelected
-                      ? "bg-[#E8763A] border-[#E8763A]"
-                      : "bg-white border-gray-200"
-                  }`}
-                >
-                  <Text
-                    className={`text-sm font-medium mr-1.5 ${
-                      isSelected ? "text-white" : "text-gray-700"
-                    }`}
-                  >
-                    {item}
-                  </Text>
-                  <Ionicons
-                    name={isSelected ? "checkmark" : "add-circle-outline"}
-                    size={16}
-                    color={isSelected ? "white" : "#6B7280"}
-                  />
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          {showOtherInput && (
-            <View className="mt-3 flex-row items-center gap-2">
-              <View className="flex-1 flex-row items-center bg-white border border-gray-200 rounded-2xl px-4 py-2 shadow-sm">
-                <TextInput
-                  className="flex-1 text-sm text-gray-700"
-                  placeholder="Enter allergen..."
-                  placeholderTextColor="#9CA3AF"
-                  value={otherValue}
-                  onChangeText={(text) => setOtherValue(sanitizeFoodNameInput(text))}
-                  returnKeyType="done"
-                  onSubmitEditing={() => {
-                    addFromDropdown(otherValue);
-                    setOtherValue("");
-                    setShowOtherInput(false);
-                  }}
-                />
-              </View>
-              <TouchableOpacity
-                onPress={() => {
-                  addFromDropdown(otherValue);
-                  setOtherValue("");
-                  setShowOtherInput(false);
-                }}
-                className="bg-[#E8763A] rounded-2xl px-4 py-2.5"
-              >
-                <Text className="text-white text-sm font-semibold">Add</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-      </ScrollView>
-      </KeyboardAvoidingView>
-
-      {/* Save button — fixed at bottom */}
-      <View className="absolute bottom-6 left-0 right-0 px-5 pb-8 pt-5 bg-gray-50">
-        <TouchableOpacity
-          onPress={handleSave}
-          disabled={isSaving || !hasChanged}
-          className={`rounded-2xl py-4 items-center ${
-            isSaving || !hasChanged ? "bg-[#194132] opacity-40" : "bg-[#194132]"
-          }`}
-        >
-          {isSaving ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text className="text-white text-base font-semibold">
-              Save Allergens
-            </Text>
-          )}
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+    <FoodListEditor
+      title="Allergens"
+      intro="Select any food allergies. Dishes that contain them are left out of your meal suggestions and AI meal plans."
+      note="HAIN checks recipe ingredients, but can't guarantee a dish is allergen-free. Always read product labels."
+      sections={[MAJOR_ALLERGENS]}
+      searchExtras={EXTENDED_FOODS}
+      dietaryLabels={DIETARY_LABELS}
+      searchPlaceholder="Search or add another allergen"
+      addedTitle="Other allergens"
+      saved={user?.allergens ?? []}
+      isFetching={isFetching}
+      onSave={(allergens) => updateProfile({ allergens })}
+      savedMessage="Your allergens have been updated."
+    />
   );
 }

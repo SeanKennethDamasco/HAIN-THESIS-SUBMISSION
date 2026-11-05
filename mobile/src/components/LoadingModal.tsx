@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Animated, Easing, Keyboard, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { LoaderToneContext } from "./HainLoaders";
+import SafeBoundary from "./SafeBoundary";
 
 /**
  * Modal-style "busy" overlay: the screen behind is dimmed and softly
@@ -82,7 +83,10 @@ export default function LoadingModal({
           },
         ]}
       >
-        <LoaderToneContext.Provider value="onDark">{children}</LoaderToneContext.Provider>
+        {/* If a loader's art ever fails, the dim + blur stays and the art is just skipped */}
+        <SafeBoundary name="loader">
+          <LoaderToneContext.Provider value="onDark">{children}</LoaderToneContext.Provider>
+        </SafeBoundary>
       </Animated.View>
     </View>
   );

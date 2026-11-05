@@ -25,6 +25,7 @@ import {
   getBirthdateValidationError,
 } from "../utils/validation.js";
 import { generateVerificationCode, hashVerificationCode } from "../utils/emailVerification.js";
+import { getFoodWords, validateFoodList } from "../utils/foodNames.js";
 import { sendPasswordResetEmail, sendVerificationEmail } from "../services/emailService.js";
 
 dotenv.config();
@@ -1058,8 +1059,28 @@ export async function completeProfile(req, res) {
       }
     }
 
-    // Support both dislikedFoods (new) and foodPreferences (account setup screens)
-    const resolvedDislikedFoods = dislikedFoods !== undefined ? dislikedFoods : foodPreferences;
+    // Allergens and disliked foods must be real, clean food names — no
+    // swear words or keyboard mashing (same check as pantry names). The
+    // older foodPreferences field is cleaned quietly instead of rejected.
+    let cleanAllergens = allergens;
+    let resolvedDislikedFoods = dislikedFoods !== undefined ? dislikedFoods : foodPreferences;
+    if (allergens != null || resolvedDislikedFoods != null) {
+      const foodWords = await getFoodWords();
+      if (allergens != null) {
+        const checked = validateFoodList(allergens, foodWords, "allergens");
+        if (checked.error) return res.status(400).json({ error: checked.error });
+        cleanAllergens = checked.values;
+      }
+      if (dislikedFoods != null) {
+        const checked = validateFoodList(dislikedFoods, foodWords, "disliked foods");
+        if (checked.error) return res.status(400).json({ error: checked.error });
+        resolvedDislikedFoods = checked.values;
+      } else if (foodPreferences != null) {
+        resolvedDislikedFoods = (Array.isArray(foodPreferences) ? foodPreferences : []).filter(
+          (f) => !validateFoodList([f], foodWords).error,
+        );
+      }
+    }
 
     await query(
       `UPDATE users
@@ -1084,7 +1105,7 @@ export async function completeProfile(req, res) {
         dietaryRestrictions != null ? JSON.stringify(dietaryRestrictions) : null,
         resolvedDislikedFoods != null ? JSON.stringify(resolvedDislikedFoods) : null,
         bio, profileImageUrl, dateOfBirth || null,
-        allergens != null ? JSON.stringify(allergens) : null,
+        cleanAllergens != null ? JSON.stringify(cleanAllergens) : null,
         coverImageUrl,
       ]
     );

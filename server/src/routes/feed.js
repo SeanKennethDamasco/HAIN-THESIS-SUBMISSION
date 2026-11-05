@@ -1,5 +1,6 @@
 import express from "express";
 import { authMiddleware } from "../middleware/auth.js";
+import { getDishWords } from "../utils/foodNames.js";
 import { runFeedMigrations } from "../controllers/feedMigrations.js";
 import {
   getFeed,
@@ -84,6 +85,13 @@ router.post("/posts", authMiddleware, createPost);
 router.post("/posts/check", authMiddleware, checkPost);
 router.get("/posts/my", authMiddleware, getMyPosts);
 router.get("/posts/recipe-options", authMiddleware, getRecipeOptions);
+// Dish + food words the app checks a recipe title against as it's typed
+// (the same list createPost checks). Same for everyone; the app caches it.
+router.get("/dish-words", authMiddleware, async (req, res) => {
+  const words = await getDishWords();
+  if (!words) return res.status(503).json({ error: "Dish list is unavailable right now." });
+  res.json({ words: [...words].sort() });
+});
 router.get("/posts/:id", authMiddleware, getPostById);
 router.patch("/posts/:id/resubmit", authMiddleware, resubmitPost);
 router.delete("/posts/:id", authMiddleware, deletePost);
