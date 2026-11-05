@@ -3,6 +3,7 @@ import pool from "../db/neon";
 import { fetchTargetedMealBatch, hasNoNewRecipeCandidates } from "./recipeImportTargets";
 import { recordExhaustedImport, runTheMealDbImport } from "./recipeImport";
 import { normalizeTheMealDbMeal } from "./theMealDbNormalizer";
+import { emptyDesiredRecipePolicy } from "./recipeDesiredPolicy";
 
 const response = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
 
@@ -64,6 +65,9 @@ const main = async () => {
   assert.match(exhaustedRunCalls[1].sql, /INSERT INTO recipe_import_events/);
 
   const importCalls: Array<{ sql: string; values: unknown[] }> = [];
+  let activePolicy = false;
+  let candidateTableAvailable = true;
+  let providerRequests = 0;
   const importClient = {
     query: async (sql: string, values: unknown[] = []) => {
       importCalls.push({ sql, values });
@@ -76,6 +80,10 @@ const main = async () => {
         { target: "filipino", enabled: true, priority: 40, batch_size: null },
       ] };
       if (sql.includes("SELECT next_target_index")) return { rows: [{ next_target_index: 0 }] };
+      if (sql.includes("FROM recipe_desired_policies WHERE status = 'active'")) return { rows: activePolicy
+        ? [{ policy_id: "11111111-1111-4111-8111-111111111111", version: 1, status: "active", criteria: emptyDesiredRecipePolicy() }]
+        : [] };
+      if (sql.includes("FROM recipe_import_candidates LIMIT 0") && !candidateTableAvailable) throw new Error("Candidate table unavailable.");
       if (sql.includes("INSERT INTO recipe_import_runs")) return { rows: [{ import_run_id: "run-empty-import" }] };
       if (sql.includes("SELECT cursor_offset")) return { rows: [{ cursor_offset: 8 }] };
       return { rows: [] };
@@ -86,11 +94,22 @@ const main = async () => {
   const originalFetch = globalThis.fetch;
   (pool as any).connect = async () => importClient;
   globalThis.fetch = (async (input: string | URL | Request) => {
+    providerRequests += 1;
     assert.match(String(input), /filter\.php\?a=Filipino/);
     return response({ meals: Array.from({ length: 8 }, (_, index) => ({ idMeal: String(index + 1) })) }) as Response;
   }) as typeof fetch;
   let emptyImportResult;
   try {
+    const unavailable = await runTheMealDbImport("manual");
+    assert.deepEqual(unavailable, { skipped: true, reason: "no_active_policy", target: "filipino" });
+    assert.equal(importCalls.some(({ sql }) => sql.includes("INSERT INTO recipe_import_runs") || sql.includes("FROM recipe_import_candidates")), false,
+      "without a policy the run neither stages nor fetches candidates");
+    assert.equal(providerRequests, 0);
+    activePolicy = true;
+    candidateTableAvailable = false;
+    await assert.rejects(runTheMealDbImport("manual"), /Candidate table unavailable/);
+    assert.equal(providerRequests, 0, "missing candidate schema cannot fetch or advance the cursor");
+    candidateTableAvailable = true;
     emptyImportResult = await runTheMealDbImport("manual");
   } finally {
     (pool as any).connect = originalConnect;

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import pool from "../db/neon";
-import { importOne, parseIngredients } from "./recipeImport";
+import { assertRecipeTestDatabaseIdentity, createRecipeTestPool, getRecipeTestDatabaseUrl } from "../scripts/gateC2Database";
 
 const unique = crypto.randomUUID();
 const baseMeal = {
@@ -17,10 +16,18 @@ const baseMeal = {
 };
 
 const main = async () => {
+  // Validate the dedicated local-test target before loading modules that create
+  // a database pool. This process-local assignment prevents DATABASE_URL from
+  // redirecting this test to a shared database.
+  const testDatabaseUrl = getRecipeTestDatabaseUrl(process.env);
+  const pool = createRecipeTestPool(process.env);
+  process.env.DATABASE_URL = testDatabaseUrl;
+  const { importOneDetailed, parseIngredients } = await import("./recipeImport");
   assert.deepEqual(parseIngredients({ sauce: [{ name: "Soy sauce" }], filling: [{ name: "Tofu" }] }), [{ name: "Soy sauce" }, { name: "Tofu" }]);
   assert.deepEqual(parseIngredients('[{"name":"Flour","quantity":1/2}]'), [{ name: "Flour", quantity: "1/2" }]);
   const client = await pool.connect();
   try {
+    await assertRecipeTestDatabaseIdentity(client);
     await client.query("BEGIN");
     const run = await client.query<{ import_run_id: string }>(
       `INSERT INTO recipe_import_runs (provider, trigger_type, requested_batch_size)
@@ -28,7 +35,7 @@ const main = async () => {
     );
     const runId = run.rows[0].import_run_id;
 
-    assert.equal(await importOne(client, runId, baseMeal), "imported");
+    assert.equal((await importOneDetailed(client, runId, baseMeal)).outcome, "imported");
     const inserted = await client.query(
       `SELECT r.recipe_id, r.source, r.status, r.ingredients, r.instructions, r.food_category, r.course_type,
               j.generation, j.completed_generation
@@ -51,24 +58,24 @@ const main = async () => {
     assert.equal(String(inserted.rows[0].generation), "1");
     assert.equal(String(inserted.rows[0].completed_generation), "0");
 
-    assert.equal(await importOne(client, runId, baseMeal), "duplicate");
-    assert.equal(await importOne(client, runId, {
+    assert.equal((await importOneDetailed(client, runId, baseMeal)).outcome, "duplicate");
+    assert.equal((await importOneDetailed(client, runId, {
       ...baseMeal,
       idMeal: `qa-similar-${unique}`,
       strMeal: `qa importer ${unique}!!!`,
-    }), "duplicate");
-    assert.equal(await importOne(client, runId, {
+    })).outcome, "duplicate");
+    assert.equal((await importOneDetailed(client, runId, {
       idMeal: `qa-incomplete-${unique}`,
       strMeal: "Incomplete QA recipe",
       strInstructions: "Only one step.",
       strIngredient1: "Water",
       strMeasure1: "",
-    }), "skipped");
-    assert.equal(await importOne(client, runId, {
+    })).outcome, "skipped");
+    assert.equal((await importOneDetailed(client, runId, {
       idMeal: `qa-no-ingredients-${unique}`,
       strMeal: "No ingredients QA recipe",
       strInstructions: "1. Begin.\n2. Finish.",
-    }), "skipped");
+    })).outcome, "skipped");
 
     const events = await client.query<{ outcome: string; reason: string | null }>(
       `SELECT outcome, reason FROM recipe_import_events WHERE import_run_id = $1 ORDER BY import_event_id`, [runId],

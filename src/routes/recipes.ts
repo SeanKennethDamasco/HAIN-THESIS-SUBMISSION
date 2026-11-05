@@ -5,6 +5,7 @@ import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue";
 import { getRecipeDatasetAnalytics } from "../services/recipeDatasetAnalytics";
+import { describeRecipeTaxonomy } from "../services/recipeTaxonomyDescriptor";
 import {
   getRecipeMetadataReview,
   parseRecipeMetadataReviewFilters,
@@ -12,6 +13,8 @@ import {
 import { createRecipeAiMetadataSuggestion, createRecipeMetadataSuggestion, createRecipeMissingMetadataSuggestion, reviewRecipeMetadataSuggestion, validateMetadataSuggestion } from "../services/recipeMetadataSuggestions";
 import { generateRecipeMetadataSuggestions, isMetadataAiEnabled, MistralGenerationError } from "../services/mistralMetadataGenerator";
 import { suggestRecipeMetadataFromRules } from "../services/recipeRuleBasedMetadata";
+import { normalizeRecipeWithMistralAgent } from "../services/mistralRecipeNormalizer";
+import { CONTENT_FIELDS, createRecipeContentNormalization, isNormalizableRecipe, reviewRecipeContentNormalization, storeNormalizationMetadata } from "../services/recipeContentNormalizations";
 import {
   getOptionalAllowedValue,
   normalizeString,
@@ -232,6 +235,11 @@ const getRecipeSortExpression = (columns: Set<string>) =>
     ? "COALESCE(r.updated_at, r.created_at) DESC NULLS LAST, r.recipe_id DESC"
     : "r.created_at DESC NULLS LAST, r.recipe_id DESC";
 
+// Read-only taxonomy descriptor used by the admin policy and taxonomy panels.
+router.get("/taxonomy", verifyToken, recipeManagementAccess, (_req: Request, res: Response) => {
+  res.json(describeRecipeTaxonomy());
+});
+
 router.get("/dataset/analytics", verifyToken, recipeManagementAccess, async (_req: Request, res: Response) => {
   try {
     res.json(await getRecipeDatasetAnalytics());
@@ -352,6 +360,116 @@ router.post("/:recipeId/metadata-suggestions/generate-rule-based", verifyToken, 
     console.error("Error generating rule-based metadata suggestions:", err);
     return res.status(500).json({ message: "Unable to generate rule-based metadata suggestions." });
   } finally { client.release(); }
+});
+
+const mistralErrorResponse = (err: MistralGenerationError) => {
+  const statuses = { disabled: 503, not_configured: 503, timeout: 504, rate_limited: 429, upstream: 502, invalid_response: 502 } as const;
+  const messages = {
+    disabled: "AI recipe normalization is disabled.",
+    not_configured: "AI recipe normalization is not configured. Set MISTRAL_API_KEY and MISTRAL_NORMALIZER_AGENT_ID.",
+    timeout: "The AI agent request timed out. Try again.",
+    rate_limited: "The AI service is rate limited. Try again shortly.",
+    upstream: "The AI agent could not be reached.",
+    invalid_response: "The AI agent returned an invalid normalization. Try again.",
+  } as const;
+  return { status: statuses[err.kind], message: messages[err.kind] };
+};
+
+router.post("/:recipeId/normalizations/generate", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const recipeId = req.params.recipeId as string;
+  if (!uuidRegex.test(recipeId)) return res.status(400).json({ message: "Invalid recipeId" });
+  if (!isMetadataAiEnabled()) return res.status(503).json({ message: "AI recipe normalization is disabled." });
+  const contentColumns = CONTENT_FIELDS.map((field) => `"${field}"`).join(", ");
+  try {
+    const recipeResult = await pool.query(
+      `SELECT recipe_id, title, source, user_post_id, ${contentColumns}, cuisine, region, dietary_tags, meal_type, course_type, food_category, allergens
+         FROM recipes WHERE recipe_id = $1`, [recipeId]);
+    const recipe = recipeResult.rows[0];
+    if (!recipe) return res.status(404).json({ message: "Recipe not found" });
+    if (!isNormalizableRecipe(recipe)) return res.status(403).json({ message: "Only official recipes can be normalized. User-authored content stays read-only." });
+    const pending = await pool.query(`SELECT normalization_id FROM recipe_content_normalizations WHERE recipe_id = $1 AND status = 'pending' LIMIT 1`, [recipeId]);
+    if (pending.rows[0]) return res.status(409).json({ message: "This recipe already has a pending AI normalization. Approve or reject it first." });
+
+    const generated = await normalizeRecipeWithMistralAgent(recipe);
+    const original = Object.fromEntries(CONTENT_FIELDS.map((field) => [field, recipe[field] ?? null]));
+    const contentChanged = CONTENT_FIELDS.some((field) => JSON.stringify(generated.proposed[field] ?? null) !== JSON.stringify(original[field]));
+    if (!contentChanged && !Object.keys(generated.metadata).length) {
+      return res.json({ normalization: null, message: "The AI agent found nothing to normalize or fill for this recipe." });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const locked = await client.query(`SELECT ${contentColumns} FROM recipes WHERE recipe_id = $1 FOR UPDATE`, [recipeId]);
+      if (!locked.rows[0]) { await client.query("ROLLBACK"); return res.status(404).json({ message: "Recipe not found" }); }
+      if (CONTENT_FIELDS.some((field) => JSON.stringify(locked.rows[0][field] ?? null) !== JSON.stringify(original[field]))) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ message: "The recipe changed while the AI agent was working. Try again." });
+      }
+      const hasDietaryTags = Array.isArray(recipe.dietary_tags) && recipe.dietary_tags.length > 0;
+      const stored = await storeNormalizationMetadata(client, recipeId, (req as any).user.id, generated.metadata, generated.metadataEvidence, hasDietaryTags ? ["dietary_tags"] : []);
+      if (!contentChanged && !stored.metadataSuggestionId && !stored.allergenSuggestionId) {
+        await client.query("ROLLBACK");
+        return res.json({ normalization: null, message: "The AI agent found nothing to normalize or fill for this recipe." });
+      }
+      const normalization = await createRecipeContentNormalization(client, {
+        recipeId, actorId: (req as any).user.id, agentId: process.env.MISTRAL_NORMALIZER_AGENT_ID as string,
+        original, proposed: generated.proposed, changes: generated.changes, warnings: generated.warnings,
+        metadataSuggestionId: stored.metadataSuggestionId, allergenSuggestionId: stored.allergenSuggestionId,
+      });
+      await logAdminAction({ adminId: (req as any).user.id, module: "recipes", action: "generate_ai_recipe_normalization", entityType: "recipe", entityId: recipeId, description: "Generated an AI recipe normalization for human review.", metadata: { normalizationId: normalization.normalization_id, metadataSuggestionId: stored.metadataSuggestionId, allergenSuggestionId: stored.allergenSuggestionId, supersededSuggestions: stored.superseded, metadataFields: Object.keys(generated.metadata), warnings: generated.warnings.length }, ...getAuditRequestDetails(req) }, client);
+      await client.query("COMMIT");
+      return res.status(201).json({ normalization, warnings: generated.warnings });
+    } catch (err) {
+      await client.query("ROLLBACK");
+      if ((err as { code?: string })?.code === "23505") return res.status(409).json({ message: "This recipe already has a pending AI normalization." });
+      throw err;
+    } finally { client.release(); }
+  } catch (err) {
+    if (err instanceof MistralGenerationError) {
+      const { status, message } = mistralErrorResponse(err);
+      return res.status(status).json({ message });
+    }
+    console.error("Error generating AI recipe normalization:", err);
+    return res.status(500).json({ message: "Unable to generate an AI recipe normalization. Verify the content normalization migration is applied." });
+  }
+});
+
+router.get("/:recipeId/normalizations", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const recipeId = req.params.recipeId as string;
+  if (!uuidRegex.test(recipeId)) return res.status(400).json({ message: "Invalid recipeId" });
+  try {
+    const result = await pool.query(
+      `SELECT n.*,
+              m.suggestions AS metadata_suggestions, m.expected_values AS metadata_expected_values, m.evidence AS metadata_evidence, m.status AS metadata_status,
+              a.suggestions AS allergen_suggestions, a.evidence AS allergen_evidence, a.status AS allergen_status
+         FROM recipe_content_normalizations n
+         LEFT JOIN recipe_metadata_suggestions m ON m.suggestion_id = n.metadata_suggestion_id
+         LEFT JOIN recipe_metadata_suggestions a ON a.suggestion_id = n.allergen_suggestion_id
+        WHERE n.recipe_id = $1 ORDER BY n.created_at DESC LIMIT 20`, [recipeId]);
+    return res.json({ normalizations: result.rows, enabled: isMetadataAiEnabled() && !!process.env.MISTRAL_NORMALIZER_AGENT_ID?.trim() });
+  } catch (err) { console.error("Error loading AI recipe normalizations:", err); return res.status(503).json({ message: "AI recipe normalizations are unavailable. Verify the content normalization migration is applied." }); }
+});
+
+router.post("/normalizations/:normalizationId/:decision", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
+  const normalizationId = req.params.normalizationId as string;
+  const decision = req.params.decision as string;
+  if (!uuidRegex.test(normalizationId)) return res.status(400).json({ message: "Invalid normalizationId" });
+  if (decision !== "approve" && decision !== "reject") return res.status(404).json({ message: "Review action not found." });
+  const actor = (req as any).user;
+  const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 1000) || null : null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const outcome = await reviewRecipeContentNormalization(client, normalizationId, { id: actor.id, role: actor.role }, decision === "approve" ? "approved" : "rejected", note);
+    if (outcome.kind === "not_found") { await client.query("ROLLBACK"); return res.status(404).json({ message: "Normalization not found" }); }
+    if (outcome.kind === "conflict") { await client.query("ROLLBACK"); return res.status(409).json({ message: `Normalization is already ${outcome.status}.` }); }
+    if (outcome.kind === "stale") { await client.query("ROLLBACK"); return res.status(409).json({ message: "Recipe content changed since this normalization was generated. Reject it and generate a new one.", staleFields: outcome.fields }); }
+    await logAdminAction({ adminId: actor.id, module: "recipes", action: `${decision}_ai_recipe_normalization`, entityType: "recipe", entityId: outcome.recipeId, description: `${decision === "approve" ? "Approved" : "Rejected"} AI recipe normalization for ${getRecipeTitle({ recipe_id: outcome.recipeId, title: outcome.title })}.`, metadata: { normalizationId, fields: outcome.fields, metadataFields: outcome.metadataFields, skippedMetadata: outcome.skippedMetadata, allergensPending: outcome.allergensPending, note }, ...getAuditRequestDetails(req) }, client);
+    await client.query("COMMIT");
+    return res.json({ success: true, status: decision === "approve" ? "approved" : "rejected", fields: outcome.fields, metadataFields: outcome.metadataFields, skippedMetadata: outcome.skippedMetadata, allergensPending: outcome.allergensPending });
+  } catch (err) { await client.query("ROLLBACK"); console.error("Error reviewing AI recipe normalization:", err); return res.status(500).json({ message: "Unable to review AI recipe normalization." }); }
+  finally { client.release(); }
 });
 
 router.get("/metadata-suggestions", verifyToken, recipeManagementAccess, async (req: Request, res: Response) => {
