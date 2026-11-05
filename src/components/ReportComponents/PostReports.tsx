@@ -1,3 +1,4 @@
+import { isAccountSanctionResolution, verifyReportSanctionResponse } from "./reportDecision";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import PostReportDetailView, {
@@ -111,6 +112,7 @@ const PostReports = ({
   const [actionSuccess, setActionSuccess] = useState("");
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
+  const resolvePending = useRef(false);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<PostReport | null>(null);
   const [detail, setDetail] = useState<PostReportDetailResponse | null>(null);
@@ -252,7 +254,7 @@ const PostReports = ({
     const label = resolutionLabels[resolution];
 
     setPendingConfirmation({
-      title: `${label} Report`,
+      title: isAccountSanctionResolution(resolution) ? label : `${label} Report`,
       confirmText: label,
       variant:
         resolution === "warning_issued"
@@ -265,9 +267,9 @@ const PostReports = ({
       requireReason: true,
       requireDuration: resolution === "temporary_suspend_posting",
       message: resolution === "temporary_suspend_posting"
-        ? "This applies an account suspension for the selected duration, not only a posting restriction. Enter the case reason below."
+        ? "This suspends access to the entire account for the selected duration. Enter the case reason below."
         : resolution === "permanent_ban_posting"
-          ? "This permanently bans the reported account. Enter the case reason below."
+          ? "This bans access to the entire account until an administrator unbans it. Enter the case reason below."
           : `Apply "${label}" to this post report? Enter the case reason below.`,
       onConfirm: (decision) => { if (decision?.reason) void executeResolve(report, resolution, label, decision.reason, decision.durationDays); },
     });
@@ -280,7 +282,8 @@ const PostReports = ({
     reason: string,
     durationDays?: number,
   ) => {
-    if (!token || submittingReportId) return;
+    if (!token || submittingReportId || resolvePending.current) return;
+    resolvePending.current = true;
 
     try {
       setSubmittingReportId(report.report_id);
@@ -296,6 +299,7 @@ const PostReports = ({
           body: JSON.stringify({
             resolution,
             resolution_notes: reason,
+            ...(isAccountSanctionResolution(resolution) ? { sanction_scope: "account" } : {}),
             ...(durationDays ? { durationDays } : {}),
           }),
         },
@@ -305,6 +309,8 @@ const PostReports = ({
         const data = await response.json().catch(() => null);
         throw new Error(data?.message || "Failed to resolve post report");
       }
+
+      verifyReportSanctionResponse(resolution, await response.json());
 
       setSelectedReport(null);
       setDetail(null);
@@ -317,6 +323,7 @@ const PostReports = ({
       console.error("Post report action failed:", err);
       setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
     } finally {
+      resolvePending.current = false;
       setSubmittingReportId(null);
     }
   };

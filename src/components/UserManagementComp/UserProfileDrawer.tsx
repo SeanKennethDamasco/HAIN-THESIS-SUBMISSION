@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
@@ -13,6 +13,7 @@ interface UserProfile {
   first_name: string;
   last_name: string | null;
   created_at: string;
+  last_login_at: string | null;
 }
 
 interface UserPost {
@@ -111,19 +112,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
 
-  useEffect(() => {
-    if (userId) {
-      setIsVisible(true);
-      setAnimatingOut(false);
-      setProfile(null);
-      setPosts([]);
-      setSelectedPost(null);
-      setError(false);
-      fetchProfile(userId);
-    }
-  }, [userId]);
-
-  const fetchProfile = async (id: string) => {
+  const fetchProfile = useCallback(async (id: string) => {
     setLoading(true);
     try {
       const res = await axios.get(
@@ -137,7 +126,19 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    if (userId) {
+      setIsVisible(true);
+      setAnimatingOut(false);
+      setProfile(null);
+      setPosts([]);
+      setSelectedPost(null);
+      setError(false);
+      void fetchProfile(userId);
+    }
+  }, [userId, fetchProfile]);
 
   const handleClose = () => {
     setAnimatingOut(true);
@@ -254,6 +255,12 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
                     day: "numeric",
                     year: "numeric",
                   })}
+                </div>
+                <div className="mt-2 text-sm text-slate-600">
+                  <span className="font-semibold text-slate-800">Last login: </span>
+                  {profile.last_login_at && !Number.isNaN(new Date(profile.last_login_at).getTime())
+                    ? new Date(profile.last_login_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila" })
+                    : "No login recorded"}
                 </div>
               </div>
 

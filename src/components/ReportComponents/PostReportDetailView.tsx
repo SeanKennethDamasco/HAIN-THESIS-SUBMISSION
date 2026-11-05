@@ -89,8 +89,8 @@ const reasonStyles: Record<string, CSSProperties> = {
 export const resolutionLabels: Record<PostResolution, string> = {
   warning_issued: "Warn",
   content_removed: "Remove Content",
-  temporary_suspend_posting: "Temp. Suspend",
-  permanent_ban_posting: "Perm. Ban",
+  temporary_suspend_posting: "Suspend Account",
+  permanent_ban_posting: "Ban Account",
   dismissed: "Dismiss",
 };
 
@@ -1147,8 +1147,8 @@ const PostReportDetailView = ({
             items={[
               { label: "Warn", onClick: () => onResolve("warning_issued"), variant: "warn" },
               { label: "Remove Content", onClick: () => onResolve("content_removed"), variant: "remove" },
-              { label: "Temp. Suspend", onClick: () => onResolve("temporary_suspend_posting"), variant: "danger" },
-              { label: "Perm. Ban", onClick: () => onResolve("permanent_ban_posting"), variant: "danger" },
+              { label: "Suspend Account", onClick: () => onResolve("temporary_suspend_posting"), variant: "danger" },
+              { label: "Ban Account", onClick: () => onResolve("permanent_ban_posting"), variant: "danger" },
               { label: "Dismiss", onClick: () => onResolve("dismissed"), variant: "neutral" },
             ]}
           />

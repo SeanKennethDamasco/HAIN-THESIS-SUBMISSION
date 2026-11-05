@@ -1,3 +1,4 @@
+import { isAccountSanctionResolution, verifyReportSanctionResponse } from "./reportDecision";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import CommentReportDetailView, {
@@ -59,6 +60,7 @@ const CommentReports = ({
   const [actionSuccess, setActionSuccess] = useState("");
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null);
+  const resolvePending = useRef(false);
   const [submittingReportId, setSubmittingReportId] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<CommentReport | null>(null);
   const [detail, setDetail] = useState<CommentReportDetailResponse | null>(null);
@@ -200,7 +202,7 @@ const CommentReports = ({
 
     const label = commentResolutionLabels[resolution];
     setPendingConfirmation({
-      title: `${label} Report`,
+      title: isAccountSanctionResolution(resolution) ? label : `${label} Report`,
       confirmText: label,
       variant:
         resolution === "warning_issued"
@@ -212,7 +214,7 @@ const CommentReports = ({
               : "danger",
       requireReason: true,
       message: resolution === "ban_user_from_commenting"
-        ? "This applies an account ban, not only a commenting restriction. Enter the case reason below."
+        ? "This bans access to the entire account until an administrator unbans it. Enter the case reason below."
         : `Apply "${label}" to this comment report? Enter the case reason below.`,
       onConfirm: (decision) => { if (decision?.reason) void executeResolve(report, resolution, label, decision.reason); },
     });
@@ -224,7 +226,8 @@ const CommentReports = ({
     label: string,
     reason: string,
   ) => {
-    if (!token || submittingReportId) return;
+    if (!token || submittingReportId || resolvePending.current) return;
+    resolvePending.current = true;
 
     try {
       setSubmittingReportId(report.report_id);
@@ -240,6 +243,7 @@ const CommentReports = ({
           body: JSON.stringify({
             resolution,
             resolution_notes: reason,
+            ...(isAccountSanctionResolution(resolution) ? { sanction_scope: "account" } : {}),
           }),
         },
       );
@@ -248,6 +252,8 @@ const CommentReports = ({
         const data = await response.json().catch(() => null);
         throw new Error(data?.message || "Failed to resolve comment report");
       }
+
+      verifyReportSanctionResponse(resolution, await response.json());
 
       setSelectedReport(null);
       setDetail(null);
@@ -260,6 +266,7 @@ const CommentReports = ({
       console.error("Comment report action failed:", err);
       setActionError(err instanceof Error ? err.message : "Unable to save this admin action. Please try again.");
     } finally {
+      resolvePending.current = false;
       setSubmittingReportId(null);
     }
   };

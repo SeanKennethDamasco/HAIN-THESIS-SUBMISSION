@@ -75,7 +75,7 @@ export type CommentResolution =
 export const commentResolutionLabels: Record<CommentResolution, string> = {
   warning_issued: "Warn",
   remove_comment: "Remove Comment",
-  ban_user_from_commenting: "Ban Commenting",
+  ban_user_from_commenting: "Ban Account",
   dismissed: "Dismiss",
 };
 
@@ -571,7 +571,7 @@ const CommentReportDetailView = ({
             items={[
               { label: "Warn", onClick: () => onResolve("warning_issued"), variant: "warn" },
               { label: "Remove Comment", onClick: () => onResolve("remove_comment"), variant: "remove" },
-              { label: "Ban Commenting", onClick: () => onResolve("ban_user_from_commenting"), variant: "danger" },
+              { label: "Ban Account", onClick: () => onResolve("ban_user_from_commenting"), variant: "danger" },
               { label: "Dismiss", onClick: () => onResolve("dismissed"), variant: "neutral" },
             ]}
           />

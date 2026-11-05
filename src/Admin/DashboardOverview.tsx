@@ -12,6 +12,8 @@ import Footer from "../components/Footer";
 import ReportExportMonthModal from "../components/ReportExportMonthModal";
 import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
+import { escapeCsvCell } from "../utils/csv";
+import { getReportPeriodDateRange } from "../utils/reportDateRange";
 
 interface DashboardExportRow {
   category: string;
@@ -66,19 +68,6 @@ const formatReportMonth = (value: string): string => {
   if (Number.isNaN(date.getTime())) return value;
   const month = date.toLocaleString("en-PH", { month: "long" });
   return `${month}, ${date.getFullYear()}`;
-};
-
-const getReportPeriodDateRange = (value: string) => {
-  const [startValue, endValue = startValue] = value.split("..");
-  const [startYear, startMonth] = startValue.split("-").map(Number);
-  const [endYear, endMonth] = endValue.split("-").map(Number);
-  const startDate = new Date(startYear, startMonth - 1, 1);
-  const endDate = new Date(endYear, endMonth, 0);
-
-  return {
-    startDate: startDate.toISOString().slice(0, 10),
-    endDate: endDate.toISOString().slice(0, 10),
-  };
 };
 
 const getRowValue = (rows: DashboardExportRow[], metric: string) =>
@@ -332,14 +321,18 @@ const DashboardOverview: React.FC<{
 }> = ({ onNavigate }) => {
   const { token, admin } = useAuth();
   const [exporting, setExporting] = useState(false);
+  const [exportFormat, setExportFormat] = useState<"pdf" | "csv">("pdf");
+  const [exportError, setExportError] = useState("");
   const [showExportMonthModal, setShowExportMonthModal] = useState(false);
   const [loadingExportMonths, setLoadingExportMonths] = useState(false);
   const [availableExportMonths, setAvailableExportMonths] = useState<ReportMonthOption[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const openDashboardExportModal = async () => {
+  const openDashboardExportModal = async (format: "pdf" | "csv") => {
     if (!token || exporting) return;
 
+    setExportFormat(format);
+    setExportError("");
     setShowExportMonthModal(true);
     setLoadingExportMonths(true);
     try {
@@ -347,10 +340,12 @@ const DashboardOverview: React.FC<{
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error("Unable to load report periods");
       setAvailableExportMonths(Array.isArray(data?.months) ? data.months : []);
     } catch (error) {
       console.error(error);
       setAvailableExportMonths([]);
+      setExportError("Unable to load analytics periods. Please retry.");
     } finally {
       setLoadingExportMonths(false);
     }
@@ -362,7 +357,10 @@ const DashboardOverview: React.FC<{
     setExporting(true);
     try {
       const periodRange = getReportPeriodDateRange(reportMonth);
-      const params = new URLSearchParams(periodRange);
+      const params = new URLSearchParams({
+        startDate: periodRange.startDate,
+        endDate: periodRange.endDate,
+      });
       const res = await fetch(`${import.meta.env.VITE_API_URL}/api/stats/dashboard-export?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -373,6 +371,26 @@ const DashboardOverview: React.FC<{
 
       const data: DashboardExportPayload = await res.json();
       const rows: DashboardExportRow[] = Array.isArray(data.rows) ? data.rows : [];
+      if (exportFormat === "csv") {
+        const period = formatReportMonth(reportMonth);
+        const csvRows = [
+          ["Category", "Metric", "Value"],
+          ...rows.map((row) => [row.category, row.metric, row.value]),
+        ];
+        const cell = (value: unknown) => escapeCsvCell(String(value ?? ""));
+        const csv = [
+          ["HAIN Dashboard Analytics", period].map(cell).join(","),
+          ["Date range", `${periodRange.startDate} to ${periodRange.endDate}`].map(cell).join(","),
+          ...csvRows.map((row) => row.map(cell).join(",")),
+        ].join("\r\n");
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+        link.href = url;
+        link.download = `dashboard_analytics_${reportMonth.replace(/\.\./g, "_to_")}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
       const charts = data.charts ?? {};
       const exportedAt = data.exportedAt ?? new Date().toISOString();
       const exportedBy =
@@ -631,6 +649,7 @@ const DashboardOverview: React.FC<{
       doc.save(`dashboard_overview_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (error) {
       console.error(error);
+      setExportError("Unable to export dashboard analytics. Please retry.");
     } finally {
       setExporting(false);
       setShowExportMonthModal(false);
@@ -661,13 +680,14 @@ const DashboardOverview: React.FC<{
                 Refresh
               </button>
               <button
-                onClick={openDashboardExportModal}
+                onClick={() => openDashboardExportModal("pdf")}
                 disabled={exporting}
                 className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow-lg shadow-green-900/20 transition-colors hover:bg-green-900 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span className="material-icons text-sm">download</span>
                 {exporting ? "Exporting..." : "Export Report"}
               </button>
+              <button onClick={() => openDashboardExportModal("csv")} disabled={exporting} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-primary disabled:opacity-60">Export CSV</button>
             </div>
           </div>
 
@@ -682,13 +702,14 @@ const DashboardOverview: React.FC<{
       </main>
       <ReportExportMonthModal
         open={showExportMonthModal}
-        title="Export Dashboard Report"
+        title={`Export Dashboard Report (${exportFormat.toUpperCase()})`}
         loading={exporting}
         loadingMonths={loadingExportMonths}
         availableMonths={availableExportMonths}
         onClose={() => setShowExportMonthModal(false)}
         onConfirm={exportDashboardReport}
       />
+      {exportError && <p role="alert" className="sr-only">{exportError}</p>}
       <Footer />
     </section>
   );

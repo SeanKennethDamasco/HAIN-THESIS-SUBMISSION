@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
@@ -6,8 +6,8 @@ import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
 interface SystemData {
   api: { status: string };
   database: { status: string; responseTime: number | null };
-  health: "operational" | "warning" | "critical";
-  activeErrors: number;
+  health: "operational" | "warning" | "critical" | "unknown";
+  activeErrors: number | null;
   warningAlerts: number;
   criticalAlerts: number;
   pendingReports: number;
@@ -45,7 +45,7 @@ const SystemStatus: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const fetchSystem = async () => {
+  const fetchSystem = useCallback(async () => {
     if (!token) return;
 
     try {
@@ -63,13 +63,13 @@ const SystemStatus: React.FC<{
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     fetchSystem();
-  }, [token, refreshKey]);
+  }, [fetchSystem, refreshKey]);
 
-  const health = system?.health ?? "operational";
+  const health = system?.health ?? "unknown";
   const hasErrors = (system?.criticalAlerts ?? 0) > 0;
   const hasWarnings = (system?.warningAlerts ?? 0) > 0;
   const warningIconClassName = "text-[#B45309]";
@@ -94,7 +94,11 @@ const SystemStatus: React.FC<{
             className: "text-[#B45309]",
             dotClassName: "bg-[#B45309]",
           }
-        : {
+        : health === "unknown" ? {
+            label: "UNKNOWN",
+            className: "bg-slate-100 text-slate-700",
+            dotClassName: "bg-slate-400",
+          } : {
             label: "OPERATIONAL",
             className: "bg-[#E7F7EF] text-[#19735B]",
             dotClassName: "bg-[#2F9E7E]",
@@ -146,7 +150,7 @@ const SystemStatus: React.FC<{
                   <div>
                     <p className="text-sm font-bold text-primary">
                       API Status:{" "}
-                      {system?.api.status === "online" ? "Online" : "Offline"}
+                      {system?.api.status === "online" ? "Online" : system?.api.status === "offline" ? "Offline" : "Unknown"}
                     </p>
                     <p className="text-xs text-slate-500">
                       {system?.api.status === "online"
@@ -157,10 +161,10 @@ const SystemStatus: React.FC<{
                 </div>
                 <span
                   className={`material-icons ${
-                    system?.api.status === "online" ? checkIconClassName : "text-red-500"
+                    system?.api.status === "online" ? checkIconClassName : system?.api.status === "offline" ? "text-red-500" : "text-slate-400"
                   }`}
                 >
-                  {system?.api.status === "online" ? "check_circle" : "cancel"}
+                  {system?.api.status === "online" ? "check_circle" : system?.api.status === "offline" ? "cancel" : "help"}
                 </span>
               </div>
 
@@ -206,7 +210,7 @@ const SystemStatus: React.FC<{
                   </span>
                   <div>
                     <p className="text-sm font-bold text-primary">
-                      Active Critical Alerts: {system?.criticalAlerts ?? 0}
+              Active application errors: {system?.activeErrors ?? "Unavailable"}
                     </p>
                     <p className="text-xs text-slate-500">
                       {system?.warningAlerts ?? 0} system warning
