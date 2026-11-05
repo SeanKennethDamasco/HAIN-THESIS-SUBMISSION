@@ -57,6 +57,7 @@ import { hainAlert, hainConfirm } from "../../components/hainAlert";
 import { hidePantryChange, showPantryChange } from "../../components/PantryChangePopup";
 import { useSuggestionPrefsStore } from "../../store/suggestionPrefsStore";
 import WarningRibbon, { dishWarningText, hasDishWarning } from "../../components/WarningRibbon";
+import AiDisclaimer from "../../components/AiDisclaimer";
 import { ensureGroceryFolderRoom } from "../../utils/planUpsell";
 import PendingSyncBadge from "../../components/PendingSyncBadge";
 
@@ -2098,30 +2099,21 @@ const PantryTabScreen = () => {
                   )}
 
                   {/* Dietary tags — the user's own diets get a check */}
+                  {/* Plain icon + text — no border or box. "Halal-friendly" counts
+                      as the user's Halal diet (checked from the ingredients). */}
                   {meal.dietary_tags && meal.dietary_tags.length > 0 && (
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 4, marginTop: 10 }}>
                       {meal.dietary_tags.map((tag) => {
-                        const mine = userDietTags.has(tag.toLowerCase());
+                        const key = tag.toLowerCase().replace(/-friendly$/, "");
+                        const mine = userDietTags.has(key);
                         return (
-                          <View
-                            key={tag}
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: 4,
-                              borderRadius: 999,
-                              borderWidth: 1,
-                              borderColor: mine ? "#194132" : "#d4e4dc",
-                              paddingHorizontal: 9,
-                              paddingVertical: 3,
-                            }}
-                          >
+                          <View key={tag} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                             <Ionicons
-                              name={mine ? "checkmark" : "leaf-outline"}
-                              size={11}
+                              name={mine ? "checkmark-circle-outline" : "leaf-outline"}
+                              size={13}
                               color="#194132"
                             />
-                            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#194132" }}>{tag}</Text>
+                            <Text style={{ fontSize: 12, fontWeight: mine ? "700" : "600", color: "#194132" }}>{tag}</Text>
                           </View>
                         );
                       })}
@@ -2238,6 +2230,8 @@ const PantryTabScreen = () => {
             </Text>
           </View>
         ) : null}
+        {/* AI picked and described these dishes */}
+        {filteredMealSuggestions.length > 0 && <AiDisclaimer style={{ marginTop: 4, marginBottom: 8 }} />}
       </View>
     </ScrollView>
   );

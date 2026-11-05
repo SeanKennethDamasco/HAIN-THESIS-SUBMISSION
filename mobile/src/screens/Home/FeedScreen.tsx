@@ -8,15 +8,17 @@ import {
   TextInput,
   Modal,
   Platform,
+  useWindowDimensions,
   ActivityIndicator,
   Keyboard,
   Dimensions,
   AppState,
+  Animated,
 } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
-import { useNavigation, useFocusEffect } from "@react-navigation/native";
+import { useNavigation, useFocusEffect, useIsFocused } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { FeedStackParamList } from "../../navigation/types";
 import {
@@ -61,10 +63,31 @@ import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import AmountInput from "../../components/AmountInput";
 import { SkeletonList, SkeletonPosts } from "../../components/Skeleton";
+import { useAppLoading } from "../../components/AppLoadingHost";
+import InoMascot, { InoMascotHandle } from "../../components/mascot/InoMascot";
+import InoStroller, { InoStrollerHandle, measureWindow } from "../../components/mascot/InoStroller";
+import SafeBoundary from "../../components/SafeBoundary";
+import { INO_FEATURES } from "../../config/inoFeatures";
+import type { HostInstance } from "react-native";
 import { userStorageKey } from "../../utils/userStorageKey";
 
 // Freemium sees one ad card after every N posts (Basic and Pro are ad-free).
 const ADS_EVERY_N_POSTS = 5;
+
+// ── What Ino says on the Feed ────────────────────────────────────────────
+const INO_LIKE_LINES = ["Ooh, looks tasty!", "Yum! Great pick!", "Sarap!", "I'd eat that!"];
+const INO_POST_LINES = ["Your post is live!", "Posted! Ang galing!", "Nice one, chef!"];
+const INO_RETURN_LINES = ["Welcome back!", "Hi again!", "Missed you!"];
+const INO_POST_VISIT_LINES = ["Ooh, what's this?", "Looks delicious!", "Hi! Nice post!", "Mukhang masarap!"];
+const INO_RECIPE_VISIT_LINES = ["A recipe! Let me peek!", "Ooh, steps! I'll learn this.", "Saving this one in my brain!"];
+const pickLine = (lines: string[]) => lines[Math.floor(Math.random() * lines.length)];
+function greetingForNow() {
+  const h = new Date().getHours();
+  if (h < 11) return "Magandang umaga! What's for breakfast?";
+  if (h < 14) return "Lunch time! Kain tayo!";
+  if (h < 18) return "Merienda time? Let's look!";
+  return "Good evening! What's for dinner?";
+}
 
 const FeedScreen = () => {
   const fmtAmount = useFormatAmount();
@@ -87,6 +110,126 @@ const FeedScreen = () => {
     postJustSubmitted,
     clearPostSubmittedBanner,
   } = useFeedStore();
+
+  // Refreshing (pull-to-refresh, after posting, re-tapping Feed): little
+  // feed posts slide past, centred over a dimmed, blurred screen like the
+  // other loaders (drawn at the app root by AppLoadingHost).
+  const isFeedFocused = useIsFocused();
+  useAppLoading("feedRefresh", isRefreshing && isFeedFocused);
+
+  // ── Ino, the live mascot in the header ──────────────────────────────
+  // Reacts to the feed: greets on open / return, celebrates a new post,
+  // gets excited when you like something, watches while you scroll.
+  const inoRef = useRef<InoMascotHandle>(null);
+  const { width: screenW } = useWindowDimensions();
+  const inoSize = screenW < 360 ? 46 : 58;
+  const feedVisits = useRef(0);
+  const likeWithIno = useCallback(
+    (id: string) => {
+      const wasLiked = useFeedStore.getState().posts.find((p) => p.id === id)?.isLiked;
+      if (!wasLiked) {
+        // Sometimes Ino walks over to the post you liked; otherwise it cheers from the header.
+        const walked = INO_FEATURES.strollInFeed && Math.random() < 0.5 && strollToPostRef.current(id, "excited", pickLine(INO_LIKE_LINES));
+        if (!walked) inoRef.current?.play("excited", pickLine(INO_LIKE_LINES));
+      }
+      return toggleLike(id);
+    },
+    [toggleLike],
+  );
+  const scrollSettle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inoScrollStart = useCallback(() => {
+    if (scrollSettle.current) clearTimeout(scrollSettle.current);
+    isScrollingRef.current = true;
+    strollerRef.current?.cancel(); // the post it was visiting is moving away
+    inoRef.current?.setScrolling(true);
+  }, []);
+  const inoScrollEnd = useCallback(() => {
+    if (scrollSettle.current) clearTimeout(scrollSettle.current);
+    // Wait a beat: a fling keeps going after the finger lifts.
+    scrollSettle.current = setTimeout(() => {
+      isScrollingRef.current = false;
+      inoRef.current?.setScrolling(false);
+    }, 450);
+  }, []);
+  useEffect(() => () => {
+    if (scrollSettle.current) clearTimeout(scrollSettle.current);
+  }, []);
+
+  // ── Ino strolls (INO_FEATURES.strollInFeed) ───────────────────────────
+  // Now and then Ino hops out of the header, visits a post on screen and
+  // hops back. Any scroll / leaving the Feed / refresh cancels it instantly.
+  const strollerRef = useRef<InoStrollerHandle>(null);
+  const inoHomeRef = useRef<HostInstance>(null);
+  const headerInoOpacity = useState(() => new Animated.Value(1))[0];
+  const rowRefs = useRef(new Map<string, HostInstance>());
+  const rowRefCallbacks = useRef(new Map<string, (node: HostInstance | null) => void>());
+  const visibleIds = useRef<string[]>([]);
+  const isScrollingRef = useRef(false);
+  // One stable ref callback per post id (no new functions each render).
+  const setRowRef = (id: string) => {
+    let cb = rowRefCallbacks.current.get(id);
+    if (!cb) {
+      cb = (node: HostInstance | null) => {
+        if (node) rowRefs.current.set(id, node);
+        else rowRefs.current.delete(id);
+      };
+      rowRefCallbacks.current.set(id, cb);
+    }
+    return cb;
+  };
+  const getInoHome = useCallback(() => measureWindow(inoHomeRef.current), []);
+  const onStrollStart = useCallback(() => {
+    inoRef.current?.play("idle"); // wake the home Ino if it dozed off
+    headerInoOpacity.setValue(0);
+  }, [headerInoOpacity]);
+  const onStrollEnd = useCallback(() => {
+    Animated.timing(headerInoOpacity, { toValue: 1, duration: 140, useNativeDriver: true }).start();
+  }, [headerInoOpacity]);
+  /** Walk Ino to a post that's on screen. Returns false if it can't go now. */
+  // Only reads refs + store getters, so it never needs re-creating.
+  const strollToPost = useCallback((id: string, mood?: "happy" | "excited", message?: string): boolean => {
+    const stroller = strollerRef.current;
+    const row = rowRefs.current.get(id);
+    if (!INO_FEATURES.strollInFeed || !stroller || !row || stroller.isBusy() || isScrollingRef.current) return false;
+    const post = useFeedStore.getState().posts.find((p) => p.id === id);
+    const isRecipe = post?.postType === "recipe" || !!(post?.ingredients?.length || post?.instructions?.length);
+    measureWindow(row).then((box) => {
+      if (!box || isScrollingRef.current) return;
+      // Only cards whose top edge is comfortably on screen (below the header, above the tab bar).
+      const winH = Dimensions.get("window").height;
+      if (box.y < 170 || box.y > winH - 260) return;
+      stroller
+        .visit({
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          mood: mood ?? (isRecipe ? "excited" : "happy"),
+          message: message ?? pickLine(isRecipe ? INO_RECIPE_VISIT_LINES : INO_POST_VISIT_LINES),
+        })
+        .catch(() => {});
+    });
+    return true;
+  }, []);
+  const strollToPostRef = useRef(strollToPost);
+  // Idle strolls while the Feed is open: first after ~20s, then every ~1–1.5 min.
+  useEffect(() => {
+    if (!INO_FEATURES.strollInFeed || !isFeedFocused) {
+      strollerRef.current?.cancel();
+      return;
+    }
+    let t: ReturnType<typeof setTimeout>;
+    const schedule = (ms: number) => {
+      t = setTimeout(() => {
+        if (!isScrollingRef.current && AppState.currentState === "active") {
+          const ids = visibleIds.current.filter((pid) => rowRefs.current.has(pid));
+          if (ids.length) strollToPostRef.current(ids[Math.floor(Math.random() * ids.length)]);
+        }
+        schedule(60000 + Math.random() * 30000);
+      }, ms);
+    };
+    schedule(18000 + Math.random() * 10000);
+    return () => clearTimeout(t);
+  }, [isFeedFocused]);
 
   const { user: currentUser, loadUser } = useAuthStore();
   const fabTrigger = useFabStore((state) => state.trigger);
@@ -205,6 +348,25 @@ const FeedScreen = () => {
       setToastEnabled(true);
       return () => setToastEnabled(false);
     }, [setToastEnabled]),
+  );
+
+  // Ino: celebrate a post that was just shared, otherwise say hi (a fuller
+  // greeting the first time, a small wave when coming back). Runs before the
+  // effect below, which clears postJustSubmitted.
+  useFocusEffect(
+    useCallback(() => {
+      const justPosted = useFeedStore.getState().postJustSubmitted;
+      const first = feedVisits.current === 0;
+      feedVisits.current += 1;
+      const t = setTimeout(
+        () => {
+          if (justPosted) inoRef.current?.play("celebrating", pickLine(INO_POST_LINES));
+          else inoRef.current?.play("greeting", first ? greetingForNow() : pickLine(INO_RETURN_LINES));
+        },
+        first ? 700 : 350,
+      );
+      return () => clearTimeout(t);
+    }, []),
   );
 
   useFocusEffect(
@@ -357,6 +519,7 @@ const FeedScreen = () => {
       for (const v of viewableItems) {
         if (v.isViewable && v.item?.id) pendingSeenIds.current.add(v.item.id);
       }
+      visibleIds.current = viewableItems.filter((v) => v.isViewable && v.item?.id).map((v) => v.item.id);
       if (pendingSeenIds.current.size && !seenFlushTimer.current) {
         seenFlushTimer.current = setTimeout(() => flushSeenRef.current(), 3000);
       }
@@ -774,7 +937,7 @@ const FeedScreen = () => {
 
   const handleDetailLike = async () => {
     if (!detailPost) return;
-    await toggleLike(detailPost.id);
+    await likeWithIno(detailPost.id);
     // Sync detailPost from store after toggle so count stays consistent
     const updated = useFeedStore
       .getState()
@@ -823,7 +986,7 @@ const FeedScreen = () => {
           }
         : p,
     );
-    await toggleLike(id);
+    await likeWithIno(id);
     // Sync with server-confirmed values from store
     const confirmed = useFeedStore.getState().posts.find((p) => p.id === id);
     if (confirmed)
@@ -898,10 +1061,18 @@ const FeedScreen = () => {
   const showAds = planLimits(currentUser?.subscription_tier).showAds;
   const renderFeedRow = ({ item, index }: { item: FeedPost; index: number }) => {
     const adAfter = showAds && (index + 1) % ADS_EVERY_N_POSTS === 0;
-    if (!adAfter) return renderPostCard({ item });
+    // Wrapper View so Ino can find this card on screen when it strolls.
+    const card = INO_FEATURES.strollInFeed ? (
+      <View ref={setRowRef(item.id)} collapsable={false}>
+        {renderPostCard({ item })}
+      </View>
+    ) : (
+      renderPostCard({ item })
+    );
+    if (!adAfter) return card;
     return (
       <>
-        {renderPostCard({ item })}
+        {card}
         <FeedAdCard slot={(index + 1) / ADS_EVERY_N_POSTS - 1} />
       </>
     );
@@ -1137,7 +1308,7 @@ const FeedScreen = () => {
       <View className="flex-row items-center px-5 pt-4 pb-6">
         <TouchableOpacity
           className="flex-row items-center mr-7"
-          onPress={() => toggleLike(item.id)}
+          onPress={() => likeWithIno(item.id)}
           activeOpacity={0.6}
         >
           <Ionicons
@@ -1412,19 +1583,44 @@ const FeedScreen = () => {
   // ─── Main Render ─────────────────────────────────────────────────────────
   return (
     <SafeAreaView className="flex-1 bg-white dark:bg-[#0f0f0f]" edges={["top"]}>
+      {/* Strolling Ino: an overlay above the feed that never takes touches */}
+      {INO_FEATURES.strollInFeed && (
+        <SafeBoundary name="InoStroller">
+          <InoStroller
+            ref={strollerRef}
+            size={inoSize}
+            getHome={getInoHome}
+            onStart={onStrollStart}
+            onEnd={onStrollEnd}
+          />
+        </SafeBoundary>
+      )}
       {/* ── Top Bar ── */}
-      <View className="flex-row items-center justify-between px-6 pt-2 pb-1">
-        {/* Tapping the title jumps to the top and reloads, like re-tapping the Feed tab */}
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => {
-            useFeedRefreshStore.getState().fire();
-          }}
-        >
-          <Text className="text-3xl font-montserrat-bold text-[#194132]">
-            Food Feed
-          </Text>
-        </TouchableOpacity>
+      {/* zIndex: Ino's speech bubble floats over the top of the feed */}
+      <View className="flex-row items-center justify-between px-6 pt-2 pb-1" style={{ zIndex: 20 }}>
+        <View className="flex-row items-center" style={{ gap: 6 }}>
+          {/* Tapping the title jumps to the top and reloads, like re-tapping the Feed tab */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => {
+              strollerRef.current?.cancel();
+              useFeedRefreshStore.getState().fire();
+            }}
+          >
+            <Text className="text-3xl font-montserrat-bold text-[#194132]">
+              Food Feed
+            </Text>
+          </TouchableOpacity>
+          {/* Ino lives here: blinks, breathes, reacts. Slight negative
+              margins so the hat doesn't make the header taller. */}
+          <Animated.View
+            ref={inoHomeRef}
+            collapsable={false}
+            style={{ marginTop: -16, marginBottom: -6, opacity: headerInoOpacity }}
+          >
+            <InoMascot ref={inoRef} size={inoSize} active={isFeedFocused} />
+          </Animated.View>
+        </View>
         <View className="flex-row items-center gap-3">
           {/* Search icon with circle background */}
           <TouchableOpacity
@@ -1961,6 +2157,10 @@ const FeedScreen = () => {
       {/* ── Feed List ── */}
       <FlatList
         ref={feedListRef}
+        onScrollBeginDrag={inoScrollStart}
+        onMomentumScrollBegin={inoScrollStart}
+        onScrollEndDrag={inoScrollEnd}
+        onMomentumScrollEnd={inoScrollEnd}
         data={posts}
         renderItem={renderFeedRow}
         extraData={showAds}
@@ -1970,11 +2170,14 @@ const FeedScreen = () => {
         contentContainerStyle={{ paddingBottom: 110 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
+          // The native spinner is made invisible; the centred feed loader
+          // (useAppLoading("feedRefresh") above) shows in its place.
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={onRefresh}
-            colors={["#194132"]}
-            tintColor="#194132"
+            colors={["transparent"]}
+            progressBackgroundColor="transparent"
+            tintColor="transparent"
           />
         }
         ListHeaderComponent={

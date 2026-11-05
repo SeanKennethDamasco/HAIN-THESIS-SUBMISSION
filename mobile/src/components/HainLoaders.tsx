@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, memo, useContext, useEffect, useState } from "react";
 import { Animated, Easing, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Text from "./Text";
@@ -18,6 +18,12 @@ import { useReducedMotion } from "../hooks/useReducedMotion";
  *   <MealPlanLoader />           // Ino + captions, used while an AI meal plan generates
  *   <GroceryBagLoader />         // ingredients drop into a grocery bag, check badge pops
  *   <GroceryAddLoader />         // bag + captions, used while grocery items are saved
+ *   <FeedRefreshLoader />        // little posts slide past + get liked (feed refresh)
+ *   <FeedRefreshOverlayLoader /> // strip + captions, used while the feed refreshes
+ *   <PostCardLoader />           // a post builds itself, gets a like, joins the feed
+ *   <FeedPostLoader />           // post card + stage captions, used while posting
+ *   <RecipeNoteLoader />         // Ino's recipe card: lines written by a pencil / sound bars
+ *   <RecipeAssistLoader />       // card + captions, used by the recipe post's AI helper
  *
  * All animation runs on the native driver (transform + opacity only) and
  * stops when the OS "reduce motion" setting is on.
@@ -73,7 +79,7 @@ function useLoop(value: Animated.Value, duration: number, reduced: boolean, to =
 /* Cooking pot (kaldero)                                               */
 /* ------------------------------------------------------------------ */
 
-export function CookingPotLoader({ size = 1 }: { size?: number }) {
+function CookingPotLoaderArt({ size = 1 }: { size?: number }) {
   const onDark = useLoaderTone() === "onDark";
   const trim = onDark ? CREAM : GREEN_DARK; // lid + handles
   const reduced = useReducedMotion();
@@ -400,11 +406,11 @@ function DropInLoader({ vessel }: { vessel: "bowl" | "bag" }) {
   );
 }
 
-export function IngredientBowlLoader() {
+function IngredientBowlLoaderArt() {
   return <DropInLoader vessel="bowl" />;
 }
 
-export function GroceryBagLoader() {
+function GroceryBagLoaderArt() {
   return <DropInLoader vessel="bag" />;
 }
 
@@ -435,7 +441,9 @@ function LoaderCaptions({
   const fade = useState(() => new Animated.Value(1))[0];
 
   useEffect(() => {
+    // Only cycle when there is something to cycle to (one line = no blink).
     const interval = setInterval(() => {
+      if (steps.length <= 1) return;
       Animated.timing(fade, { toValue: 0, duration: 160, useNativeDriver: true }).start(() => {
         // Stop on the last step instead of wrapping back to the first.
         setStep((s) => Math.min(s + 1, steps.length - 1));
@@ -507,7 +515,7 @@ const DAY_MS = 380; // one day "planned" per DAY_MS
  * bubbles rise into a cloud where dishes take turns popping up, and a week
  * of day pills fills in orange one by one.
  */
-export function InoPlanningLoader() {
+function InoPlanningLoaderArt() {
   const reduced = useReducedMotion();
   const onDark = useLoaderTone() === "onDark";
   const { isDark } = useTheme();
@@ -701,3 +709,609 @@ export function GroceryAddLoader({ count = 1 }: { count?: number }) {
     </View>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Feed posts: mini post cards                                         */
+/* ------------------------------------------------------------------ */
+
+const POST_FOODS = [
+  require("../../assets/images/poultry_orange.png"),
+  require("../../assets/images/seafood_orange.png"),
+  require("../../assets/images/vegetable_orange.png"),
+  require("../../assets/images/Pasta_orange.png"),
+];
+
+/** Card colours for the current tone (light page, dark page, dim overlay). */
+function usePostCardColors() {
+  const onDark = useLoaderTone() === "onDark";
+  const { isDark } = useTheme();
+  return {
+    card: onDark ? CREAM : isDark ? "#1c1c1e" : "#ffffff",
+    border: onDark ? "transparent" : isDark ? "#2c2c2e" : "#e5e7eb",
+    line: onDark ? "#c2d4cb" : isDark ? "#3a3a3c" : "#e5e7eb",
+    photo: onDark ? "#fbe4d4" : isDark ? "#3a2a20" : "#fdf3ed",
+    heartIdle: onDark ? "#9bbaa9" : isDark ? "#636366" : "#d1d5db",
+  };
+}
+
+/**
+ * One little feed post: avatar + name lines, a food "photo", and a heart.
+ * Sizes scale from `w`. Pass Animated values to drive the parts:
+ *   lines (0 → 1 draws the text lines in), photo (0 → 1 pops the food in),
+ *   liked (0 → 1 fills the heart orange), pop (heart scale).
+ */
+function MiniPostCard({
+  w,
+  food,
+  lines,
+  photo,
+  liked,
+  pop,
+}: {
+  w: number;
+  food: number;
+  lines?: Animated.AnimatedInterpolation<number> | Animated.Value | number;
+  photo?: Animated.AnimatedInterpolation<number> | Animated.Value | number;
+  liked?: Animated.AnimatedInterpolation<number> | Animated.Value | number;
+  pop?: Animated.AnimatedInterpolation<number> | Animated.Value | number;
+}) {
+  const c = usePostCardColors();
+  const pad = Math.round(w * 0.1);
+  const avatar = Math.round(w * 0.2);
+  const lineH = Math.max(3, Math.round(w * 0.065));
+  const inner = w - pad * 2;
+  const photoH = Math.round(inner * 0.72);
+  const icon = Math.round(photoH * 0.6);
+  const heart = Math.max(9, Math.round(w * 0.16));
+  const linesV = lines ?? 1;
+  const photoV = photo ?? 1;
+
+  // Lines grow from their left edge.
+  const growLine = (len: number) => ({
+    width: len,
+    height: lineH,
+    borderRadius: lineH / 2,
+    backgroundColor: c.line,
+    transform: [
+      { translateX: -len / 2 },
+      { scaleX: linesV as any },
+      { translateX: len / 2 },
+    ],
+  });
+
+  return (
+    <View
+      style={{
+        width: w,
+        padding: pad,
+        borderRadius: Math.round(w * 0.12),
+        backgroundColor: c.card,
+        borderWidth: c.border === "transparent" ? 0 : 1,
+        borderColor: c.border,
+      }}
+    >
+      {/* Header: avatar + name / time */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: pad * 0.8 }}>
+        <View style={{ width: avatar, height: avatar, borderRadius: avatar / 2, backgroundColor: GREEN }} />
+        <View style={{ gap: lineH * 0.8 }}>
+          <Animated.View style={growLine(Math.round(inner * 0.46))} />
+          <Animated.View style={growLine(Math.round(inner * 0.28))} />
+        </View>
+      </View>
+
+      {/* Food photo */}
+      <View
+        style={{
+          marginTop: pad,
+          height: photoH,
+          borderRadius: Math.round(w * 0.07),
+          backgroundColor: c.photo,
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+        }}
+      >
+        <Animated.Image
+          source={food}
+          resizeMode="contain"
+          style={{ width: icon, height: icon, opacity: photoV as any, transform: [{ scale: photoV as any }] }}
+        />
+      </View>
+
+      {/* Actions: heart (liked = orange) + a caption stub */}
+      <View style={{ flexDirection: "row", alignItems: "center", marginTop: pad * 0.8, gap: pad * 0.8 }}>
+        <Animated.View style={{ width: heart, height: heart, transform: [{ scale: (pop ?? 1) as any }] }}>
+          <View style={{ position: "absolute" }}>
+            <Ionicons name="heart-outline" size={heart} color={c.heartIdle} />
+          </View>
+          <Animated.View style={{ position: "absolute", opacity: (liked ?? 0) as any }}>
+            <Ionicons name="heart" size={heart} color={ORANGE} />
+          </Animated.View>
+        </Animated.View>
+        <Animated.View style={growLine(Math.round(inner * 0.38))} />
+      </View>
+    </View>
+  );
+}
+
+/* ---- Feed refresh: a strip of posts sliding past ------------------- */
+
+const STRIP_N = 4; // distinct cards before the strip repeats
+const STRIP_STEP_MS = 850; // one card's travel
+// Sizes: "overlay" for the centred loader, "compact" for inline use.
+const STRIP_SIZES = {
+  overlay: { w: 300, card: 72, pitch: 88, height: 126, zoom: 1.1 },
+  compact: { w: 220, card: 38, pitch: 48, height: 60, zoom: 1.04 },
+};
+
+/**
+ * "Refreshing the feed": little posts slide right → left like a feed going
+ * by; the one passing the middle grows and gets a like, and cards fade out
+ * toward both ends. Big over the dimmed overlay, compact elsewhere.
+ */
+function FeedRefreshLoaderArt({ size }: { size?: "overlay" | "compact" }) {
+  const reduced = useReducedMotion();
+  const onDark = useLoaderTone() === "onDark";
+  const z = STRIP_SIZES[size ?? (onDark ? "overlay" : "compact")];
+  const t = useState(() => new Animated.Value(0))[0]; // 0 → 1 = STRIP_N cards
+  useLoop(t, STRIP_STEP_MS * STRIP_N, reduced);
+
+  const tx = t.interpolate({ inputRange: [0, 1], outputRange: [0, -STRIP_N * z.pitch] });
+  const center = z.w / 2;
+  const x0 = center - z.card / 2 - 2 * z.pitch; // a card sits mid-strip at t = 0
+  // Enough cards to keep the strip full for a whole loop.
+  const count = Math.ceil((z.w + STRIP_N * z.pitch - x0) / z.pitch) + 1;
+
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Refreshing your feed"
+      style={{ width: z.w, height: z.height, overflow: "hidden", alignSelf: "center" }}
+    >
+      {Array.from({ length: count }, (_, k) => {
+        const left = x0 + k * z.pitch;
+        // Where this card's centre is right now.
+        const pos = reduced ? null : Animated.add(tx, left + z.card / 2);
+        const near = (from: number[], to: number[]) =>
+          pos ? pos.interpolate({ inputRange: from, outputRange: to, extrapolate: "clamp" }) : to[1];
+        const midIdx = Math.floor(count / 2);
+        return (
+          <Animated.View
+            key={k}
+            style={{
+              position: "absolute",
+              left,
+              top: (z.height - z.card * 1.42 * z.zoom) / 2 + 2,
+              transform: reduced
+                ? []
+                : [{ translateX: tx }, { scale: near([center - z.pitch, center, center + z.pitch], [0.86, z.zoom, 0.86]) }],
+              // Fade to nothing at the strip's ends instead of a hard cut.
+              opacity: reduced
+                ? (Math.abs(k - midIdx) <= 1 ? 1 : 0)
+                : near([0, z.pitch * 0.9, center, z.w - z.pitch * 0.9, z.w], [0, 0.55, 1, 0.55, 0]),
+            }}
+          >
+            <MiniPostCard
+              w={z.card}
+              food={POST_FOODS[k % POST_FOODS.length]}
+              // Liked once it has passed the middle; the heart pops as it does.
+              liked={pos ? near([center - 8, center + 2], [1, 0]) : 1}
+              pop={pos ? near([center - 16, center - 6, center + 2], [1, 1.6, 1]) : 1}
+            />
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
+}
+
+/* ---- Posting: a post card builds itself and joins the feed --------- */
+
+const POST_CARD_W = 150;
+const POST_CYCLE_MS = 2200;
+
+/**
+ * A post card rises in, its text draws itself, the food photo pops in, it
+ * gets a like (heart pops, sparks), then slides up onto the stack of posts
+ * behind it — "your post is going into the feed". Next one, next dish.
+ */
+function PostCardLoaderArt() {
+  const reduced = useReducedMotion();
+  const n = POST_FOODS.length;
+  const t = useState(() => new Animated.Value(0))[0]; // 0 → n
+  useLoop(t, POST_CYCLE_MS * n, reduced, n);
+
+  const each = (keys: number[], values: number[]) => ({
+    inputRange: Array.from({ length: n }, (_, i) => keys.map((k) => i + k)).flat(),
+    outputRange: Array.from({ length: n }, () => values).flat(),
+    extrapolate: "clamp" as const,
+  });
+  // Shared timeline per card: rise → lines → photo → like → slide up.
+  // Rises in, then settles back into the stack (where the second card sits).
+  const enterY = t.interpolate(each([0, 0.14, 0.8, 0.95, 1], [26, 0, 0, -16, -16]));
+  const settle = t.interpolate(each([0.8, 0.95], [1, 0.92]));
+  const lines = t.interpolate(each([0.12, 0.32], [0, 1]));
+  const sparkO = t.interpolate(each([0.56, 0.62, 0.8], [0, 1, 0]));
+  const sparkY = t.interpolate(each([0.56, 0.8], [0, -14]));
+  const liked = t.interpolate(each([0.55, 0.58], [0, 1]));
+  const pop = t.interpolate(each([0.55, 0.6, 0.68], [1, 1.5, 1]));
+
+  return (
+    <View style={{ width: 200, height: 236, alignItems: "center" }}>
+      {/* The feed it's joining: two posts stacked behind */}
+      <View style={{ position: "absolute", top: 0, opacity: 0.35, transform: [{ scale: 0.84 }] }}>
+        <MiniPostCard w={POST_CARD_W} food={POST_FOODS[2]} liked={1} />
+      </View>
+      <View style={{ position: "absolute", top: 12, opacity: 0.6, transform: [{ scale: 0.92 }] }}>
+        <MiniPostCard w={POST_CARD_W} food={POST_FOODS[0]} liked={1} />
+      </View>
+
+      {/* The post being shared (one per slot, each with its own dish) */}
+      {POST_FOODS.map((food, i) => (
+        <Animated.View
+          key={i}
+          style={{
+            position: "absolute",
+            top: 26,
+            opacity: reduced
+              ? i === 0 ? 1 : 0
+              : t.interpolate({
+                  inputRange: [i - 0.001, i, i + 0.12, i + 0.8, i + 0.9],
+                  outputRange: [0, 0, 1, 1, 0],
+                  extrapolate: "clamp",
+                }),
+            transform: reduced ? [] : [{ translateY: enterY }, { scale: settle }],
+            shadowColor: "#000",
+            shadowOpacity: 0.18,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: 6 },
+            elevation: 6,
+          }}
+        >
+          <MiniPostCard
+            w={POST_CARD_W}
+            food={food}
+            lines={reduced ? 1 : lines}
+            photo={reduced ? 1 : t.interpolate({ inputRange: [i + 0.3, i + 0.42, i + 0.48], outputRange: [0, 1.15, 1], extrapolate: "clamp" })}
+            liked={reduced ? 1 : liked}
+            pop={reduced ? 1 : pop}
+          />
+        </Animated.View>
+      ))}
+
+      {/* Sparks off the like */}
+      {[-1, 0, 1].map((d) => (
+        <Animated.View
+          key={d}
+          style={{
+            position: "absolute",
+            top: 26 + 168,
+            left: 25 + 15 + 6 + d * 12,
+            width: 5,
+            height: 5,
+            borderRadius: 3,
+            backgroundColor: d === 0 ? ORANGE : ORANGE_SOFT,
+            opacity: reduced ? 0 : sparkO,
+            transform: [{ translateY: sparkY }, { translateX: Animated.multiply(sparkY, -0.5 * d) }],
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+export type PostPhase = "checking" | "uploading" | "posting";
+
+/**
+ * Loader for sharing a feed post. The caption follows the real stage of
+ * the post (AI check → media upload → saving).
+ */
+export function FeedPostLoader({
+  phase,
+  isRecipe,
+  media,
+}: {
+  phase: PostPhase;
+  isRecipe: boolean;
+  media?: "photo" | "video" | null;
+}) {
+  const colors = useLoaderTextColors();
+  const fade = useState(() => new Animated.Value(1))[0];
+  const [isSlow, setIsSlow] = useState(false);
+
+  // Cross-fade the caption whenever the stage changes; uploads (videos
+  // especially) can take a while, so say so if a stage drags on.
+  useEffect(() => {
+    fade.setValue(0);
+    Animated.timing(fade, { toValue: 1, duration: 240, useNativeDriver: true }).start();
+    const slow = setTimeout(() => setIsSlow(true), 10000);
+    return () => {
+      clearTimeout(slow);
+      setIsSlow(false);
+    };
+  }, [phase, fade]);
+
+  const title = isRecipe ? "Serving your recipe" : "Sharing your post";
+  const caption =
+    phase === "checking"
+      ? "Ino is checking your post…"
+      : phase === "uploading"
+        ? isSlow
+          ? "Still uploading — hang on a moment."
+          : media === "video"
+            ? "Uploading your video…"
+            : "Uploading your photo…"
+        : isSlow
+          ? "Almost there…"
+          : "Serving it to the feed…";
+
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel={title} style={{ alignItems: "center" }}>
+      <PostCardLoader />
+      <Text className="mt-4 text-base font-montserrat-semibold text-center" style={[{ color: colors.title }, colors.shadow]}>
+        {title}
+      </Text>
+      <Animated.View style={{ opacity: fade }} accessibilityLiveRegion="polite">
+        <Text className="mt-1 text-sm font-montserrat text-center" style={[{ color: colors.caption }, colors.shadow]}>
+          {caption}
+        </Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+const FEED_REFRESH_STEPS = ["Finding fresh posts…", "Serving up new dishes…"];
+
+/** Feed refresh strip + captions, used in the centred overlay. */
+export function FeedRefreshOverlayLoader() {
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel="Refreshing your feed" style={{ alignItems: "center" }}>
+      <FeedRefreshLoader />
+      <LoaderCaptions
+        title="Refreshing your feed"
+        steps={FEED_REFRESH_STEPS}
+        slowText="Still loading — hang on a moment."
+        slowAfterMs={8000}
+      />
+    </View>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Recipe assistant: Ino listens, then writes the recipe card          */
+/* ------------------------------------------------------------------ */
+
+const INO_FACE = require("../../assets/images/ino.png");
+const NOTE_ROWS = [0.82, 0.64, 0.74, 0.5]; // line lengths (share of the row)
+const NOTE_ROW_MS = 650; // one line written per NOTE_ROW_MS
+const NOTE_W = 168;
+
+/**
+ * A recipe card "by Ino".
+ *  - "writing": lines are written one by one while an orange pencil runs
+ *    along the line being written; then the card clears and starts again.
+ *  - "listening": orange sound bars bounce on the card and a mic badge
+ *    pulses — Ino is turning what you said into text.
+ */
+function RecipeNoteLoaderArt({ mode }: { mode: "writing" | "listening" }) {
+  const reduced = useReducedMotion();
+  const c = usePostCardColors();
+  const rows = NOTE_ROWS.length;
+  const write = useState(() => new Animated.Value(0))[0]; // 0 → rows + 1 (last = hold)
+  const wave = useState(() => new Animated.Value(0))[0]; // 0 → 1
+  useLoop(write, NOTE_ROW_MS * (rows + 1), reduced || mode !== "writing", rows + 1);
+  useLoop(wave, 900, reduced || mode !== "listening");
+
+  const pad = 16;
+  const lineMax = NOTE_W - pad * 2 - 14; // after the bullet
+  const rowGap = 22;
+  const rowsTop = 56;
+
+  // Pencil: follows the tip of the line being written, hops to the next.
+  const tipX = write.interpolate({
+    inputRange: NOTE_ROWS.flatMap((len, r) => [r, r + 0.85]).concat([rows, rows + 1]),
+    outputRange: NOTE_ROWS.flatMap((len) => [0, len * lineMax]).concat([NOTE_ROWS[rows - 1] * lineMax, NOTE_ROWS[rows - 1] * lineMax]),
+    extrapolate: "clamp",
+  });
+  const tipY = write.interpolate({
+    inputRange: NOTE_ROWS.flatMap((_, r) => [r, r + 0.85]).concat([rows, rows + 1]),
+    outputRange: NOTE_ROWS.flatMap((_, r) => [r * rowGap, r * rowGap]).concat([(rows - 1) * rowGap, (rows - 1) * rowGap]),
+    extrapolate: "clamp",
+  });
+  // The whole card's writing fades out at the end of the loop, then restarts.
+  const inkFade = write.interpolate({ inputRange: [rows + 0.6, rows + 1], outputRange: [1, 0], extrapolate: "clamp" });
+
+  return (
+    <View style={{ width: NOTE_W + 40, height: 176, alignItems: "center" }}>
+      <View
+        style={{
+          width: NOTE_W,
+          height: 152,
+          borderRadius: 18,
+          backgroundColor: c.card,
+          borderWidth: c.border === "transparent" ? 0 : 1,
+          borderColor: c.border,
+          padding: pad,
+          shadowColor: "#000",
+          shadowOpacity: 0.15,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 6,
+        }}
+      >
+        {/* "by Ino" header */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: GREEN, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+            <Animated.Image source={INO_FACE} resizeMode="contain" style={{ width: 22, height: 22 }} />
+          </View>
+          <View style={{ gap: 4 }}>
+            <View style={{ width: 64, height: 7, borderRadius: 4, backgroundColor: GREEN }} />
+            <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.line }} />
+          </View>
+        </View>
+
+        {mode === "writing" ? (
+          <Animated.View style={{ position: "absolute", left: pad, top: rowsTop, opacity: reduced ? 1 : inkFade }}>
+            {NOTE_ROWS.map((len, r) => {
+              const w = Math.round(len * lineMax);
+              const drawn = reduced
+                ? 1
+                : write.interpolate({ inputRange: [r, r + 0.85], outputRange: [0, 1], extrapolate: "clamp" });
+              return (
+                <View key={r} style={{ flexDirection: "row", alignItems: "center", height: rowGap }}>
+                  <Animated.View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      marginRight: 8,
+                      backgroundColor: ORANGE,
+                      opacity: reduced ? 1 : write.interpolate({ inputRange: [r, r + 0.1], outputRange: [0, 1], extrapolate: "clamp" }),
+                    }}
+                  />
+                  <Animated.View
+                    style={{
+                      width: w,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: c.line,
+                      transform: [{ translateX: -w / 2 }, { scaleX: drawn as any }, { translateX: w / 2 }],
+                    }}
+                  />
+                </View>
+              );
+            })}
+
+            {/* Pencil at the tip of the line being written */}
+            {!reduced && (
+              <Animated.View
+                style={{
+                  position: "absolute",
+                  left: 14 - 3,
+                  top: rowGap / 2 - 17,
+                  transform: [{ translateX: tipX }, { translateY: tipY }, { rotate: "-20deg" }],
+                }}
+              >
+                <Ionicons name="pencil" size={20} color={ORANGE} />
+              </Animated.View>
+            )}
+          </Animated.View>
+        ) : (
+          // Listening: sound bars
+          <View style={{ position: "absolute", left: 0, right: 0, top: 54, height: 60, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}>
+            {[0.5, 0.85, 1, 0.7, 0.95, 0.6, 0.4].map((h, b) => {
+              // Same up-down shape for every bar, shifted per bar → a wave.
+              const shape = [0.45, 1, 0.5, 0.85, 0.45];
+              const shifted = shape.slice(0, 4).map((_, i) => shape[(i + b) % 4]);
+              const bounce = reduced
+                ? h
+                : wave.interpolate({
+                    inputRange: [0, 0.25, 0.5, 0.75, 1],
+                    outputRange: [...shifted, shifted[0]].map((v) => v * h),
+                  });
+              return (
+                <Animated.View
+                  key={b}
+                  style={{
+                    width: 8,
+                    height: 56,
+                    borderRadius: 4,
+                    backgroundColor: b % 2 ? ORANGE_SOFT : ORANGE,
+                    transform: [{ scaleY: bounce as any }],
+                  }}
+                />
+              );
+            })}
+          </View>
+        )}
+      </View>
+
+      {/* Mic badge (listening) — pulses at the bottom of the card */}
+      {mode === "listening" && (
+        <View style={{ position: "absolute", top: 128, alignItems: "center", justifyContent: "center" }}>
+          {!reduced && (
+            <Animated.View
+              style={{
+                position: "absolute",
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: GREEN,
+                opacity: wave.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
+                transform: [{ scale: wave.interpolate({ inputRange: [0, 1], outputRange: [1, 1.8] }) }],
+              }}
+            />
+          )}
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: GREEN, alignItems: "center", justifyContent: "center", borderWidth: 3, borderColor: c.card }}>
+            <Ionicons name="mic" size={20} color={CREAM} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export type RecipeAssistPhase = "listening" | "writing" | "details";
+
+const DETAILS_STEPS = ["Working out the cooking time…", "Counting servings…", "Tagging meal type and allergens…"];
+
+/**
+ * Loader for the recipe post's AI helper. `section` says what Ino is
+ * writing ("general" | "ingredients" | "steps"), `stepNumber` which step.
+ */
+export function RecipeAssistLoader({
+  phase,
+  section,
+  stepNumber,
+}: {
+  phase: RecipeAssistPhase;
+  section?: string;
+  stepNumber?: number;
+}) {
+  if (phase === "details") {
+    return (
+      <View accessibilityRole="progressbar" accessibilityLabel="Ino is reading your recipe" style={{ alignItems: "center" }}>
+        <RecipeNoteLoader mode="writing" />
+        <LoaderCaptions
+          title="Ino is reading your recipe"
+          steps={DETAILS_STEPS}
+          slowText="Still working — almost done."
+          slowAfterMs={10000}
+        />
+      </View>
+    );
+  }
+  const title = phase === "listening" ? "Ino heard you" : "Ino is writing your recipe";
+  const caption =
+    phase === "listening"
+      ? "Turning your voice into text…"
+      : section === "ingredients"
+        ? "Adding your ingredients…"
+        : section === "steps"
+          ? `Writing step ${stepNumber ?? ""}…`.replace(" …", "…")
+          : "Filling in your dish…";
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel={title} style={{ alignItems: "center" }}>
+      <RecipeNoteLoader mode={phase === "listening" ? "listening" : "writing"} />
+      {/* key: restart the caption list when the phase/section changes */}
+      <LoaderCaptions
+        key={`${phase}-${section}`}
+        title={title}
+        steps={[caption]}
+        slowText="Still working — hang on a moment."
+        slowAfterMs={10000}
+      />
+    </View>
+  );
+}
+
+// Memoised: these only re-render when their own props change, so a busy
+// parent (screen state, overlay fade) never rebuilds their animated nodes
+// while native animations are running on them.
+export const CookingPotLoader = memo(CookingPotLoaderArt);
+export const IngredientBowlLoader = memo(IngredientBowlLoaderArt);
+export const GroceryBagLoader = memo(GroceryBagLoaderArt);
+export const InoPlanningLoader = memo(InoPlanningLoaderArt);
+export const FeedRefreshLoader = memo(FeedRefreshLoaderArt);
+export const PostCardLoader = memo(PostCardLoaderArt);
+export const RecipeNoteLoader = memo(RecipeNoteLoaderArt);

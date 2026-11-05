@@ -1,7 +1,7 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import LoadingModal from "./LoadingModal";
-import { MealPlanLoader, MealSuggestionsLoader } from "./HainLoaders";
+import { FeedRefreshOverlayLoader, MealPlanLoader, MealSuggestionsLoader } from "./HainLoaders";
 
 /**
  * App-wide loading overlay (dimmed + blurred screen, loader centred, no
@@ -10,12 +10,14 @@ import { MealPlanLoader, MealSuggestionsLoader } from "./HainLoaders";
  *
  *   useAppLoading("mealSuggestions", isLoadingSuggestions && isFocused);
  *   useAppLoading("mealPlan", isGenerating && isFocused);
+ *   useAppLoading("feedRefresh", isRefreshing && isFocused);
  */
-export type AppLoadingKind = "mealSuggestions" | "mealPlan";
+export type AppLoadingKind = "mealSuggestions" | "mealPlan" | "feedRefresh";
 
 const CONTENT: Record<AppLoadingKind, { label: string; render: () => React.ReactNode }> = {
   mealSuggestions: { label: "Finding meals from your pantry", render: () => <MealSuggestionsLoader /> },
   mealPlan: { label: "Ino is cooking up your plan", render: () => <MealPlanLoader /> },
+  feedRefresh: { label: "Refreshing your feed", render: () => <FeedRefreshOverlayLoader /> },
 };
 
 // `kind` is kept after hiding so the loader stays put while it fades out.
@@ -53,9 +55,15 @@ export function useAppLoading(kind: AppLoadingKind, visible: boolean) {
 export default function AppLoadingHost() {
   const { visible, kind, session } = useAppLoadingStore();
   const content = CONTENT[kind];
+  // Same element across re-renders (e.g. while fading out), so the running
+  // loader isn't re-rendered mid-animation.
+  const loader = useMemo(
+    () => <React.Fragment key={`${kind}-${session}`}>{CONTENT[kind].render()}</React.Fragment>,
+    [kind, session],
+  );
   return (
     <LoadingModal visible={visible} label={content.label}>
-      <React.Fragment key={`${kind}-${session}`}>{content.render()}</React.Fragment>
+      {loader}
     </LoadingModal>
   );
 }

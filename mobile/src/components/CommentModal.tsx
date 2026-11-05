@@ -930,13 +930,12 @@ export default function CommentModal({
               ) : (
                 <>
                   {deletedCommentMessage ? (
-                    <View style={{ marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: 16, backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", flexDirection: "row", alignItems: "center" }}>
-                      <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: "#fef3c7", alignItems: "center", justifyContent: "center", marginRight: 10 }}>
-                        <Ionicons name="information-circle-outline" size={18} color="#ca8a04" />
-                      </View>
+                    // Plain text — no box, no icon background.
+                    <View style={{ marginHorizontal: 16, marginBottom: 8, flexDirection: "row", alignItems: "flex-start" }}>
+                      <Ionicons name="information-circle-outline" size={18} color="#6b7280" style={{ marginRight: 8, marginTop: 1 }} />
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 14, fontWeight: "700", color: "#92400e" }}>Comment unavailable</Text>
-                        <Text style={{ fontSize: 12.5, color: "#b45309", marginTop: 2, lineHeight: 17 }}>
+                        <Text style={{ fontSize: 14, fontWeight: "700", color: "#374151" }}>Comment unavailable</Text>
+                        <Text style={{ fontSize: 13, color: "#6b7280", marginTop: 2, lineHeight: 18 }}>
                           {deletedCommentMessage}
                         </Text>
                       </View>
