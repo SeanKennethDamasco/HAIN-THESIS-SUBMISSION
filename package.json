@@ -21,6 +21,8 @@
     "migrate:recipe-metadata-enrichment-batches": "ts-node src/scripts/migrateRecipeMetadataEnrichmentBatches.ts",
     "import:themealdb": "ts-node src/scripts/runTheMealDbImport.ts",
     "test:recipe-import": "ts-node src/services/theMealDbNormalizer.test.ts",
+    "test:recipe-db-guard": "ts-node src/scripts/gateC2Database.test.ts",
+    "test:recipe-migrations-static": "ts-node src/scripts/recipeMigrationsStatic.test.ts",
     "test:recipe-import-enrichment": "ts-node src/services/recipeImportEnrichment.test.ts",
     "test:recipe-metadata-taxonomy": "ts-node src/services/recipeMetadataTaxonomy.test.ts",
     "test:recipe-allergen-status-migration": "ts-node src/scripts/recipeAllergenStatusMigration.test.ts",
