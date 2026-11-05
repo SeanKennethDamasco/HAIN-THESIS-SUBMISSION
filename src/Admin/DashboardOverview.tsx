@@ -11,6 +11,8 @@ import ActiveUserTrend from "../components/DashboardOverview/ActiveUserTrend";
 import Footer from "../components/Footer";
 import ReportExportMonthModal from "../components/ReportExportMonthModal";
 import { DashboardMotionStyles } from "../components/DashboardOverview/DashboardMotion";
+import ErrorBoundary from "../components/ErrorBoundary";
+import { getRoleLabel } from "../constants/adminRoles";
 import { useAuth } from "../context/AuthContext";
 import { escapeCsvCell } from "../utils/csv";
 import { getReportPeriodDateRange } from "../utils/reportDateRange";
@@ -423,7 +425,7 @@ const DashboardOverview: React.FC<{
         body: [
           ["Date Generated", reportDate, "Module", "Dashboard Overview"],
           ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
-          ["Exported By", exportedBy, "Role", admin?.role ?? "Admin"],
+          ["Exported By", exportedBy, "Role", getRoleLabel(admin?.role)],
           ["Report Format", "PDF", "Application", "HAIN"],
         ],
         columnStyles: {
@@ -691,13 +693,21 @@ const DashboardOverview: React.FC<{
             </div>
           </div>
 
-          <StatsCards onNavigate={onNavigate} refreshKey={refreshKey} />
+          <ErrorBoundary label="Overview statistics" variant="card">
+            <StatsCards onNavigate={onNavigate} refreshKey={refreshKey} />
+          </ErrorBoundary>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <UserTierChart refreshKey={refreshKey} />
-            <SystemStatus refreshKey={refreshKey} />
+            <ErrorBoundary label="User tier distribution" variant="card">
+              <UserTierChart refreshKey={refreshKey} />
+            </ErrorBoundary>
+            <ErrorBoundary label="System status" variant="card">
+              <SystemStatus refreshKey={refreshKey} />
+            </ErrorBoundary>
           </div>
-          <ActiveUserTrend refreshKey={refreshKey} />
+          <ErrorBoundary label="Active users trend" variant="card">
+            <ActiveUserTrend refreshKey={refreshKey} />
+          </ErrorBoundary>
         </div>
       </main>
       <ReportExportMonthModal

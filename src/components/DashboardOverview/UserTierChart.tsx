@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
+import { asRecord, formatCount, toCountOrNull } from "./statsSafety";
 
 interface TierData {
   free: number;
@@ -25,7 +26,7 @@ const UserTierChart: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const fetchTiers = async () => {
+  const fetchTiers = useCallback(async () => {
     if (!token) return;
 
     try {
@@ -35,7 +36,14 @@ const UserTierChart: React.FC<{
         `${import.meta.env.VITE_API_URL}/api/stats/user-tiers`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      setTiers(res.data);
+      const body = asRecord(res.data);
+      const free = toCountOrNull(body.free);
+      const premium = toCountOrNull(body.premium);
+      const total = toCountOrNull(body.total);
+      if (free === null || premium === null || total === null) {
+        throw new Error("The server returned incomplete tier metrics.");
+      }
+      setTiers({ free, premium, total });
       setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error(err);
@@ -43,11 +51,11 @@ const UserTierChart: React.FC<{
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
-    fetchTiers();
-  }, [token, refreshKey]);
+    void fetchTiers();
+  }, [fetchTiers, refreshKey]);
 
   const freePct =
     tiers.total > 0 ? Math.round((tiers.free / tiers.total) * 100) : 0;
@@ -149,7 +157,7 @@ const UserTierChart: React.FC<{
                 Total Users
               </p>
               <p className="mt-1 text-2xl font-bold text-primary">
-                {loading ? "N/A" : tiers.total.toLocaleString()}
+                {loading ? "N/A" : formatCount(tiers.total)}
               </p>
             </div>
 
@@ -180,7 +188,7 @@ const UserTierChart: React.FC<{
                   />
                 </div>
                 <p className="mt-2 text-xs font-semibold text-primary">
-                  {loading ? "N/A" : tiers.free.toLocaleString()} users
+                  {loading ? "N/A" : formatCount(tiers.free)} users
                 </p>
               </div>
 
@@ -204,7 +212,7 @@ const UserTierChart: React.FC<{
                   />
                 </div>
                 <p className="mt-2 text-xs font-semibold text-[#B45309]">
-                  {loading ? "N/A" : tiers.premium.toLocaleString()} users
+                  {loading ? "N/A" : formatCount(tiers.premium)} users
                 </p>
               </div>
             </div>
