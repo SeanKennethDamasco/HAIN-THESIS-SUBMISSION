@@ -10,6 +10,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { RecipeMetadataReview } from "./RecipeDatasetPanels";
 import { MetadataSuggestionReview } from "./MetadataSuggestionReview";
+import { RecipeAiNormalization } from "./RecipeAiNormalization";
 import RecipeImportPanel from "./RecipeImportPanel";
 import { RecipeImportCandidateReview } from "./RecipeImportCandidateReview";
 import RecipeDesiredPolicyPanel from "./RecipeDesiredPolicyPanel";
@@ -359,6 +360,7 @@ const Recipes = () => {
   const [error, setError] = useState("");
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
+  const [metadataRefreshKey, setMetadataRefreshKey] = useState(0);
   const [importSource, setImportSource] = useState<RecipeImportSource | null>(null);
   const importSourceHref = safeExternalUrl(importSource?.source_url);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -905,7 +907,7 @@ const Recipes = () => {
             </div>
 
             <div className="p-6">
-              {detailLoading ? (
+              {detailLoading && !selectedRecipe ? (
                 <div className="space-y-4">
                   <SkeletonBlock className="h-44 w-full rounded-xl" />
                   <SkeletonBlock className="h-5 w-2/3" />
@@ -1014,11 +1016,23 @@ const Recipes = () => {
                     ))}
                   </div>
 
+                  <RecipeAiNormalization
+                    token={token}
+                    recipeId={selectedRecipe.recipe_id}
+                    canNormalize={selectedRecipe.source === "official" && !selectedRecipe.user_post_id}
+                    onGenerated={() => setMetadataRefreshKey((key) => key + 1)}
+                    onApplied={() => {
+                      void fetchRecipeDetail(selectedRecipe.recipe_id);
+                      setMetadataRefreshKey((key) => key + 1);
+                    }}
+                  />
+
                   <MetadataSuggestionReview
                     token={token}
                     recipeId={selectedRecipe.recipe_id}
                     currentValues={selectedRecipe as unknown as Record<string, unknown>}
                     onReviewed={() => { void fetchRecipeDetail(selectedRecipe.recipe_id); }}
+                    refreshKey={metadataRefreshKey}
                   />
 
                   <div className="rounded-lg border border-slate-200 bg-slate-950 p-4">
