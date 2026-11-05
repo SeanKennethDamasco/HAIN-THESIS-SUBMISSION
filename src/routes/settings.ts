@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
+import { loadBackupHealth } from "../services/backupEvidence";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
@@ -540,6 +541,7 @@ router.get("/overview", verifyToken, superAdminOnly, async (req: Request, res: R
         pageSize: 5,
       },
       backup: backupResult.rows[0] ?? null,
+      backupHealth: await loadBackupHealth((sql) => pool.query(sql)),
     });
   } catch (err) {
     console.error("Error fetching settings overview:", err);
@@ -559,7 +561,7 @@ router.get(
        ORDER BY created_at DESC
        LIMIT 1`,
       );
-      res.json({ backup: result.rows[0] || null });
+      res.json({ backup: result.rows[0] || null, backupHealth: await loadBackupHealth((sql) => pool.query(sql)) });
     } catch (err) {
       console.error("Error fetching backup status:", err);
       res.status(500).json({ message: "Server error" });
