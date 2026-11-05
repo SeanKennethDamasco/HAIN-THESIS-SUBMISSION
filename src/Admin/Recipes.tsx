@@ -8,8 +8,13 @@ import {
   fadeUpStyle,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
-import { RecipeDatasetAnalytics, RecipeMetadataReview } from "./RecipeDatasetPanels";
+import { RecipeMetadataReview } from "./RecipeDatasetPanels";
 import { MetadataSuggestionReview } from "./MetadataSuggestionReview";
+import RecipeImportPanel from "./RecipeImportPanel";
+import { RecipeImportCandidateReview } from "./RecipeImportCandidateReview";
+import RecipeDesiredPolicyPanel from "./RecipeDesiredPolicyPanel";
+import RecipeTaxonomyPanel from "./RecipeTaxonomyPanel";
+import { safeExternalUrl } from "./recipeCandidateReviewUiModel";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -45,6 +50,13 @@ interface RecipeDetail extends RecipeSummary {
   substitutions: unknown;
 }
 
+interface RecipeImportSource {
+  provider: string;
+  external_recipe_id: string;
+  source_url: string | null;
+  imported_at: string | null;
+}
+
 interface RecipesResponse {
   recipes: RecipeSummary[];
   pagination: {
@@ -62,51 +74,8 @@ interface RecipesResponse {
 
 interface RecipeDetailResponse {
   recipe: RecipeDetail;
+  importSource?: RecipeImportSource | null;
 }
-
-interface RecipeAutomationStatus {
-  automation: { enabled: boolean; override: boolean | null; canManage: boolean };
-  targetConfiguration?: RecipeImportConfiguration;
-  totals: { recipes: number; imported: number };
-  lastRun: {
-    fetched_count: number; imported_count: number; skipped_count: number;
-    duplicate_count: number; failed_count: number;
-    status: string; import_target?: string | null; completed_at: string | null; started_at: string | null;
-  } | null;
-  recentEvents: Array<{ import_event_id: number; outcome: string; reason: string | null; created_at: string; external_recipe_id: string | null; title: string | null }>;
-  vectorSync: {
-    synced: number; pending: number; failed: number;
-    failedJobs: Array<{ recipe_id: string; title: string | null; attempts: number; last_error: string; last_error_at: string | null; next_attempt_at: string | null }>;
-  };
-}
-
-type RecipeImportTarget = "breakfast" | "vegetarian" | "vegan" | "filipino";
-
-interface ManualImportFeedback {
-  kind: "completed" | "exhausted";
-  message: string;
-  counts: { fetched: number; imported: number; skipped: number; duplicates: number; failed: number };
-}
-
-interface RecipeImportTargetConfiguration {
-  target: RecipeImportTarget;
-  enabled: boolean;
-  priority: number;
-  batchSize: number | null;
-}
-
-interface RecipeImportConfiguration {
-  defaultBatchSize: number;
-  defaultBatchSizeOverride: number | null;
-  targets: RecipeImportTargetConfiguration[];
-}
-
-const importTargetLabels: Record<RecipeImportTarget, string> = {
-  breakfast: "Breakfast",
-  vegetarian: "Vegetarian",
-  vegan: "Vegan",
-  filipino: "Filipino",
-};
 
 interface RecipeFormState {
   title: string;
@@ -206,6 +175,40 @@ const formatList = (value: unknown): string[] => {
     .filter(Boolean);
 };
 
+/** One line per ingredient object, e.g. "100 g Rice Flour Pancakes, sliced". */
+const formatIngredients = (value: unknown): string[] => {
+  const parsed = parseData(value);
+  if (!parsed) return [];
+  if (Array.isArray(parsed)) return parsed.flatMap((item) => formatIngredients(item));
+  if (typeof parsed === "object") {
+    const record = parsed as Record<string, unknown>;
+    if (Array.isArray(record.items)) {
+      const heading = normalizeString(record.group ?? record.layer);
+      return formatIngredients(record.items).map((item) => (heading ? `${heading}: ${item}` : item));
+    }
+    if (typeof record.name !== "string") return formatList(record);
+    const text = (field: unknown) => (typeof field === "number" ? String(field) : normalizeString(field));
+    const line = [text(record.quantity ?? record.amount), text(record.size), text(record.unit), record.name.trim()]
+      .filter(Boolean)
+      .join(" ");
+    const preparation = text(record.preparation);
+    return [preparation ? `${line}, ${preparation}` : line];
+  }
+  return String(parsed).split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+};
+
+/** One line per substitution entry, e.g. "fish sauce → soy sauce". */
+const formatSubstitutions = (value: unknown): string[] => {
+  const parsed = parseData(value);
+  if (!Array.isArray(parsed)) return formatList(parsed);
+  return parsed.flatMap((item) => {
+    if (!item || typeof item !== "object" || typeof (item as Record<string, unknown>).name !== "string") return formatList(item);
+    const entry = item as { name: string; substitutions?: unknown; substitution?: unknown };
+    const options = formatList(entry.substitutions ?? entry.substitution);
+    return [options.length ? `${entry.name} → ${options.join(", ")}` : entry.name];
+  });
+};
+
 /** Recipe instructions are one step per line; commas are sentence punctuation. */
 const formatInstructions = (value: unknown): string[] => {
   const parsed = parseData(value);
@@ -264,9 +267,6 @@ const toPrettyJson = (value: unknown) => {
     return String(value ?? "");
   }
 };
-
-const targetsByPriority = (targets: RecipeImportTargetConfiguration[]) =>
-  [...targets].sort((left, right) => left.priority - right.priority || left.target.localeCompare(right.target));
 
 const formFromRecipe = (recipe: RecipeDetail): RecipeFormState => ({
   title: recipe.title || "",
@@ -359,28 +359,19 @@ const Recipes = () => {
   const [error, setError] = useState("");
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDetail | null>(null);
+  const [importSource, setImportSource] = useState<RecipeImportSource | null>(null);
+  const importSourceHref = safeExternalUrl(importSource?.source_url);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailReadOnly, setDetailReadOnly] = useState(false);
-  const [activeRecipePanel, setActiveRecipePanel] = useState<"recipes" | "analytics" | "review">("recipes");
+  const [activeRecipePanel, setActiveRecipePanel] = useState<"recipes" | "import" | "taxonomy" | "review" | "candidate-review">("recipes");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [form, setForm] = useState<RecipeFormState>(emptyForm);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [archivingId, setArchivingId] = useState<string | null>(null);
-  const [automation, setAutomation] = useState<RecipeAutomationStatus | null>(null);
-  const [automationLoading, setAutomationLoading] = useState(true);
-  const [automationError, setAutomationError] = useState("");
-  const [manualImportFeedback, setManualImportFeedback] = useState<ManualImportFeedback | null>(null);
-  const [automationBusy, setAutomationBusy] = useState(false);
-  const [configurationOpen, setConfigurationOpen] = useState(false);
-  const [importConfiguration, setImportConfiguration] = useState<RecipeImportConfiguration | null>(null);
-  const [configurationLoading, setConfigurationLoading] = useState(false);
-  const [configurationSaving, setConfigurationSaving] = useState(false);
-  const [configurationError, setConfigurationError] = useState("");
-  const [configurationSuccess, setConfigurationSuccess] = useState("");
-  const [manualImportTarget, setManualImportTarget] = useState<RecipeImportTarget | "">("");
+
 
   useEffect(() => {
     setPage(1);
@@ -436,47 +427,6 @@ const Recipes = () => {
     }
   }, [token, page, pagination.limit, search, status, source, cuisine, selectedRecipeId]);
 
-  const fetchAutomation = useCallback(async () => {
-    if (!token) return;
-    setAutomationLoading(true);
-    setAutomationError("");
-    try {
-      const response = await fetch(`${API_URL}/api/recipe-automation`, { headers: authHeaders(token) });
-      if (!response.ok) throw new Error("Unable to load recipe automation.");
-      setAutomation(await response.json());
-    } catch (automationFetchError) {
-      console.error(automationFetchError);
-      setAutomationError("Automation data is currently unavailable.");
-    } finally {
-      setAutomationLoading(false);
-    }
-  }, [token]);
-
-  const fetchImportConfiguration = useCallback(async () => {
-    if (!token) return;
-    setConfigurationLoading(true);
-    setConfigurationError("");
-    try {
-      const response = await fetch(`${API_URL}/api/recipe-automation/configuration`, {
-        headers: authHeaders(token),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.configuration) {
-        throw new Error(data?.message || "Recipe import configuration is not available yet.");
-      }
-      setImportConfiguration(data.configuration as RecipeImportConfiguration);
-    } catch (configurationFetchError) {
-      console.error(configurationFetchError);
-      setConfigurationError(
-        configurationFetchError instanceof Error
-          ? `${configurationFetchError.message} Deploy the Phase 2A Admin Server update and migration 018 first.`
-          : "Recipe import configuration is unavailable. Deploy the Phase 2A Admin Server update and migration 018 first.",
-      );
-    } finally {
-      setConfigurationLoading(false);
-    }
-  }, [token]);
-
   const fetchRecipeDetail = useCallback(
     async (recipeId: string) => {
       if (!token) return;
@@ -493,6 +443,7 @@ const Recipes = () => {
 
         const data: RecipeDetailResponse = await response.json();
         setSelectedRecipe(data.recipe);
+        setImportSource(data.importSource ?? null);
       } catch (detailError) {
         console.error(detailError);
         setError("Unable to load this recipe.");
@@ -507,9 +458,7 @@ const Recipes = () => {
     fetchRecipes();
   }, [fetchRecipes]);
 
-  useEffect(() => {
-    fetchAutomation();
-  }, [fetchAutomation]);
+
 
   useEffect(() => {
     if (selectedRecipeId) {
@@ -638,143 +587,18 @@ const Recipes = () => {
     }
   };
 
-  const updateAutomation = async (enabled: boolean) => {
-    if (!token || !automation?.automation.canManage) return;
-    setAutomationBusy(true);
-    setAutomationError("");
-    try {
-      const response = await fetch(`${API_URL}/api/recipe-automation/settings`, {
-        method: "PATCH", headers: authHeaders(token, true), body: JSON.stringify({ enabled }),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.message || "Unable to update automation.");
-      await fetchAutomation();
-    } catch (automationUpdateError) {
-      setAutomationError(automationUpdateError instanceof Error ? automationUpdateError.message : "Unable to update automation.");
-    } finally {
-      setAutomationBusy(false);
-    }
-  };
-
-  const runManualImport = async () => {
-    if (!token || !automation?.automation.canManage) return;
-    setAutomationBusy(true);
-    setAutomationError("");
-    setManualImportFeedback(null);
-    try {
-      const response = await fetch(`${API_URL}/api/recipe-automation/import`, {
-        method: "POST",
-        headers: authHeaders(token, true),
-        body: JSON.stringify(manualImportTarget ? { target: manualImportTarget } : {}),
-      });
-      const data = await response.json().catch(() => null);
-      const result = data?.result;
-      const exhausted = response.status === 409 && (data?.reason === "no_new_candidates" || result?.status === "exhausted");
-      if (!response.ok && !exhausted) throw new Error(data?.message || "Unable to run recipe import.");
-      const counts = {
-        fetched: Number(result?.fetched ?? 0),
-        imported: Number(result?.imported ?? 0),
-        skipped: Number(result?.skipped ?? 0),
-        duplicates: Number(result?.duplicates ?? 0),
-        failed: Number(result?.failed ?? 0),
-      };
-      await fetchAutomation();
-      if (!exhausted) await fetchRecipes();
-      setManualImportFeedback({
-        kind: exhausted ? "exhausted" : "completed",
-        message: data?.message || result?.message || (exhausted ? "This category has no new candidates remaining." : "Import run completed."),
-        counts,
-      });
-    } catch (manualImportError) {
-      setAutomationError(manualImportError instanceof Error ? manualImportError.message : "Unable to run recipe import.");
-    } finally {
-      setAutomationBusy(false);
-    }
-  };
-  const openConfiguration = async () => {
-    setConfigurationOpen(true);
-    setConfigurationSuccess("");
-    await fetchImportConfiguration();
-  };
-
-  const updateConfiguredTarget = (
-    targetName: RecipeImportTarget,
-    update: Partial<RecipeImportTargetConfiguration>,
-  ) => {
-    setImportConfiguration((current) => current ? {
-      ...current,
-      targets: current.targets.map((target) => target.target === targetName ? { ...target, ...update } : target),
-    } : current);
-  };
-
-  const moveConfiguredTarget = (targetName: RecipeImportTarget, direction: -1 | 1) => {
-    setImportConfiguration((current) => {
-      if (!current) return current;
-      const ordered = targetsByPriority(current.targets);
-      const index = ordered.findIndex((target) => target.target === targetName);
-      const swapIndex = index + direction;
-      if (index < 0 || swapIndex < 0 || swapIndex >= ordered.length) return current;
-      const moved = [...ordered];
-      [moved[index], moved[swapIndex]] = [moved[swapIndex], moved[index]];
-      const targets = current.targets.map((target) => {
-        const position = moved.findIndex((item) => item.target === target.target);
-        return { ...target, priority: (position + 1) * 10 };
-      });
-      return { ...current, targets };
-    });
-  };
-
-  const saveImportConfiguration = async () => {
-    if (!token || !automation?.automation.canManage || !importConfiguration) return;
-    const targets = importConfiguration.targets;
-    const validBatchSize = (value: number | null) => value === null || (Number.isInteger(value) && value >= 1 && value <= 25);
-    if (!Number.isInteger(importConfiguration.defaultBatchSize) || importConfiguration.defaultBatchSize < 1 || importConfiguration.defaultBatchSize > 25) {
-      setConfigurationError("Global default batch size must be an integer from 1 to 25.");
-      return;
-    }
-    if (targets.length !== 4 || new Set(targets.map((target) => target.target)).size !== 4 || new Set(targets.map((target) => target.priority)).size !== 4 || targets.some((target) => !validBatchSize(target.batchSize))) {
-      setConfigurationError("Each category needs a unique order and an optional batch size from 1 to 25.");
-      return;
-    }
-
-    setConfigurationSaving(true);
-    setConfigurationError("");
-    setConfigurationSuccess("");
-    try {
-      const response = await fetch(`${API_URL}/api/recipe-automation/configuration`, {
-        method: "PATCH",
-        headers: authHeaders(token, true),
-        body: JSON.stringify({
-          defaultBatchSize: importConfiguration.defaultBatchSize,
-          targets: importConfiguration.targets,
-        }),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.configuration) {
-        throw new Error(data?.message || "Unable to save recipe import configuration.");
-      }
-      setImportConfiguration(data.configuration as RecipeImportConfiguration);
-      setConfigurationSuccess("Import configuration saved.");
-      await fetchAutomation();
-    } catch (configurationSaveError) {
-      setConfigurationError(configurationSaveError instanceof Error ? configurationSaveError.message : "Unable to save recipe import configuration.");
-    } finally {
-      setConfigurationSaving(false);
-    }
-  };
-
   const safePage = Math.min(page, pagination.totalPages || 1);
 
   const detailLists = useMemo(
     () => ({
-      ingredients: formatList(selectedRecipe?.ingredients),
+      ingredients: formatIngredients(selectedRecipe?.ingredients),
       instructions: formatInstructions(selectedRecipe?.instructions),
       allergens: formatList(selectedRecipe?.allergens),
       dietaryTags: formatList(selectedRecipe?.dietary_tags),
       mealType: formatList(selectedRecipe?.meal_type),
       courseType: formatList(selectedRecipe?.course_type),
       foodCategory: formatList(selectedRecipe?.food_category),
-      substitutions: formatList(
+      substitutions: formatSubstitutions(
         selectedRecipe?.substitutions ?? selectedRecipe?.substitution,
       ),
     }),
@@ -799,12 +623,12 @@ const Recipes = () => {
               </p>
             </div>
 
-            <button
+            {activeRecipePanel === "recipes" ? <button
               onClick={openCreateEditor}
               className="inline-flex items-center justify-center rounded-lg bg-[#E07B2A] px-4 py-2 text-sm font-bold text-white transition-colors hover:opacity-95"
             >
               Add Recipe
-            </button>
+            </button> : null}
           </div>
 
           <MotionPanel delayMs={60}>
@@ -829,205 +653,12 @@ const Recipes = () => {
             </div>
           </MotionPanel>
 
-          <MotionPanel
-            delayMs={85}
-            className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 lg:flex-row lg:items-start lg:justify-between">
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest text-primary">Recipe Automation</p>
-                <p className="mt-1 text-sm text-slate-500">TheMealDB imports and Pinecone synchronization.</p>
-              </div>
-              {automation?.automation.canManage ? (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => updateAutomation(!automation.automation.enabled)}
-                    disabled={automationBusy || automationLoading}
-                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {automation.automation.enabled ? "Disable schedule" : "Enable schedule"}
-                  </button>
-                  <button
-                    onClick={openConfiguration}
-                    disabled={automationBusy || automationLoading}
-                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    Configure imports
-                  </button>
-                  <select
-                    value={manualImportTarget}
-                    onChange={(event) => setManualImportTarget(event.target.value as RecipeImportTarget | "")}
-                    disabled={automationBusy || automationLoading}
-                    aria-label="Manual import category"
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <option value="">Next scheduled category</option>
-                    {(importConfiguration?.targets || automation.targetConfiguration?.targets || []).filter((target) => target.enabled).map((target) => (
-                      <option key={target.target} value={target.target}>{importTargetLabels[target.target]}</option>
-                    ))}
-                  </select>
-                  <button
-                    onClick={runManualImport}
-                    disabled={automationBusy || automationLoading}
-                    className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {automationBusy ? "Working..." : "Run small import"}
-                  </button>
-                </div>
-              ) : (
-                <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">Read-only for administrators</span>
-              )}
-            </div>
-
-            {automationLoading ? (
-              <div className="mt-4 grid gap-3 md:grid-cols-4"><SkeletonBlock className="h-20 rounded-xl" /><SkeletonBlock className="h-20 rounded-xl" /><SkeletonBlock className="h-20 rounded-xl" /><SkeletonBlock className="h-20 rounded-xl" /></div>
-            ) : automation ? (
-              <>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                  {[
-                    { label: "Total recipes", value: automation.totals.recipes },
-                    { label: "Imported", value: automation.totals.imported },
-                    { label: "Last import", value: formatDateTime(automation.lastRun?.completed_at || automation.lastRun?.started_at) },
-                    { label: "Last run", value: automation.lastRun ? `${automation.lastRun.import_target || "standard"}: ${automation.lastRun.fetched_count} fetched / ${automation.lastRun.imported_count} imported / ${automation.lastRun.skipped_count} skipped / ${automation.lastRun.duplicate_count} duplicates / ${automation.lastRun.failed_count} failed` : "No runs yet" },
-                    { label: "Pinecone sync", value: `${automation.vectorSync.synced} synced · ${automation.vectorSync.pending} pending · ${automation.vectorSync.failed} failed` },
-                  ].map((card) => (
-                    <div key={card.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{card.label}</p>
-                      <p className="mt-1 break-words text-sm font-bold text-slate-700">{card.value}</p>
-                    </div>
-                  ))}
-                </div>
-
-                {configurationOpen ? (
-                  <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                    <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Import configuration</p>
-                        <p className="mt-1 text-sm text-slate-500">Changes apply to future imports only. Reorder categories to set rotation priority.</p>
-                      </div>
-                      <button
-                        onClick={() => setConfigurationOpen(false)}
-                        disabled={configurationSaving}
-                        className="self-start rounded-lg px-2 py-1 text-xs font-bold text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-700 disabled:opacity-50"
-                      >
-                        Close
-                      </button>
-                    </div>
-
-                    {configurationLoading ? (
-                      <div className="mt-4 grid gap-3 md:grid-cols-2"><SkeletonBlock className="h-20 rounded-lg" /><SkeletonBlock className="h-20 rounded-lg" /></div>
-                    ) : importConfiguration ? (
-                      <div className="mt-4 space-y-4">
-                        <div className="max-w-xs">
-                          <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-slate-400">Global default batch size</label>
-                          <input
-                            type="number"
-                            min="1"
-                            max="25"
-                            value={importConfiguration.defaultBatchSize}
-                            onChange={(event) => setImportConfiguration((current) => current ? { ...current, defaultBatchSize: Number(event.target.value) } : current)}
-                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none"
-                          />
-                          <p className="mt-1 text-xs text-slate-400">Used when a category has no custom batch size.</p>
-                        </div>
-
-                        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                          <table className="min-w-full divide-y divide-slate-100 text-left text-sm">
-                            <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                              <tr><th className="px-3 py-3">Category</th><th className="px-3 py-3">Enabled</th><th className="px-3 py-3">Rotation order</th><th className="px-3 py-3">Custom batch</th></tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {targetsByPriority(importConfiguration.targets).map((target, index, ordered) => (
-                                <tr key={target.target} className="text-slate-700">
-                                  <td className="px-3 py-3 font-semibold">{importTargetLabels[target.target]}</td>
-                                  <td className="px-3 py-3">
-                                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
-                                      <input type="checkbox" checked={target.enabled} onChange={(event) => updateConfiguredTarget(target.target, { enabled: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary" />
-                                      {target.enabled ? "Enabled" : "Disabled"}
-                                    </label>
-                                  </td>
-                                  <td className="px-3 py-3">
-                                    <div className="flex items-center gap-2"><span className="w-5 text-xs font-bold text-slate-500">{index + 1}</span><button type="button" onClick={() => moveConfiguredTarget(target.target, -1)} disabled={index === 0} aria-label={`Move ${importTargetLabels[target.target]} earlier`} className="rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40">↑</button><button type="button" onClick={() => moveConfiguredTarget(target.target, 1)} disabled={index === ordered.length - 1} aria-label={`Move ${importTargetLabels[target.target]} later`} className="rounded border border-slate-200 px-2 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40">↓</button></div>
-                                  </td>
-                                  <td className="px-3 py-3">
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      max="25"
-                                      value={target.batchSize ?? ""}
-                                      placeholder={`Default (${importConfiguration.defaultBatchSize})`}
-                                      onChange={(event) => updateConfiguredTarget(target.target, { batchSize: event.target.value === "" ? null : Number(event.target.value) })}
-                                      className="w-36 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-primary focus:outline-none"
-                                    />
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {importConfiguration.targets.every((target) => !target.enabled) ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">All categories are disabled. Scheduled imports will safely skip until one is enabled.</p> : null}
-                        {configurationError ? <p className="text-sm text-red-600" role="alert">{configurationError}</p> : null}
-                        {configurationSuccess ? <p className="text-sm text-emerald-700" role="status">{configurationSuccess}</p> : null}
-                        <div className="flex justify-end gap-2">
-                          <button onClick={fetchImportConfiguration} disabled={configurationSaving} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-white disabled:opacity-50">Reset</button>
-                          <button onClick={saveImportConfiguration} disabled={configurationSaving} className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50">{configurationSaving ? "Saving..." : "Save import configuration"}</button>
-                        </div>
-                      </div>
-                    ) : configurationError ? (
-                      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800" role="alert">
-                        {configurationError}
-                        <button onClick={fetchImportConfiguration} className="ml-3 font-bold underline">Retry</button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="mt-4 grid gap-4 xl:grid-cols-2">
-                  <div className="rounded-lg border border-slate-200">
-                    <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500">Recent import logs</div>
-                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      {automation.recentEvents.length ? automation.recentEvents.map((event) => (
-                        <div key={event.import_event_id} className="px-4 py-3 text-sm">
-                          <div className="flex justify-between gap-3"><span className="font-semibold text-slate-700">{event.title || event.external_recipe_id || "Recipe"}</span><span className="text-xs text-slate-400">{formatDateTime(event.created_at)}</span></div>
-                          <p className="mt-1 text-xs text-slate-500"><span className="font-bold uppercase">{event.outcome}</span>{event.reason ? ` · ${event.reason}` : ""}</p>
-                        </div>
-                      )) : <p className="px-4 py-8 text-sm text-slate-400">No import activity yet.</p>}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-slate-200">
-                    <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold uppercase tracking-widest text-slate-500">Failed Pinecone sync jobs</div>
-                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      {automation.vectorSync.failedJobs.length ? automation.vectorSync.failedJobs.map((job) => (
-                        <div key={job.recipe_id} className="px-4 py-3 text-sm">
-                          <div className="flex justify-between gap-3"><span className="font-semibold text-slate-700">{job.title || job.recipe_id}</span><span className="text-xs text-slate-400">Attempt {job.attempts}</span></div>
-                          <p className="mt-1 line-clamp-2 text-xs text-red-600">{job.last_error}</p>
-                        </div>
-                      )) : <p className="px-4 py-8 text-sm text-slate-400">No failed sync jobs.</p>}
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : null}
-            {manualImportFeedback ? (
-              <div className={`mt-3 rounded-lg border px-4 py-3 ${manualImportFeedback.kind === "exhausted" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`} role="status">
-                <p className="text-sm font-semibold">{manualImportFeedback.message}</p>
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium">
-                  <span>Fetched: {manualImportFeedback.counts.fetched}</span>
-                  <span>Imported: {manualImportFeedback.counts.imported}</span>
-                  <span>Skipped: {manualImportFeedback.counts.skipped}</span>
-                  <span>Duplicates: {manualImportFeedback.counts.duplicates}</span>
-                  <span>Failed: {manualImportFeedback.counts.failed}</span>
-                </div>
-              </div>
-            ) : null}
-            {automationError ? <p className="mt-3 text-sm text-red-600" role="alert">{automationError}</p> : null}
-          </MotionPanel>
-
           <nav aria-label="Recipe module sections" className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
             {([
-              ["recipes", "Recipe Records"],
-              ["analytics", "Dataset Analytics"],
+              ["recipes", "Recipes"],
+              ["import", "Import"],
+              ["taxonomy", "Taxonomy"],
+              ["candidate-review", "Candidate Review"],
               ["review", "Metadata Review"],
             ] as const).map(([panel, label]) => (
               <button
@@ -1242,8 +873,12 @@ const Recipes = () => {
 
           {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
           </>
-          ) : activeRecipePanel === "analytics" ? (
-            <RecipeDatasetAnalytics token={token} />
+          ) : activeRecipePanel === "import" ? (
+            <div><RecipeDesiredPolicyPanel token={token} /><section aria-label="Advanced Provider Execution"><h2 className="mb-3 text-lg font-bold text-primary">Advanced / Provider Execution</h2><RecipeImportPanel token={token} /></section></div>
+          ) : activeRecipePanel === "taxonomy" ? (
+            <RecipeTaxonomyPanel token={token} />
+          ) : activeRecipePanel === "candidate-review" ? (
+            <RecipeImportCandidateReview token={token} />
           ) : (
             <RecipeMetadataReview token={token} onInspect={(recipeId) => openDetailModal(recipeId, true)} />
           )}
@@ -1305,6 +940,17 @@ const Recipes = () => {
                         {selectedRecipe.region || "No region"} |{" "}
                         {selectedRecipe.source || "No source"}
                       </p>
+                      {importSource ? (
+                        <p className="mt-2 break-all text-xs text-slate-600" data-testid="recipe-import-source">
+                          Imported from {importSource.provider} #{importSource.external_recipe_id}
+                          {importSourceHref ? (
+                            <>
+                              {" · "}
+                              <a href={importSourceHref} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">Original source</a>
+                            </>
+                          ) : " · No source link recorded"}
+                        </p>
+                      ) : null}
 
                       <div className="mt-5 grid gap-3 sm:grid-cols-2">
                         {([
