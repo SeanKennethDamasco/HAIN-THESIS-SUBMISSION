@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express";
 import pool from "../db/neon";
+import { deriveSystemHealth } from "../monitoring/systemHealth";
 import { verifyToken } from "../middleware/verifyToken";
 import { requireRole } from "../middleware/requireRole";
 import { getOptionalAllowedValue, parseBoundedInt, parseDateOnly } from "../security";
@@ -1371,6 +1372,16 @@ router.get("/system", verifyToken, statsAccess, async (req: Request, res: Respon
 
     const latestBackup = await getLatestBackupOrNull();
 
+    const diagnosticsAvailable = await tableExists("system_diagnostics");
+    const diagnosticsResult = diagnosticsAvailable
+      ? await pool.query(
+          `SELECT COUNT(*)::int AS active_errors FROM system_diagnostics
+           WHERE UPPER(status) IN ('ERROR', 'CRITICAL')
+             AND COALESCE(logged_at, created_at) >= NOW() - INTERVAL '24 hours'`,
+        )
+      : null;
+    const activeErrors = diagnosticsResult ? Number(diagnosticsResult.rows[0]?.active_errors ?? 0) : null;
+
     const lastBackup = latestBackup?.started_at
       ? String(latestBackup.started_at)
       : null;
@@ -1385,14 +1396,9 @@ router.get("/system", verifyToken, statsAccess, async (req: Request, res: Respon
       (backupAgeHours !== null && backupAgeHours > 24);
     const performanceWarning = dbResponseTime >= 1000;
 
-    const criticalAlerts =
-      backupState === "failed" || backupState === "error" ? 1 : 0;
-    const warningAlerts =
-      (backupWarning ? 1 : 0) +
-      (performanceWarning ? 1 : 0);
-
-    const health =
-      criticalAlerts > 0 ? "critical" : warningAlerts > 0 ? "warning" : "operational";
+    const { criticalAlerts, warningAlerts, health } = deriveSystemHealth({
+      diagnosticsAvailable, activeErrors, backupWarning, performanceWarning,
+    });
 
     res.json({
       api: { status: "online" },
@@ -1401,13 +1407,14 @@ router.get("/system", verifyToken, statsAccess, async (req: Request, res: Respon
         responseTime: dbResponseTime,
       },
       health,
-      activeErrors: criticalAlerts,
+      activeErrors,
       warningAlerts,
       criticalAlerts,
       pendingReports: 0,
       underReviewReports: 0,
       highPriorityReports: 0,
       backupWarning,
+      diagnosticsAvailable,
       performanceWarning,
       lastBackup,
       lastBackupStatus: latestBackup?.status ?? null,
@@ -1418,10 +1425,11 @@ router.get("/system", verifyToken, statsAccess, async (req: Request, res: Respon
     res.status(500).json({
       api: { status: "online" },
       database: { status: "offline", responseTime: null },
-      health: "critical",
-      activeErrors: 1,
+      health: "unknown",
+      activeErrors: null,
       warningAlerts: 0,
       criticalAlerts: 1,
+      diagnosticsAvailable: false,
       pendingReports: 0,
       underReviewReports: 0,
       highPriorityReports: 0,
