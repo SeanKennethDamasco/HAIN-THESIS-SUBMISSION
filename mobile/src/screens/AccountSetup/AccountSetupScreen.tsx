@@ -451,17 +451,13 @@ const AccountSetupScreen = () => {
             return (
               <TouchableOpacity
                 key={g}
-                className={`py-4 rounded-xl border items-center ${
-                  isSelected
-                    ? "border-primary-500 bg-primary-50"
-                    : "border-gray-200 bg-gray-50"
-                }`}
+                className={`py-4 rounded-xl items-center ${isSelected ? "bg-primary-500" : "bg-gray-50"}`}
                 style={{ width: isLastOddItem ? "100%" : "48%" }}
                 onPress={() => setGender(g)}
               >
                 <Text
                   className={`text-base font-montserrat-medium ${
-                    isSelected ? "text-primary-700" : "text-gray-600"
+                    isSelected ? "text-white" : "text-gray-600"
                   }`}
                 >
                   {g}
@@ -483,9 +479,7 @@ const AccountSetupScreen = () => {
         recipes.
       </Text>
       <TouchableOpacity
-        className={`flex-row items-center p-4 rounded-xl border mb-4 ${
-          allInterestsSelected ? "border-primary-500 bg-primary-50" : "border-gray-200 bg-gray-50"
-        }`}
+        className="flex-row items-center p-4 rounded-xl bg-gray-50 mb-4"
         onPress={() => setSelectedInterests(allInterestsSelected ? [] : [...ALL_INTERESTS])}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: allInterestsSelected }}
@@ -509,11 +503,7 @@ const AccountSetupScreen = () => {
             return (
               <TouchableOpacity
                 key={item}
-                className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-                  isSelected
-                    ? "border-primary-500 bg-primary-50"
-                    : "border-gray-200 bg-gray-50"
-                }`}
+                className={`flex-row items-center p-4 rounded-xl bg-gray-50 mb-3`}
                 onPress={() => toggleItem(setSelectedInterests, item)}
               >
                 <View
@@ -552,11 +542,7 @@ const AccountSetupScreen = () => {
         return (
           <TouchableOpacity
             key={option.key}
-            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-              isSelected
-                ? "border-primary-500 bg-primary-50"
-                : "border-gray-200 bg-gray-50"
-            } ${disabled ? "opacity-40" : ""}`}
+            className={`flex-row items-center p-4 rounded-xl bg-gray-50 mb-3 ${disabled ? "opacity-40" : ""}`}
             disabled={disabled}
             accessibilityState={{ disabled, checked: isSelected }}
             onPress={() => setSelectedPrefs((prev) => toggleDiet(prev, option.key))}
@@ -591,11 +577,7 @@ const AccountSetupScreen = () => {
         return (
           <TouchableOpacity
             key={item}
-            className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-              isSelected
-                ? "border-primary-500 bg-primary-50"
-                : "border-gray-200 bg-gray-50"
-            }`}
+            className={`flex-row items-center p-4 rounded-xl bg-gray-50 mb-3`}
             onPress={() => handleAllergenPress(item)}
           >
             <View

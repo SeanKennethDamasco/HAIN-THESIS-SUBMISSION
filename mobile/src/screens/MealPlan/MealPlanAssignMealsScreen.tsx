@@ -9,6 +9,43 @@ import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
 import { Ionicons } from "@expo/vector-icons";
 import { format, isToday } from "date-fns";
+import ApiClient from "../../api/client";
+import { useAuthStore } from "../../store/authStore";
+import WarningRibbon, { dishWarningText, hasDishWarning } from "../../components/WarningRibbon";
+
+type DishConflicts = Record<string, { allergens: string[]; dislikes: string[] }>;
+
+/**
+ * The user's allergens / disliked foods in each assigned dish, from the
+ * server (same check as every recipe list). Refetched when the dishes or
+ * the user's allergens / dislikes change. Always shown here — whatever the
+ * Settings switches say — because these dishes are already in the plan.
+ */
+function useDishConflicts(mealAssignments: Record<string, MealSlot[]>): DishConflicts {
+  const allergens = useAuthStore((st) => st.user?.allergens);
+  const dislikes = useAuthStore((st) => st.user?.disliked_foods);
+  const idsKey = [...new Set(
+    Object.values(mealAssignments).flat().map((slot) => slot.recipeId).filter(Boolean) as string[],
+  )].sort().join(",");
+  const profileKey = JSON.stringify([allergens ?? [], dislikes ?? []]);
+  const [conflicts, setConflicts] = React.useState<DishConflicts>({});
+
+  React.useEffect(() => {
+    if (!idsKey) {
+      setConflicts({});
+      return;
+    }
+    let alive = true;
+    ApiClient.post("/meals/profile-conflicts", { recipeIds: idsKey.split(",") })
+      .then((res) => alive && setConflicts(res.data?.conflicts ?? {}))
+      .catch(() => {}); // offline: no warnings rather than an error
+    return () => {
+      alive = false;
+    };
+  }, [idsKey, profileKey]);
+
+  return conflicts;
+}
 
 type MealSlot = {
   label: string;
@@ -57,6 +94,7 @@ export default function MealPlanAssignMealsScreen({
   isSaving,
 }: Props) {
   const sortedDates = Object.keys(mealAssignments).sort();
+  const dishConflicts = useDishConflicts(mealAssignments);
 
   return (
     <View className="flex-1 bg-white">
@@ -205,6 +243,11 @@ export default function MealPlanAssignMealsScreen({
                           <View
                             className="bg-[#F8FAF9] rounded-2xl overflow-hidden border border-gray-100"
                           >
+                            {/* Contains the user's allergens / disliked foods */}
+                            <WarningRibbon
+                              allergens={slot.recipeId ? dishConflicts[slot.recipeId]?.allergens : undefined}
+                              dislikes={slot.recipeId ? dishConflicts[slot.recipeId]?.dislikes : undefined}
+                            />
                             <View className="flex-row items-center p-3">
                               {/* Thumbnail */}
                               <View className="w-14 h-14 rounded-xl overflow-hidden bg-gray-100 mr-3 flex-shrink-0">
@@ -243,6 +286,25 @@ export default function MealPlanAssignMealsScreen({
                                     {slot.recipeTime ?? 30} min
                                   </Text>
                                 </View>
+                                {slot.recipeId &&
+                                  hasDishWarning(
+                                    dishConflicts[slot.recipeId]?.allergens,
+                                    dishConflicts[slot.recipeId]?.dislikes,
+                                  ) && (
+                                    <View className="flex-row items-center mt-1">
+                                      <Ionicons name="alert-circle-outline" size={13} color="#d97706" />
+                                      <Text
+                                        className="text-xs ml-1 flex-1"
+                                        style={{ color: "#b45309", fontWeight: "600" }}
+                                        numberOfLines={2}
+                                      >
+                                        {dishWarningText(
+                                          dishConflicts[slot.recipeId]?.allergens,
+                                          dishConflicts[slot.recipeId]?.dislikes,
+                                        )}
+                                      </Text>
+                                    </View>
+                                  )}
                               </View>
 
                               {/* Reorder arrows */}

@@ -1,6 +1,7 @@
 import ApiCLient from "./client";
 import { offlineRead, offlineWrite } from "../utils/offlineSync";
 import { cached } from "../utils/apiCache";
+import { suggestionShowFlags } from "../store/suggestionPrefsStore";
 
 export interface PantryItem {
   pantry_id: string;
@@ -50,7 +51,10 @@ export interface MealSuggestion {
   instructions: string[];
   /** Diet tags of the recipe, e.g. ["Halal", "Gluten-Free"]. */
   dietary_tags?: string[];
-  disliked_warning?: string[]; // disliked/allergen ingredients found in this meal
+  /** The user's allergens in this dish (only sent when Settings shows such dishes). */
+  allergen_warning?: string[];
+  /** The user's "Not to my liking" foods in this dish (same). */
+  disliked_warning?: string[];
 }
 
 export interface GetMealSuggestionsOptions {
@@ -103,7 +107,8 @@ export const pantryApi = {
     const { source = "pantry", excludeNames } = options;
     const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
-      { source, excludeNames },
+      // Settings → Meal Suggestions: keep (and mark) allergen / disliked dishes?
+      { source, excludeNames, ...suggestionShowFlags() },
       { timeout: 45000 },
     );
     return response.data.suggestions;
@@ -113,7 +118,7 @@ export const pantryApi = {
   suggestForIngredients: async (ingredientNames: string[]): Promise<MealSuggestion[]> => {
     const response = await ApiCLient.post<{ suggestions: MealSuggestion[] }>(
       "/meals/suggest",
-      { ingredientNames },
+      { ingredientNames, ...suggestionShowFlags() },
       { timeout: 45000 },
     );
     return response.data.suggestions;

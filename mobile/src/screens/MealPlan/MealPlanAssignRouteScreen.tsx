@@ -7,7 +7,8 @@ import {
 import Text from "../../components/Text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { format } from "date-fns";
-import { useNavigation, NavigationProp } from "@react-navigation/native";
+import { useNavigation, NavigationProp, useIsFocused } from "@react-navigation/native";
+import { useAppLoading } from "../../components/AppLoadingHost";
 import MealPlanAssignMealsScreen from "./MealPlanAssignMealsScreen";
 import { useMealPlanDraftStore } from "../../store/mealPlanDraftStore";
 import { useMealPlanRouteBridgeStore } from "../../store/mealPlanRouteBridgeStore";
@@ -45,6 +46,9 @@ export default function MealPlanAssignRouteScreen() {
   const [newMealTypeName, setNewMealTypeName] = useState("");
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [isPersisting, setIsPersisting] = useState(false);
+  // Same Ino loader as the planner while "Regenerate" remakes the AI draft.
+  const isFocused = useIsFocused();
+  useAppLoading("mealPlan", isRegenerating && isFocused);
 
   const hasAssignments = Object.keys(mealAssignments).length > 0;
 

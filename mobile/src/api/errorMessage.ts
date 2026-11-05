@@ -1,20 +1,33 @@
-import { API_BASE_URL } from "./client";
+import { API_BASE_URL, isNetworkError, OFFLINE_MESSAGE, TIMEOUT_MESSAGE } from "./client";
 
 export function getApiErrorMessage(error: any, fallback: string) {
-  if (error.response?.data?.error) {
+  if (error?.response?.data?.error) {
     return error.response.data.error;
   }
 
-  if (error.code === "ECONNABORTED" || /timeout/i.test(error.message ?? "")) {
-    return "Your connection is slow and the request timed out. Please try again.";
+  if (error?.code === "ECONNABORTED" || /timeout|timed out/i.test(error?.message ?? "")) {
+    return TIMEOUT_MESSAGE;
   }
 
-  if (error.message === "Network Error" || (!error.response && error.request)) {
+  if (isNetworkError(error) || (!error?.response && error?.request)) {
     if (__DEV__) console.warn(`[api] Cannot reach ${API_BASE_URL}`);
-    return "Can't connect right now. Check your internet connection and try again.";
+    return OFFLINE_MESSAGE;
   }
 
   return fallback;
+}
+
+/**
+ * Check if an error is due to account restriction (ban/suspension/deactivation)
+ */
+export function isAccountRestrictedError(error: any): boolean {
+  const status = error?.response?.status;
+  const errorMessage = error?.response?.data?.error || "";
+  
+  return status === 403 && 
+         (errorMessage.includes("banned") || 
+          errorMessage.includes("suspended") || 
+          errorMessage.includes("deactivated"));
 }
 
 /**

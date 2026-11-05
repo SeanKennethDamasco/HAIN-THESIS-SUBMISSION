@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Platform } from "react-native";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useAppLoading } from "../../components/AppLoadingHost";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { addDays, eachDayOfInterval, format } from "date-fns";
 import MealPlanPlannerScreen from "./MealPlanPlannerScreen";
@@ -38,6 +39,10 @@ export default function MealPlanPlannerRouteScreen() {
   const usePantry = useMealPlanDraftStore((s) => s.usePantry);
   const setUsePantry = useMealPlanDraftStore((s) => s.setUsePantry);
   const useAI = useMealPlanDraftStore((s) => s.useAI);
+  // "Ino is cooking up your plan" over a dimmed, blurred screen while the AI
+  // draft generates (the non-AI path is instant, so it never shows there).
+  const isFocused = useIsFocused();
+  useAppLoading("mealPlan", isSubmitting && useAI && isFocused);
   const setUseAI = useMealPlanDraftStore((s) => s.setUseAI);
   const mealAssignments = useMealPlanDraftStore((s) => s.mealAssignments);
   const setMealAssignments = useMealPlanDraftStore((s) => s.setMealAssignments);

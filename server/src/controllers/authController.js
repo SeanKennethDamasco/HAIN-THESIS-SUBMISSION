@@ -115,6 +115,14 @@ const googleOAuthClient = new OAuth2Client();
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMPTZ`);
+  
+  // Account status for banning/suspension
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status TEXT DEFAULT 'active'`);
+  await run(`ALTER TABLE users ADD CONSTRAINT chk_users_account_status CHECK (account_status IN ('active', 'banned', 'suspended'))`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason TEXT`);
+  await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS suspension_reason TEXT`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`);
   await run(`ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE`);
@@ -338,7 +346,7 @@ function verifyPendingSignupToken(token) {
   return jwt.verify(token, JWT_SECRET);
 }
 
-function hashRefreshToken(token) {
+export function hashRefreshToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
@@ -763,7 +771,8 @@ export async function login(req, res) {
               preferred_language, gender, address, interests, dietary_restrictions,
               disliked_foods, allergen_profile, subscription_tier, is_active,
               bio, profile_image_url, cover_image_url, profile_completed, deletion_requested_at, created_at,
-              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth
+              is_verified, email_verified_at, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+              account_status, banned_at, suspended_at, ban_reason
        FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1;`,
       [email]
     );
@@ -771,6 +780,24 @@ export async function login(req, res) {
     if (result.rowCount === 0) return res.status(401).json({ error: "Invalid credentials." });
 
     const user = result.rows[0];
+    
+    // Check account status - banned/suspended users cannot login
+    if (user.account_status === "banned") {
+      return res.status(403).json({
+        error: "Account is banned.",
+        bannedAt: user.banned_at,
+        reason: user.ban_reason,
+      });
+    }
+    
+    if (user.account_status === "suspended") {
+      return res.status(403).json({
+        error: "Account is suspended.",
+        suspendedAt: user.suspended_at,
+        reason: user.suspension_reason,
+      });
+    }
+    
     if (user.is_active === false) return res.status(403).json({ error: "Account is deactivated." });
 
     const match = await bcrypt.compare(password, user.password_hash);
@@ -1522,7 +1549,7 @@ export async function refresh(req, res) {
     }
 
     const result = await query(
-      `SELECT rt.id, rt.user_id, rt.expires_at, u.email
+      `SELECT rt.id, rt.user_id, rt.expires_at, u.email, u.is_active, u.account_status, u.banned_at, u.suspended_at
        FROM refresh_tokens rt
        JOIN users u ON u.user_id = rt.user_id
        WHERE rt.token_hash = $1
@@ -1537,9 +1564,45 @@ export async function refresh(req, res) {
     }
 
     const record = result.rows[0];
+    
+    // Check if refresh token has expired
     if (new Date(record.expires_at).getTime() < Date.now()) {
       await query(`UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`, [record.id]);
       return res.status(401).json({ error: "Refresh token has expired." });
+    }
+
+    // Check account status before refreshing
+    if (record.is_active === false) {
+      // Revoke all refresh tokens for this account
+      await query(
+        `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+        [record.user_id]
+      );
+      return res.status(403).json({ error: "Account is deactivated." });
+    }
+
+    if (record.account_status === "banned") {
+      // Revoke all refresh tokens for this banned account
+      await query(
+        `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+        [record.user_id]
+      );
+      return res.status(403).json({
+        error: "Account is banned.",
+        bannedAt: record.banned_at,
+      });
+    }
+
+    if (record.account_status === "suspended") {
+      // Revoke all refresh tokens for this suspended account
+      await query(
+        `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+        [record.user_id]
+      );
+      return res.status(403).json({
+        error: "Account is suspended.",
+        suspendedAt: record.suspended_at,
+      });
     }
 
     // Keep the same refresh token and extend it. Rotating it here logged

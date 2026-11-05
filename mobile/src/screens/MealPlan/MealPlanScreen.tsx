@@ -72,6 +72,8 @@ import { handlePlanLimitError } from "../../utils/planUpsell";
 
 import SheetModal, { SheetPage } from "../../components/SheetModal";
 import { showDishAdded } from "../../components/DishAddedPopup";
+import WarningRibbon, { hasDishWarning } from "../../components/WarningRibbon";
+import { browseShowParams, suggestionShowFlags } from "../../store/suggestionPrefsStore";
 type ViewMode = "today" | "weekly";
 type PlannerStep = "config" | "assign";
 
@@ -79,13 +81,29 @@ const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 const DEFAULT_MEAL_TYPES = ["Breakfast", "Lunch", "Dinner"];
 
-const shuffleArray = <T,>(arr: T[]): T[] => {
+const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+};
+
+// Mixes the list, but dishes that fit the user's Interests (the server
+// marks them `forYou`) stay in front, and dishes shown despite an allergen
+// or disliked food (Settings) stay last.
+const shuffleArray = <T,>(arr: T[]): T[] => {
+  const flagged = (item: T) => {
+    const r = item as { allergenWarning?: string[]; dislikedWarning?: string[] };
+    return hasDishWarning(r?.allergenWarning, r?.dislikedWarning);
+  };
+  const isForYou = (item: T) => Boolean((item as { forYou?: boolean })?.forYou) && !flagged(item);
+  return [
+    ...shuffle(arr.filter(isForYou)),
+    ...shuffle(arr.filter((item) => !isForYou(item) && !flagged(item))),
+    ...shuffle(arr.filter(flagged)),
+  ];
 };
 
 interface MealSlot {
@@ -1157,8 +1175,10 @@ const MealPlanScreen = () => {
         // Browsing/searching is interactive — 600 rows (each with full
         // ingredients/instructions) was making this screen slow to load.
         limit: "100",
-        // Only dishes that fit the user's diet, allergens and dislikes.
+        // Only dishes that fit the user's diet, allergens and dislikes
+        // (unless Settings → Meal Suggestions shows allergen/disliked ones).
         personalize: "1",
+        ...browseShowParams(),
       };
       if (search?.trim()) params.search = search.trim();
       if (browseMealTypeRef.current) params.meal_type = browseMealTypeRef.current;
@@ -1177,7 +1197,8 @@ const MealPlanScreen = () => {
   const fetchAISuggestions = async (mealType?: string) => {
     setRecipesLoading(true);
     try {
-      const response = await ApiClient.post("/meals/suggest", { mealType });
+      // Settings → Meal Suggestions: keep (and mark) allergen / disliked dishes?
+      const response = await ApiClient.post("/meals/suggest", { mealType, ...suggestionShowFlags() });
       const suggestions = response.data?.suggestions || [];
       // Map AI suggestions to Recipe-like shape
       const mapped: Recipe[] = suggestions.map((s: any, i: number) => {
@@ -1202,6 +1223,8 @@ const MealPlanScreen = () => {
           food_image: s.food_image || null,
           food_category: s.food_category || [],
           course_type: s.course_type || [],
+          allergenWarning: s.allergen_warning || [],
+          dislikedWarning: s.disliked_warning || [],
           createdBy: "",
           createdAt: "",
           updatedAt: "",
@@ -2417,6 +2440,9 @@ const MealPlanScreen = () => {
                 </View>
               )}
 
+              {/* Shown despite an allergen / disliked food (Settings) */}
+              <WarningRibbon allergens={recipe.allergenWarning} dislikes={recipe.dislikedWarning} />
+
               {isSelected && (
                 <View
                   accessibilityLabel="In your picks"
@@ -2538,6 +2564,8 @@ const MealPlanScreen = () => {
                 <Ionicons name="restaurant-outline" size={36} color="#d1d5db" />
               </View>
             )}
+            {/* Shown despite an allergen / disliked food (Settings) */}
+            <WarningRibbon allergens={recipe.allergenWarning} dislikes={recipe.dislikedWarning} />
 
             <View className="absolute top-2 right-2">
               {isSelected ? (

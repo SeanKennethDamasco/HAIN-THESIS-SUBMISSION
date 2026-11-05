@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   buildAiCandidates,
   composeFinalSuggestions,
+  preferredRule,
   rankByRelevance,
   uniqueSuggestionsByName,
 } from "../src/services/suggestionRanking.js";
@@ -70,4 +71,23 @@ test("the AI shortlist is capped at 60 and has no duplicates", () => {
   const shortlist = buildAiCandidates(ranked, ["pork"]);
   assert.ok(shortlist.length <= 60);
   assert.equal(new Set(shortlist).size, shortlist.length);
+});
+
+test("with Interests, dishes that fit them come first instead of Filipino dishes", () => {
+  const ramen = dish("Ramen", "Japanese", ["egg"], { interest_matches: ["Japanese"] });
+  const tamagoyaki = dish("Tamagoyaki", "Japanese", ["egg"], { interest_matches: ["Japanese"] });
+  const tortang = dish("Tortang Talong", "Filipino", ["egg", "salt"], { interest_matches: [] });
+  const silog = dish("Tapsilog", "Filipino", ["egg"], { interest_matches: [] });
+  const ranked = [tortang, silog, ramen, tamagoyaki];
+
+  const withInterests = composeFinalSuggestions([], ranked, ["egg", "salt"], preferredRule(true));
+  assert.deepEqual(withInterests.slice(0, 2).map((d) => d.name).sort(), ["Ramen", "Tamagoyaki"]);
+
+  // No Interests: Filipino first, as before.
+  const without = composeFinalSuggestions([], ranked, ["egg", "salt"], preferredRule(false));
+  assert.equal(without[0].cuisine, "Filipino");
+
+  // The AI shortlist starts with the Interest dishes too.
+  const shortlist = buildAiCandidates(ranked, ["egg"], preferredRule(true));
+  assert.equal(shortlist[0].cuisine, "Japanese");
 });

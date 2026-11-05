@@ -19,6 +19,7 @@ import MeasurementToggle from "../../components/MeasurementToggle";
 import Constants from "expo-constants";
 import { authApi } from "../../api/authApi";
 import { hainAlert } from "../../components/hainAlert";
+import { useSuggestionPrefsStore } from "../../store/suggestionPrefsStore";
 
 // Shown under Logout. Comes from app.json ("version"), so bumping it there
 // updates this line too.
@@ -52,6 +53,36 @@ const AccountProfileSettings = () => {
     } finally {
       setSavingAnalytics(false);
     }
+  };
+
+  // Meal Suggestions: hide dishes with the user's allergens / disliked
+  // foods (on by default). Turning one off asks first, and a warning stays
+  // under the switch while it's off.
+  const hideAllergenDishes = useSuggestionPrefsStore((st) => st.hideAllergenDishes);
+  const hideDislikedDishes = useSuggestionPrefsStore((st) => st.hideDislikedDishes);
+  const setHideAllergenDishes = useSuggestionPrefsStore((st) => st.setHideAllergenDishes);
+  const setHideDislikedDishes = useSuggestionPrefsStore((st) => st.setHideDislikedDishes);
+  const toggleHideAllergens = (value: boolean) => {
+    if (value) return setHideAllergenDishes(true);
+    hainAlert(
+      "Show dishes with your allergens?",
+      "Meal suggestions and meal plan lists will include dishes with your allergens, marked with a yellow ALLERGEN ribbon. Always check the ingredients before cooking. Generated meal plans still leave them out.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Show them", style: "destructive", onPress: () => setHideAllergenDishes(false) },
+      ],
+    );
+  };
+  const toggleHideDisliked = (value: boolean) => {
+    if (value) return setHideDislikedDishes(true);
+    hainAlert(
+      "Show dishes you dislike?",
+      "Dishes with your \"Not to my liking\" foods will show, marked with a yellow DISLIKED ribbon. Generated meal plans still leave them out.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Show them", onPress: () => setHideDislikedDishes(false) },
+      ],
+    );
   };
 
   const accountSettings = [
@@ -275,6 +306,64 @@ const AccountProfileSettings = () => {
               </View>
               <MeasurementToggle />
             </View>
+          </View>
+        </View>
+
+        {/* Meal Suggestions */}
+        <View style={{ marginHorizontal: 16, marginBottom: 24 }}>
+          <Text style={{ fontSize: 18, fontWeight: "700", color: theme.text, marginBottom: 12 }}>
+            Meal Suggestions
+          </Text>
+          <View style={{ backgroundColor: theme.bgCard, borderRadius: 16, paddingHorizontal: 16 }}>
+            {[
+              {
+                icon: "warning-outline" as const,
+                title: "Hide dishes with my allergens",
+                value: hideAllergenDishes,
+                onToggle: toggleHideAllergens,
+                offWarning: "Dishes with your allergens are shown, marked ALLERGEN. Check the ingredients before cooking.",
+              },
+              {
+                icon: "thumbs-down-outline" as const,
+                title: "Hide dishes I dislike",
+                value: hideDislikedDishes,
+                onToggle: toggleHideDisliked,
+                offWarning: "Dishes with foods you dislike are shown, marked DISLIKED.",
+              },
+            ].map((item, index) => (
+              <View
+                key={item.title}
+                style={{
+                  paddingVertical: 14,
+                  borderBottomWidth: index === 0 ? 1 : 0,
+                  borderBottomColor: theme.borderSubtle,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", flex: 1, paddingRight: 12 }}>
+                    <View style={{ width: 40, alignItems: "center", marginRight: 12 }}>
+                      <Ionicons name={item.icon} size={20} color={theme.textMuted} />
+                    </View>
+                    <Text style={{ fontSize: 16, color: theme.text, flex: 1 }}>{item.title}</Text>
+                  </View>
+                  <Switch
+                    value={item.value}
+                    onValueChange={item.onToggle}
+                    trackColor={{ false: theme.bgMuted, true: "#194132" }}
+                    thumbColor="#ffffff"
+                    accessibilityLabel={item.title}
+                  />
+                </View>
+                {!item.value && (
+                  <View style={{ flexDirection: "row", alignItems: "flex-start", marginTop: 8, marginLeft: 52 }}>
+                    <Ionicons name="alert-circle-outline" size={15} color="#d97706" style={{ marginRight: 6, marginTop: 1 }} />
+                    <Text style={{ fontSize: 12.5, color: "#b45309", flex: 1, lineHeight: 17 }}>
+                      {item.offWarning}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            ))}
           </View>
         </View>
 

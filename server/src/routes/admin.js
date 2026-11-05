@@ -482,4 +482,305 @@ router.post("/announcements", adminAuth, async (req, res) => {
   }
 });
 
+// POST /admin/users/:userId/ban — Ban a user account
+router.post("/users/:userId/ban", adminAuth, async (req, res) => {
+  try {
+    const { reason } = req.body;
+    const userId = req.params.userId;
+
+    if (!reason?.trim()) {
+      return res.status(400).json({ error: "Ban reason is required." });
+    }
+
+    // Check if user exists
+    const userResult = await query(
+      `SELECT user_id, email, display_name, account_status FROM users WHERE user_id = $1 LIMIT 1`,
+      [userId]
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const user = userResult.rows[0];
+    
+    if (user.account_status === "banned") {
+      return res.status(400).json({ error: "User is already banned." });
+    }
+
+    // Ban the user
+    await query(
+      `UPDATE users
+       SET account_status = 'banned',
+           banned_at = timezone('Asia/Manila', NOW()),
+           ban_reason = $1,
+           is_active = FALSE,
+           updated_at = NOW()
+       WHERE user_id = $2`,
+      [reason.trim(), userId]
+    );
+
+    // Revoke all refresh tokens for this user
+    await query(
+      `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId]
+    );
+
+    // Notify the user
+    createNotification({
+      userId,
+      type: NotificationType.ADMIN_ACTION,
+      title: "Account Banned",
+      message: `Your account has been banned for the following reason: ${reason.trim()}. Banned at ${formatPhilippineTimestamp(new Date())}.`,
+      data: { action: "banned", reason: reason.trim() },
+    }).catch((err) => console.error("Ban notification error:", err));
+
+    return res.json({
+      message: "User banned successfully.",
+      userId,
+      email: user.email,
+      displayName: user.display_name,
+    });
+  } catch (err) {
+    console.error("Admin ban user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// POST /admin/users/:userId/suspend — Suspend a user account
+router.post("/users/:userId/suspend", adminAuth, async (req, res) => {
+  try {
+    const { reason, durationDays } = req.body;
+    const userId = req.params.userId;
+
+    if (!reason?.trim()) {
+      return res.status(400).json({ error: "Suspension reason is required." });
+    }
+
+    const duration = durationDays ? parseInt(durationDays) : 7;
+
+    // Check if user exists
+    const userResult = await query(
+      `SELECT user_id, email, display_name, account_status FROM users WHERE user_id = $1 LIMIT 1`,
+      [userId]
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const user = userResult.rows[0];
+    
+    if (user.account_status === "banned") {
+      return res.status(400).json({ error: "Cannot suspend a banned user." });
+    }
+
+    // Suspend the user
+    await query(
+      `UPDATE users
+       SET account_status = 'suspended',
+           suspended_at = timezone('Asia/Manila', NOW()),
+           suspension_reason = $1,
+           updated_at = NOW()
+       WHERE user_id = $2`,
+      [reason.trim(), userId]
+    );
+
+    // Revoke all refresh tokens for this user
+    await query(
+      `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId]
+    );
+
+    // Notify the user
+    createNotification({
+      userId,
+      type: NotificationType.ADMIN_ACTION,
+      title: "Account Suspended",
+      message: `Your account has been suspended for ${duration} days for the following reason: ${reason.trim()}. Suspended at ${formatPhilippineTimestamp(new Date())}.`,
+      data: { action: "suspended", reason: reason.trim(), durationDays: duration },
+    }).catch((err) => console.error("Suspend notification error:", err));
+
+    return res.json({
+      message: "User suspended successfully.",
+      userId,
+      email: user.email,
+      displayName: user.display_name,
+      durationDays: duration,
+    });
+  } catch (err) {
+    console.error("Admin suspend user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// POST /admin/users/:userId/unsuspend — Unsuspend a user account
+router.post("/users/:userId/unsuspend", adminAuth, async (req, res) => {
+  try {
+    const userId = req.params.userId;
+
+    // Check if user exists
+    const userResult = await query(
+      `SELECT user_id, email, display_name, account_status FROM users WHERE user_id = $1 LIMIT 1`,
+      [userId]
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const user = userResult.rows[0];
+    
+    if (user.account_status !== "suspended") {
+      return res.status(400).json({ error: "User is not currently suspended." });
+    }
+
+    // Unsuspend the user
+    await query(
+      `UPDATE users
+       SET account_status = 'active',
+           suspended_at = NULL,
+           suspension_reason = NULL,
+           is_active = TRUE,
+           updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId]
+    );
+
+    // Notify the user
+    createNotification({
+      userId,
+      type: NotificationType.ADMIN_ACTION,
+      title: "Account Unsuspended",
+      message: `Your account has been unsuspended. You can now use HAIN again. Unsuspended at ${formatPhilippineTimestamp(new Date())}.`,
+      data: { action: "unsuspended" },
+    }).catch((err) => console.error("Unsuspend notification error:", err));
+
+    return res.json({
+      message: "User unsuspended successfully.",
+      userId,
+      email: user.email,
+      displayName: user.display_name,
+    });
+  } catch (err) {
+    console.error("Admin unsuspend user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// POST /admin/users/:userId/unban — Unban a user account
+router.post("/users/:userId/unban", adminAuth, async (req, res) => {
+  try {
+    const userId = req.params.userId;
+
+    // Check if user exists
+    const userResult = await query(
+      `SELECT user_id, email, display_name, account_status FROM users WHERE user_id = $1 LIMIT 1`,
+      [userId]
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    const user = userResult.rows[0];
+    
+    if (user.account_status !== "banned") {
+      return res.status(400).json({ error: "User is not currently banned." });
+    }
+
+    // Unban the user
+    await query(
+      `UPDATE users
+       SET account_status = 'active',
+           banned_at = NULL,
+           ban_reason = NULL,
+           is_active = TRUE,
+           updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId]
+    );
+
+    // Notify the user
+    createNotification({
+      userId,
+      type: NotificationType.ADMIN_ACTION,
+      title: "Account Unbanned",
+      message: `Your account has been unbanned. You can now use HAIN again. Unbanned at ${formatPhilippineTimestamp(new Date())}.`,
+      data: { action: "unbanned" },
+    }).catch((err) => console.error("Unban notification error:", err));
+
+    return res.json({
+      message: "User unbanned successfully.",
+      userId,
+      email: user.email,
+      displayName: user.display_name,
+    });
+  } catch (err) {
+    console.error("Admin unban user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// GET /admin/users/:userId — Get user account status
+router.get("/users/:userId", adminAuth, async (req, res) => {
+  try {
+    const userId = req.params.userId;
+
+    const result = await query(
+      `SELECT user_id, email, display_name, username, is_active, account_status,
+              banned_at, suspended_at, ban_reason, suspension_reason, created_at
+       FROM users
+       WHERE user_id = $1
+       LIMIT 1`,
+      [userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+
+    return res.json({ user: result.rows[0] });
+  } catch (err) {
+    console.error("Admin get user error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// GET /admin/users — List users with account status
+router.get("/users", adminAuth, async (req, res) => {
+  try {
+    const status = req.query.status || "all";
+    const limit = Math.min(parseInt(req.query.limit) || 50, 200);
+    const offset = parseInt(req.query.offset) || 0;
+
+    let queryText = `
+      SELECT user_id, email, display_name, username, is_active, account_status,
+             banned_at, suspended_at, created_at
+      FROM users
+      WHERE deleted_at IS NULL
+    `;
+    const params = [];
+
+    if (status !== "all") {
+      queryText += ` AND account_status = $1`;
+      params.push(status);
+    }
+
+    queryText += ` ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    params.push(limit, offset);
+
+    const result = await query(queryText, params);
+
+    return res.json({
+      users: result.rows,
+      limit,
+      offset,
+    });
+  } catch (err) {
+    console.error("Admin list users error:", err);
+    return res.status(500).json({ error: "Internal server error." });
+  }
+});
+
 export default router;

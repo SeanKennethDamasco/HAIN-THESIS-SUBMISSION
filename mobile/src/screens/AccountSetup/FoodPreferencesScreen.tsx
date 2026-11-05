@@ -7,6 +7,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 import { AccountSetupStackParamList } from "../../navigation/types";
 import { useProfileSetupStore } from "../../store/profileSetupStore";
+import { DIET_OPTIONS, isDietDisabled, toggleDiet, NO_RESTRICTIONS } from "../../constants/dietaryOptions";
 
 type Nav = NativeStackNavigationProp<
   AccountSetupStackParamList,
@@ -16,26 +17,16 @@ type Nav = NativeStackNavigationProp<
 const TOTAL_STEPS = 6;
 const CURRENT_STEP = 5;
 
-const PREFERENCES = [
-  "No restrictions",
-  "Vegetarian",
-  "Vegan",
-  "Pescatarian",
-  "Halal",
-  "Low-carb",
-  "Gluten-free",
-];
-
 const FoodPreferencesScreen = () => {
   const navigation = useNavigation<Nav>();
   const setFoodPreferences = useProfileSetupStore((s) => s.setFoodPreferences);
   const [selected, setSelected] = useState<string[]>([]);
 
-  const toggle = (item: string) => {
-    setSelected((prev) =>
-      prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item],
-    );
+  const toggle = (key: string) => {
+    setSelected((prev) => toggleDiet(prev, key));
   };
+
+  const isDisabled = (key: string) => isDietDisabled(key, selected);
 
   const handleNext = () => {
     setFoodPreferences(selected);
@@ -94,17 +85,15 @@ const FoodPreferencesScreen = () => {
             Do you have any dietary preferences or restrictions?
           </Text>
 
-          {PREFERENCES.map((item) => {
-            const isSelected = selected.includes(item);
+          {DIET_OPTIONS.map((option) => {
+            const isSelected = selected.includes(option.key);
+            const disabled = isDisabled(option.key);
             return (
               <TouchableOpacity
-                key={item}
-                className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-                  isSelected
-                    ? "border-primary-500 bg-primary-50"
-                    : "border-gray-200 bg-gray-50"
-                }`}
-                onPress={() => toggle(item)}
+                key={option.key}
+                className={`flex-row items-center p-4 rounded-xl bg-gray-50 mb-3 ${disabled ? "opacity-40" : ""}`}
+                onPress={() => toggle(option.key)}
+                disabled={disabled}
               >
                 <View
                   className={`w-6 h-6 rounded border-2 mr-3 justify-center items-center ${
@@ -117,7 +106,7 @@ const FoodPreferencesScreen = () => {
                     <Ionicons name="checkmark" size={16} color="#fff" />
                   )}
                 </View>
-                <Text className="text-base text-gray-800">{item}</Text>
+                <Text className="text-base text-gray-800">{option.label}</Text>
               </TouchableOpacity>
             );
           })}

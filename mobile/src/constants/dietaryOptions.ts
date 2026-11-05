@@ -70,12 +70,16 @@ const DIET_CONFLICTS: Record<string, string[]> = {
 
 /**
  * Greyed out: "No Restrictions" is picked (every other diet is off), or a
- * picked diet conflicts with this one. "No Restrictions" itself stays
- * tappable — picking it clears the others.
+ * picked diet conflicts with this one. However, a selected option is never
+ * disabled — the user must be able to tap it to deselect it. "No Restrictions"
+ * itself stays tappable — picking it clears the others.
  */
 export function isDietDisabled(key: string, selected: string[]): boolean {
   if (key === NO_RESTRICTIONS) return false;
   if (selected.includes(NO_RESTRICTIONS)) return true;
+  // If this option is currently selected, don't disable it (user needs to be able to deselect)
+  if (selected.includes(key)) return false;
+  // Disable if it conflicts with any selected option
   return selected.some((picked) => DIET_CONFLICTS[picked]?.includes(key));
 }
 
