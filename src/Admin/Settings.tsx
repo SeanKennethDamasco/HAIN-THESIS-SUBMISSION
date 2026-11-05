@@ -244,9 +244,9 @@ const settingsModules: Array<{
   {
     id: "about",
     title: "About HAIN",
-    description: "Manage app description, support copy, mission text, and public identity notes.",
+    description: "Planned: app description, support copy, mission text, and public identity notes. Nothing here is editable yet.",
     icon: <Info size={20} />,
-    meta: "Brand content",
+    meta: "Not available yet",
     badgeClassName: "bg-teal-100 text-teal-700 ring-teal-200",
   },
   {
@@ -260,9 +260,9 @@ const settingsModules: Array<{
   {
     id: "notifications",
     title: "Notifications",
-    description: "Manage default notification copy for reports, approvals, password events, and announcements.",
+    description: "Planned: notification copy for reports, approvals, password events, and announcements. Nothing here is editable yet.",
     icon: <Bell size={20} />,
-    meta: "Message templates",
+    meta: "Not available yet",
     badgeClassName: "bg-cyan-100 text-cyan-700 ring-cyan-200",
   },
   {
@@ -284,9 +284,9 @@ const settingsModules: Array<{
   {
     id: "copy",
     title: "System Copy",
-    description: "Manage reusable labels, empty states, support text, and operational copy.",
+    description: "Planned: reusable labels, empty states, support text, and operational copy. Nothing here is editable yet.",
     icon: <Globe size={20} />,
-    meta: "Interface copy",
+    meta: "Not available yet",
     badgeClassName: "bg-sky-100 text-sky-700 ring-sky-200",
   },
   {
@@ -383,7 +383,7 @@ const StaticSettingsModule = ({
       {description}
     </p>
     <span className="mt-5 inline-flex rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-      Content module
+      Not available yet
     </span>
   </div>
 );
@@ -1733,7 +1733,7 @@ const Settings = () => {
               <MotionPanel delayMs={70}>
                 <StaticSettingsModule
                   title="About HAIN"
-                  description="This module is reserved for editable app description, mission statement, support email, footer copy, and public brand text."
+                  description="Planned. App description, mission statement, support email, footer copy, and public brand text aren't stored by the server yet, so there is nothing to edit here."
                 />
               </MotionPanel>
             </>
@@ -1760,7 +1760,7 @@ const Settings = () => {
               <MotionPanel delayMs={70}>
                 <StaticSettingsModule
                   title="Notifications"
-                  description="This module is reserved for report, approval, rejection, password-event, and announcement notification templates."
+                  description="Planned. Notification templates for reports, approvals, rejections, password events, and announcements aren't stored by the server yet, so there is nothing to edit here."
                 />
               </MotionPanel>
             </>
@@ -1787,7 +1787,7 @@ const Settings = () => {
               <MotionPanel delayMs={70}>
                 <StaticSettingsModule
                   title="System Copy"
-                  description="This module is reserved for reusable labels, empty states, help text, support messages, and operational copy across the admin experience."
+                  description="Planned. Reusable labels, empty states, help text, and support messages aren't stored by the server yet, so there is nothing to edit here."
                 />
               </MotionPanel>
             </>
