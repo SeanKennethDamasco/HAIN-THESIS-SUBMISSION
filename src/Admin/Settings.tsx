@@ -28,8 +28,8 @@ import {
   MotionPanel,
 } from "../components/DashboardOverview/DashboardMotion";
 import { useAuth } from "../context/AuthContext";
-import { escapeCsvCell } from "../utils/csv";
-import { getReportPeriodDateRange } from "../utils/reportDateRange";
+import { getRoleLabel } from "../constants/adminRoles";
+import { DEFAULT_PAGE_SIZE, DEFAULT_STATUS_OPTIONS, toBackupHealth, toSettingsOverview, type BackupHealthView } from "./settingsOverview";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -71,6 +71,19 @@ const formatReportMonth = (value: string): string => {
   if (Number.isNaN(date.getTime())) return value;
   const month = date.toLocaleString("en-PH", { month: "long" });
   return `${month}, ${date.getFullYear()}`;
+};
+
+const getReportPeriodDateRange = (value: string) => {
+  const [startValue, endValue = startValue] = value.split("..");
+  const [startYear, startMonth] = startValue.split("-").map(Number);
+  const [endYear, endMonth] = endValue.split("-").map(Number);
+  const start = new Date(startYear, startMonth - 1, 1);
+  const end = new Date(endYear, endMonth, 0);
+
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
 };
 
 const loadImageDataUrl = async (url: string) => {
@@ -186,12 +199,13 @@ interface SettingsStatusOption {
 }
 
 interface SettingsOverview {
+  backupHealth?: BackupHealthView;
   reportTypes: SettingsReportType[];
   filters: {
     statuses: SettingsStatusOption[];
     defaultStatus: string;
-    defaultStartDate: string;
-    defaultEndDate: string;
+    defaultStartDate: string | null;
+    defaultEndDate: string | null;
     pageSize: number;
   };
   backup: BackupStatus | null;
@@ -482,6 +496,7 @@ const AccessRulesSettings = () => {
                 <p className="mt-1 text-xs text-slate-500">
                   Last updated {formatDateTime(toggle.updated_at)}
                 </p>
+                {TOGGLE_HINTS[toggle.key] ? <p className="mt-1 text-xs text-slate-500">{TOGGLE_HINTS[toggle.key]}</p> : null}
               </div>
               <button
                 type="button"
@@ -521,6 +536,12 @@ const AccessRulesSettings = () => {
       />
     </div>
   );
+};
+
+const AUTOMATION_HINT = "Clean text can be approved and violations rejected automatically. Posts with images, videos, or unreadable media always go to human review.";
+const TOGGLE_HINTS: Record<string, string> = {
+  auto_moderate_posts: AUTOMATION_HINT,
+  auto_approve_recipe_submissions: AUTOMATION_HINT,
 };
 
 const fileToDataUrl = (file: File) =>
@@ -655,7 +676,7 @@ const AccountSettingsCard = () => {
 
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-bold text-slate-800">{fullName}</p>
-            <p className="mt-1 text-sm text-slate-500">{admin?.role ?? "super_admin"}</p>
+            <p className="mt-1 text-sm text-slate-500">{getRoleLabel(admin?.role)}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <input
                 ref={fileInputRef}
@@ -716,13 +737,13 @@ const AccountSettingsCard = () => {
           <div>
             <h2 className="text-base font-bold text-slate-800">Password</h2>
             <p className="text-sm text-slate-500">
-              Request a password reset from a super admin.
+              Request a password reset from a System Administrator.
             </p>
           </div>
         </div>
 
         <div className="mt-5 rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-800">
-          A pending request lets super admins review the account and set a new
+          A pending request lets System Administrators review the account and set a new
           password from Admin Management. You will not enter the new password here.
         </div>
 
@@ -816,9 +837,18 @@ const STATUS_META: Record<
   },
 };
 
-const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) => {
+const BACKUP_INDICATOR: Record<BackupHealthView["state"], { color: string; symbol: string }> = {
+  healthy: { color: "#22C55E", symbol: "✓" },
+  warning: { color: "#F59E0B", symbol: "!" },
+  critical: { color: "#DC2626", symbol: "!" },
+  unknown: { color: "#64748B", symbol: "?" },
+};
+
+const BackupCard = ({ initialStatus, initialHealth }: { initialStatus: BackupStatus | null; initialHealth?: BackupHealthView }) => {
   const [status, setStatus] = useState<BackupStatus | null>(initialStatus);
+  const [health, setHealth] = useState<BackupHealthView>(initialHealth ?? toBackupHealth(null));
   const [loading, setLoading] = useState(!initialStatus);
+  const [backupError, setBackupError] = useState("");
 
   const fetchStatus = async () => {
     setLoading(true);
@@ -827,9 +857,15 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
         headers: authHeaders(),
       });
       if (res.ok) {
-        const data = await res.json();
-        setStatus(data.backup ?? null);
+        const data = await res.json().catch(() => null);
+        setStatus(toSettingsOverview({ backup: data?.backup }).backup);
+        setHealth(toBackupHealth(data?.backupHealth));
+        setBackupError("");
+      } else {
+        setBackupError("Backup status could not be loaded.");
       }
+    } catch {
+      setBackupError("Backup status could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -837,8 +873,9 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
 
   useEffect(() => {
     setStatus(initialStatus);
+    if (initialHealth) setHealth(initialHealth);
     setLoading(false);
-  }, [initialStatus]);
+  }, [initialStatus, initialHealth]);
 
   useEffect(() => {
     if (!initialStatus) {
@@ -846,8 +883,7 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
     }
   }, [initialStatus]);
 
-  const backupState = (status?.status ?? "").toLowerCase();
-  const backupOk = backupState === "success" || backupState === "completed";
+  const indicator = BACKUP_INDICATOR[health.state];
 
   return (
     <div
@@ -915,10 +951,10 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
           </span>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: "0.875rem", fontWeight: 500, color: "white" }}>
-              Backup history (does not verify restoreability)
+              <span data-testid="backup-health-state">Backup health: {health.label}</span>
             </div>
             <div style={{ fontSize: "0.75rem", color: "#C8D5CE", marginTop: "4px" }}>
-              {status?.notes || (status ? "Historical metadata only. Restore verification is unavailable." : "No backup history is available. Execution is not configured.")}
+              {health.reason}
             </div>
           </div>
         </div>
@@ -929,26 +965,14 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
             width: "24px",
             height: "24px",
             borderRadius: "50%",
-            backgroundColor: backupOk ? "#22C55E" : "#F59E0B",
+            backgroundColor: indicator.color,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
           }}
+          aria-hidden="true"
         >
-          {status && backupOk ? (
-            <svg
-              width="13"
-              height="13"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="white"
-              strokeWidth={3}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          ) : (
-            <span style={{ color: "white", fontSize: "13px", fontWeight: 700 }}>!</span>
-          )}
+          <span style={{ color: "white", fontSize: "13px", fontWeight: 700 }}>{indicator.symbol}</span>
         </span>
       </div>
 
@@ -968,7 +992,7 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
             letterSpacing: "0.05em",
           }}
         >
-          Date &amp; Time
+          Last verified
         </span>
         {loading ? (
           <div
@@ -982,32 +1006,20 @@ const BackupCard = ({ initialStatus }: { initialStatus: BackupStatus | null }) =
           />
         ) : (
           <span style={{ fontSize: "0.875rem", fontWeight: 700, color: "white" }}>
-            {status ? formatDateTime(status.started_at) : "-"}
+            {health.verifiedAt ? formatDateTime(health.verifiedAt) : "None"}
           </span>
         )}
       </div>
 
       <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
-        <button
-          disabled
-          style={{
-            width: "80%",
-            padding: "8px 0",
-            borderRadius: "0.5rem",
-            backgroundColor: "#E07B2A",
-            border: "none",
-            color: "white",
-            fontWeight: 700,
-            cursor: "not-allowed",
-            opacity: 0.6,
-            transition: "opacity 0.2s",
-          }}
-        >
-          Backup execution unavailable
-        </button>
-        <p style={{ fontSize: "0.75rem", color: "#FDE68A", margin: 0 }} role="status">
-          No approved backup service is configured. This control cannot create backups.
+        <p data-testid="backup-note" style={{ fontSize: "0.75rem", color: "#C8D5CE", margin: 0, textAlign: "center" }}>
+          {status ? "Older backup log entries are not proof of a usable backup. " : ""}Backups cannot be started from this dashboard. Confirm restore points with the database provider.
         </p>
+        {backupError && (
+          <p role="alert" style={{ fontSize: "0.75rem", color: "#FCA5A5", margin: 0 }}>
+            {backupError}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -1027,10 +1039,10 @@ const ExportCard = ({
   const [endDate, setEndDate] = useState(defaultEndDate);
   const [reportType, setReportType] = useState(reportTypes[0]?.label ?? "");
   const [exporting, setExporting] = useState<"pdf" | "csv" | null>(null);
+  const [exportError, setExportError] = useState("");
   const [pendingExportType, setPendingExportType] = useState<"pdf" | "csv" | null>(null);
   const [loadingExportMonths, setLoadingExportMonths] = useState(false);
   const [availableExportMonths, setAvailableExportMonths] = useState<ReportMonthOption[]>([]);
-  const [exportError, setExportError] = useState("");
 
   useEffect(() => {
     setStartDate(defaultStartDate);
@@ -1061,9 +1073,12 @@ const ExportCard = ({
         { headers: authHeaders() },
       );
       const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message || "Export months could not be loaded.");
+      setExportError("");
       setAvailableExportMonths(Array.isArray(data?.months) ? data.months : []);
     } catch (error) {
       console.error(error);
+      setExportError("Export months could not be loaded. Please try again.");
       setAvailableExportMonths([]);
     } finally {
       setLoadingExportMonths(false);
@@ -1096,12 +1111,13 @@ const ExportCard = ({
 
   const fetchExportRows = async (periodRange?: { startDate: string; endDate: string }) => {
     const res = await fetch(buildUrl(periodRange), { headers: authHeaders() });
-    if (!res.ok) throw new Error(`Analytics export failed (${res.status})`);
-    const data = await res.json();
-    const rows = Array.isArray(data) ? data : data.data ?? [];
+    // A failed request must stop the export, not produce a report that looks empty.
+    if (!res.ok) throw new Error(`Export request failed (${res.status}).`);
+    const data = await res.json().catch(() => null);
+    const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
     return {
       rows: rows as Record<string, unknown>[],
-      exportedAt: data.exportedAt ?? new Date().toISOString(),
+      exportedAt: typeof data?.exportedAt === "string" ? data.exportedAt : new Date().toISOString(),
     };
   };
 
@@ -1140,7 +1156,7 @@ const ExportCard = ({
         body: [
           ["Date Generated", formatReportDate(exportedAt), "Module", "Settings / System Status"],
           ["Report Period", formatReportMonth(reportMonth), "Date Scope", "Selected Period"],
-          ["Exported By", exportedBy, "Role", admin?.role ?? "Admin"],
+          ["Exported By", exportedBy, "Role", getRoleLabel(admin?.role)],
           ["Date Range", `${periodRange.startDate} to ${periodRange.endDate}`, "Records", String(rows.length)],
           ["Report Format", "PDF", "Application", "HAIN"],
         ],
@@ -1191,7 +1207,6 @@ const ExportCard = ({
 
   const handleExportCSV = async (reportMonth: string) => {
     setExporting("csv");
-    setExportError("");
     try {
       const periodRange = getReportPeriodDateRange(reportMonth);
       const { rows, exportedAt } = await fetchExportRows(periodRange);
@@ -1210,7 +1225,9 @@ const ExportCard = ({
               headers
                 .map((header) => {
                   const val = extractCellValue(row, header);
-                  return escapeCsvCell(val);
+                  return val.includes(",") || val.includes('"')
+                    ? `"${val.replace(/"/g, '""')}"`
+                    : val;
                 })
                 .join(","),
             )
@@ -1224,9 +1241,6 @@ const ExportCard = ({
       a.download = `${reportType.replace(/\s+/g, "_")}_${startDate}_${endDate}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error(error);
-      setExportError("Unable to export the selected analytics report. Please retry.");
     } finally {
       setExporting(null);
     }
@@ -1236,12 +1250,17 @@ const ExportCard = ({
     try {
       if (pendingExportType === "pdf") {
         await handleExportPDF(reportMonth);
+        setExportError("");
         return;
       }
 
       if (pendingExportType === "csv") {
         await handleExportCSV(reportMonth);
       }
+      setExportError("");
+    } catch (error) {
+      console.error(error);
+      setExportError("The export failed, so no file was created. Please try again.");
     } finally {
       setPendingExportType(null);
     }
@@ -1363,7 +1382,6 @@ const ExportCard = ({
       </div>
 
       <div style={{ display: "flex", gap: "12px", marginTop: "auto" }}>
-        {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
         <button
           onClick={() => openExportMonthModal("pdf")}
           disabled={exporting !== null || !reportType}
@@ -1401,6 +1419,7 @@ const ExportCard = ({
           {exporting === "csv" ? "Exporting..." : "Export CSV"}
         </button>
       </div>
+      {exportError ? <p role="alert" className="mt-3 text-sm font-medium text-red-700">{exportError}</p> : null}
       <ReportExportMonthModal
         open={pendingExportType !== null}
         title={`Export ${reportType || "System Report"}`}
@@ -1428,6 +1447,7 @@ const DiagnosticsTable = ({
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState(defaultFilter);
   const [page, setPage] = useState(1);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     setFilter(defaultFilter);
@@ -1441,10 +1461,14 @@ const DiagnosticsTable = ({
       const res = await fetch(`${API_URL}/api/settings/diagnostics${query}`, {
         headers: authHeaders(),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setRows(Array.isArray(data) ? data : data.diagnostics ?? []);
-      }
+      if (!res.ok) throw new Error(`Diagnostics request failed (${res.status}).`);
+      const data = await res.json().catch(() => null);
+      setRows(Array.isArray(data) ? data : Array.isArray(data?.diagnostics) ? data.diagnostics : []);
+      setLoadError("");
+    } catch (error) {
+      console.error(error);
+      setRows([]);
+      setLoadError("Diagnostics could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -1499,6 +1523,13 @@ const DiagnosticsTable = ({
                   ))}
                 </tr>
               ))
+            ) : loadError ? (
+              <tr>
+                <td colSpan={4} role="alert" className="px-6 py-16 text-center text-gray-700">
+                  {loadError}{" "}
+                  <button type="button" onClick={() => void fetchDiagnostics(filter)} className="font-semibold text-primary underline">Retry</button>
+                </td>
+              </tr>
             ) : paginated.length === 0 ? (
               <tr>
                 <td colSpan={4} className="px-6 py-16 text-center text-gray-400">
@@ -1554,6 +1585,7 @@ const Settings = () => {
   const { admin } = useAuth();
   const [overview, setOverview] = useState<SettingsOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [overviewUnavailable, setOverviewUnavailable] = useState(false);
   const [activeModule, setActiveModule] = useState<SettingsModule>("hub");
   const isSuperAdmin = admin?.role === "super_admin";
 
@@ -1565,15 +1597,22 @@ const Settings = () => {
       }
 
       setLoadingOverview(true);
+      setOverviewUnavailable(false);
       try {
         const res = await fetch(`${API_URL}/api/settings/overview`, {
           headers: authHeaders(),
         });
 
-        if (!res.ok) return;
+        if (!res.ok) {
+          setOverviewUnavailable(true);
+          return;
+        }
 
-        const data = await res.json();
-        setOverview(data);
+        // Partial or malformed responses fall back to defaults instead of crashing.
+        setOverview(toSettingsOverview(await res.json().catch(() => null)));
+      } catch (error) {
+        console.error("Settings overview error:", error);
+        setOverviewUnavailable(true);
       } finally {
         setLoadingOverview(false);
       }
@@ -1589,16 +1628,11 @@ const Settings = () => {
   }, [isSuperAdmin, activeModule]);
 
   const reportTypes = overview?.reportTypes ?? [];
-  const filterOptions = overview?.filters.statuses ?? [
-    { value: "All", label: "All" },
-    { value: "Critical", label: "Critical" },
-    { value: "Warning", label: "Warning" },
-    { value: "Info", label: "Info" },
-  ];
+  const filterOptions = overview?.filters.statuses ?? DEFAULT_STATUS_OPTIONS;
   const defaultFilter = overview?.filters.defaultStatus ?? "All";
   const defaultStartDate = overview?.filters.defaultStartDate ?? toFirstOfMonth();
   const defaultEndDate = overview?.filters.defaultEndDate ?? toLastOfMonth();
-  const pageSize = overview?.filters.pageSize ?? 5;
+  const pageSize = overview?.filters.pageSize ?? DEFAULT_PAGE_SIZE;
   const visibleSettingsModules = settingsModules.filter(
     (module) => module.id !== "system" || isSuperAdmin,
   );
@@ -1657,7 +1691,7 @@ const Settings = () => {
               />
               <MotionPanel delayMs={70}>
                 <div className="mb-6 flex flex-col gap-6 md:flex-row">
-                  <BackupCard initialStatus={overview?.backup ?? null} />
+                  <BackupCard initialStatus={overview?.backup ?? null} initialHealth={overview?.backupHealth} />
                   <ExportCard
                     reportTypes={reportTypes}
                     defaultStartDate={defaultStartDate}
@@ -1761,6 +1795,11 @@ const Settings = () => {
 
           {loadingOverview ? (
             <p className="mt-4 text-sm text-slate-500">Loading settings configuration...</p>
+          ) : null}
+          {!loadingOverview && overviewUnavailable ? (
+            <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              System settings could not be loaded. Default filters are shown; reports and backups may be unavailable until the server responds.
+            </p>
           ) : null}
         </div>
       </main>

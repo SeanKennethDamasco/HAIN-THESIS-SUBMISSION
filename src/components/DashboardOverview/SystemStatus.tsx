@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
+import { asRecord, toCount, toCountOrNull } from "./statsSafety";
+import { toDashboardHealth, type DashboardHealth } from "../../Admin/systemHealthStatus";
 
 interface SystemData {
   api: { status: string };
   database: { status: string; responseTime: number | null };
-  health: "operational" | "warning" | "critical" | "unknown";
-  activeErrors: number | null;
+  health: DashboardHealth;
+  activeErrors: number;
   warningAlerts: number;
   criticalAlerts: number;
   pendingReports: number;
@@ -18,7 +20,40 @@ interface SystemData {
   lastBackup: string | null;
   lastBackupStatus: string | null;
   lastBackupNotes: string | null;
+  backupHealth: { state: string; reason: string; verifiedAt: string | null };
 }
+
+const toSystemData = (data: unknown): SystemData => {
+  const body = asRecord(data);
+  const api = asRecord(body.api);
+  const database = asRecord(body.database);
+  const backup = asRecord(body.backupHealth);
+  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+  const health = toDashboardHealth(body.health);
+  return {
+    api: { status: text(api.status) ?? "unknown" },
+    database: { status: text(database.status) ?? "unknown", responseTime: toCountOrNull(database.responseTime) },
+    health,
+    activeErrors: toCount(body.activeErrors),
+    warningAlerts: toCount(body.warningAlerts),
+    criticalAlerts: toCount(body.criticalAlerts),
+    pendingReports: toCount(body.pendingReports),
+    underReviewReports: toCount(body.underReviewReports),
+    highPriorityReports: toCount(body.highPriorityReports),
+    backupWarning: Boolean(body.backupWarning),
+    performanceWarning: Boolean(body.performanceWarning),
+    lastBackup: text(body.lastBackup),
+    lastBackupStatus: text(body.lastBackupStatus),
+    lastBackupNotes: text(body.lastBackupNotes),
+    backupHealth: {
+      state: text(backup.state) ?? "unknown",
+      reason: text(backup.reason) ?? "Backup verification was not reported.",
+      verifiedAt: text(backup.verifiedAt),
+    },
+  };
+};
+
+const BACKUP_LABELS: Record<string, string> = { healthy: "Healthy", warning: "Warning", critical: "Critical", unknown: "Unknown" };
 
 const formatLastUpdated = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
@@ -44,6 +79,8 @@ const SystemStatus: React.FC<{
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const warningIconClassName = "text-[#B45309]";
+  const checkIconClassName = "text-[#2F9E7E]";
 
   const fetchSystem = useCallback(async () => {
     if (!token) return;
@@ -55,32 +92,49 @@ const SystemStatus: React.FC<{
         `${import.meta.env.VITE_API_URL}/api/stats/system`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      setSystem(res.data);
+      setSystem(toSystemData(res.data));
       setLastUpdated(new Date().toISOString());
     } catch (err) {
       console.error(err);
-      setError("Unable to load current system health.");
+      // The server answers a database outage with 500 and a real health report; show it.
+      const report = axios.isAxiosError(err) ? asRecord(err.response?.data) : {};
+      if (toDashboardHealth(report.health) !== "unknown") {
+        setSystem(toSystemData(report));
+        setLastUpdated(new Date().toISOString());
+      } else {
+        setSystem(null);
+        setError("Unable to load current system health.");
+      }
     } finally {
       setLoading(false);
     }
   }, [token]);
 
   useEffect(() => {
-    fetchSystem();
+    void fetchSystem();
   }, [fetchSystem, refreshKey]);
 
-  const health = system?.health ?? "unknown";
+  const health: DashboardHealth = error ? "unknown" : system?.health ?? "unknown";
+  const connection = (status?: string) => status === "online"
+    ? { label: "Online", icon: "check_circle", tone: checkIconClassName }
+    : status === "offline"
+      ? { label: "Offline", icon: "cancel", tone: "text-red-500" }
+      : { label: "Unknown", icon: "help_outline", tone: "text-slate-400" };
+  const api = connection(system?.api.status);
+  const database = connection(system?.database.status);
   const hasErrors = (system?.criticalAlerts ?? 0) > 0;
   const hasWarnings = (system?.warningAlerts ?? 0) > 0;
-  const warningIconClassName = "text-[#B45309]";
-  const checkIconClassName = "text-[#2F9E7E]";
-  const warningSummary = system?.backupWarning
+  const warningSummary = system?.database.status === "offline"
+    ? "The database did not answer this check."
+    : system?.backupWarning
     ? "Backup status needs review."
     : system?.performanceWarning
       ? "Database response time is above the expected range."
       : hasWarnings
         ? "System checks need review."
-        : "Backup and database checks are within range.";
+        : system?.backupHealth.state === "healthy"
+          ? "Backup and database checks are within range."
+          : "No problems found, but backups are not verified.";
   const statusBadge =
     health === "critical"
       ? {
@@ -94,15 +148,17 @@ const SystemStatus: React.FC<{
             className: "text-[#B45309]",
             dotClassName: "bg-[#B45309]",
           }
-        : health === "unknown" ? {
-            label: "UNKNOWN",
-            className: "bg-slate-100 text-slate-700",
-            dotClassName: "bg-slate-400",
-          } : {
-            label: "OPERATIONAL",
-            className: "bg-[#E7F7EF] text-[#19735B]",
-            dotClassName: "bg-[#2F9E7E]",
-          };
+        : health === "healthy"
+          ? {
+              label: "HEALTHY",
+              className: "bg-[#E7F7EF] text-[#19735B]",
+              dotClassName: "bg-[#2F9E7E]",
+            }
+          : {
+              label: "UNKNOWN",
+              className: "bg-slate-100 text-slate-600",
+              dotClassName: "bg-slate-400",
+            };
 
   return (
     <MotionPanel
@@ -149,22 +205,19 @@ const SystemStatus: React.FC<{
                   <span className="material-icons text-secondary">cloud_queue</span>
                   <div>
                     <p className="text-sm font-bold text-primary">
-                      API Status:{" "}
-                      {system?.api.status === "online" ? "Online" : system?.api.status === "offline" ? "Offline" : "Unknown"}
+                      API Status: {api.label}
                     </p>
                     <p className="text-xs text-slate-500">
-                      {system?.api.status === "online"
-                        ? "Service connectivity is stable."
-                        : "API is not responding normally."}
+                      {api.label === "Online"
+                        ? "The API answered this check."
+                        : api.label === "Offline"
+                          ? "API is not responding normally."
+                          : "The check did not report API status."}
                     </p>
                   </div>
                 </div>
-                <span
-                  className={`material-icons ${
-                    system?.api.status === "online" ? checkIconClassName : system?.api.status === "offline" ? "text-red-500" : "text-slate-400"
-                  }`}
-                >
-                  {system?.api.status === "online" ? "check_circle" : system?.api.status === "offline" ? "cancel" : "help"}
+                <span className={`material-icons ${api.tone}`} aria-hidden="true">
+                  {api.icon}
                 </span>
               </div>
 
@@ -173,21 +226,15 @@ const SystemStatus: React.FC<{
                   <span className="material-icons text-secondary">storage</span>
                   <div>
                     <p className="text-sm font-bold text-primary">
-                      Database Cluster
+                      Database: {database.label}
                     </p>
                     <p className="text-xs text-slate-500">
-                      Database Response Time: {system?.database.responseTime ?? "N/A"} ms
+                      Response time: {system?.database.responseTime === null || system?.database.responseTime === undefined ? "not reported" : `${system.database.responseTime} ms`}
                     </p>
                   </div>
                 </div>
-                <span
-                  className={`material-icons ${
-                    system?.database.status === "online"
-                      ? checkIconClassName
-                      : "text-red-500"
-                  }`}
-                >
-                  {system?.database.status === "online" ? "check_circle" : "cancel"}
+                <span className={`material-icons ${database.tone}`} aria-hidden="true">
+                  {database.icon}
                 </span>
               </div>
 
@@ -210,7 +257,7 @@ const SystemStatus: React.FC<{
                   </span>
                   <div>
                     <p className="text-sm font-bold text-primary">
-              Active application errors: {system?.activeErrors ?? "Unavailable"}
+                      Active Critical Alerts: {system?.criticalAlerts ?? 0}
                     </p>
                     <p className="text-xs text-slate-500">
                       {system?.warningAlerts ?? 0} system warning
@@ -236,18 +283,14 @@ const SystemStatus: React.FC<{
         </div>
 
         <div className="mt-6 p-4 border border-dashed border-slate-200 rounded-lg text-center bg-slate-50">
-          <p className="text-xs text-slate-500 font-medium">
-            Last Backup:{" "}
-            {loading
-              ? "Checking..."
-              : system?.lastBackup
-                ? new Date(system.lastBackup).toLocaleString()
-                : "N/A"}
+          <p className="text-xs text-slate-500 font-medium" data-testid="dashboard-backup-health">
+            Backup health:{" "}
+            {loading ? "Checking..." : BACKUP_LABELS[system?.backupHealth.state ?? "unknown"] ?? "Unknown"}
           </p>
           {!loading && system ? (
             <p className="mt-1 text-[11px] text-slate-500">
-              Status: {system.lastBackupStatus ?? "Unknown"}
-              {system.lastBackupNotes ? ` • ${system.lastBackupNotes}` : ""}
+              {system.backupHealth.reason}
+              {system.backupHealth.verifiedAt ? ` Verified ${new Date(system.backupHealth.verifiedAt).toLocaleString()}.` : ""}
             </p>
           ) : null}
         </div>

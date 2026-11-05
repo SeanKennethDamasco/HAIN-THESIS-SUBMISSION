@@ -25,7 +25,7 @@ interface SidebarProps {
 
 const navItems = [
   { label: "Dashboard", icon: "dashboard", view: "dashboard" as ActiveView },
-  { label: "Mobile Health", icon: "monitor_heart", view: "mobileHealth" as ActiveView },
+  { label: "System Health", icon: "monitor_heart", view: "mobileHealth" as ActiveView },
 ];
 
 const managementItems = [
