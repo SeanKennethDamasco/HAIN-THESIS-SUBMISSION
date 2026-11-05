@@ -44,6 +44,7 @@ import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import { useFormatAmount } from "../../utils/formatAmount";
 import MeasurementToggle from "../../components/MeasurementToggle";
 import AmountInput from "../../components/AmountInput";
+import PostStatusNote from "../../components/PostStatusNote";
 type RecipeDetailRouteProp = RouteProp<FeedStackParamList, "RecipeDetail">;
 type Nav = NativeStackNavigationProp<FeedStackParamList>;
 
@@ -421,132 +422,23 @@ const RecipeDetailScreen = () => {
   const isOwnPost = post ? currentUser?.user_id === post.user.id : false;
   const bannerType = moderationType || (postStatus ? "POST_ACCEPTED" : null);
 
+  // Plain status line — no box or background (components/PostStatusNote).
+  const STATUS_FOR_BANNER = {
+    POST_UNDER_REVIEW: "under_review",
+    POST_ACCEPTED: "approved",
+    POST_REJECTED: "rejected",
+    POST_NEEDS_REVISION: "needs_revision",
+  } as const;
   const ModerationBanner = () => {
     if (!bannerType) return null;
-
-    const config = (() => {
-      switch (bannerType) {
-        case "POST_UNDER_REVIEW":
-          return {
-            icon: "time-outline" as const,
-            label: "Under Review",
-            message: "Your post is being reviewed by our admin team.",
-            bg: "#fffbeb",
-            iconColor: "#d97706",
-            labelColor: "#92400e",
-            messageColor: "#78350f",
-          };
-        case "POST_ACCEPTED":
-          return {
-            icon: "checkmark-circle" as const,
-            label: "Post Approved",
-            message: "Your post is now live and visible to the community.",
-            bg: "#EEF8F5",
-            iconColor: "#194132",
-            labelColor: "#194132",
-            messageColor: "#2d5a4a",
-          };
-        case "POST_REJECTED":
-          return {
-            icon: "close-circle" as const,
-            label: "Post Rejected",
-            message: "Your post was rejected due to community guidelines.",
-            bg: "#fff1f2",
-            iconColor: "#dc2626",
-            labelColor: "#991b1b",
-            messageColor: "#7f1d1d",
-          };
-        case "POST_NEEDS_REVISION":
-          return {
-            icon: "warning" as const,
-            label: "Needs Revision",
-            message: "Please revise and resubmit your post.",
-            bg: "#fff7ed",
-            iconColor: "#ea580c",
-            labelColor: "#9a3412",
-            messageColor: "#7c2d12",
-          };
-        default:
-          return null;
-      }
-    })();
-
-    if (!config) return null;
-
-    const hasRemarks =
-      bannerType === "POST_NEEDS_REVISION" && adminRemarks?.trim();
-
+    const status = STATUS_FOR_BANNER[bannerType as keyof typeof STATUS_FOR_BANNER];
+    if (!status) return null;
     return (
-      <View style={{ paddingHorizontal: 24, paddingTop: 12 }}>
-        <View
-          style={{
-            backgroundColor: config.bg,
-            borderRadius: 16,
-            padding: 16,
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 12,
-          }}
-        >
-          <Ionicons
-            name={config.icon}
-            size={22}
-            color={config.iconColor}
-            style={{ marginTop: 1 }}
-          />
-          <View style={{ flex: 1 }}>
-            <Text
-              style={{
-                fontSize: 14,
-                fontWeight: "700",
-                color: config.labelColor,
-              }}
-            >
-              {config.label}
-            </Text>
-            <Text
-              style={{
-                fontSize: 13,
-                color: config.messageColor,
-                marginTop: 2,
-                lineHeight: 19,
-              }}
-            >
-              {config.message}
-            </Text>
-            {hasRemarks && (
-              <View
-                style={{
-                  marginTop: 10,
-                  backgroundColor: "#00000008",
-                  borderRadius: 8,
-                  padding: 10,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: "600",
-                    color: config.labelColor,
-                    marginBottom: 2,
-                  }}
-                >
-                  Admin Remarks
-                </Text>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    color: config.messageColor,
-                    lineHeight: 18,
-                  }}
-                >
-                  {adminRemarks!.trim()}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      </View>
+      <PostStatusNote
+        status={status}
+        remarks={status === "needs_revision" ? adminRemarks : null}
+        style={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 12 }}
+      />
     );
   };
 

@@ -1,3 +1,5 @@
+// Load first: hides error popups during the presentation (see the file).
+import './src/utils/errorShield';
 import { registerRootComponent } from 'expo';
 
 import App from './App';

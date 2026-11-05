@@ -12,7 +12,7 @@ import {
   wordMatchedAllergens,
 } from "../utils/allergens.js";
 import { formatCookingTimeDisplay } from "../utils/recipeFormat.js";
-import { meetsDiets, tagOnlyDiets, verifiedDietaryTags } from "../utils/dietTags.js";
+import { ingredientsFitDiet, meetsDiets, tagOnlyDiets, verifiedDietaryTags } from "../utils/dietTags.js";
 import {
   hasMatchableInterests,
   interestCuisineValues,
@@ -445,10 +445,28 @@ export async function generateMealSuggestions({
   );
 
   // Strip internal filter fields; attach warning if meal contains disliked/allergen ingredients
+  // Halal isn't tagged in the dataset, so for users who follow it each dish
+  // is checked from its ingredients (no pork, blood, gelatin or alcohol —
+  // utils/dietTags.js) and marked "Halal-friendly". Rules, not the AI: the
+  // same dish always gets the same answer. "-friendly" because ingredients
+  // can't show how the meat was slaughtered.
+  const wantsHalal = requiredDietaryTags.some((t) => String(t).toLowerCase() === "halal");
   const cleanSuggestions = finalSuggestions.map(({ _allergens, _dietaryTags, _englishIngs, _conflicts, ...rest }) => ({
     ...rest,
-    // Shown on the suggestion card (e.g. "Halal", "Gluten-Free").
-    dietary_tags: [...new Set(_dietaryTags.map((t) => String(t).trim()).filter(Boolean))],
+    // Shown on the suggestion card (e.g. "Halal-friendly", "Gluten-Free").
+    dietary_tags: [
+      ...new Set([
+        ..._dietaryTags
+          .map((t) => String(t).trim())
+          .filter(Boolean)
+          // A raw "Halal" tag isn't shown as certified — see above.
+          .filter((t) => t.toLowerCase() !== "halal"),
+        ...(wantsHalal &&
+        ingredientsFitDiet("Halal", [rest.name, ..._allergens, ...rest.ingredients.map((i) => i.name), ..._englishIngs])
+          ? ["Halal-friendly"]
+          : []),
+      ]),
+    ],
     // The user's allergens / disliked foods in this dish (only when they
     // chose to see such dishes) — the card shows a warning ribbon.
     allergen_warning: _conflicts.allergens.length > 0 ? _conflicts.allergens : undefined,

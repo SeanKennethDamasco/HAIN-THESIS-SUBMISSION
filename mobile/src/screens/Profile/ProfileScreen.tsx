@@ -40,6 +40,7 @@ import { hainAlert } from "../../components/hainAlert";
 import SheetModal, { SheetSlide, SheetPage } from "../../components/SheetModal";
 import AmountInput from "../../components/AmountInput";
 import { SkeletonProfile } from "../../components/Skeleton";
+import PostStatusNote from "../../components/PostStatusNote";
 const ProfileScreen = () => {
   const navigation = useNavigation();
   const { user, loadUser, updateProfile } = useAuthStore();
@@ -724,61 +725,28 @@ const ProfileScreen = () => {
       (item.editAttempts ?? (item.canResubmit ? 0 : 1)) < 1;
 
     const StatusBanner = !isApproved ? (
-      <View style={{ marginHorizontal: 20, marginTop: 12, marginBottom: 16, borderRadius: 14, overflow: "hidden" }}>
+      // Plain status line — no box or background (components/PostStatusNote).
+      <View style={{ marginHorizontal: 20, marginTop: 12, marginBottom: 16 }}>
         {/* ── Needs Revision: admin returned post for one edit chance ── */}
         {needsRevision && (
-          <View style={{ backgroundColor: "#fff7ed", borderWidth: 1, borderColor: "#fed7aa", borderRadius: 14, padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 6 }}>
-              <Ionicons name="create-outline" size={16} color="#ea580c" />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: "#9a3412", marginLeft: 6 }}>
-                Needs Revision
-              </Text>
-            </View>
-            {!!item.rejectionReason && (
-              <Text style={{ fontSize: 12, color: "#c2410c", lineHeight: 18, marginBottom: 10 }}>
-                {item.rejectionReason}
-              </Text>
-            )}
+          <>
+            <PostStatusNote status="needs_revision" remarks={item.rejectionReason} />
             <TouchableOpacity
               activeOpacity={0.8}
-              style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}
+              style={{ backgroundColor: "#194132", borderRadius: 10, paddingVertical: 10, alignItems: "center", marginTop: 12 }}
               onPress={() => (navigation as any).navigate("CreatePost", { resubmitPostId: item.id, post: item })}
             >
               <Text style={{ fontSize: 13, fontWeight: "700", color: "white" }}>Edit & Resubmit</Text>
             </TouchableOpacity>
-          </View>
+          </>
         )}
 
         {/* ── Under Review: pending (initial or after resubmit) ── */}
-        {(postStatus === "pending" || postStatus === "resubmitted") && (
-          <View style={{ backgroundColor: "#fffbeb", borderWidth: 1, borderColor: "#fde68a", borderRadius: 14, padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
-              <Ionicons name="time-outline" size={16} color="#d97706" />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: "#92400e", marginLeft: 6 }}>
-                Under Review
-              </Text>
-            </View>
-            <Text style={{ fontSize: 12, color: "#b45309", lineHeight: 18 }}>
-              Your post is waiting for admin approval before it appears in the feed.
-            </Text>
-          </View>
-        )}
+        {(postStatus === "pending" || postStatus === "resubmitted") && <PostStatusNote status="under_review" />}
 
         {/* ── Rejected: permanent ── */}
         {(postStatus === "rejected" || postStatus === "permanently_rejected") && (
-          <View style={{ backgroundColor: "#fef2f2", borderWidth: 1, borderColor: "#fecaca", borderRadius: 14, padding: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
-              <Ionicons name="ban-outline" size={16} color="#dc2626" />
-              <Text style={{ fontSize: 13, fontWeight: "700", color: "#991b1b", marginLeft: 6 }}>
-                Post Rejected
-              </Text>
-            </View>
-            <Text style={{ fontSize: 12, color: "#b91c1c", lineHeight: 18 }}>
-              {item.rejectionReason
-                ? item.rejectionReason
-                : "This post did not meet our community guidelines."}
-            </Text>
-          </View>
+          <PostStatusNote status="rejected" message={item.rejectionReason} />
         )}
       </View>
     ) : null;

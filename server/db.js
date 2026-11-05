@@ -76,14 +76,16 @@ async function warmUpPool(attempt = 1) {
 }
 warmUpPool();
 
-// Keepalive ping every 4 minutes to prevent Neon from going cold
+// Keepalive ping every 4 minutes to prevent Neon from going cold. unref():
+// the running server stays up because of its HTTP listener, and scripts /
+// tests that import this module can still exit when they're done.
 setInterval(async () => {
   try {
     await pool.query("SELECT 1");
   } catch (_) {
     // Silent — will reconnect on next real request
   }
-}, 4 * 60 * 1000);
+}, 4 * 60 * 1000).unref();
 
 // Users already counted today, so each request doesn't write again.
 const dauTrackedToday = new Map();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
   TouchableOpacity,
@@ -15,7 +15,7 @@ import Text from "../../components/Text";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
+import { useNavigation, useRoute, RouteProp, usePreventRemove } from "@react-navigation/native";
 import { feedApi, Ingredient, RecipeOptions, FeedPost, PostReview } from "../../api/feedApi";
 import { FeedStackParamList } from "../../navigation/types";
 import { uploadApi } from "../../api/uploadApi";
@@ -27,9 +27,14 @@ import { findHarmfulPhrases } from "../../constants/harmfulContent";
 import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
+import LoadingModal from "../../components/LoadingModal";
+import { FeedPostLoader, PostPhase, RecipeAssistLoader } from "../../components/HainLoaders";
 import AmountInput from "../../components/AmountInput";
 import MeasurementToggle from "../../components/MeasurementToggle";
 import { amountKeyboardFor, validateAmountForUnit } from "../../constants/units";
+import AiDisclaimer from "../../components/AiDisclaimer";
+import PostStatusNote from "../../components/PostStatusNote";
+import { useDishWords, validateDishTitle } from "../../utils/dishTitle";
 // ─── Static Option Lists (fallback defaults) ──────────────────────────────────
 
 const VISIBILITY_OPTIONS = [
@@ -103,6 +108,9 @@ const CreatePostScreen = () => {
   const [postVisibility,       setPostVisibility]       = useState<"public" | "followers" | "private">("public");
   const [showVisibilityPicker, setShowVisibilityPicker] = useState(false);
   const [creatingPost,         setCreatingPost]         = useState(false);
+  // Which stage of sharing is running, for the full-screen loader (null =
+  // no loader, e.g. while an "Edit or post anyway?" alert is up).
+  const [postPhase,            setPostPhase]            = useState<PostPhase | null>(null);
 
   // ── Resubmit: track existing uploaded media ───────────────────────────────
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
@@ -135,8 +143,15 @@ const CreatePostScreen = () => {
   }, []);
 
   // ── Pre-fill form when editing a rejected post ────────────────────────────
+  // prefillDone: the form now shows what the user started with (empty, or
+  // the post being resubmitted) — the "unsaved changes" check compares to it.
+  const [prefillDone, setPrefillDone] = useState(!isResubmitMode);
   useEffect(() => {
-    if (!isResubmitMode || !resubmitPost) return;
+    if (!isResubmitMode || !resubmitPost) {
+      setPrefillDone(true);
+      return;
+    }
+    setPrefillDone(true); // batched with the fields set below
 
     const isRecipe = resubmitPost.postType === "recipe" ||
       !!(resubmitPost.ingredients?.length || resubmitPost.instructions?.length || resubmitPost.steps?.length);
@@ -204,6 +219,11 @@ const CreatePostScreen = () => {
 
   // Step photos: one URL per step ("" = none), uploaded together on Share.
   // Photos already online (resubmitting) are kept as they are.
+  // Anything still on the phone that has to upload before the post saves?
+  const needsUpload = () =>
+    !!postMedia ||
+    (isRecipeMode && validSteps.some((s) => !!s.imageUri && !/^https?:\/\//i.test(s.imageUri)));
+
   const uploadStepImages = async (): Promise<string[] | null> => {
     if (!isRecipeMode) return null;
     return Promise.all(
@@ -259,6 +279,7 @@ const CreatePostScreen = () => {
       );
       return { proceed: false, override: false };
     }
+    setPostPhase("checking");
     try {
       const review = await feedApi.checkPost({
         title: isRecipeMode ? postTitle.trim() : null,
@@ -267,6 +288,7 @@ const CreatePostScreen = () => {
         postType: isRecipeMode ? "recipe" : "simple",
       });
       if (review.ok) return { proceed: true, override: false };
+      setPostPhase(null); // hide the loader so the review alert is clear
       return await explainReview(review);
     } catch {
       return { proceed: true, override: false }; // the server checks again when posting
@@ -289,19 +311,72 @@ const CreatePostScreen = () => {
   // One recipe = one use of the weekly AI allowance, however many steps use it.
   const aiSessionId = React.useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`).current;
   const [aiText,    setAiText]    = useState("");
+
+  // ── Leaving with unsaved work asks first ──────────────────────────────────
+  // Cancel, the iOS swipe and Android back all ask "Discard?" once the post
+  // has real content (spaces don't count), or — when resubmitting — once
+  // something changed. Switching Post/Recipe alone isn't content.
+  const draftSnapshot = JSON.stringify([
+    postCaption.trim(),
+    postMedia?.uri ?? "",
+    existingImageUrl ?? "",
+    existingVideoUrl ?? "",
+    postTitle.trim(),
+    cuisine,
+    customCuisine.trim(),
+    ingredients
+      .map((i) => [i.name.trim(), String(i.amount ?? "").trim(), i.unit])
+      .filter(([name, amount]) => name || amount),
+    steps.map((st) => [st.text.trim(), st.imageUri ?? ""]).filter(([text, uri]) => text || uri),
+    cookingTime.trim(),
+    servings.trim(),
+    mealTypes,
+    courses,
+    foodCategories,
+    allergens,
+    dietaryTags,
+    aiText.trim(),
+  ]);
+  const baselineRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (prefillDone && baselineRef.current === null) baselineRef.current = draftSnapshot;
+  }, [prefillDone, draftSnapshot]);
+  const hasUnsavedWork = baselineRef.current !== null && draftSnapshot !== baselineRef.current;
+  // Set after a successful Share / Resubmit, so leaving isn't asked about.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (leaving) navigation.goBack();
+  }, [leaving, navigation]);
+
+  usePreventRemove(hasUnsavedWork && !leaving, ({ data }) => {
+    hainAlert(
+      isResubmitMode ? "Discard your changes?" : "Discard this post?",
+      isResubmitMode
+        ? "Your edits won't be saved and your post stays as it was."
+        : "What you've added so far will be lost.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      ],
+    );
+  });
   const [aiLoading, setAiLoading] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const detailsFilledFor = React.useRef<string | null>(null);
   const voice = useVoiceTranscription();
 
+  // Recipe title must be a real dish name (utils/dishTitle — the server checks too).
+  const dishWords = useDishWords();
+  const titleError = isRecipeMode && postTitle.trim() ? validateDishTitle(postTitle, dishWords) : null;
+  const [titleTouched, setTitleTouched] = useState(false);
   const stepComplete = [
-    !!postTitle.trim() && (!!postMedia || !!existingImageUrl || !!existingVideoUrl),
+    !!postTitle.trim() && !titleError && (!!postMedia || !!existingImageUrl || !!existingVideoUrl),
     validIngredients.length > 0,
     validSteps.length >= 2,
     true,
   ];
   const stepHint = [
-    "Add a dish photo or video and the dish name.",
+    titleError || "Add a dish photo or video and the dish name.",
     "Add at least one ingredient.",
     "Add at least 2 cooking steps.",
     "",
@@ -438,6 +513,18 @@ const CreatePostScreen = () => {
       setDetailsLoading(false);
     }
   };
+
+  // Full-screen "Ino is writing your recipe" loader while the AI helper works:
+  // turning a recording into text, filling the current step, or working out
+  // the Details. Not while recording (the stop button must stay usable).
+  const assistPhase: "listening" | "writing" | "details" | null =
+    voice.status === "transcribing"
+      ? "listening"
+      : aiLoading
+        ? "writing"
+        : detailsLoading
+          ? "details"
+          : null;
 
   // Reaching Details fills it in automatically (once per version of the recipe).
   useEffect(() => {
@@ -605,15 +692,22 @@ const CreatePostScreen = () => {
       }
       return;
     }
+    if (isRecipeMode && titleError) {
+      setTitleTouched(true);
+      hainAlert("Check the dish title", titleError);
+      return;
+    }
     if (isRecipeMode && !checkIngredientAmounts()) return;
 
     setCreatingPost(true);
     const review = await reviewBeforeShare();
     if (!review.proceed) {
       setCreatingPost(false);
+      setPostPhase(null);
       return;
     }
     try {
+      setPostPhase(needsUpload() ? "uploading" : "posting");
       let imageUrl: string | null = null;
       let videoUrl: string | null = null;
 
@@ -636,6 +730,7 @@ const CreatePostScreen = () => {
         autoTags.push(...mealTypes, ...courses, ...foodCategories, ...dietaryTags);
       }
 
+      setPostPhase("posting");
       await submitPost({
         moderationOverride: review.override || undefined,
         title:       isRecipeMode ? postTitle.trim() || null : null,
@@ -670,7 +765,7 @@ const CreatePostScreen = () => {
 
       // Refresh feed in the background — don't block navigation if it fails
       fetchFeed(true).catch(() => {});
-      navigation.goBack();
+      setLeaving(true); // saved — close without the "Discard?" question
     } catch (error: any) {
       console.error("Error creating post:", error);
       const moderation = error?.response?.data?.moderation as PostReview | undefined;
@@ -678,6 +773,7 @@ const CreatePostScreen = () => {
       else hainAlert("Error", "Failed to create post. Please try again.");
     } finally {
       setCreatingPost(false);
+      setPostPhase(null);
     }
   };
 
@@ -698,15 +794,22 @@ const CreatePostScreen = () => {
       }
       return;
     }
+    if (isRecipeMode && titleError) {
+      setTitleTouched(true);
+      hainAlert("Check the dish title", titleError);
+      return;
+    }
     if (isRecipeMode && !checkIngredientAmounts()) return;
 
     setCreatingPost(true);
     const review = await reviewBeforeShare();
     if (!review.proceed) {
       setCreatingPost(false);
+      setPostPhase(null);
       return;
     }
     try {
+      setPostPhase(needsUpload() ? "uploading" : "posting");
       let imageUrl: string | null = existingImageUrl;
       let videoUrl: string | null = existingVideoUrl;
 
@@ -730,6 +833,7 @@ const CreatePostScreen = () => {
         autoTags.push(...mealTypes, ...courses, ...foodCategories, ...dietaryTags);
       }
 
+      setPostPhase("posting");
       await feedApi.resubmitPost(resubmitPostId, {
         moderationOverride: review.override || undefined,
         title:        isRecipeMode ? postTitle.trim() || null : null,
@@ -761,7 +865,7 @@ const CreatePostScreen = () => {
         dietaryTags:  isRecipeMode && dietaryTags.length > 0 ? dietaryTags : null,
       });
 
-      navigation.goBack();
+      setLeaving(true); // saved — close without the "Discard?" question
     } catch (error: any) {
       console.error("Error resubmitting post:", error);
       const moderation = error?.response?.data?.moderation as PostReview | undefined;
@@ -769,6 +873,7 @@ const CreatePostScreen = () => {
       else hainAlert("Error", "Failed to resubmit post. Please try again.");
     } finally {
       setCreatingPost(false);
+      setPostPhase(null);
     }
   };
 
@@ -812,19 +917,13 @@ const CreatePostScreen = () => {
 
         {/* ── Rejection reason banner (resubmit mode only) ── */}
         {isResubmitMode && resubmitPost?.rejectionReason && (
-          <View style={{ backgroundColor: "#fffbeb", borderBottomWidth: 1, borderBottomColor: "#fde68a", paddingHorizontal: 20, paddingVertical: 12 }}>
-            <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-              <Ionicons name="warning-outline" size={15} color="#d97706" style={{ marginRight: 8, marginTop: 1, flexShrink: 0 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 11, fontWeight: "700", color: "#92400e", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 3 }}>
-                  Why it was rejected
-                </Text>
-                <Text style={{ fontSize: 13, color: "#78350f", lineHeight: 18 }}>
-                  {resubmitPost.rejectionReason}
-                </Text>
-              </View>
-            </View>
-          </View>
+          // Plain text, no box (components/PostStatusNote).
+          <PostStatusNote
+            status="needs_revision"
+            message="Fix what the admin noted below, then resubmit."
+            remarks={resubmitPost.rejectionReason}
+            style={{ paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: "#f3f4f6" }}
+          />
         )}
 
         {/* ── Mode Tabs ── */}
@@ -1044,22 +1143,24 @@ const CreatePostScreen = () => {
               ════════════════════════════ */}
           {isRecipeMode && (
             <>
-              {/* ── AI helper for the current step (type or just talk) ── */}
+              {/* ── AI helper for the current step (type or just talk) ──
+                  A plain section like the rest of the form: no tinted box. */}
               {recipeStep < 3 && (
-                <View style={{ marginHorizontal: 20, marginTop: 20, padding: 14, backgroundColor: "#EEF8F5", borderRadius: 16, borderWidth: 1, borderColor: "#D4ECE5" }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 4 }}>
-                    <Text style={{ flex: 1, fontSize: 14, fontWeight: "700", color: "#194132" }} numberOfLines={1}>
+                <View style={{ paddingHorizontal: 20, paddingTop: 24 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center" }}>
+                    <Ionicons name="sparkles-outline" size={18} color="#194132" style={{ marginRight: 10 }} />
+                    <Text style={{ flex: 1, fontSize: 15, fontWeight: "700", color: "#111827" }} numberOfLines={1}>
                       {recipeStep === 2 ? `Talk through step ${nextStepNumber}` : "Let AI write it for you"}
                     </Text>
                   </View>
-                  <Text style={{ fontSize: 12.5, color: "#4b5563", lineHeight: 18, marginBottom: 10 }}>
+                  <Text style={{ fontSize: 12.5, color: "#9ca3af", lineHeight: 18, marginTop: 4, marginLeft: 28 }}>
                     {recipeStep === 0
                       ? "Say the dish name and a little story about it. Taglish is fine."
                       : recipeStep === 1
                         ? "Say all the ingredients you use, with amounts if you know them."
                         : "Say just this one step. Talk again for the next step — you decide how many steps there are."}
                   </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, marginTop: 12 }}>
                     <TouchableOpacity
                       onPress={handleVoicePress}
                       disabled={aiLoading || voice.status === "transcribing"}
@@ -1067,13 +1168,17 @@ const CreatePostScreen = () => {
                       accessibilityLabel={voice.status === "recording" ? "Stop recording" : "Talk"}
                       style={{
                         width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center",
-                        backgroundColor: voice.status === "recording" ? "#dc2626" : "#194132",
+                        backgroundColor: voice.status === "recording" ? "#dc2626" : "#f3f4f6",
                       }}
                     >
                       {voice.status === "transcribing" || aiLoading ? (
-                        <ActivityIndicator size="small" color="#fff" />
+                        <ActivityIndicator size="small" color={voice.status === "recording" ? "#fff" : "#194132"} />
                       ) : (
-                        <Ionicons name={voice.status === "recording" ? "stop" : "mic"} size={20} color="#fff" />
+                        <Ionicons
+                          name={voice.status === "recording" ? "stop" : "mic-outline"}
+                          size={20}
+                          color={voice.status === "recording" ? "#fff" : "#194132"}
+                        />
                       )}
                     </TouchableOpacity>
                     <TextInput
@@ -1092,21 +1197,22 @@ const CreatePostScreen = () => {
                       editable={!aiLoading && voice.status === "idle"}
                       multiline
                       maxLength={4000}
-                      style={{ flex: 1, minHeight: 44, maxHeight: 110, backgroundColor: "#fff", borderRadius: 14, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10, fontSize: 14, color: "#111827", borderWidth: 1, borderColor: "#D4ECE5" }}
+                      style={{ flex: 1, minHeight: 44, maxHeight: 110, backgroundColor: "#f3f4f6", borderRadius: 14, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, fontSize: 14, color: "#111827" }}
                     />
                     {!!aiText.trim() && voice.status === "idle" && (
                       <TouchableOpacity
                         onPress={() => applyAiToStep()}
                         disabled={aiLoading}
                         accessibilityLabel="Fill in with AI"
-                        style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#CD6C37", alignItems: "center", justifyContent: "center", opacity: aiLoading ? 0.5 : 1 }}
+                        style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: "#194132", alignItems: "center", justifyContent: "center", opacity: aiLoading ? 0.5 : 1 }}
                       >
-                        <Ionicons name="arrow-forward" size={20} color="#fff" />
+                        <Ionicons name="arrow-up" size={20} color="#fff" />
                       </TouchableOpacity>
                     )}
                   </View>
-                  {voice.error && <Text style={{ fontSize: 12, color: "#dc2626", marginTop: 6 }}>{voice.error}</Text>}
-                  {aiLoading && <Text style={{ fontSize: 12, color: "#194132", marginTop: 6 }}>Filling this in…</Text>}
+                  {voice.error && <Text style={{ fontSize: 12, color: "#dc2626", marginTop: 6, marginLeft: 52 }}>{voice.error}</Text>}
+                  {aiLoading && <Text style={{ fontSize: 12, color: "#6b7280", marginTop: 6, marginLeft: 52 }}>Filling this in…</Text>}
+                  <AiDisclaimer style={{ marginTop: 10, paddingHorizontal: 0 }} />
                 </View>
               )}
 
@@ -1128,8 +1234,16 @@ const CreatePostScreen = () => {
                     placeholderTextColor="#d1d5db"
                     value={postTitle}
                     onChangeText={setPostTitle}
-                    style={{ fontSize: 20, fontWeight: "600", color: "#111827", paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: postTitle ? "#194132" : "#e5e7eb" }}
+                    onBlur={() => setTitleTouched(true)}
+                    style={{ fontSize: 20, fontWeight: "600", color: "#111827", paddingVertical: 4, borderBottomWidth: 1.5, borderBottomColor: titleTouched && titleError ? "#ef4444" : postTitle ? "#194132" : "#e5e7eb" }}
                   />
+                  {/* Shown once they leave the field, so it doesn't nag mid-word */}
+                  {titleTouched && !!titleError && (
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", marginTop: 6 }}>
+                      <Ionicons name="alert-circle-outline" size={14} color="#ef4444" style={{ marginRight: 5, marginTop: 2 }} />
+                      <Text style={{ flex: 1, fontSize: 13, color: "#ef4444", lineHeight: 18 }}>{titleError}</Text>
+                    </View>
+                  )}
                 </View>
 
                 {/* Short Story / Intro */}
@@ -1398,13 +1512,14 @@ const CreatePostScreen = () => {
               {/* ═════ STEP 4 — Details (filled in by AI, review & adjust) ═════ */}
               {recipeStep === 3 && (
               <>
-              <View style={{ marginHorizontal: 20, marginTop: 20, padding: 14, backgroundColor: "#EEF8F5", borderRadius: 16, borderWidth: 1, borderColor: "#D4ECE5", flexDirection: "row", alignItems: "center" }}>
+              {/* Plain note — no tinted box */}
+              <View style={{ marginHorizontal: 20, marginTop: 24, flexDirection: "row", alignItems: "flex-start" }}>
                 {detailsLoading ? (
-                  <ActivityIndicator size="small" color="#194132" style={{ marginRight: 10 }} />
+                  <ActivityIndicator size="small" color="#194132" style={{ marginRight: 10, marginTop: 1 }} />
                 ) : (
-                  <Ionicons name="checkmark-circle-outline" size={18} color="#194132" style={{ marginRight: 10 }} />
+                  <Ionicons name="sparkles-outline" size={18} color="#194132" style={{ marginRight: 10, marginTop: 1 }} />
                 )}
-                <Text style={{ flex: 1, fontSize: 13, color: "#194132", lineHeight: 19 }}>
+                <Text style={{ flex: 1, fontSize: 13, color: "#6b7280", lineHeight: 19 }}>
                   {detailsLoading
                     ? "AI is filling in the details from your recipe…"
                     : "AI filled these in from your dish, ingredients and steps. Change anything that's not right."}
@@ -1415,6 +1530,7 @@ const CreatePostScreen = () => {
                   </TouchableOpacity>
                 )}
               </View>
+              <AiDisclaimer style={{ marginTop: 8, textAlign: "left", paddingHorizontal: 0, marginLeft: 48, marginRight: 20 }} />
 
               <SectionHeader icon="time-outline" title="Time & Servings" />
               <View style={{ paddingHorizontal: 20 }}>
@@ -1962,6 +2078,24 @@ const CreatePostScreen = () => {
           </SheetSlide>
         </TouchableOpacity>
       </SheetModal>
+
+      {/* Full-screen "Ino is writing your recipe" loader for the AI helper */}
+      <LoadingModal visible={assistPhase !== null} label="Ino is working on your recipe">
+        <RecipeAssistLoader
+          phase={assistPhase ?? "writing"}
+          section={RECIPE_STEPS[recipeStep]?.key}
+          stepNumber={nextStepNumber}
+        />
+      </LoadingModal>
+
+      {/* Full-screen "serving your post" loader while sharing */}
+      <LoadingModal visible={postPhase !== null} label={isRecipeMode ? "Serving your recipe" : "Sharing your post"}>
+        <FeedPostLoader
+          phase={postPhase ?? "posting"}
+          isRecipe={isRecipeMode}
+          media={postMedia?.type === "video" ? "video" : postMedia ? "photo" : null}
+        />
+      </LoadingModal>
     </SafeAreaView>
   );
 };

@@ -38,6 +38,7 @@ import { useAuthStore } from "../store/authStore";
 import type { InoRecipe } from "../screens/AI/InoAssistantScreen";
 import { openPlans } from "../utils/planUpsell";
 import { authApi } from "../api/authApi";
+import AiDisclaimer from "./AiDisclaimer";
 
 const { width: W } = Dimensions.get("window");
 const ORB_SIZE = Math.round(Math.min(W * 0.58, 250));
@@ -1000,6 +1001,7 @@ const InoVoiceModal: React.FC<Props> = ({
             <Ionicons name="chatbubble-ellipses-outline" size={20} color="#fff" />
           </TouchableOpacity>
         </View>
+        <AiDisclaimer color="rgba(255,255,255,0.55)" style={{ marginTop: 14 }} />
 
       </LinearGradient>
       </BlurTargetView>

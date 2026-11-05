@@ -31,6 +31,7 @@ import { Dimensions } from "react-native";
 
 import { useFormatAmount } from "../../utils/formatAmount";
 import { Skeleton } from "../../components/Skeleton";
+import AiDisclaimer from "../../components/AiDisclaimer";
 const HERO_H = Math.round(Math.min(Dimensions.get("window").height * 0.42, 380));
 const RING = 104;
 const RING_R = (RING - 10) / 2;
@@ -517,6 +518,7 @@ const CookingAssistantScreen = () => {
                   <Text style={{ fontSize: 13.5, fontWeight: "700", color: BRAND_GREEN }}>Ask more</Text>
                   <Ionicons name="chevron-forward" size={15} color={BRAND_GREEN} />
                 </TouchableOpacity>
+                <AiDisclaimer style={{ marginTop: 10, paddingHorizontal: 0 }} />
               </View>
             )}
           </View>
