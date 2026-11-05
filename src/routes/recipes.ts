@@ -5,6 +5,7 @@ import { requireRole } from "../middleware/requireRole";
 import { getAuditRequestDetails, logAdminAction } from "../audit/logAdminAction";
 import { enqueueRecipeVectorSync } from "../services/recipeVectorQueue";
 import { getRecipeDatasetAnalytics } from "../services/recipeDatasetAnalytics";
+import { describeRecipeTaxonomy } from "../services/recipeTaxonomyDescriptor";
 import {
   getRecipeMetadataReview,
   parseRecipeMetadataReviewFilters,
@@ -231,6 +232,11 @@ const getRecipeSortExpression = (columns: Set<string>) =>
   hasColumn(columns, "updated_at")
     ? "COALESCE(r.updated_at, r.created_at) DESC NULLS LAST, r.recipe_id DESC"
     : "r.created_at DESC NULLS LAST, r.recipe_id DESC";
+
+// Read-only taxonomy descriptor used by the admin policy and taxonomy panels.
+router.get("/taxonomy", verifyToken, recipeManagementAccess, (_req: Request, res: Response) => {
+  res.json(describeRecipeTaxonomy());
+});
 
 router.get("/dataset/analytics", verifyToken, recipeManagementAccess, async (_req: Request, res: Response) => {
   try {

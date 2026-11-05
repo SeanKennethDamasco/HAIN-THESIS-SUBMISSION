@@ -59,7 +59,7 @@ const run = async () => {
       active = makeClient({ activePolicy: false });
       providerRequests = 0;
       const result = await runTheMealDbImport(trigger);
-      assert.deepEqual(result, { skipped: true, reason: "no_active_policy", target: "breakfast" });
+      assert.deepEqual(result, { skipped: true, reason: "no_active_policy", target: "filipino" });
       assert.equal(providerRequests, 0);
       assert(!active.calls.some(({ sql }) => /cursor_offset =|recipe_import_runs/.test(sql)));
 

@@ -1,11 +1,10 @@
+import type { RecipeProvider } from "./recipeProvider";
+import { createTheMealDbProvider, type FetchLike } from "./theMealDbProvider";
+
+// Targets the import configuration accepts until migration 024 relaxes the
+// database CHECK. Each is an alias of a namespaced key (see LEGACY_TARGET_ALIASES).
 export const RECIPE_IMPORT_TARGETS = ["breakfast", "vegetarian", "vegan", "filipino"] as const;
 export type RecipeImportTarget = (typeof RECIPE_IMPORT_TARGETS)[number];
-
-const targetFilter = (target: RecipeImportTarget) =>
-  target === "filipino" ? { key: "a", value: "Filipino" } : { key: "c", value: target[0].toUpperCase() + target.slice(1) };
-
-type MealSummary = { idMeal?: unknown };
-type FetchLike = (input: string) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
 export interface TargetedMealBatch {
   meals: Record<string, unknown>[];
@@ -17,36 +16,35 @@ export interface TargetedMealBatch {
 export const hasNoNewRecipeCandidates = (batch: TargetedMealBatch) =>
   batch.exhausted && batch.meals.length === 0;
 
-/** Fetch one target page, avoiding lookup calls for IDs already imported. */
-export const fetchTargetedMealBatch = async (
+/** Fetch one target page from a provider, avoiding lookups for IDs already imported. */
+export const fetchProviderTargetBatch = async (
+  provider: RecipeProvider,
+  targetKey: string,
+  offset: number,
+  batchSize: number,
+  importedIds: Set<string>,
+): Promise<TargetedMealBatch> => {
+  const candidateIds = await provider.listCandidateIds(targetKey);
+  let nextOffset = Math.max(0, offset);
+  const meals: Record<string, unknown>[] = [];
+
+  while (nextOffset < candidateIds.length && meals.length < batchSize) {
+    const id = candidateIds[nextOffset];
+    nextOffset += 1;
+    if (!id || importedIds.has(id)) continue;
+    meals.push(await provider.fetchRecipe(id));
+  }
+
+  return { meals, nextOffset, exhausted: nextOffset >= candidateIds.length };
+};
+
+/** TheMealDB-specific entry point kept for existing callers and tests. */
+export const fetchTargetedMealBatch = (
   baseUrl: string,
   target: RecipeImportTarget,
   offset: number,
   batchSize: number,
   importedIds: Set<string>,
   fetchImpl: FetchLike = fetch,
-): Promise<TargetedMealBatch> => {
-  const filter = targetFilter(target);
-  const filterResponse = await fetchImpl(`${baseUrl}/filter.php?${filter.key}=${encodeURIComponent(filter.value)}`);
-  if (!filterResponse.ok) throw new Error(`TheMealDB ${target} filter returned HTTP ${filterResponse.status}.`);
-  const filterBody = await filterResponse.json() as { meals?: MealSummary[] | null };
-  const summaries = Array.isArray(filterBody.meals) ? filterBody.meals : [];
-  let nextOffset = Math.max(0, offset);
-  const meals: Record<string, unknown>[] = [];
-
-  while (nextOffset < summaries.length && meals.length < batchSize) {
-    const rawId = summaries[nextOffset]?.idMeal;
-    const id = typeof rawId === "string" ? rawId : "";
-    nextOffset += 1;
-    if (!id || importedIds.has(id)) continue;
-
-    const detailResponse = await fetchImpl(`${baseUrl}/lookup.php?i=${encodeURIComponent(id)}`);
-    if (!detailResponse.ok) throw new Error(`TheMealDB lookup for ${id} returned HTTP ${detailResponse.status}.`);
-    const detailBody = await detailResponse.json() as { meals?: Record<string, unknown>[] | null };
-    const meal = Array.isArray(detailBody.meals) ? detailBody.meals[0] : null;
-    if (!meal) throw new Error(`TheMealDB lookup for ${id} returned no recipe details.`);
-    meals.push(meal);
-  }
-
-  return { meals, nextOffset, exhausted: nextOffset >= summaries.length };
-};
+): Promise<TargetedMealBatch> =>
+  fetchProviderTargetBatch(createTheMealDbProvider({ baseUrl, fetchImpl }), target, offset, batchSize, importedIds);

@@ -9,10 +9,10 @@ import {
   validateImportedRecipe,
 } from "./theMealDbNormalizer";
 import {
-  fetchTargetedMealBatch,
+  fetchProviderTargetBatch,
   hasNoNewRecipeCandidates,
-  type RecipeImportTarget,
 } from "./recipeImportTargets";
+import { getTheMealDbProvider } from "./theMealDbProvider";
 import {
   batchSizeForTarget,
   configuredImportBatchSize,
@@ -34,7 +34,7 @@ export interface RecipeImportResult {
   skipped: number;
   duplicates: number;
   failed: number;
-  target: RecipeImportTarget;
+  target: string;
 }
 
 export interface RecipeImportExhaustedResult {
@@ -48,22 +48,19 @@ export interface RecipeImportExhaustedResult {
   skipped: 0;
   duplicates: 0;
   failed: 0;
-  target: RecipeImportTarget;
+  target: string;
 }
 
-export const noNewRecipeCandidatesMessage = (target: RecipeImportTarget) =>
+export const noNewRecipeCandidatesMessage = (target: string) =>
   `No new candidates remain for the ${target} target. No recipes were fetched or changed.`;
 
 export interface RecipeImportSkippedResult {
   skipped: true;
   reason: "no_enabled_targets" | "target_disabled" | "no_active_policy";
-  target?: RecipeImportTarget;
+  target?: string;
 }
 
 type TargetState = { cursor_offset: number };
-
-const configuredBaseUrl = () =>
-  (process.env.THEMEALDB_BASE_URL || "https://www.themealdb.com/api/json/v1/1").replace(/\/+$/, "");
 
 export { configuredImportBatchSize } from "./recipeImportConfiguration";
 
@@ -112,7 +109,7 @@ const logEvent = async (
 export const recordExhaustedImport = async (
   client: PoolClient,
   runId: string,
-  target: RecipeImportTarget,
+  target: string,
 ): Promise<RecipeImportExhaustedResult> => {
   const message = noNewRecipeCandidatesMessage(target);
   await client.query(
@@ -142,7 +139,7 @@ export const recordExhaustedImport = async (
   };
 };
 
-const getTargetState = async (client: PoolClient, target: RecipeImportTarget): Promise<TargetState> => {
+const getTargetState = async (client: PoolClient, target: string): Promise<TargetState> => {
   await client.query(
     `INSERT INTO recipe_import_target_state (provider, target) VALUES ($1, $2) ON CONFLICT (provider, target) DO NOTHING`,
     [PROVIDER, target],
@@ -381,7 +378,7 @@ export const processFetchedMeal = async (
 
 export const runTheMealDbImport = async (
   triggerType: "scheduled" | "manual" = "scheduled",
-  requestedTarget?: RecipeImportTarget,
+  requestedTarget?: string,
 ): Promise<RecipeImportResult | RecipeImportExhaustedResult | RecipeImportSkippedResult | null> => {
   const client = await pool.connect();
   let runId: string | null = null;
@@ -423,8 +420,8 @@ export const runTheMealDbImport = async (
     runId = run.rows[0].import_run_id;
 
     const state = await getTargetState(client, target.target);
-    const batch = await fetchTargetedMealBatch(
-      configuredBaseUrl(), target.target, state.cursor_offset, batchSize,
+    const batch = await fetchProviderTargetBatch(
+      getTheMealDbProvider(), target.target, state.cursor_offset, batchSize,
       await importedExternalIds(client),
     );
     counts.fetched = batch.meals.length;
