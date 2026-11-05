@@ -15,6 +15,7 @@ import { Recipe } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
 import { showPantryChange } from "../../components/PantryChangePopup";
 import { addIngredientToGrocery, addIngredientsToGrocery } from "../../utils/addToGrocery";
+import { pantryHas } from "../../utils/ingredientMatch";
 
 type Props = {
   recipe: Recipe;
@@ -60,12 +61,6 @@ const normalizeIngredientText = (value: string) =>
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ");
 
-const tokenizeIngredientText = (value: string) =>
-  normalizeIngredientText(value)
-    .split(" ")
-    .map((token) => token.trim())
-    .filter(Boolean);
-
 const getIngredientVariants = (value: string) => {
   const normalized = normalizeIngredientText(value);
   const variants = new Set<string>([normalized]);
@@ -80,35 +75,14 @@ const getIngredientVariants = (value: string) => {
   return variants;
 };
 
+// Strict match (utils/ingredientMatch): whole words, and no extra word that
+// makes it another food — "egg" doesn't count for "eggplant"/"egg plants",
+// "fish" doesn't count for "fish sauce". Synonym groups add Tagalog names.
 const ingredientMatchesPantry = (ingredientName: string, pantryNames: string[]) => {
-  const ingredientVariants = Array.from(getIngredientVariants(ingredientName));
-  const ingredientTokens = new Set(
-    ingredientVariants.flatMap((variant) => tokenizeIngredientText(variant)),
+  const pantryVariants = pantryNames.flatMap((name) => [name, ...getIngredientVariants(name)]);
+  return [ingredientName, ...getIngredientVariants(ingredientName)].some((variant) =>
+    pantryHas(variant, pantryVariants),
   );
-
-  return pantryNames.some((pantryName) => {
-    const pantryVariants = Array.from(getIngredientVariants(pantryName));
-    const pantryTokens = new Set(
-      pantryVariants.flatMap((variant) => tokenizeIngredientText(variant)),
-    );
-
-    const hasDirectVariantMatch = ingredientVariants.some((ingredientVariant) =>
-      pantryVariants.some(
-        (pantryVariant) =>
-          pantryVariant === ingredientVariant ||
-          pantryVariant.includes(ingredientVariant) ||
-          ingredientVariant.includes(pantryVariant),
-      ),
-    );
-
-    if (hasDirectVariantMatch) return true;
-
-    for (const token of ingredientTokens) {
-      if (pantryTokens.has(token)) return true;
-    }
-
-    return false;
-  });
 };
 
 const getTotalTime = (recipe: Recipe) => {

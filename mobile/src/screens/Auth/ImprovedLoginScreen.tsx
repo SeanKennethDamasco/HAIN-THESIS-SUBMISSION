@@ -26,6 +26,7 @@ import { googleSignin } from "../../utils/googleSignin";
 import { getApiErrorMessage, getGoogleSignInErrorMessage } from "../../api/errorMessage";
 import { isNetworkError } from "../../api/client";
 import { hainAlert } from "../../components/hainAlert";
+import AuthLoadingOverlay from "../../components/AuthLoadingOverlay";
 import { getLoginPreference, saveLoginPreference } from "../../api/tokenStorage";
 
 const ImprovedLoginScreen = () => {
@@ -52,6 +53,8 @@ const ImprovedLoginScreen = () => {
     };
   }, []);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  // True only while the email sign-in request runs (shows the loading card).
+  const [isSigningIn, setIsSigningIn] = useState(false);
   const [fontsLoaded] = useFonts({
     Montserrat_400Regular,
     Montserrat_600SemiBold,
@@ -75,6 +78,7 @@ const ImprovedLoginScreen = () => {
       return;
     }
 
+    setIsSigningIn(true);
     try {
       await login({ email: normalizedEmail, password, rememberMe });
       await saveLoginPreference(rememberMe, normalizedEmail);
@@ -98,10 +102,46 @@ const ImprovedLoginScreen = () => {
         );
         return;
       }
+      const errorMessage = getApiErrorMessage(error, "Invalid credentials");
+      
+      // Handle account restriction errors with specific messages
+      if (error?.response?.status === 403) {
+        if (errorMessage.includes("banned")) {
+          const reason = error?.response?.data?.reason;
+          const bannedAt = error?.response?.data?.bannedAt;
+          hainAlert(
+            "Account Banned",
+            `Your account has been banned.${reason ? `\n\nReason: ${reason}` : ''}${bannedAt ? `\n\nBanned at: ${new Date(bannedAt).toLocaleString()}` : ''}\n\nPlease contact support if you believe this is a mistake.`,
+            [{ text: "Contact Support", style: "default" }],
+          );
+          return;
+        }
+        if (errorMessage.includes("suspended")) {
+          const reason = error?.response?.data?.reason;
+          const suspendedAt = error?.response?.data?.suspendedAt;
+          hainAlert(
+            "Account Suspended",
+            `Your account has been temporarily suspended.${reason ? `\n\nReason: ${reason}` : ''}${suspendedAt ? `\n\nSuspended at: ${new Date(suspendedAt).toLocaleString()}` : ''}\n\nPlease contact support for more information.`,
+            [{ text: "Contact Support", style: "default" }],
+          );
+          return;
+        }
+        if (errorMessage.includes("deactivated")) {
+          hainAlert(
+            "Account Deactivated",
+            "Your account has been deactivated. Please contact support if you believe this is a mistake.",
+            [{ text: "Contact Support", style: "default" }],
+          );
+          return;
+        }
+      }
+
       hainAlert(
         "Login Failed",
-        getApiErrorMessage(error, "Invalid credentials"),
+        errorMessage,
       );
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
@@ -123,6 +163,42 @@ const ImprovedLoginScreen = () => {
           error.code === statusCodes.IN_PROGRESS);
       if (!cancelled) {
         console.log("[GoogleSignIn] error:", error?.code, error?.message, error);
+        
+        // Handle account restriction errors
+        const errorMessage = error?.response?.data?.error;
+        const status = error?.response?.status;
+        
+        if (status === 403 && errorMessage) {
+          if (errorMessage.includes("banned")) {
+            const reason = error?.response?.data?.reason;
+            const bannedAt = error?.response?.data?.bannedAt;
+            hainAlert(
+              "Account Banned",
+              `Your account has been banned.${reason ? `\n\nReason: ${reason}` : ''}${bannedAt ? `\n\nBanned at: ${new Date(bannedAt).toLocaleString()}` : ''}\n\nPlease contact support if you believe this is a mistake.`,
+              [{ text: "Contact Support", style: "default" }],
+            );
+            return;
+          }
+          if (errorMessage.includes("suspended")) {
+            const reason = error?.response?.data?.reason;
+            const suspendedAt = error?.response?.data?.suspendedAt;
+            hainAlert(
+              "Account Suspended",
+              `Your account has been temporarily suspended.${reason ? `\n\nReason: ${reason}` : ''}${suspendedAt ? `\n\nSuspended at: ${new Date(suspendedAt).toLocaleString()}` : ''}\n\nPlease contact support for more information.`,
+              [{ text: "Contact Support", style: "default" }],
+            );
+            return;
+          }
+          if (errorMessage.includes("deactivated")) {
+            hainAlert(
+              "Account Deactivated",
+              "Your account has been deactivated. Please contact support if you believe this is a mistake.",
+              [{ text: "Contact Support", style: "default" }],
+            );
+            return;
+          }
+        }
+        
         hainAlert(
           "Google Sign-In Failed",
           getGoogleSignInErrorMessage(
@@ -141,6 +217,7 @@ const ImprovedLoginScreen = () => {
   };
 
   return (
+    <View className="flex-1 bg-primary-800">
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-primary-800"
@@ -278,9 +355,18 @@ const ImprovedLoginScreen = () => {
               onPress={handleLogin}
               disabled={isLoading}
             >
-              <Text className="text-white font-montserrat-medium text-base font-semibold">
-                {isLoading ? "Signing in..." : "Sign in"}
-              </Text>
+              {isSigningIn ? (
+                <View className="flex-row items-center">
+                  <ActivityIndicator size="small" color="#fff" style={{ marginRight: 8 }} />
+                  <Text className="text-white font-montserrat-medium text-base font-semibold">
+                    Signing in…
+                  </Text>
+                </View>
+              ) : (
+                <Text className="text-white font-montserrat-medium text-base font-semibold">
+                  Sign in
+                </Text>
+              )}
             </TouchableOpacity>
 
             {/* Divider */}
@@ -333,6 +419,8 @@ const ImprovedLoginScreen = () => {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+    <AuthLoadingOverlay visible={isSigningIn} title="Signing you in…" />
+    </View>
   );
 };
 

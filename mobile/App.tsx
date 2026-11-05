@@ -13,6 +13,7 @@ import { feedApi } from "./src/api/feedApi";
 import NotificationService from "./src/services/notifications/expoNotifications";
 import ConnectionBanner from "./src/components/ConnectionBanner";
 import HainAlertHost from "./src/components/HainAlertHost";
+import AppLoadingHost from "./src/components/AppLoadingHost";
 import GroceryFolderPickerHost from "./src/components/GroceryFolderPickerHost";
 import DishAddedPopup from "./src/components/DishAddedPopup";
 import PantryChangePopup from "./src/components/PantryChangePopup";
@@ -21,6 +22,7 @@ import { initOfflineSync, onOfflineSynced } from "./src/utils/offlineSync";
 import { usePantryStore } from "./src/store/pantryStore";
 import { useGroceryStore } from "./src/store/groceryStore";
 import { useMeasurementStore } from "./src/store/measurementStore";
+import { useSuggestionPrefsStore } from "./src/store/suggestionPrefsStore";
 import { NotificationToastProvider } from "./src/context/NotificationToastContext";
 import {
   useFonts,
@@ -39,6 +41,8 @@ export default function App() {
     initDarkMode();
     // Decimal vs fraction amounts (0.5 cup / ½ cup), remembered on the phone.
     useMeasurementStore.getState().init();
+    // Settings → Meal Suggestions ("Hide dishes with my allergens").
+    useSuggestionPrefsStore.getState().init();
     // Offline pantry/grocery changes: sync on reconnect/foreground/sign-in,
     // then refresh the lists that screens read from the stores.
     initOfflineSync();
@@ -161,6 +165,8 @@ export default function App() {
       <SafeAreaProvider>
         <NotificationToastProvider>
           <RootNavigator />
+          {/* Centered loader over a dimmed, blurred screen (meal suggestions, meal plan) */}
+          <AppLoadingHost />
           {/* HAIN-themed replacement for native Alert.alert (see hainAlert) */}
           <HainAlertHost />
           {/* "Which grocery folder?" sheet (see utils/addToGrocery) */}

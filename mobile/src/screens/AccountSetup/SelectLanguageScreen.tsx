@@ -90,11 +90,7 @@ const SelectLanguageScreen = () => {
           return (
             <TouchableOpacity
               key={lang.id}
-              className={`flex-row items-center p-4 rounded-xl border mb-3 ${
-                isSelected
-                  ? "border-primary-500 bg-primary-50"
-                  : "border-gray-200 bg-gray-50"
-              }`}
+              className={`flex-row items-center p-4 rounded-xl bg-gray-50 mb-3`}
               onPress={() => toggle(lang.id)}
             >
               <View
