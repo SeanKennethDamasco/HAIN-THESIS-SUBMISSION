@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRecipeMissingMetadataSuggestion } from "./recipeMetadataSuggestions";
-import { importOne, withRecipeImportTransaction } from "./recipeImport";
+import { importOneDetailed, withRecipeImportTransaction } from "./recipeImport";
 
 type QueryCall = { sql: string; values: unknown[] };
 
@@ -66,8 +66,8 @@ const meal = (overrides: Record<string, unknown> = {}) => ({
 
 const run = async () => {
   const successfulClient = new ImportClientFake();
-  const successful = await withRecipeImportTransaction(successfulClient as any, () => importOne(successfulClient as any, "run-1", meal()));
-  assert.equal(successful, "imported");
+  const successful = await withRecipeImportTransaction(successfulClient as any, () => importOneDetailed(successfulClient as any, "run-1", meal()));
+  assert.equal(successful.outcome, "imported");
   assert.deepEqual(successfulClient.calls.filter(({ sql }) => ["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)).map(({ sql }) => sql), ["BEGIN", "COMMIT"]);
   assert.ok(successfulClient.suggestion, "supported metadata is stored for review");
   const suggestionInsert = successfulClient.calls.find(({ sql }) => sql.includes("INSERT INTO recipe_metadata_suggestions"));
@@ -107,18 +107,18 @@ const run = async () => {
   assert.ok(sql.indexOf("SAVEPOINT recipe_metadata_enrichment") < sql.findIndex((statement) => statement.includes("INSERT INTO recipe_metadata_suggestions")));
   assert.ok(sql.findIndex((statement) => statement.includes("recipe_vector_sync_jobs")) < sql.findIndex((statement) => statement.includes("INSERT INTO recipe_import_events")));
 
-  const repeated = await withRecipeImportTransaction(successfulClient as any, () => importOne(successfulClient as any, "run-1", meal()));
-  assert.equal(repeated, "duplicate");
+  const repeated = await withRecipeImportTransaction(successfulClient as any, () => importOneDetailed(successfulClient as any, "run-1", meal()));
+  assert.equal(repeated.outcome, "duplicate");
   assert.equal(successfulClient.calls.filter(({ sql: statement }) => statement.includes("INSERT INTO recipe_metadata_suggestions")).length, 1, "repeated external IDs do not duplicate pending suggestions");
   assert.equal(successfulClient.calls.filter(({ sql: statement }) => statement.includes("recipe_vector_sync_jobs")).length, 1, "duplicates do not enqueue another vector sync");
 
   const noSuggestionClient = new ImportClientFake();
-  const noSuggestion = await withRecipeImportTransaction(noSuggestionClient as any, () => importOne(noSuggestionClient as any, "run-2", meal({
+  const noSuggestion = await withRecipeImportTransaction(noSuggestionClient as any, () => importOneDetailed(noSuggestionClient as any, "run-2", meal({
     idMeal: "test-import-no-suggestions", strMeal: "Plain recipe", strArea: "Unknown", strIngredient1: "water", strMeasure1: "1 cup",
     strIngredient2: "neutral oil", strMeasure2: "1 teaspoon", strIngredient3: "", strMeasure3: "",
     strInstructions: "1. Mix gently.\n2. Cook until ready.",
   })));
-  assert.equal(noSuggestion, "imported");
+  assert.equal(noSuggestion.outcome, "imported");
   assert.equal(noSuggestionClient.calls.some(({ sql: statement }) => statement.includes("INSERT INTO recipe_metadata_suggestions")), false);
   const noSuggestionEvent = noSuggestionClient.calls.find(({ sql: statement }) => statement.includes("INSERT INTO recipe_import_events"));
   if (!noSuggestionEvent) throw new Error("Expected an import event for a recipe with no suggestions.");
@@ -127,8 +127,8 @@ const run = async () => {
 
   const failureClient = new ImportClientFake();
   failureClient.failSuggestionInsert = true;
-  const importedAfterEnrichmentFailure = await withRecipeImportTransaction(failureClient as any, () => importOne(failureClient as any, "run-3", meal({ idMeal: "test-import-enrichment-failure" })));
-  assert.equal(importedAfterEnrichmentFailure, "imported", "enrichment failure does not reject a valid recipe");
+  const importedAfterEnrichmentFailure = await withRecipeImportTransaction(failureClient as any, () => importOneDetailed(failureClient as any, "run-3", meal({ idMeal: "test-import-enrichment-failure" })));
+  assert.equal(importedAfterEnrichmentFailure.outcome, "imported", "enrichment failure does not reject a valid recipe");
   const failedEnrichmentSql = failureClient.calls.map(({ sql: statement }) => statement);
   assert.ok(failedEnrichmentSql.includes("ROLLBACK TO SAVEPOINT recipe_metadata_enrichment"));
   assert.ok(failedEnrichmentSql.includes("RELEASE SAVEPOINT recipe_metadata_enrichment"));

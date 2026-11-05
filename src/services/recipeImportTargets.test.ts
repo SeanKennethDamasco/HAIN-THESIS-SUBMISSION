@@ -3,6 +3,7 @@ import pool from "../db/neon";
 import { fetchTargetedMealBatch, hasNoNewRecipeCandidates } from "./recipeImportTargets";
 import { recordExhaustedImport, runTheMealDbImport } from "./recipeImport";
 import { normalizeTheMealDbMeal } from "./theMealDbNormalizer";
+import { emptyDesiredRecipePolicy } from "./recipeDesiredPolicy";
 
 const response = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
 
@@ -76,6 +77,10 @@ const main = async () => {
         { target: "filipino", enabled: true, priority: 40, batch_size: null },
       ] };
       if (sql.includes("SELECT next_target_index")) return { rows: [{ next_target_index: 0 }] };
+      if (sql.includes("FROM recipe_desired_policies WHERE status = 'active'")) return { rows: [
+        { policy_id: "policy-fixture", version: 1, status: "active", criteria: emptyDesiredRecipePolicy() },
+      ] };
+      if (sql.includes("FROM recipe_import_candidates LIMIT 0")) return { rows: [] };
       if (sql.includes("INSERT INTO recipe_import_runs")) return { rows: [{ import_run_id: "run-empty-import" }] };
       if (sql.includes("SELECT cursor_offset")) return { rows: [{ cursor_offset: 8 }] };
       return { rows: [] };

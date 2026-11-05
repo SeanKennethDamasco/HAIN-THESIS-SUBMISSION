@@ -19,6 +19,9 @@ import {
   getRecipeImportConfiguration,
   selectConfiguredTarget,
 } from "./recipeImportConfiguration";
+import { prepareRecipeImportCandidate, type CandidatePolicySnapshot, type ReviewedRecipeMetadata } from "./recipeImportCandidateGate";
+import { saveRecipeImportCandidate } from "./recipeImportCandidateStore";
+import { readActiveCandidatePolicy } from "./recipeImportCandidateStaging";
 
 const PROVIDER = "themealdb";
 const SIMILARITY_THRESHOLD = 0.8;
@@ -53,7 +56,7 @@ export const noNewRecipeCandidatesMessage = (target: RecipeImportTarget) =>
 
 export interface RecipeImportSkippedResult {
   skipped: true;
-  reason: "no_enabled_targets" | "target_disabled";
+  reason: "no_enabled_targets" | "target_disabled" | "no_active_policy";
   target?: RecipeImportTarget;
 }
 
@@ -249,12 +252,29 @@ const enrichImportedRecipe = async (client: PoolClient, recipeId: string, recipe
   }
 };
 
-export const importOne = async (client: PoolClient, runId: string, rawMeal: Record<string, unknown>) => {
-  const recipe = normalizeTheMealDbMeal(rawMeal);
+export interface ImportOneOptions {
+  /** Reviewed candidate metadata replaces provider-normalized values. */
+  metadata?: ReviewedRecipeMetadata;
+  /** Candidate/policy provenance is retained with the source record. */
+  provenance?: Record<string, unknown>;
+}
+
+/**
+ * Low-level official recipe insertion used only by the authorized candidate
+ * promotion service. Import discovery must use stageFetchedMeal below.
+ */
+export const importOneDetailed = async (
+  client: PoolClient, runId: string, rawMeal: Record<string, unknown>, options: ImportOneOptions = {},
+): Promise<{ outcome: "imported" | "skipped" | "duplicate"; recipeId: string | null }> => {
+  const normalized = normalizeTheMealDbMeal(rawMeal);
+  const recipe = { ...normalized, ...options.metadata };
+  const sourceMetadata = options.provenance
+    ? { ...recipe.externalMetadata, candidate_review: options.provenance }
+    : recipe.externalMetadata;
   const validationError = validateImportedRecipe(recipe);
   if (validationError) {
     await logEvent(client, runId, recipe.externalId || null, null, "skipped", validationError);
-    return "skipped" as const;
+    return { outcome: "skipped", recipeId: null };
   }
 
   const alreadyImported = await client.query<{ recipe_id: string }>(
@@ -263,7 +283,7 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
   );
   if (alreadyImported.rows[0]) {
     await logEvent(client, runId, recipe.externalId, alreadyImported.rows[0].recipe_id, "duplicate", "External ID already imported.");
-    return "duplicate" as const;
+    return { outcome: "duplicate", recipeId: alreadyImported.rows[0].recipe_id };
   }
 
   const similar = await findSimilarRecipe(client, recipe.title, recipe.ingredients);
@@ -271,7 +291,7 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
     await logEvent(client, runId, recipe.externalId, similar.recipe_id, "duplicate", "Title and ingredient similarity match.", {
       matched_title: similar.title,
     });
-    return "duplicate" as const;
+    return { outcome: "duplicate", recipeId: similar.recipe_id };
   }
 
   const inserted = await client.query<{ recipe_id: string }>(
@@ -305,13 +325,58 @@ export const importOne = async (client: PoolClient, runId: string, rawMeal: Reco
     `INSERT INTO recipe_import_sources
        (provider, external_recipe_id, recipe_id, source_url, external_metadata)
      VALUES ($1, $2, $3, $4, $5::jsonb)`,
-    [PROVIDER, recipe.externalId, recipeId, recipe.sourceUrl, JSON.stringify(recipe.externalMetadata)],
+    [PROVIDER, recipe.externalId, recipeId, recipe.sourceUrl, JSON.stringify(sourceMetadata)],
   );
 
   const metadataEnrichment = await enrichImportedRecipe(client, recipeId, recipe);
   await enqueueRecipeVectorSync(client, recipeId);
   await logEvent(client, runId, recipe.externalId, recipeId, "imported", null, { title: recipe.title, metadata_enrichment: metadataEnrichment });
-  return "imported" as const;
+  return { outcome: "imported", recipeId };
+};
+
+class CandidateStagingError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "Recipe candidate staging failed.");
+    this.name = "CandidateStagingError";
+  }
+}
+
+export type FetchedMealOutcome = "held" | "policy_rejected" | "duplicate";
+
+/** Stages a provider result only. A policy MATCH still awaits human approval. */
+export const processFetchedMeal = async (
+  client: PoolClient, runId: string, target: string, rawMeal: Record<string, unknown>,
+  policy: CandidatePolicySnapshot | null,
+): Promise<FetchedMealOutcome> => {
+  try {
+    if (!policy) throw new Error("An active desired recipe policy is required before importing candidates.");
+    const normalized = normalizeTheMealDbMeal(rawMeal);
+    const prepared = prepareRecipeImportCandidate({
+      provider: PROVIDER, sourceTarget: target, raw: rawMeal, normalized, policy,
+    });
+    const saved = await saveRecipeImportCandidate(client, prepared);
+    const externalId = prepared.normalized.externalId || null;
+    const details = {
+      candidate_id: saved.candidate?.candidate_id ?? null,
+      policy_id: policy.policyId,
+      policy_version: policy.version,
+      evaluation_result: prepared.result,
+    };
+    if (!saved.created) {
+      await logEvent(client, runId, externalId, null, "duplicate", "Candidate already recorded under this desired policy.", details);
+      return "duplicate" as const;
+    }
+    if (prepared.result === "REJECT") {
+      await logEvent(client, runId, externalId, null, "skipped",
+        `Desired policy v${policy.version} rejected this candidate: ${prepared.reason}`, details);
+      return "policy_rejected";
+    }
+    const reason = `Desired policy v${policy.version} held this candidate for admin review: ${prepared.reason}`;
+    await logEvent(client, runId, externalId, null, "skipped", reason, details);
+    return "held";
+  } catch (error) {
+    throw new CandidateStagingError(error);
+  }
 };
 
 export const runTheMealDbImport = async (
@@ -343,6 +408,13 @@ export const runTheMealDbImport = async (
     }
     const target = selection.target;
     const batchSize = batchSizeForTarget(target, configuration.defaultBatchSize);
+    // Fail closed before creating a run, contacting TheMealDB, or moving a cursor.
+    const policy = await readActiveCandidatePolicy(client);
+    if (!policy) return { skipped: true, reason: "no_active_policy", target: target.target };
+    await client.query(`SELECT candidate_id, provider, external_recipe_id, source_target, policy_id,
+      policy_version, policy_snapshot, raw_candidate, normalized_candidate, candidate_evidence,
+      decision_details, evaluation_result, status, reason, updated_at
+      FROM recipe_import_candidates LIMIT 0`);
     const run = await client.query<{ import_run_id: string }>(
       `INSERT INTO recipe_import_runs (provider, trigger_type, requested_batch_size, import_target)
        VALUES ($1, $2, $3, $4) RETURNING import_run_id`,
@@ -359,11 +431,13 @@ export const runTheMealDbImport = async (
 
     for (const rawMeal of batch.meals) {
       try {
-        const outcome = await withRecipeImportTransaction(client, () => importOne(client, runId!, rawMeal));
-        if (outcome === "imported") counts.imported += 1;
-        if (outcome === "skipped") counts.skipped += 1;
+        const outcome = await withRecipeImportTransaction(client, () => processFetchedMeal(client, runId!, target.target, rawMeal, policy));
+        if (outcome === "held" || outcome === "policy_rejected") counts.skipped += 1;
         if (outcome === "duplicate") counts.duplicates += 1;
       } catch (error) {
+        // Never advance an import cursor after candidate persistence fails. The
+        // run is marked failed by the outer handler and may safely be retried.
+        if (error instanceof CandidateStagingError) throw error;
         counts.failed += 1;
         const externalId = typeof rawMeal.idMeal === "string" ? rawMeal.idMeal : null;
         await logEvent(client, runId, externalId, null, "failed", error instanceof Error ? error.message : "Unknown import error.");

@@ -53,7 +53,7 @@ router.post("/scheduled-import", async (req: Request, res: Response) => {
       return;
     }
     if ("reason" in result) {
-      res.status(202).json({ skipped: true, reason: "No import categories are enabled." });
+      res.status(202).json({ skipped: true, reason: result.reason, target: result.target ?? null });
       return;
     }
 
@@ -219,7 +219,10 @@ router.post("/import", verifyToken, superAdminOnly, async (req: Request, res: Re
       return;
     }
     if ("reason" in result) {
-      res.status(409).json({ skipped: true, reason: result.reason, target: result.target || null, message: "The requested import category is disabled or no categories are enabled." });
+      const message = result.reason === "no_active_policy"
+        ? "No active desired recipe policy is configured; imports remain disabled."
+        : "The requested import target is disabled or no targets are enabled.";
+      res.status(409).json({ skipped: true, reason: result.reason, target: result.target || null, message });
       return;
     }
     const adminId = Number((req as any).user?.id) || null;
