@@ -6,7 +6,7 @@ import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion
 import UserProfileDrawer from "./UserProfileDrawer";
 import Pagination from "../Pagination";
 import { createModerationSubmitter, restorationAction, type ModerationAction } from "./userModeration";
-import { formatUserCreatedAt, formatUserStatus, parseUserListResponse, type UserListRecord, type UserListStatus } from "./userListData";
+import { buildUserListSearchParams, formatSubscriptionTier, formatUserCreatedAt, formatUserStatus, parseUserListResponse, type UserListRecord, type UserListStatus } from "./userListData";
 
 type UserStatus = UserListStatus;
 type User = UserListRecord;
@@ -46,12 +46,12 @@ function StatusBadge({ status }: { status: UserStatus }) {
 function tierBadgeClass(tier: string) {
   const normalizedTier = tier?.toLowerCase();
 
-  if (normalizedTier === "premium") {
-    return "border-orange-300 bg-orange-50 text-orange-700";
+  if (normalizedTier === "pro") {
+    return "border-green-300 bg-green-50 text-green-800";
   }
 
   if (normalizedTier === "basic") {
-    return "border-green-300 bg-green-50 text-green-700";
+    return "border-emerald-300 bg-emerald-50 text-emerald-800";
   }
 
   if (normalizedTier === "free") {
@@ -207,16 +207,11 @@ export default function UsersTable({
     const fetchUsers = async () => {
       try {
         setLoading(true);
-        const params = new URLSearchParams({
-          page: currentPage.toString(),
-          limit: limit.toString(),
-          ...(search && { search }),
-          ...(status && { status }),
-          ...(tier && { tier }),
-          ...(tierSort && { tierSort }),
-          ...(dateFrom && { dateFrom }),
-          ...(dateTo && { dateTo }),
-        });
+        const params = buildUserListSearchParams(
+          { search, status, tier, tierSort, dateFrom, dateTo },
+          currentPage,
+          limit,
+        );
 
         const res = await axios.get(
           `${import.meta.env.VITE_API_URL}/api/stats/users-list?${params}`,
@@ -359,7 +354,7 @@ export default function UsersTable({
                     <span
                       className={`px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest ${tierBadgeClass(user.subscription_tier)}`}
                     >
-                      {user.subscription_tier}
+                      {formatSubscriptionTier(user.subscription_tier)}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-xs text-slate-500 font-medium">

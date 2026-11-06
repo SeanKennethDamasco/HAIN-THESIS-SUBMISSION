@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import React from "react";
 import { MotionPanel } from "../DashboardOverview/DashboardMotion";
+import { USER_TIER_FILTER_OPTIONS } from "./userListData";
 
 interface UserSearchBarProps {
   onFilterChange: (filters: {
@@ -108,14 +109,16 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
           <Label>Tier</Label>
           <div className="relative">
             <select
+              aria-label="Tier"
               value={tier}
               onChange={(e) => setTier(e.target.value)}
               className="min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-sm font-medium text-slate-600 transition-colors focus:bg-white"
             >
-              <option value="">All Tiers</option>
-              <option value="free">Free</option>
-              <option value="basic">Basic</option>
-              <option value="premium">Premium</option>
+              {USER_TIER_FILTER_OPTIONS.map((option) => (
+                <option key={option.value || "all"} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
             <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-lg">
               expand_more
@@ -132,8 +135,8 @@ const UserSearchBar: React.FC<UserSearchBarProps> = ({ onFilterChange }) => {
               className="min-h-11 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50 py-2 pl-3 pr-8 text-sm font-medium text-slate-600 transition-colors focus:bg-white"
             >
               <option value="">Newest First</option>
-              <option value="asc">Free to Premium</option>
-              <option value="desc">Premium to Free</option>
+              <option value="asc">Free to Pro</option>
+              <option value="desc">Pro to Free</option>
             </select>
             <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-lg">
               expand_more

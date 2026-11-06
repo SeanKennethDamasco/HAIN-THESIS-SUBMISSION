@@ -449,7 +449,8 @@ const DashboardOverview: React.FC<{
       const resolvedReports = getNumericRowValue(rows, "Resolved Reports");
       const highPriorityReports = getNumericRowValue(rows, "High Priority Reports");
       const freeUsers = getNumericRowValue(rows, "Free Tier Users");
-      const premiumUsers = getNumericRowValue(rows, "Premium Tier Users");
+      const basicUsers = getNumericRowValue(rows, "Basic Tier Users");
+      const proUsers = getNumericRowValue(rows, "Pro Tier Users");
 
       doc.setFontSize(11);
       doc.setTextColor(17, 24, 39);
@@ -491,7 +492,8 @@ const DashboardOverview: React.FC<{
         "User Tier Distribution",
         [
           { label: "Free", value: freeUsers, color: [20, 83, 45] },
-          { label: "Premium", value: premiumUsers, color: [29, 78, 216] },
+          { label: "Basic", value: basicUsers, color: [76, 154, 117] },
+          { label: "Pro", value: proUsers, color: [155, 203, 177] },
         ],
         109,
         visualTitleY + 7,
