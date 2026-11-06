@@ -21,6 +21,7 @@ import {
   InteractionManager,
   Easing,
 } from "react-native";
+import { TabSafeScrollView } from "../../components/TabSafeScrollView";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
@@ -2593,7 +2594,7 @@ const MealPlanScreen = () => {
                 {totalTime} mins
               </Text>
             </View>
-            <ScrollView
+            <TabSafeScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 4 }}
@@ -2628,7 +2629,7 @@ const MealPlanScreen = () => {
                   </Text>
                 </View>
               ))}
-            </ScrollView>
+            </TabSafeScrollView>
           </View>
         </View>
       </TouchableOpacity>

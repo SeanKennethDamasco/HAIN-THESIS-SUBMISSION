@@ -2,9 +2,9 @@
   "expo": {
     "name": "HAIN",
     "slug": "hain",
-    "version": "2.0.2",
+    "version": "2.0.4",
     "orientation": "portrait",
-    "icon": "./assets/images/hain_logov2.png",
+    "icon": "./assets/images/hain_inoV3.jpeg",
     "scheme": "mobile",
     "userInterfaceStyle": "light",
     "ios": {
@@ -19,9 +19,9 @@
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/hain_logov2.png",
+        "foregroundImage": "./assets/images/hain_inoV3.jpeg",
         "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/hain_logov2.png"
+        "monochromeImage": "./assets/images/hain_inoV3.jpeg"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.akhira32.hain",
@@ -42,13 +42,13 @@
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/images/hain_logov2.png"
+      "favicon": "./assets/images/hain_inoV3.jpeg"
     },
     "plugins": [
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/hain_logov2.png",
+          "image": "./assets/images/hain_inoV3.jpeg",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
@@ -72,7 +72,7 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/hain_logov2.png",
+          "icon": "./assets/images/hain_inoV3.jpeg",
           "color": "#194132"
         }
       ],

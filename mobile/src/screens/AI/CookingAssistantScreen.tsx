@@ -22,6 +22,10 @@ import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import type { AudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { usePantryStore } from "../../store/pantryStore";
+import { pantryHas } from "../../utils/ingredientMatch";
+import { isWholeNumberUnit } from "../../constants/units";
+import { showPantryChange } from "../../components/PantryChangePopup";
+import { hainAlert } from "../../components/hainAlert";
 
 import SheetModal, { SheetSlide } from "../../components/SheetModal";
 import { LinearGradient } from "expo-linear-gradient";
@@ -70,6 +74,56 @@ function formatTime(secs: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+// ── Amounts for the after-cooking pantry update ──────────────────────────────
+const UNIT_ALIASES: Record<string, string> = {
+  "": "pcs", pc: "pcs", pcs: "pcs", piece: "pcs", pieces: "pcs", piraso: "pcs", whole: "pcs",
+  kg: "kg", kgs: "kg", kilo: "kg", kilos: "kg", kilogram: "kg", kilograms: "kg",
+  g: "g", gram: "g", grams: "g", gramo: "g",
+  l: "l", liter: "l", liters: "l", litre: "l", litres: "l", litro: "l",
+  ml: "ml", milliliter: "ml", milliliters: "ml",
+  lb: "lbs", lbs: "lbs", pound: "lbs", pounds: "lbs", oz: "oz", ounce: "oz", ounces: "oz",
+  cup: "cups", cups: "cups", tbsp: "tbsp", tablespoon: "tbsp", tablespoons: "tbsp",
+  tsp: "tsp", teaspoon: "tsp", teaspoons: "tsp",
+  clove: "cloves", cloves: "cloves", head: "heads", heads: "heads", bunch: "bunches", bunches: "bunches",
+  pack: "packs", packs: "packs", can: "cans", cans: "cans", bottle: "bottles", bottles: "bottles",
+  sachet: "sachets", sachets: "sachets", slice: "slices", slices: "slices",
+};
+const normUnit = (unit: string) => {
+  const u = String(unit ?? "").trim().toLowerCase().replace(/\.$/, "");
+  return UNIT_ALIASES[u] ?? u;
+};
+// Units that convert into each other: [base unit, how many base units].
+const UNIT_BASE: Record<string, [string, number]> = {
+  g: ["g", 1], kg: ["g", 1000], lbs: ["g", 453.6], oz: ["g", 28.35],
+  ml: ["ml", 1], l: ["ml", 1000], cups: ["ml", 240], tbsp: ["ml", 15], tsp: ["ml", 5],
+};
+
+/** The recipe amount in the pantry item's unit (250 g → 0.25 kg), or null if they don't convert. */
+function convertAmount(value: number, from: string, to: string): number | null {
+  const f = normUnit(from);
+  const t = normUnit(to);
+  if (f === t) return value;
+  const a = UNIT_BASE[f];
+  const b = UNIT_BASE[t];
+  return a && b && a[0] === b[0] ? (value * a[1]) / b[1] : null;
+}
+
+/** "1 1/2", "2 kg" (unit inside the amount), 0.5 → { value, unit }. */
+function splitAmount(amount: unknown, unit: string | undefined): { value: number | null; unit: string } {
+  const text = String(amount ?? "").trim();
+  const m = text.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*([\p{L}.]*)/u);
+  if (!m) return { value: null, unit: unit || "" };
+  const num = m[1];
+  const mixed = num.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  const frac = num.match(/^(\d+)\/(\d+)$/);
+  const value = mixed
+    ? Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3])
+    : frac
+      ? Number(frac[1]) / Number(frac[2])
+      : Number(num);
+  return { value: Number.isFinite(value) ? value : null, unit: unit || m[2] || "" };
+}
+
 const CookingAssistantScreen = () => {
   const fmtAmount = useFormatAmount();
   const navigation = useNavigation();
@@ -85,14 +139,31 @@ const CookingAssistantScreen = () => {
   // as is), or used up (removed from the pantry).
   const [leftovers, setLeftovers] = useState<Record<string, { left: string; usedAll: boolean }>>({});
   const [removingFromPantry, setRemovingFromPantry] = useState(false);
-  const { items: pantryItems, removeItem: removePantryItem, updateItem: updatePantryItem } = usePantryStore();
+  const {
+    items: pantryItems,
+    loadItems: loadPantryItems,
+    removeItem: removePantryItem,
+    updateItem: updatePantryItem,
+  } = usePantryStore();
+  const [pantryUpdated, setPantryUpdated] = useState(false);
 
-  // Pantry items this recipe used.
+  // The pantry may not be loaded yet (Pantry tab never opened) — and it may
+  // have changed since — so fetch it when cooking starts.
+  useEffect(() => {
+    loadPantryItems().catch(() => {});
+  }, [loadPantryItems]);
+
+  // Every ingredient name this recipe uses. Some screens send only the full
+  // ingredient list (Meal Plan), others only the names already matched.
+  const recipeIngredientNames = [
+    ...(ingredients || []).map((ing) => ing.name),
+    ...(matched_ingredients || []),
+  ].filter(Boolean);
+
+  // Pantry items this recipe used — same word matching as the rest of the
+  // app, so "eggplant" isn't "egg" and "luya (ginger)" finds "Ginger".
   const usedPantryItems = pantryItems.filter((item) =>
-    (matched_ingredients || []).some((ing) =>
-      item.ingredient_name.toLowerCase().includes(ing.toLowerCase()) ||
-      ing.toLowerCase().includes(item.ingredient_name.toLowerCase())
-    )
+    recipeIngredientNames.some((name) => pantryHas(name, [item.ingredient_name])),
   );
 
   // "1 1/2" → 1.5, "1/4" → 0.25, "2" → 2; null if it isn't a number.
@@ -108,22 +179,23 @@ const CookingAssistantScreen = () => {
   const roundAmount = (n: number) => String(Math.round(n * 100) / 100);
 
   // Starting point for each item: what's left after taking out the recipe's
-  // amount (when the units match), otherwise the current amount to edit.
+  // amount (when the units match or convert, e.g. 250 g from 1 kg), otherwise
+  // the current amount to edit.
   const startPantryUpdate = () => {
     const next: Record<string, { left: string; usedAll: boolean }> = {};
     for (const item of usedPantryItems) {
       const have = toNumber(item.quantity);
-      const recipeIng = (ingredients || []).find((ing) =>
-        ing.name.toLowerCase().includes(item.ingredient_name.toLowerCase()) ||
-        item.ingredient_name.toLowerCase().includes(ing.name.toLowerCase())
-      );
-      const used = recipeIng && (recipeIng.unit || "").toLowerCase() === (item.unit || "").toLowerCase()
-        ? toNumber(recipeIng.amount)
-        : null;
+      const recipeIng = (ingredients || []).find((ing) => pantryHas(ing.name, [item.ingredient_name]));
+      const recipeAmount = recipeIng ? splitAmount(recipeIng.amount, recipeIng.unit) : null;
+      const used =
+        recipeAmount && recipeAmount.value != null
+          ? convertAmount(recipeAmount.value, recipeAmount.unit, item.unit || "")
+          : null;
       if (have == null) {
         next[item.pantry_id] = { left: "", usedAll: false };
       } else if (used != null) {
-        const left = Math.max(0, have - used);
+        let left = Math.max(0, have - used);
+        if (isWholeNumberUnit(item.unit || "pcs")) left = Math.floor(left);
         next[item.pantry_id] = { left: roundAmount(left), usedAll: left === 0 };
       } else {
         next[item.pantry_id] = { left: roundAmount(have), usedAll: false };
@@ -131,6 +203,47 @@ const CookingAssistantScreen = () => {
     }
     setLeftovers(next);
     setDoneStep("pantry");
+  };
+
+  const savePantryUpdate = async () => {
+    setRemovingFromPantry(true);
+    const changed: string[] = [];
+    const failed: string[] = [];
+    for (const item of usedPantryItems) {
+      const row = leftovers[item.pantry_id];
+      if (!row) continue;
+      let left = row.usedAll ? 0 : toNumber(row.left);
+      // Empty or unchanged: leave the item as it is.
+      if (left == null || (!row.usedAll && left === toNumber(item.quantity))) continue;
+      // "pcs", "cloves"… are whole numbers (the server refuses 1.5 pcs).
+      if (isWholeNumberUnit(item.unit)) left = Math.floor(left);
+      try {
+        if (left <= 0) {
+          await removePantryItem(item.pantry_id);
+        } else {
+          // Keep the unit and expiry date as they were.
+          await updatePantryItem(item.pantry_id, {
+            quantity: roundAmount(left),
+            unit: item.unit || undefined,
+            expiryDate: item.expiry_date ? String(item.expiry_date).slice(0, 10) : undefined,
+          });
+        }
+        changed.push(item.ingredient_name);
+      } catch {
+        failed.push(item.ingredient_name);
+      }
+    }
+    setRemovingFromPantry(false);
+    if (failed.length > 0) {
+      hainAlert(
+        "Pantry Not Fully Updated",
+        `Couldn't update ${failed.join(", ")}. Please try again.`,
+      );
+      return;
+    }
+    setPantryUpdated(true);
+    setDoneStep("complete");
+    if (changed.length > 0) showPantryChange({ action: "updated", names: changed });
   };
 
   // ── Timer state ──────────────────────────────────────────────────────────
@@ -601,9 +714,13 @@ const CookingAssistantScreen = () => {
                     marginBottom: 12,
                   }}
                 >
-                  <Ionicons name="cube-outline" size={20} color="#374151" />
-                  <Text style={{ color: "#374151", fontSize: 16, fontWeight: "700" }}>
-                    Update Pantry
+                  <Ionicons
+                    name={pantryUpdated ? "checkmark-circle" : "cube-outline"}
+                    size={20}
+                    color={pantryUpdated ? BRAND_GREEN : "#374151"}
+                  />
+                  <Text style={{ color: pantryUpdated ? BRAND_GREEN : "#374151", fontSize: 16, fontWeight: "700" }}>
+                    {pantryUpdated ? "Pantry Updated" : "Update Pantry"}
                   </Text>
                 </TouchableOpacity>
 
@@ -718,27 +835,7 @@ const CookingAssistantScreen = () => {
                   </TouchableOpacity>
                   <TouchableOpacity
                     disabled={removingFromPantry || usedPantryItems.length === 0}
-                    onPress={async () => {
-                      setRemovingFromPantry(true);
-                      await Promise.allSettled(
-                        usedPantryItems.map((item) => {
-                          const row = leftovers[item.pantry_id];
-                          if (!row) return Promise.resolve();
-                          if (row.usedAll) return removePantryItem(item.pantry_id);
-                          const left = toNumber(row.left);
-                          if (left == null || String(left) === String(toNumber(item.quantity))) return Promise.resolve();
-                          if (left <= 0) return removePantryItem(item.pantry_id);
-                          // Keep the expiry date and unit as they were.
-                          return updatePantryItem(item.pantry_id, {
-                            quantity: roundAmount(left),
-                            unit: item.unit || undefined,
-                            expiryDate: item.expiry_date || undefined,
-                          });
-                        }),
-                      );
-                      setRemovingFromPantry(false);
-                      setDoneStep("complete");
-                    }}
+                    onPress={savePantryUpdate}
                     style={{ flex: 2, backgroundColor: "#194132", borderRadius: 14, paddingVertical: 14, alignItems: "center", opacity: removingFromPantry || usedPantryItems.length === 0 ? 0.6 : 1 }}
                   >
                     {removingFromPantry

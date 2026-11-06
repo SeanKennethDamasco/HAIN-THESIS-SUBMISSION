@@ -42,6 +42,8 @@ import {
 import recipesApi from "../../api/recipesApi";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { hainAlert, hainConfirm } from "../../components/hainAlert";
+import { useAuthStore } from "../../store/authStore";
+import { confirmDietFit } from "../../utils/dietConflict";
 import { showPantryChange } from "../../components/PantryChangePopup";
 import { showPlanLimit } from "../../utils/planUpsell";
 import { containsBlockedWord } from "../../constants/blockedWords";
@@ -644,6 +646,10 @@ export default function EditGroceryItemScreen() {
       );
       return;
     }
+
+    // "Pork" for a Vegetarian, beer for Halal…: ask before it goes in the pantry.
+    const diets = useAuthStore.getState().user?.dietary_restrictions;
+    if (!(await confirmDietFit(pantryItems.map((i) => i.name), diets))) return;
 
     setIsSubmitting(true);
     try {
