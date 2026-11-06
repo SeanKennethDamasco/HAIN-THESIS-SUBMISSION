@@ -9,6 +9,18 @@
   ],
   "rewrites": [
     {
+      "source": "/api/recipe-desired-policy",
+      "destination": "https://hain-admin-server.onrender.com/api/recipe-desired-policy"
+    },
+    {
+      "source": "/api/recipe-desired-policy/",
+      "destination": "https://hain-admin-server.onrender.com/api/recipe-desired-policy/"
+    },
+    {
+      "source": "/api/recipe-desired-policy/:path*",
+      "destination": "https://hain-admin-server.onrender.com/api/recipe-desired-policy/:path*"
+    },
+    {
       "source": "/health",
       "destination": "https://hain-admin-server.onrender.com/health"
     },
