@@ -102,7 +102,7 @@ export async function applyLegacyModerationAction(
     await client.query(
       `UPDATE user_moderation
        SET status = $1, reason = $2, suspended_until = CASE
-             WHEN $1 = 'suspend' THEN NOW() + make_interval(days => $3::int)
+             WHEN $1::varchar = 'suspend' THEN NOW() + make_interval(days => $3::int)
              ELSE NULL
            END,
            ban_type = $4, actioned_by = $5, updated_at = NOW()
@@ -114,7 +114,7 @@ export async function applyLegacyModerationAction(
       `INSERT INTO user_moderation
          (user_id, status, reason, suspended_until, ban_type, actioned_by, updated_at)
        VALUES ($1, $2, $3, CASE
-         WHEN $2 = 'suspend' THEN NOW() + make_interval(days => $4::int)
+         WHEN $2::varchar = 'suspend' THEN NOW() + make_interval(days => $4::int)
          ELSE NULL
        END, $5, $6, NOW())`,
       [input.userId, moderationStatus, reason, input.durationDays, banType, input.adminId],
