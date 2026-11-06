@@ -25,6 +25,8 @@ interface PantryState {
   addItemsBatch: (dataList: CreatePantryItemData[]) => Promise<void>;
   updateItem: (pantryId: string, data: Omit<CreatePantryItemData, "name"> & { name?: string }) => Promise<void>;
   removeItem: (pantryId: string) => Promise<void>;
+  /** Remove every pantry item. Throws if some couldn't be removed (those stay). */
+  clearAll: () => Promise<void>;
   fetchMealSuggestions: (options?: { refresh?: boolean; source?: "pantry" | "grocery" }) => Promise<void>;
   clearError: () => void;
   /** Forget the signed-out account's pantry and suggestions (logout). */
@@ -157,6 +159,36 @@ export const usePantryStore = create<PantryState>((set, get) => ({
         error: error.response?.data?.error || "Failed to delete item",
       });
       throw error;
+    }
+  },
+
+  clearAll: async () => {
+    // Empty the list at once, then delete each item. Each delete goes through
+    // the same offline queue as a single delete, so this works offline too.
+    const previousItems = get().items;
+    if (previousItems.length === 0) return;
+    set({ items: [], error: null });
+    // A few at a time, so a big pantry doesn't fire every request at once.
+    const failed: PantryItem[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < previousItems.length) {
+        const item = previousItems[next++];
+        try {
+          await pantryApi.deletePantryItem(item.pantry_id);
+        } catch {
+          failed.push(item);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, previousItems.length) }, worker));
+    if (failed.length > 0) {
+      // Put back only the ones that weren't deleted (keep anything added meanwhile).
+      set((state) => ({
+        items: [...failed, ...state.items],
+        error: "Some items couldn't be removed",
+      }));
+      throw new Error(`${failed.length} pantry item(s) couldn't be removed`);
     }
   },
 

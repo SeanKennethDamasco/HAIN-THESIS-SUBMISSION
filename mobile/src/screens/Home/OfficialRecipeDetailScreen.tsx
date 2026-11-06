@@ -18,6 +18,8 @@ import { OfficialRecipe, feedApi } from "../../api/feedApi";
 import { pantryApi } from "../../api/pantryApi";
 import { recipesApi } from "../../api/recipesApi";
 import { hainAlert } from "../../components/hainAlert";
+import { useAuthStore } from "../../store/authStore";
+import { confirmDietFit } from "../../utils/dietConflict";
 import { showPantryChange } from "../../components/PantryChangePopup";
 import { addIngredientToGrocery } from "../../utils/addToGrocery";
 
@@ -31,6 +33,7 @@ type FeedNav = NativeStackNavigationProp<FeedStackParamList>;
 interface IngredientState {
   name:     string;
   amount:   string;
+  unit?:    string;
   inPantry: boolean;
 }
 
@@ -108,7 +111,8 @@ const OfficialRecipeDetailScreen = () => {
         ? recipeData.ingredients.map((ing: any) => {
             const name   = typeof ing === "string" ? ing : (ing.name  ?? "");
             const amount = typeof ing === "string" ? ""  : String(ing.amount ?? "");
-            return { name, amount, inPantry: pantrySet.has(name.toLowerCase().trim()) };
+            const unit   = typeof ing === "string" ? ""  : String(ing.unit ?? "");
+            return { name, amount, unit, inPantry: pantrySet.has(name.toLowerCase().trim()) };
           })
         : [];
 
@@ -153,6 +157,9 @@ const OfficialRecipeDetailScreen = () => {
   };
 
   const handleAddToPantry = async () => {
+    // e.g. "Pork" for a Vegetarian: ask first.
+    const diets = useAuthStore.getState().user?.dietary_restrictions;
+    if (!(await confirmDietFit([selectedIngredient], diets))) return;
     try {
       setActionLoading("pantry");
       await pantryApi.createPantryItem({ name: selectedIngredient });
@@ -183,6 +190,8 @@ const OfficialRecipeDetailScreen = () => {
       food_image:          recipe.image,
       matched_ingredients: ingredients.filter((i) => i.inPantry).map((i) => i.name),
       missing_ingredients: ingredients.filter((i) => !i.inPantry).map((i) => i.name),
+      // Amounts let "Update Pantry" work out what's left after cooking.
+      ingredients: ingredients.map((i) => ({ name: i.name, amount: i.amount, unit: i.unit ?? "" })),
     });
   };
 
