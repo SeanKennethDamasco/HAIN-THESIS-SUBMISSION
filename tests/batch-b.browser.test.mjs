@@ -74,9 +74,9 @@ const dashboardMock = payload => url => {
   return { body: {} };
 };
 for (const [name, payload, expected] of [
-  ["healthy", { health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0, api: { status: "online" }, database: { status: "online", responseTime: 20 }, backupWarning: false }, "OPERATIONAL"],
+  ["healthy", { health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0, api: { status: "online" }, database: { status: "online", responseTime: 20 }, backupWarning: false }, "HEALTHY"],
   ["critical", { health: "critical", activeErrors: 2, warningAlerts: 0, criticalAlerts: 2, api: { status: "online" }, database: { status: "online", responseTime: 20 } }, "CRITICAL"],
-  ["missing diagnostics", { health: "unknown", activeErrors: null, warningAlerts: 0, criticalAlerts: 0, diagnosticsAvailable: false, api: { status: "online" }, database: { status: "online", responseTime: 20 } }, "UNKNOWN"],
+  ["missing diagnostics", { health: "unknown", activeErrors: null, warningAlerts: 0, criticalAlerts: 0, diagnosticsAvailable: false, api: { status: "online" }, database: { status: "online", responseTime: 20 } }, "UNVERIFIED"],
 ]) test(`System Health renders ${name} diagnostics`, async () => {
   const { context, page, calls, diagnostics } = await open("dashboard", dashboardMock(payload));
   try { await page.getByText(expected, { exact: true }).waitFor(); }
@@ -89,6 +89,41 @@ test("System Health failed request does not display Healthy or Operational", asy
   try {
     await page.getByText("System Status Unavailable").waitFor();
     assert.equal(await page.getByText("OPERATIONAL", { exact: true }).count(), 0);
+  } finally { await context.close(); }
+});
+
+test("System Health distinguishes unverified backups from an unavailable health request", async () => {
+  const { context, page } = await open("dashboard", url => dashboardMock({
+    health: "unknown", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0,
+    api: { status: "online" }, database: { status: "online", responseTime: 58 },
+    backupHealth: { state: "unknown", reason: "Backup records have not been independently verified.", verifiedAt: null },
+  })(url));
+  try {
+    await page.getByText("UNVERIFIED", { exact: true }).waitFor();
+    await page.getByText("Backup health:").waitFor();
+    await page.getByText("Backup records have not been independently verified.").waitFor();
+    assert.equal(await page.getByText("HEALTHY", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("UNAVAILABLE", { exact: true }).count(), 0);
+  } finally { await context.close(); }
+});
+
+test("Overview KPI cards use live responses, keyboard-operable navigation, and fit a phone viewport", async () => {
+  const { context, page } = await open("dashboard", url => {
+    if (url.pathname.endsWith("/stats/users")) return { body: { total: 104 } };
+    if (url.pathname.endsWith("/stats/recipes")) return { body: { total: 661, pending: 0, rejected: 2, revision: 0 } };
+    if (url.pathname.endsWith("/stats/reports")) return { body: { total: 6, open: 6, pending: 3, underReview: 3, resolved: 0 } };
+    return dashboardMock({ health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0, api: { status: "online" }, database: { status: "online", responseTime: 10 } })(url);
+  });
+  try {
+    await page.getByText("Total Registered Users").waitFor();
+    await page.getByText("661", { exact: true }).waitFor();
+    await page.getByText("Open Reports", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Open users module" }).count(), 1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await page.getByRole("button", { name: "Open reports module" }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Reports" }).waitFor();
   } finally { await context.close(); }
 });
 
