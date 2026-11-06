@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { Ban, ShieldCheck, UserMinus, Users } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion";
+import { parseUserStats } from "./userListData";
 
 type Stats = {
   total: number | null;
@@ -23,27 +24,27 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
     suspended: null,
     banned: null,
   });
+  const [statsUnavailable, setStatsUnavailable] = useState(false);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
       const res = await axios.get(
         `${import.meta.env.VITE_API_URL}/api/stats/users-list`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      setStats({
-        total: res.data.counts.total,
-        active: res.data.counts.active,
-        suspended: res.data.counts.suspended,
-        banned: res.data.counts.banned,
-      });
+      const parsed = parseUserStats(res.data);
+      setStats(parsed);
+      setStatsUnavailable(Object.values(parsed).every((value) => value === null));
     } catch (err) {
       console.error(err);
+      setStats({ total: null, active: null, suspended: null, banned: null });
+      setStatsUnavailable(true);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (token) fetchStats();
-  }, [token, refreshTrigger]);
+  }, [token, refreshTrigger, fetchStats]);
 
   const cards = [
     {
@@ -126,6 +127,8 @@ const StatsCards: React.FC<StatsCardsProps> = ({ refreshTrigger }) => {
                 <span style={{ animation: "dashboardFadeUp 260ms ease-out both" }}>
                   {card.value.toLocaleString()}
                 </span>
+              ) : statsUnavailable ? (
+                <span className="text-base font-semibold text-slate-400">Unavailable</span>
               ) : (
                 <SkeletonBlock
                   className={`h-11 w-24 sm:h-14 lg:h-16 ${
