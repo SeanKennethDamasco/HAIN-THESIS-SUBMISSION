@@ -147,7 +147,7 @@ const StatsCards: React.FC<{
           onClick={() => onNavigate?.({ view: "users" })}
           ariaLabel="Open users module"
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-wider text-white/70">Accounts</p>
               <p className="mt-3 text-4xl font-bold leading-none tabular-nums" aria-live="polite">

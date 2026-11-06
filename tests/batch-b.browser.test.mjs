@@ -129,6 +129,39 @@ test("Overview KPI cards use live responses, keyboard-operable navigation, and f
   } finally { await context.close(); }
 });
 
+test("Overview KPI icons share the same top-right geometry on desktop and mobile", async () => {
+  const payloads = {
+    health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0,
+    api: { status: "online" }, database: { status: "online", responseTime: 10 },
+  };
+  const { context, page } = await open("dashboard", url => {
+    if (url.pathname.endsWith("/stats/users")) return { body: { total: 104 } };
+    if (url.pathname.endsWith("/stats/recipes")) return { body: { total: 661, pending: 0, rejected: 2, revision: 0 } };
+    if (url.pathname.endsWith("/stats/reports")) return { body: { total: 6, open: 6, pending: 3, underReview: 3, resolved: 0 } };
+    return dashboardMock(payloads)(url);
+  });
+  try {
+    await page.getByText("Total Registered Users").waitFor();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const geometry = await page.evaluate(() => {
+        return ["users", "content", "reports"].map((target) => {
+            const icon = document.querySelector(`[aria-label="${target === "users" ? "Open users module" : target === "content" ? "Open recipe moderation queue" : "Open reports module"}"] span.material-icons`);
+            if (!icon) return null;
+            const rect = icon.getBoundingClientRect();
+            const card = icon.parentElement.parentElement;
+            const cardRect = card.getBoundingClientRect();
+            return { width: rect.width, height: rect.height, top: rect.top - cardRect.top, right: cardRect.right - rect.right };
+          });
+      });
+      assert.equal(geometry.length, 3);
+      assert.equal(new Set(geometry.map(({ width: w, height: h }) => `${w}x${h}`)).size, 1);
+      assert.equal(new Set(geometry.map(({ top }) => Math.round(top))).size, 1);
+      assert.equal(new Set(geometry.map(({ right }) => Math.round(right))).size, 1);
+    }
+  } finally { await context.close(); }
+});
+
 const syntheticUser = { user_id: "u-100", first_name: "Synthetic", last_name: "Tester", display_name: "Synthetic Tester", email: "synthetic@example.invalid", profile_image_url: null, subscription_tier: "free", created_at: "2026-01-01T00:00:00Z", status: "active", suspended_until: null, ban_type: null };
 async function openUserProfile(last_login_at, profileStatus = 200) {
   return open("users", url => {
