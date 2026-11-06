@@ -6,28 +6,10 @@ import { MotionPanel, SkeletonBlock } from "../DashboardOverview/DashboardMotion
 import UserProfileDrawer from "./UserProfileDrawer";
 import Pagination from "../Pagination";
 import { createModerationSubmitter, restorationAction, type ModerationAction } from "./userModeration";
+import { formatUserCreatedAt, formatUserStatus, parseUserListResponse, type UserListRecord, type UserListStatus } from "./userListData";
 
-type UserStatus =
-  | "active"
-  | "suspended"
-  | "banned"
-  | "inactive"
-  | "pending_deletion"
-  | "archived";
-
-interface User {
-  user_id: string;
-  first_name: string;
-  last_name: string | null;
-  display_name: string;
-  email: string;
-  profile_image_url: string | null;
-  subscription_tier: string;
-  created_at: string;
-  status: UserStatus;
-  suspended_until: string | null;
-  ban_type: string | null;
-}
+type UserStatus = UserListStatus;
+type User = UserListRecord;
 
 interface UsersTableProps {
   filters: {
@@ -49,13 +31,14 @@ function StatusBadge({ status }: { status: UserStatus }) {
     inactive: "text-slate-400",
     pending_deletion: "text-slate-900 font-bold",
     archived: "text-slate-500",
+    unknown: "text-slate-500",
   };
 
   const currentStyle = styles[status] || styles.inactive;
 
   return (
     <span className={`text-xs uppercase tracking-tight ${currentStyle}`}>
-      {status.replace("_", " ")}
+      {formatUserStatus(status)}
     </span>
   );
 }
@@ -87,6 +70,9 @@ function ActionButtons({
   user: User;
   onAction: (type: ModerationAction, user: User) => void;
 }) {
+  if (status === "unknown") {
+    return <span className="text-xs text-slate-400">Actions unavailable</span>;
+  }
   const isBanned = status === "banned";
   const isSuspended = status === "suspended";
 
@@ -136,6 +122,7 @@ export default function UsersTable({
   const listRequestVersion = useRef(0);
   const [actionError, setActionError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [listError, setListError] = useState("");
   const successRef = useRef<HTMLDivElement>(null);
   const [refreshUsers, setRefreshUsers] = useState(0);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
@@ -176,7 +163,7 @@ export default function UsersTable({
           { action, reason: decision.reason, ...(decision.durationDays ? { durationDays: decision.durationDays } : {}) },
           { headers: { Authorization: `Bearer ${token}` } },
         );
-        return res.data.user?.status;
+        return res.data?.user?.status;
       });
     } catch (err) {
       const message = axios.isAxiosError(err)
@@ -235,30 +222,27 @@ export default function UsersTable({
           `${import.meta.env.VITE_API_URL}/api/stats/users-list?${params}`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
-        const fetchedUsers = Array.isArray(res.data.users)
-          ? res.data.users
-          : [];
-        const fetchedTotal = Number(res.data.total);
-        const unfilteredTotal = Number(res.data.counts?.total);
+        const parsed = parseUserListResponse(res.data);
         const hasActiveFilters = Boolean(
           search || status || tier || tierSort || dateFrom || dateTo,
         );
-        const resolvedTotal =
-          Number.isFinite(fetchedTotal) && fetchedTotal >= 0
-            ? fetchedTotal
-            : fetchedUsers.length;
+        const resolvedTotal = parsed.total ?? parsed.users.length;
 
         if (requestVersion !== listRequestVersion.current) return;
-        setUsers(fetchedUsers);
+        setUsers(parsed.users);
+        setListError("");
         setTotal(
           !hasActiveFilters &&
-            Number.isFinite(unfilteredTotal) &&
-            unfilteredTotal > resolvedTotal
-            ? unfilteredTotal
+            parsed.unfilteredTotal !== null &&
+            parsed.unfilteredTotal > resolvedTotal
+            ? parsed.unfilteredTotal
             : resolvedTotal,
         );
       } catch (err) {
         console.error("API Error:", err);
+        if (requestVersion === listRequestVersion.current) {
+          setListError("Could not refresh users. Previously loaded rows are retained; retry to get current account data.");
+        }
       } finally {
         if (requestVersion === listRequestVersion.current) setLoading(false);
       }
@@ -279,6 +263,12 @@ export default function UsersTable({
         <div ref={successRef} tabIndex={-1} role="status" className="border-b border-green-100 bg-green-50 px-4 py-3 text-sm text-green-800">
           {successMessage}
           <button type="button" className="ml-3 underline" onClick={() => setSuccessMessage("")}>Dismiss</button>
+        </div>
+      )}
+      {listError && (
+        <div role="alert" className="flex items-center justify-between gap-4 border-b border-red-100 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <span>{listError}</span>
+          <button type="button" className="shrink-0 font-semibold underline" onClick={() => setRefreshUsers((prev) => prev + 1)}>Retry</button>
         </div>
       )}
       <div className="flex-1 overflow-x-auto overflow-y-auto hide-scrollbar relative bg-white">
@@ -351,7 +341,7 @@ export default function UsersTable({
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
-                          {user.display_name?.[0]?.toUpperCase()}
+                          {user.display_name[0]?.toUpperCase() ?? "?"}
                         </div>
                       )}
                       <div className="min-w-0">
@@ -373,11 +363,7 @@ export default function UsersTable({
                     </span>
                   </td>
                   <td className="px-6 py-4 text-xs text-slate-500 font-medium">
-                    {new Date(user.created_at).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
+                    {formatUserCreatedAt(user.created_at)}
                   </td>
                   <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                     <ActionButtons

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
+import { formatUserJoinedAt } from "./userListData";
 
 interface UserProfile {
   user_id: string;
@@ -12,7 +13,7 @@ interface UserProfile {
   subscription_tier: string;
   first_name: string;
   last_name: string | null;
-  created_at: string;
+  created_at: string | null;
   last_login_at: string | null;
 }
 
@@ -119,8 +120,27 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
         `${import.meta.env.VITE_API_URL}/api/users/${id}/profile`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
-      setProfile(res.data.user);
-      setPosts(res.data.posts);
+      const payload = res.data;
+      if (!payload || typeof payload !== "object" || !payload.user || typeof payload.user !== "object" || !Array.isArray(payload.posts)) {
+        throw new Error("The server returned an invalid user profile.");
+      }
+      const user = payload.user as Record<string, unknown>;
+      if (typeof user.user_id !== "string" || !user.user_id) {
+        throw new Error("The server returned incomplete user profile data.");
+      }
+      setProfile({
+        user_id: user.user_id,
+        display_name: typeof user.display_name === "string" && user.display_name.trim() ? user.display_name : "Unknown user",
+        email: typeof user.email === "string" ? user.email : "—",
+        profile_image_url: typeof user.profile_image_url === "string" ? user.profile_image_url : null,
+        status: typeof user.status === "string" && user.status.trim() ? user.status.toLowerCase() : "unknown",
+        subscription_tier: typeof user.subscription_tier === "string" ? user.subscription_tier : "unknown",
+        first_name: typeof user.first_name === "string" ? user.first_name : "",
+        last_name: typeof user.last_name === "string" ? user.last_name : null,
+        created_at: typeof user.created_at === "string" ? user.created_at : null,
+        last_login_at: typeof user.last_login_at === "string" ? user.last_login_at : null,
+      });
+      setPosts(payload.posts);
     } catch {
       setError(true);
     } finally {
@@ -223,7 +243,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
                     />
                   ) : (
                     <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-2xl font-bold text-primary">
-                      {profile.display_name?.[0]?.toUpperCase()}
+                      {profile.display_name[0]?.toUpperCase() ?? "?"}
                     </div>
                   )}
                   <div className="min-w-0">
@@ -250,11 +270,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
                 <div className="mt-4 flex items-center gap-1.5 text-xs text-slate-400">
                   <span className="material-icons text-sm">calendar_today</span>
                   Joined{" "}
-                  {new Date(profile.created_at).toLocaleDateString("en-US", {
-                    month: "long",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  {formatUserJoinedAt(profile.created_at)}
                 </div>
                 <div className="mt-2 text-sm text-slate-600">
                   <span className="font-semibold text-slate-800">Last login: </span>

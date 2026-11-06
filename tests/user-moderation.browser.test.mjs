@@ -23,11 +23,12 @@ after(async()=>{ await browser?.close(); if(server) await new Promise(done=>serv
 async function setup(status="active", initialView="users") {
   const ctx=await browser.newContext({serviceWorkers:"block"});
   const report={report_id:"report-1",report_type:"post",reason_category:"spam",reason_text:"Synthetic report note",status:"pending",created_at:"2025-01-01T00:00:00Z",resolution:null,resolution_notes:null,reporter:{display_name:"Synthetic reporter",email:"reporter@example.test",profile_image_url:null},target_owner:{display_name:"Synthetic offender",email:"offender@example.test",profile_image_url:null},target:{id:"post-1",title:"Synthetic post",description:"Fixture content",image_url:null,status:"approved",post_type:"text",created_at:"2025-01-01T00:00:00Z"}};
-  const state={user:{user_id:"test-user-1",display_name:"synthetic",email:"user@example.test",status,subscription_tier:"free",created_at:"2025-01-01",profile_image_url:null},report,mode:"success",calls:[],reportCalls:[],reportQueries:[],unexpected:[],release:null};
+  const state={user:{user_id:"test-user-1",display_name:"synthetic",email:"user@example.test",status,subscription_tier:"free",created_at:"2025-01-01",profile_image_url:null},report,mode:"success",listMode:"success",profileMode:"success",calls:[],reportCalls:[],reportQueries:[],requests:[],unexpected:[],release:null};
   const token="e30."+Buffer.from(JSON.stringify({id:1,role:"admin",first_name:"Test",last_name:"Admin",exp:4102444800})).toString("base64url")+".fake";
   await ctx.addInitScript(({token,initialView})=>{localStorage.setItem("token",token);localStorage.setItem("token_expiry",String(Date.now()+3600000));localStorage.setItem("hain-admin-active-view",initialView);},{token,initialView});
   await ctx.route("**/*",async route=>{
     const req=route.request(), url=new URL(req.url());
+    if(["xhr","fetch"].includes(req.resourceType())) state.requests.push(req.method()+" "+url.pathname);
     if(url.origin===base && !url.pathname.startsWith("/api/")) return route.continue();
     if(!["xhr","fetch"].includes(req.resourceType())) return route.abort("blockedbyclient");
     const headers={"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,PATCH,OPTIONS","content-type":"application/json"};
@@ -36,8 +37,17 @@ async function setup(status="active", initialView="users") {
     if(!url.pathname.includes("/api/")) return route.abort("blockedbyclient");
     if(req.method()==="OPTIONS") return send({});
     if(url.pathname.endsWith("/session-status")) return send({active:true});
-    if(url.pathname.endsWith("/stats/users-list")) return send({users:[state.user],total:1,counts:{total:1,active:1,suspended:0,banned:0}});
+    if(url.pathname.endsWith("/stats/users-list")) {
+      if(state.listMode==="failure") return send({message:"Unavailable"},500);
+      if(state.listMode==="malformed") return send({users:null,total:null,counts:null});
+      const listedUser=state.listMode==="unknown-status"?{...state.user,status:"migrating"}:state.user;
+      return send({users:[listedUser],total:1,counts:{total:1,active:1,suspended:0,banned:0}});
+    }
     if(url.pathname.endsWith("/users/deletion-queue")) return send({users:[],total:0});
+    if(url.pathname.endsWith("/users/test-user-1/profile") && req.method()==="GET") {
+      if(state.profileMode==="malformed") return send({user:null,posts:null});
+      return send({user:{...state.user,first_name:"Synthetic",last_name:"User",last_login_at:null},posts:[]});
+    }
     if(url.pathname.endsWith("/users/test-user-1/moderate") && req.method()==="POST") {
       const body=req.postDataJSON();const action=body.action;state.calls.push({action,reason:body.reason,...(body.durationDays==null?{}:{durationDays:body.durationDays})});
       if(typeof body.reason!="string" || body.reason.trim().length<10) return send({message:"Reason required"},400);
@@ -53,7 +63,7 @@ async function setup(status="active", initialView="users") {
     if(url.pathname.endsWith("/reports") && req.method()==="GET") { const type=url.searchParams.get("report_type");if(type==="post")state.reportQueries.push({page:url.searchParams.get("page"),limit:url.searchParams.get("limit")});const pending=url.searchParams.get("status")==="pending";const rows=type==="post"&&(!pending||state.report.status==="pending")?[state.report]:[];return send({reports:rows,pagination:{page:Number(url.searchParams.get("page")||1),limit:Number(url.searchParams.get("limit")||20),total:rows.length,totalPages:rows.length?1:0}}); }
     state.unexpected.push(req.method()+" "+url.pathname);return send({message:"Unexpected API request"},500);
   });
-  const page=await ctx.newPage();page.setDefaultTimeout(5000);await page.goto(base);try { await page.getByText(initialView==="users"?"@synthetic":"Synthetic post").first().waitFor(); } catch (error) { throw new Error(`Synthetic ${initialView} fixture did not load. Body: ${await page.locator("body").innerText()}; unexpected API: ${JSON.stringify(state.unexpected)}`, { cause: error }); }
+  const page=await ctx.newPage();page.setDefaultTimeout(5000);await page.goto(base);try { await page.getByText(initialView==="users"?"@synthetic":"Synthetic post").first().waitFor(); } catch (error) { throw new Error(`Synthetic ${initialView} fixture did not load. Body: ${await page.locator("body").innerText()}; requests: ${JSON.stringify(state.requests)}; unexpected API: ${JSON.stringify(state.unexpected)}`, { cause: error }); }
   return {ctx,page,state};
 }
 async function close(ctx,state){await ctx.close();assert.deepEqual(state.unexpected,[]);}
@@ -85,6 +95,47 @@ for(const mode of [400,401,403,500,"network"]) test("failure "+mode+" and retry"
     assert.equal(await page.getByText("Account status updated",{exact:false}).count(),0);
     state.mode="success";await dialog.getByRole("button",{name:"Ban User"}).click();
     await dialog.waitFor({state:"hidden"});assert.deepEqual(state.calls,[{action:"ban",reason:"Synthetic moderation test reason"},{action:"ban",reason:"Synthetic moderation test reason"}]);
+  } finally {await close(ctx,state);}
+});
+test("failed list refresh after a confirmed moderation action is visible and retryable",async()=>{
+  const {ctx,page,state}=await setup();
+  try {
+    state.listMode="failure";
+    await page.locator("button").filter({hasText:/^Ban$/}).first().click();
+    const dialog=page.getByRole("dialog",{name:"Ban User"});await dialog.getByLabel("Reason (required)").fill("Synthetic moderation test reason");await dialog.getByRole("button",{name:"Ban User"}).click();
+    await page.getByRole("status").filter({hasText:"Account status updated"}).waitFor();
+    const alert=page.getByRole("alert").filter({hasText:"Could not refresh users"});await alert.waitFor();
+    assert.equal(await page.getByRole("row").filter({hasText:"@synthetic"}).getByText("banned",{exact:true}).count(),1);
+    state.listMode="success";await alert.getByRole("button",{name:"Retry"}).click();
+    await page.getByRole("alert").filter({hasText:"Could not refresh users"}).waitFor({state:"hidden"});
+  } finally {await close(ctx,state);}
+});
+test("malformed list response shows an error instead of a false empty result",async()=>{
+  const {ctx,page,state}=await setup();
+  try {
+    state.listMode="malformed";
+    await page.getByPlaceholder("Search for name or email...").fill("new query");
+    await page.getByRole("alert").filter({hasText:"Could not refresh users"}).waitFor();
+    assert.equal(await page.getByText("No users match these filters.",{exact:false}).count(),0);
+  } finally {await close(ctx,state);}
+});
+test("unknown account status is explicit and exposes no sanction controls",async()=>{
+  const {ctx,page,state}=await setup();
+  try {
+    state.listMode="unknown-status";
+    await page.getByPlaceholder("Search for name or email...").fill("status check");
+    const row=page.getByRole("row").filter({hasText:"@synthetic"});
+    await row.getByText("unknown",{exact:true}).waitFor();
+    await row.getByText("Actions unavailable",{exact:true}).waitFor();
+    assert.equal(await row.getByRole("button").count(),0);
+  } finally {await close(ctx,state);}
+});
+test("malformed profile response displays an error instead of crashing the drawer",async()=>{
+  const {ctx,page,state}=await setup();
+  try {
+    state.profileMode="malformed";
+    await page.getByRole("row").filter({hasText:"@synthetic"}).click();
+    await page.getByText("Could not load profile.").waitFor();
   } finally {await close(ctx,state);}
 });
 test("keyboard containment and idle Escape",async()=>{
