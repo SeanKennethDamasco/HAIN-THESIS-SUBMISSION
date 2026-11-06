@@ -114,20 +114,20 @@ const UserTierChart: React.FC<{ refreshKey?: number }> = ({ refreshKey = 0 }) =>
             </div>
           </div>
 
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid min-w-0 gap-3">
             {USER_TIER_ORDER.map((tier) => {
               const presentation = TIER_PRESENTATION[tier];
               return (
-                <div key={tier} className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
+                <div key={tier} data-tier-card={tier} className="min-w-0 rounded-lg border border-slate-200 bg-white p-3 sm:p-4">
                   <div className="mb-3 flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <div className="h-3 w-3 flex-shrink-0 rounded-full" style={{ backgroundColor: presentation.color }} />
                       <div className="min-w-0">
-                        <p className={`text-sm font-bold ${presentation.text}`}>{presentation.label}</p>
+                        <p data-tier-label className={`whitespace-nowrap text-sm font-bold ${presentation.text}`}>{presentation.label}</p>
                         <p className="truncate text-xs text-slate-500">{presentation.description}</p>
                       </div>
                     </div>
-                    <p className={`text-sm font-bold ${presentation.text}`}>
+                    <p data-tier-percent className={`whitespace-nowrap text-sm font-bold ${presentation.text}`}>
                       {loading ? "N/A" : `${tiers.percentages[tier]}%`}
                     </p>
                   </div>

@@ -87,7 +87,7 @@ async function open(view, { width = 1280, tierCounts = { free: 63, basic: 15, pr
 }
 
 test("tier chart shows dynamic Free/Basic/Pro values and fits desktop and 390px viewports", async () => {
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 1920, 390]) {
     const { context, page, calls, errors } = await open("dashboard", { width });
     try {
       await page.getByRole("heading", { name: "User Tier Distribution" }).waitFor();
@@ -95,6 +95,12 @@ test("tier chart shows dynamic Free/Basic/Pro values and fits desktop and 390px 
       for (const value of ["63 users", "15 users", "25 users", "61%", "15%", "24%", "103"]) await page.getByText(value, { exact: true }).first().waitFor();
       assert.equal(await page.getByText(/Premium/i).count(), 0);
       assert.equal(await page.locator("svg[aria-label='Tier distribution for 103 active users']").count(), 1);
+      for (const tier of ["free", "basic", "pro"]) {
+        const card = page.locator(`[data-tier-card="${tier}"]`);
+        const label = await card.locator("[data-tier-label]").boundingBox();
+        const percentage = await card.locator("[data-tier-percent]").boundingBox();
+        assert.ok(label && percentage && label.x + label.width <= percentage.x, `${tier} label and percentage overlap at ${width}px`);
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `horizontal overflow at ${width}px`);
     } catch (error) { console.error("tier chart diagnostics", { width, calls, errors, body: (await page.locator("body").innerText()).slice(0, 1600) }); throw error; }
     finally { await context.close(); }
