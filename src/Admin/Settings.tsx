@@ -1691,7 +1691,9 @@ const Settings = () => {
               />
               <MotionPanel delayMs={70}>
                 <div className="mb-6 flex flex-col gap-6 md:flex-row">
-                  <BackupCard initialStatus={overview?.backup ?? null} initialHealth={overview?.backupHealth} />
+                  <div hidden aria-hidden="true">
+                    <BackupCard initialStatus={overview?.backup ?? null} initialHealth={overview?.backupHealth} />
+                  </div>
                   <ExportCard
                     reportTypes={reportTypes}
                     defaultStartDate={defaultStartDate}

@@ -10,6 +10,7 @@ interface SystemData {
   database: { status: string; responseTime: number | null };
   health: DashboardHealth;
   activeErrors: number;
+  diagnosticsAvailable: boolean;
   warningAlerts: number;
   criticalAlerts: number;
   pendingReports: number;
@@ -35,6 +36,7 @@ const toSystemData = (data: unknown): SystemData => {
     database: { status: text(database.status) ?? "unknown", responseTime: toCountOrNull(database.responseTime) },
     health,
     activeErrors: toCount(body.activeErrors),
+    diagnosticsAvailable: body.diagnosticsAvailable === true,
     warningAlerts: toCount(body.warningAlerts),
     criticalAlerts: toCount(body.criticalAlerts),
     pendingReports: toCount(body.pendingReports),
@@ -52,8 +54,6 @@ const toSystemData = (data: unknown): SystemData => {
     },
   };
 };
-
-const BACKUP_LABELS: Record<string, string> = { healthy: "Healthy", warning: "Warning", critical: "Critical", unknown: "Unknown" };
 
 const formatLastUpdated = (value: string | null) =>
   value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
@@ -114,7 +114,24 @@ const SystemStatus: React.FC<{
     void fetchSystem();
   }, [fetchSystem, refreshKey]);
 
-  const health: DashboardHealth = error ? "unknown" : system?.health ?? "unknown";
+  const reportedHealth: DashboardHealth = error ? "unknown" : system?.health ?? "unknown";
+  const diagnosticsConfirmed = system?.diagnosticsAvailable === true;
+  const noReportedOperationalIssues = Boolean(system && system.activeErrors === 0
+    && system.criticalAlerts === 0
+    && system.warningAlerts === 0
+    && !system.performanceWarning);
+  const backupIndependentOperational = Boolean(
+    system
+    && system.api.status === "online"
+    && system.database.status === "online"
+    && diagnosticsConfirmed
+    && noReportedOperationalIssues,
+  );
+  const health: DashboardHealth = error
+    ? "unknown"
+    : reportedHealth === "critical" || reportedHealth === "warning"
+      ? reportedHealth
+      : backupIndependentOperational ? "healthy" : "unknown";
   const connection = (status?: string) => status === "online"
     ? { label: "Online", icon: "check_circle", tone: checkIconClassName }
     : status === "offline"
@@ -124,19 +141,17 @@ const SystemStatus: React.FC<{
   const database = connection(system?.database.status);
   const hasErrors = (system?.criticalAlerts ?? 0) > 0 || health === "critical";
   const hasWarnings = (system?.warningAlerts ?? 0) > 0 || health === "warning";
-  const warningSummary = system?.database.status === "offline"
+  const warningSummary = system?.api.status === "offline"
+    ? "The API did not answer this check."
+    : system?.database.status === "offline"
     ? "The database did not answer this check."
-    : system?.backupWarning
-    ? "Backup status needs review."
     : system?.performanceWarning
       ? "Database response time is above the expected range."
       : hasWarnings
         ? "System checks need review."
-        : system?.backupHealth.state === "healthy"
-          ? "Backup and database checks are within range."
-          : health === "unknown" && system?.api.status === "online" && system.database.status === "online" && system.backupHealth.state === "unknown"
-            ? `API and database checks are online; backup verification is unverified: ${system.backupHealth.reason}`
-            : "System status is unverified because one or more checks returned no result.";
+        : health === "unknown"
+          ? "System status is unverified because one or more operational checks returned no result."
+          : "No critical operational issues were reported.";
   const statusBadge = error
     ? {
         label: "UNAVAILABLE",
@@ -157,14 +172,12 @@ const SystemStatus: React.FC<{
           }
         : health === "healthy"
           ? {
-              label: "HEALTHY",
+              label: "OPERATIONAL",
               className: "bg-[#E7F7EF] text-[#19735B]",
               dotClassName: "bg-[#2F9E7E]",
             }
           : {
-              label: system?.api.status === "online" && system.database.status === "online" && system.backupHealth.state === "unknown"
-                ? "API/DB ONLINE"
-                : system ? "UNVERIFIED" : "UNAVAILABLE",
+              label: system ? "UNVERIFIED" : "UNAVAILABLE",
               className: "bg-slate-100 text-slate-600",
               dotClassName: "bg-slate-400",
             };
@@ -295,18 +308,6 @@ const SystemStatus: React.FC<{
           )}
         </div>
 
-        <div className="mt-6 p-4 border border-dashed border-slate-200 rounded-lg text-center bg-slate-50">
-          <p className="text-xs text-slate-500 font-medium" data-testid="dashboard-backup-health">
-            Backup health:{" "}
-            {loading ? "Checking..." : BACKUP_LABELS[system?.backupHealth.state ?? "unknown"] ?? "Unknown"}
-          </p>
-          {!loading && system ? (
-            <p className="mt-1 text-[11px] text-slate-500">
-              {system.backupHealth.reason}
-              {system.backupHealth.verifiedAt ? ` Verified ${new Date(system.backupHealth.verifiedAt).toLocaleString()}.` : ""}
-            </p>
-          ) : null}
-        </div>
         <p className="mt-3 text-right text-xs text-slate-400">
           {loading ? "Updating system health..." : `Last updated ${formatLastUpdated(lastUpdated) ?? "-"}`}
         </p>
