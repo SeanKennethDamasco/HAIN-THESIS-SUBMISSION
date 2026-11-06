@@ -6,6 +6,7 @@ import { requireRole } from "../middleware/requireRole";
 import { loadBackupHealth } from "../services/backupEvidence";
 import { loadPipelineHealth } from "../services/pipelineHealth";
 import { getOptionalAllowedValue, parseBoundedInt, parseDateOnly } from "../security";
+import { deriveUserAccountCounts } from "../services/userManagementList";
 
 const router = Router();
 const statsAccess = requireRole(["super_admin", "admin"]);
@@ -1648,11 +1649,17 @@ router.get("/users-list", verifyToken, statsAccess, async (req: Request, res: Re
       u.created_at, 
       u.last_login_at,
       COALESCE(u.status, 'inactive') AS status,
-      um.suspended_until, 
-      um.ban_type, 
+      um.suspended_until,
+      um.ban_type,
       um.reason
     FROM users u
-    LEFT JOIN user_moderation um ON u.user_id = um.user_id
+    LEFT JOIN LATERAL (
+      SELECT suspended_until, ban_type, reason
+      FROM user_moderation
+      WHERE user_id = u.user_id
+      ORDER BY updated_at DESC NULLS LAST, id DESC
+      LIMIT 1
+    ) um ON TRUE
     ${whereClause}
     ${orderBy}
     LIMIT $${paramCount} OFFSET $${paramCount + 1}
@@ -1666,28 +1673,17 @@ router.get("/users-list", verifyToken, statsAccess, async (req: Request, res: Re
     );
 
     const countsResult = await pool.query(`
-      SELECT 
-        COUNT(*) FILTER (WHERE status = 'active') as active,
-        COUNT(*) FILTER (WHERE status = 'suspended') as suspended,
-        COUNT(*) FILTER (WHERE status = 'banned') as banned,
-        COUNT(*) FILTER (WHERE status = 'pending_deletion') as pending_deletion,
-        COUNT(*) FILTER (WHERE status = 'inactive') as inactive, 
-        COUNT(*) as total
+      SELECT status, is_active, COUNT(*)::int AS count
       FROM users
       WHERE deleted_at IS NULL
+      GROUP BY status, is_active
     `);
+    const userCounts = deriveUserAccountCounts(countsResult.rows);
 
     res.json({
       users: result.rows,
       total: parseInt(countResult.rows[0].total),
-      counts: {
-        total: parseInt(countsResult.rows[0].total),
-        active: parseInt(countsResult.rows[0].active),
-        suspended: parseInt(countsResult.rows[0].suspended),
-        banned: parseInt(countsResult.rows[0].banned),
-        inactive: parseInt(countsResult.rows[0].inactive),
-        pendingDeletion: parseInt(countsResult.rows[0].pending_deletion),
-      },
+      counts: userCounts,
       page: currentPage,
       limit: pageLimit,
       totalPages: Math.max(
