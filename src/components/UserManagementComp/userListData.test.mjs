@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatUserCreatedAt, formatUserJoinedAt, formatUserStatus, normalizeUserListRecord, parseUserListResponse, parseUserStats } from "./userListData.ts";
+import { buildUserListSearchParams, formatSubscriptionTier, formatUserCreatedAt, formatUserJoinedAt, formatUserStatus, normalizeSubscriptionTier, normalizeUserListRecord, parseUserListResponse, parseUserStats, USER_TIER_FILTER_OPTIONS } from "./userListData.ts";
 
 const row = (overrides = {}) => ({
   user_id: "synthetic-1",
@@ -29,6 +29,35 @@ test("normalizes null and unknown account values without granting moderation act
 test("preserves known suspension and pending-deletion labels", () => {
   assert.equal(normalizeUserListRecord(row({ status: "suspended" })).status, "suspended");
   assert.equal(formatUserStatus("pending_deletion"), "pending deletion");
+});
+
+test("tier filter exposes exactly All, Free, Basic, and Pro", () => {
+  assert.deepEqual(USER_TIER_FILTER_OPTIONS, [
+    { value: "", label: "All" },
+    { value: "free", label: "Free" },
+    { value: "basic", label: "Basic" },
+    { value: "pro", label: "Pro" },
+  ]);
+});
+
+test("normalizes supported subscription labels and identifies legacy Premium safely", () => {
+  assert.deepEqual(["FREE", "Basic", "pro", "premium", null].map(normalizeSubscriptionTier), [
+    "free", "basic", "pro", "premium", "unknown",
+  ]);
+  assert.equal(formatSubscriptionTier("pro"), "Pro");
+  assert.equal(formatSubscriptionTier("premium"), "Premium (legacy)");
+  assert.equal(normalizeUserListRecord(row({ subscription_tier: "PRO" })).subscription_tier, "pro");
+});
+
+test("tier filtering composes with search, status, sort, date range, and pagination", () => {
+  const params = buildUserListSearchParams({
+    search: "test user", status: "active", tier: "pro", tierSort: "asc",
+    dateFrom: "2026-10-01", dateTo: "2026-10-31",
+  }, 3, 10);
+  assert.deepEqual(Object.fromEntries(params), {
+    page: "3", limit: "10", search: "test user", status: "active", tier: "pro",
+    tierSort: "asc", dateFrom: "2026-10-01", dateTo: "2026-10-31",
+  });
 });
 
 test("rejects malformed list envelopes and rows instead of rendering false empty data", () => {

@@ -7,6 +7,38 @@ export type UserListStatus =
   | "archived"
   | "unknown";
 
+export type SubscriptionTier = "free" | "basic" | "pro" | "premium" | "unknown";
+export type UserTierFilter = "" | "free" | "basic" | "pro";
+
+export const USER_TIER_FILTER_OPTIONS: ReadonlyArray<{ value: UserTierFilter; label: string }> = [
+  { value: "", label: "All" },
+  { value: "free", label: "Free" },
+  { value: "basic", label: "Basic" },
+  { value: "pro", label: "Pro" },
+];
+
+export interface UserListFilters {
+  search: string;
+  status: string;
+  tier: string;
+  tierSort: string;
+  dateFrom: string;
+  dateTo: string;
+}
+
+export function buildUserListSearchParams(filters: UserListFilters, page: number, limit: number): URLSearchParams {
+  return new URLSearchParams({
+    page: page.toString(),
+    limit: limit.toString(),
+    ...(filters.search && { search: filters.search }),
+    ...(filters.status && { status: filters.status }),
+    ...(filters.tier && { tier: filters.tier }),
+    ...(filters.tierSort && { tierSort: filters.tierSort }),
+    ...(filters.dateFrom && { dateFrom: filters.dateFrom }),
+    ...(filters.dateTo && { dateTo: filters.dateTo }),
+  });
+}
+
 const statuses = new Set<UserListStatus>([
   "active", "suspended", "banned", "inactive", "pending_deletion", "archived",
 ]);
@@ -18,7 +50,7 @@ export interface UserListRecord {
   display_name: string;
   email: string;
   profile_image_url: string | null;
-  subscription_tier: string;
+  subscription_tier: SubscriptionTier;
   created_at: string | null;
   status: UserListStatus;
   suspended_until: string | null;
@@ -49,7 +81,7 @@ export function normalizeUserListRecord(value: unknown): UserListRecord | null {
     display_name: displayName,
     email,
     profile_image_url: optionalText(row.profile_image_url),
-    subscription_tier: optionalText(row.subscription_tier) ?? "unknown",
+    subscription_tier: normalizeSubscriptionTier(row.subscription_tier),
     created_at: optionalText(row.created_at),
     status: rawStatus && statuses.has(rawStatus as UserListStatus)
       ? rawStatus as UserListStatus
@@ -57,6 +89,17 @@ export function normalizeUserListRecord(value: unknown): UserListRecord | null {
     suspended_until: optionalText(row.suspended_until),
     ban_type: optionalText(row.ban_type),
   };
+}
+
+export function normalizeSubscriptionTier(value: unknown): SubscriptionTier {
+  const normalized = optionalText(value)?.toLowerCase();
+  return normalized === "free" || normalized === "basic" || normalized === "pro" || normalized === "premium"
+    ? normalized
+    : "unknown";
+}
+
+export function formatSubscriptionTier(value: SubscriptionTier): string {
+  return value === "premium" ? "Premium (legacy)" : value === "unknown" ? "Unknown" : value[0].toUpperCase() + value.slice(1);
 }
 
 export function parseUserListResponse(value: unknown): {

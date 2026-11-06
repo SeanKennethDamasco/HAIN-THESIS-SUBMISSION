@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext";
+import { formatSubscriptionTier, normalizeSubscriptionTier, type SubscriptionTier } from "./userListData";
 import { formatUserJoinedAt } from "./userListData";
 
 interface UserProfile {
@@ -10,7 +11,7 @@ interface UserProfile {
   email: string;
   profile_image_url: string | null;
   status: string;
-  subscription_tier: string;
+  subscription_tier: SubscriptionTier;
   first_name: string;
   last_name: string | null;
   created_at: string | null;
@@ -50,12 +51,12 @@ const STATUS_STYLES: Record<string, string> = {
 function tierBadgeClass(tier: string) {
   const normalizedTier = tier?.toLowerCase();
 
-  if (normalizedTier === "premium") {
-    return "border-orange-300 bg-orange-50 text-orange-700";
+  if (normalizedTier === "pro") {
+    return "border-green-300 bg-green-50 text-green-800";
   }
 
   if (normalizedTier === "basic") {
-    return "border-green-300 bg-green-50 text-green-700";
+    return "border-emerald-300 bg-emerald-50 text-emerald-800";
   }
 
   if (normalizedTier === "free") {
@@ -134,7 +135,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
         email: typeof user.email === "string" ? user.email : "—",
         profile_image_url: typeof user.profile_image_url === "string" ? user.profile_image_url : null,
         status: typeof user.status === "string" && user.status.trim() ? user.status.toLowerCase() : "unknown",
-        subscription_tier: typeof user.subscription_tier === "string" ? user.subscription_tier : "unknown",
+        subscription_tier: normalizeSubscriptionTier(user.subscription_tier),
         first_name: typeof user.first_name === "string" ? user.first_name : "",
         last_name: typeof user.last_name === "string" ? user.last_name : null,
         created_at: typeof user.created_at === "string" ? user.created_at : null,
@@ -261,7 +262,7 @@ export default function UserProfileDrawer({ userId, onClose }: UserProfileDrawer
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-widest ${tierBadgeClass(profile.subscription_tier)}`}
                       >
-                        {profile.subscription_tier}
+                        {formatSubscriptionTier(profile.subscription_tier)}
                       </span>
                     </div>
                   </div>
