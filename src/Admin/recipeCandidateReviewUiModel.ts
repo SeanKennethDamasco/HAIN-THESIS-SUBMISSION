@@ -20,6 +20,30 @@ export type CandidateDetail = {
 export type HistoryEvent = { action: string; description: string; metadata: Record<string, unknown> | null; created_at: string; admin: { first_name?: string; last_name?: string; role?: string } | null };
 export type CandidateDetailResponse = { candidate: CandidateDetail; history: HistoryEvent[]; promotable: boolean; vocabulary: Record<PolicyDimension, string[]> };
 
+/** Reject successful HTTP responses that do not match the candidate detail contract. */
+export const parseCandidateDetailResponse = (value: unknown, expectedCandidateId?: string): CandidateDetailResponse | null => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const response = value as Record<string, unknown>;
+  if (!response.candidate || typeof response.candidate !== "object" || Array.isArray(response.candidate)) return null;
+  const candidate = response.candidate as Record<string, unknown>;
+  if (typeof candidate.candidate_id !== "string" || (expectedCandidateId && candidate.candidate_id !== expectedCandidateId)) return null;
+  if (!Array.isArray(response.history) || typeof response.promotable !== "boolean" || !response.vocabulary || typeof response.vocabulary !== "object" || Array.isArray(response.vocabulary)) return null;
+  return value as CandidateDetailResponse;
+};
+
+export const loadCandidateDetail = async (
+  apiUrl: string, token: string, candidateId: string, fetcher: typeof fetch = fetch,
+): Promise<CandidateDetailResponse> => {
+  const response = await fetcher(`${apiUrl}/api/recipe-import-candidates/${encodeURIComponent(candidateId)}`, {
+    headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(body?.message || "Candidate details are unavailable.");
+  const parsed = parseCandidateDetailResponse(body, candidateId);
+  if (!parsed) throw new Error("The server returned invalid details for this candidate. Refresh the list and try again.");
+  return parsed;
+};
+
 export const EVIDENCE_TO_POLICY: Record<EvidenceDimension, PolicyDimension> = {
   cuisine: "cuisine", region: "region", dietaryTags: "dietaryTags", foodCategory: "foodCategory",
   mealType: "mealType", courseType: "courseType", allergens: "excludedAllergens",
