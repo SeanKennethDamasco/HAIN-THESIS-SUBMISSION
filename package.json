@@ -21,6 +21,8 @@
     "migrate:recipe-metadata-enrichment-batches": "ts-node src/scripts/migrateRecipeMetadataEnrichmentBatches.ts",
     "import:themealdb": "ts-node src/scripts/runTheMealDbImport.ts",
     "test:recipe-import": "ts-node src/services/theMealDbNormalizer.test.ts",
+    "test:recipe-candidate-reconciliation-preview": "ts-node src/services/recipeCandidateInstructionReconciliationPreview.test.ts",
+    "preview:recipe-candidate-instruction-reconciliation": "ts-node src/scripts/previewRecipeCandidateInstructionReconciliation.ts",
     "test:recipe-ai-normalization": "ts-node src/services/mistralRecipeNormalizer.test.ts && ts-node src/services/recipeContentNormalizations.test.ts",
     "test:recipe-ai-normalization-routes": "ts-node src/routes/recipeContentNormalizations.test.ts",
     "test:recipe-db-guard": "ts-node src/scripts/gateC2Database.test.ts",
