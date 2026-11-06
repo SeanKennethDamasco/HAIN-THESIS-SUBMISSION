@@ -134,7 +134,9 @@ const SystemStatus: React.FC<{
         ? "System checks need review."
         : system?.backupHealth.state === "healthy"
           ? "Backup and database checks are within range."
-          : "No problems found, but backups are not verified.";
+          : health === "unknown" && system?.api.status === "online" && system.database.status === "online" && system.backupHealth.state === "unknown"
+            ? `API and database checks are online; backup verification is unverified: ${system.backupHealth.reason}`
+            : "System status is unverified because one or more checks returned no result.";
   const statusBadge = error
     ? {
         label: "UNAVAILABLE",
@@ -160,7 +162,9 @@ const SystemStatus: React.FC<{
               dotClassName: "bg-[#2F9E7E]",
             }
           : {
-              label: system ? "UNVERIFIED" : "UNAVAILABLE",
+              label: system?.api.status === "online" && system.database.status === "online" && system.backupHealth.state === "unknown"
+                ? "API/DB ONLINE"
+                : system ? "UNVERIFIED" : "UNAVAILABLE",
               className: "bg-slate-100 text-slate-600",
               dotClassName: "bg-slate-400",
             };
