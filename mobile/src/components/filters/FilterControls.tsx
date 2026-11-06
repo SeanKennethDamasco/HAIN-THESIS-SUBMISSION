@@ -2,12 +2,12 @@ import React, { useRef } from "react";
 import {
   Animated,
   Pressable,
-  ScrollView,
   StyleProp,
   TouchableOpacity,
   View,
   ViewStyle,
 } from "react-native";
+import { TabSafeScrollView } from "../TabSafeScrollView";
 import { Ionicons } from "@expo/vector-icons";
 import Text from "../Text";
 import { useTheme } from "../../hooks/useTheme";
@@ -220,13 +220,13 @@ export function ChipGroup<T extends string>({
   ));
   if (scroll) {
     return (
-      <ScrollView
+      <TabSafeScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 8, paddingHorizontal: contentPadding }}
       >
         {chips}
-      </ScrollView>
+      </TabSafeScrollView>
     );
   }
   return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{chips}</View>;

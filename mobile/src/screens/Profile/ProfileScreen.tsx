@@ -11,6 +11,7 @@ import {
   TextInput,
   Animated,
 } from "react-native";
+import { TabSafeScrollView } from "../../components/TabSafeScrollView";
 import KeyboardAvoidingView from "../../components/KeyboardAvoidingView";
 import Image from "../../components/CachedImage";
 import Text from "../../components/Text";
@@ -830,7 +831,7 @@ const ProfileScreen = () => {
 
             {/* 2. Tag chips */}
             {item.tags && item.tags.length > 0 && (
-              <ScrollView
+              <TabSafeScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 6 }}
@@ -840,7 +841,7 @@ const ProfileScreen = () => {
                     <Text className="text-sm font-medium text-primary-700">{tag}</Text>
                   </View>
                 ))}
-              </ScrollView>
+              </TabSafeScrollView>
             )}
 
             {/* 3. Caption */}
