@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
+import { Flag, UtensilsCrossed, UsersRound } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { MotionPanel, SkeletonBlock } from "./DashboardMotion";
 import { asRecord, formatCount, toCount, toCountOrNull } from "./statsSafety";
@@ -19,7 +20,8 @@ interface ReportStats {
   resolved: number;
 }
 
-const KPI_ICON_CONTAINER_CLASS = "material-icons box-border flex h-12 w-12 shrink-0 items-center justify-center rounded-lg p-0 text-[24px] leading-none";
+const KPI_ICON_CONTAINER_CLASS = "box-border flex h-12 w-12 shrink-0 items-center justify-center rounded-lg p-0";
+const KPI_ICON_CLASS = "block h-6 w-6 shrink-0";
 
 export type DashboardNavigationTarget =
   | { view: "users" }
@@ -155,7 +157,7 @@ const StatsCards: React.FC<{
               </p>
               <p className="mt-2 text-sm font-medium text-white/85">Total Registered Users</p>
             </div>
-            <span className={`${KPI_ICON_CONTAINER_CLASS} bg-white/15`} aria-hidden="true">groups</span>
+            <span className={`${KPI_ICON_CONTAINER_CLASS} bg-white/15`} aria-hidden="true"><UsersRound className={KPI_ICON_CLASS} size={24} viewBox="0 1.2 24 21.6" preserveAspectRatio="none" strokeWidth={2} /></span>
           </div>
           <p className="mt-5 text-xs font-semibold text-white/70">View user accounts <span aria-hidden="true">→</span></p>
         </MotionPanel>
@@ -174,7 +176,7 @@ const StatsCards: React.FC<{
               </p>
               <p className="mt-2 text-sm font-medium text-slate-600">Total Recipes</p>
             </div>
-            <span className={`${KPI_ICON_CONTAINER_CLASS} bg-emerald-50 text-secondary`} aria-hidden="true">restaurant_menu</span>
+            <span className={`${KPI_ICON_CONTAINER_CLASS} bg-emerald-50 text-secondary`} aria-hidden="true"><UtensilsCrossed className={KPI_ICON_CLASS} size={24} strokeWidth={2} /></span>
           </div>
           <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-sm">
             <div><p className="text-xs text-slate-500">Pending</p><p className="mt-1 font-bold text-primary-accent">{loading ? "—" : formatCount(recipeStats?.pending)}</p></div>
@@ -196,7 +198,7 @@ const StatsCards: React.FC<{
               </p>
               <p className="mt-2 text-sm font-medium text-slate-700">Open Reports</p>
             </div>
-            <span className={`${KPI_ICON_CONTAINER_CLASS} ${reportStats?.open ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"}`} aria-hidden="true">flag</span>
+            <span className={`${KPI_ICON_CONTAINER_CLASS} ${reportStats?.open ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"}`} aria-hidden="true"><Flag className={KPI_ICON_CLASS} size={24} viewBox="2.4 0 19.2 24" preserveAspectRatio="none" strokeWidth={2} /></span>
           </div>
           <p className={`mt-5 border-t pt-4 text-xs font-semibold ${reportStats?.open ? "border-red-200 text-red-800" : "border-slate-100 text-slate-600"}`}>
             {!loading && reportStats !== null
