@@ -7,12 +7,13 @@ import { loadBackupHealth } from "../services/backupEvidence";
 import { loadPipelineHealth } from "../services/pipelineHealth";
 import { getOptionalAllowedValue, parseBoundedInt, parseDateOnly } from "../security";
 import { deriveUserAccountCounts } from "../services/userManagementList";
+import { serializeActiveUserTierCounts } from "../services/userTierDistribution";
 
 const router = Router();
 const statsAccess = requireRole(["super_admin", "admin"]);
 
 const userStatuses = new Set(["active", "inactive", "suspended", "banned", "pending_deletion"] as const);
-const subscriptionTiers = new Set(["free", "basic", "premium"] as const);
+const subscriptionTiers = new Set(["free", "basic", "pro", "premium"] as const);
 const sortDirections = new Set(["asc", "desc"] as const);
 
 const getLatestBackupOrNull = async () => {
@@ -846,22 +847,16 @@ router.get("/mobile-health", verifyToken, statsAccess, async (_req: Request, res
 router.get("/user-tiers", verifyToken, statsAccess, async (req: Request, res: Response) => {
   try {
     const result = await pool.query(`
-      SELECT subscription_tier, COUNT(*) 
-      FROM users 
+      SELECT LOWER(COALESCE(subscription_tier, 'free')) AS subscription_tier, COUNT(*)::int AS count
+      FROM users
       WHERE deleted_at IS NULL
-      GROUP BY subscription_tier
+        AND is_active IS TRUE
+        AND status = 'active'
+        AND LOWER(COALESCE(subscription_tier, 'free')) IN ('free', 'basic', 'pro')
+      GROUP BY LOWER(COALESCE(subscription_tier, 'free'))
     `);
 
-    const tiers = result.rows.reduce((acc: Record<string, number>, row) => {
-      acc[row.subscription_tier] = parseInt(row.count);
-      return acc;
-    }, {});
-
-    res.json({
-      free: tiers["free"] || 0,
-      premium: tiers["premium"] || 0,
-      total: Object.values(tiers).reduce((a, b) => a + b, 0),
-    });
+    res.json(serializeActiveUserTierCounts(result.rows));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Server error" });
@@ -1322,7 +1317,8 @@ router.get("/dashboard-export", verifyToken, statsAccess, async (req: Request, r
       { category: "Reports", metric: "Resolved Reports", value: String(resolvedReports) },
       { category: "Reports", metric: "High Priority Reports", value: String(highPriorityReports) },
       { category: "Users", metric: "Free Tier Users", value: String(tierMap.free || 0) },
-      { category: "Users", metric: "Premium Tier Users", value: String(tierMap.premium || 0) },
+      { category: "Users", metric: "Basic Tier Users", value: String(tierMap.basic || 0) },
+      { category: "Users", metric: "Pro Tier Users", value: String(tierMap.pro || 0) },
       { category: "System", metric: "System Health", value: health },
       { category: "System", metric: "Database Response Time", value: `${dbResponseTime} ms` },
       { category: "System", metric: "Critical Alerts", value: String(criticalAlerts) },
@@ -1598,8 +1594,9 @@ router.get("/users-list", verifyToken, statsAccess, async (req: Request, res: Re
         ? `ORDER BY CASE LOWER(COALESCE(u.subscription_tier, 'free'))
              WHEN 'free' THEN 1
              WHEN 'basic' THEN 2
-             WHEN 'premium' THEN 3
-             ELSE 4
+             WHEN 'pro' THEN 3
+             WHEN 'premium' THEN 4
+             ELSE 5
            END ${normalizedTierSort === "desc" ? "DESC" : "ASC"}, u.created_at DESC`
         : "ORDER BY u.created_at DESC";
 
