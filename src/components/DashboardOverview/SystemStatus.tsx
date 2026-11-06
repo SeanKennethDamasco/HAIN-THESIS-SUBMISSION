@@ -122,8 +122,8 @@ const SystemStatus: React.FC<{
       : { label: "Unknown", icon: "help_outline", tone: "text-slate-400" };
   const api = connection(system?.api.status);
   const database = connection(system?.database.status);
-  const hasErrors = (system?.criticalAlerts ?? 0) > 0;
-  const hasWarnings = (system?.warningAlerts ?? 0) > 0;
+  const hasErrors = (system?.criticalAlerts ?? 0) > 0 || health === "critical";
+  const hasWarnings = (system?.warningAlerts ?? 0) > 0 || health === "warning";
   const warningSummary = system?.database.status === "offline"
     ? "The database did not answer this check."
     : system?.backupWarning
@@ -135,8 +135,13 @@ const SystemStatus: React.FC<{
         : system?.backupHealth.state === "healthy"
           ? "Backup and database checks are within range."
           : "No problems found, but backups are not verified.";
-  const statusBadge =
-    health === "critical"
+  const statusBadge = error
+    ? {
+        label: "UNAVAILABLE",
+        className: "bg-red-100 text-red-700",
+        dotClassName: "bg-red-500",
+      }
+    : health === "critical"
       ? {
           label: "CRITICAL",
           className: "bg-red-100 text-red-700",
@@ -155,7 +160,7 @@ const SystemStatus: React.FC<{
               dotClassName: "bg-[#2F9E7E]",
             }
           : {
-              label: "UNKNOWN",
+              label: system ? "UNVERIFIED" : "UNAVAILABLE",
               className: "bg-slate-100 text-slate-600",
               dotClassName: "bg-slate-400",
             };
@@ -187,7 +192,7 @@ const SystemStatus: React.FC<{
               <p className="mt-1 text-xs text-red-600">{error}</p>
               <button
                 onClick={fetchSystem}
-                className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-green-900"
+                className="mt-3 min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-green-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 Retry
               </button>
@@ -246,18 +251,20 @@ const SystemStatus: React.FC<{
                         ? "text-red-500"
                         : hasWarnings
                           ? warningIconClassName
-                          : checkIconClassName
+                          : health === "unknown"
+                            ? "text-slate-400"
+                            : checkIconClassName
                     }`}
                   >
                     {hasErrors
                       ? "error_outline"
                       : hasWarnings
                         ? "warning_amber"
-                        : "check_circle"}
+                        : health === "unknown" ? "help_outline" : "check_circle"}
                   </span>
                   <div>
                     <p className="text-sm font-bold text-primary">
-                      Active Critical Alerts: {system?.criticalAlerts ?? 0}
+                      Critical alerts: {system?.criticalAlerts ?? 0}
                     </p>
                     <p className="text-xs text-slate-500">
                       {system?.warningAlerts ?? 0} system warning
@@ -272,10 +279,12 @@ const SystemStatus: React.FC<{
                       ? "text-red-500"
                       : hasWarnings
                         ? warningIconClassName
-                        : checkIconClassName
+                        : health === "unknown"
+                          ? "text-slate-400"
+                          : checkIconClassName
                   }`}
                 >
-                  {hasErrors || hasWarnings ? "warning_amber" : "check_circle"}
+                    {hasErrors || hasWarnings ? "warning_amber" : health === "unknown" ? "help_outline" : "check_circle"}
                 </span>
               </div>
             </>
