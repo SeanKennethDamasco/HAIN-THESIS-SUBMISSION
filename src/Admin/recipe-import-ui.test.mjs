@@ -9,6 +9,7 @@ import {
   targetStatusLabel,
   withSingleFlight,
 } from "./recipeImportUiModel.ts";
+import { parseDesiredPolicyResponse, parseSavedDraft } from "./recipeDesiredPolicyUiModel.ts";
 
 const catalog = [
   { provider: "themealdb", key: "category:Seafood", kind: "category", label: "Seafood", candidateCount: 12, legacyKey: null, configured: false, enabled: false },
@@ -26,6 +27,18 @@ const makeConfiguration = ({ count = 4, enabled = 4, batchSize = null } = {}) =>
     priority: index + 1,
     batchSize,
   })),
+});
+
+test("null desired-policy response fails closed without dereferencing draft", () => {
+  assert.equal(parseDesiredPolicyResponse(null), null);
+  assert.equal(parseDesiredPolicyResponse(undefined), null);
+  assert.deepEqual(parseDesiredPolicyResponse({ draft: null, active: null }), { draft: null, active: null });
+});
+
+test("null or malformed saved draft response is rejected safely", () => {
+  assert.equal(parseSavedDraft(null), null);
+  assert.equal(parseSavedDraft({ draft: null }), null);
+  assert.deepEqual(parseSavedDraft({ draft: { version: 2 } }), { version: 2 });
 });
 
 test("picker only offers non-empty category and area catalog targets", () => {

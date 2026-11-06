@@ -40,6 +40,26 @@ const pendingNormalization = {
   metadata_suggestion_id: null,
 };
 
+test("recipe detail prioritizes readable content and collapses technical metadata", async () => {
+  const { context, page, unexpected } = await openRecipe();
+  try {
+    await page.locator("tbody tr").first().click();
+    const dialog = page.getByRole("dialog", { name: "Recipe Record Detail" });
+    await dialog.waitFor();
+    await dialog.getByRole("heading", { name: "Synthetic Official Recipe" }).waitFor();
+    await dialog.getByRole("region", { name: "Ingredients" }).getByText("Flour", { exact: false }).waitFor();
+    await dialog.getByRole("region", { name: "Instructions" }).getByText("Mix flour.").waitFor();
+    const technical = dialog.locator("details").first();
+    assert.equal(await technical.getAttribute("open"), null, "technical metadata starts collapsed");
+    assert.equal(await technical.getByText("Recipe ID", { exact: true }).isVisible().catch(() => false), false);
+    await technical.locator(":scope > summary").click();
+    await technical.getByText("Recipe ID", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "Edit Metadata" }).waitFor();
+    await dialog.getByRole("button", { name: "Archive Recipe" }).waitFor();
+    assert.deepEqual(unexpected, []);
+  } finally { await context.close(); }
+});
+
 async function openRecipe({ source = "official", mode = "success" } = {}) {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const calls = [], unexpected = [];
