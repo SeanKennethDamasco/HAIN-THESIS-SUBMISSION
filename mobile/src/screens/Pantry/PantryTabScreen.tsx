@@ -46,7 +46,7 @@ import {
   useFoodWords,
   validateIngredientName,
 } from "../../utils/ingredientName";
-import { dietConflict } from "../../utils/dietConflict";
+import { confirmDietFit, dietConflictNote } from "../../utils/dietConflict";
 import { useVoiceTranscription } from "../../hooks/useVoiceTranscription";
 import { OfficialRecipe } from "../../api/feedApi";
 import { recipesApi } from "../../api/recipesApi";
@@ -416,6 +416,7 @@ const PantryTabScreen = () => {
     addItemsBatch,
     updateItem,
     removeItem,
+    clearAll,
     fetchMealSuggestions,
     viewPreviousMealSuggestions,
     viewNextMealSuggestions,
@@ -571,6 +572,12 @@ const PantryTabScreen = () => {
     ? validateIngredientName(newItemName, null)
     : null;
   const nameError = submitNameError ?? liveNameError;
+  // "Pork" for a Vegetarian: say so as soon as it's typed (whole words, so
+  // it doesn't flash mid-word). Adding still asks "Add anyway?".
+  const dietNote =
+    !nameError && newItemName.trim()
+      ? dietConflictNote(newItemName.trim(), user?.dietary_restrictions)
+      : null;
   const hasCurrentItem = !!newItemName.trim();
   const totalItemsToAdd = queuedItems.length + (hasCurrentItem ? 1 : 0);
   const canSubmitItem = editingItem
@@ -680,6 +687,30 @@ const PantryTabScreen = () => {
     }
   };
 
+  const handleClearPantry = () => {
+    const count = pantryItems.length;
+    if (count === 0) return;
+    hainAlert(
+      "Clear Pantry",
+      `Remove all ${count} ${count === 1 ? "item" : "items"} from your pantry? This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Clear All", style: "destructive", onPress: doClearPantry },
+      ],
+    );
+  };
+
+  const doClearPantry = async () => {
+    const names = pantryItems.map((i) => i.ingredient_name);
+    await showPantryChange({ action: "removed", names });
+    try {
+      await clearAll();
+    } catch {
+      hidePantryChange();
+      hainAlert("Error", "Some items couldn't be removed. Please try again.");
+    }
+  };
+
   // Clears the fields for the next item (keeps items already queued).
   const resetItemFields = () => {
     setNewItemName("");
@@ -778,6 +809,8 @@ const PantryTabScreen = () => {
         setSubmitNameError(error);
         return;
       }
+      // Renamed to something with an allergen / disliked food / against the diet.
+      if (!(await confirmAllergensAndDislikes(trimmedName))) return;
     }
     try {
       await updateItem(editingItem.pantry_id, {
@@ -859,15 +892,7 @@ const PantryTabScreen = () => {
       );
     }
     // e.g. pork for a Vegetarian: ask before adding it.
-    const conflict = dietConflict(name, user?.dietary_restrictions);
-    if (conflict) {
-      return hainConfirm(
-        "Doesn't Fit Your Diet",
-        `You follow a ${conflict.diet} diet, and "${name}" has ${conflict.what}. Add it anyway?`,
-        { confirmText: "Add Anyway", cancelText: "Cancel" },
-      );
-    }
-    return true;
+    return confirmDietFit([name], user?.dietary_restrictions);
   };
 
   // Checks the item in the form and asks any confirmations. Returns what to
@@ -1484,9 +1509,24 @@ const PantryTabScreen = () => {
             <Text className="text-base font-bold text-gray-800 dark:text-[#f2f2f7]">
               Ingredients
             </Text>
-            <Text className="text-sm text-gray-500 dark:text-[#8e8e93]">
-              {pantryItems.length} items
-            </Text>
+            <View className="flex-row items-center">
+              <Text className="text-sm text-gray-500 dark:text-[#8e8e93]">
+                {pantryItems.length} items
+              </Text>
+              {pantryItems.length > 0 && (
+                <TouchableOpacity
+                  onPress={handleClearPantry}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear all pantry items"
+                  style={{ marginLeft: 14 }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#ef4444" }}>
+                    Clear all
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
           {/* Pantry limit indicator */}
@@ -3110,6 +3150,19 @@ const PantryTabScreen = () => {
                     />
                     <Text style={{ fontSize: 13, color: "#ef4444", flex: 1 }}>
                       {nameError}
+                    </Text>
+                  </View>
+                )}
+                {dietNote && (
+                  <View className="flex-row items-center mt-2">
+                    <Ionicons
+                      name="warning-outline"
+                      size={14}
+                      color="#d97706"
+                      style={{ marginRight: 5 }}
+                    />
+                    <Text style={{ fontSize: 13, color: "#d97706", flex: 1 }}>
+                      {dietNote}
                     </Text>
                   </View>
                 )}

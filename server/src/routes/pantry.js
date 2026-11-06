@@ -5,6 +5,7 @@ import { idempotent } from "../utils/idempotency.js";
 import { getUserTier, getLimits } from "../utils/subscriptionLimits.js";
 import { getFoodWords, validateIngredientName } from "../utils/foodNames.js";
 import { validateQuantityForUnit } from "../utils/units.js";
+import { keepAnimalWord } from "../utils/voiceItems.js";
 
 const router = Router();
 
@@ -102,6 +103,7 @@ const VOICE_PROMPT = `You turn what a user said about groceries they bought into
 Return ONLY JSON: {"items":[{"name":"<food name>","quantity":"<number or empty>","unit":"<unit or empty>"}]}
 Rules:
 - One item per food. Name = the food only, singular, in the words they used ("Manok", "Chicken breast", "Itlog"), capitalized. No amounts or adjectives like "fresh".
+- Keep which animal a part or cut comes from, exactly as said: "atay ng baboy" → "Atay ng baboy" (never just "Atay"), "giniling na baka" → "Giniling na baka", "pork liver" → "Pork liver".
 - quantity: digits only ("2", "0.5", "12"); words become numbers ("dalawa"/"two" → "2", "kalahati"/"half" → "0.5", "isang dosena" → "12"). Empty if not said.
 - unit: one of ${VOICE_UNITS.join(", ")} — kilo→kg, gramo→g, piraso/pieces→pcs, litro→L, lata→cans, bote→bottles, pakete→packs, tali→bunches, ulo→heads. Empty if not said; use "pcs" for counted things like eggs when a count was said.
 - Ignore words that aren't foods. Never invent foods that weren't said.`;
@@ -140,7 +142,7 @@ router.post("/voice-items", async (req, res) => {
     const items = [];
     const skipped = [];
     for (const raw of (Array.isArray(parsed.items) ? parsed.items : []).slice(0, 20)) {
-      const name = String(raw?.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+      const name = keepAnimalWord(String(raw?.name ?? "").replace(/\s+/g, " ").trim(), text).slice(0, 40);
       if (!name) continue;
       // Same checks as typing a name: a real, clean food name.
       if (validateIngredientName(name, foodWords)) {

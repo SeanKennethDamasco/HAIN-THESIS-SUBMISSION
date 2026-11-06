@@ -359,10 +359,15 @@ const RecipeDetailScreen = () => {
         .posts.find((p) => p.id === postId);
       if (storePost) setPost(storePost);
 
+      // The related-posts call only returns approved posts. The owner's own
+      // post that's under review / needs revision isn't, so load it directly.
       const result =
         directLoad || moderationType
           ? await feedApi.getPostById(postId)
-          : (await feedApi.getRelatedPosts(postId)).focalPost;
+          : await feedApi
+              .getRelatedPosts(postId)
+              .then((r) => r.focalPost)
+              .catch(() => feedApi.getPostById(postId));
       setPost(result);
       // Keep feedStore in sync with the fresh server state
       useFeedStore.setState((state) => ({
@@ -429,14 +434,22 @@ const RecipeDetailScreen = () => {
     POST_REJECTED: "rejected",
     POST_NEEDS_REVISION: "needs_revision",
   } as const;
+  // Opened from Profile (no notification): use the post's own status.
+  const ownStatus =
+    isOwnPost && post?.status === "revision"
+      ? "needs_revision"
+      : isOwnPost && (post?.status === "pending" || post?.status === "resubmitted")
+        ? "under_review"
+        : null;
   const ModerationBanner = () => {
-    if (!bannerType) return null;
-    const status = STATUS_FOR_BANNER[bannerType as keyof typeof STATUS_FOR_BANNER];
+    const status = bannerType
+      ? STATUS_FOR_BANNER[bannerType as keyof typeof STATUS_FOR_BANNER]
+      : ownStatus;
     if (!status) return null;
     return (
       <PostStatusNote
         status={status}
-        remarks={status === "needs_revision" ? adminRemarks : null}
+        remarks={status === "needs_revision" ? (adminRemarks ?? post?.rejectionReason ?? null) : null}
         style={{ paddingHorizontal: 24, paddingTop: 12, paddingBottom: 12 }}
       />
     );
@@ -1623,6 +1636,12 @@ const RecipeDetailScreen = () => {
                   className="flex-row items-center px-5 py-4 border-b border-gray-50"
                   onPress={() => {
                     setShowOptions(false);
+                    // Needs revision: edit in the full form and send it back
+                    // for review (the quick edit sheet doesn't resubmit).
+                    if (post.status === "revision") {
+                      (navigation as any).navigate("CreatePost", { resubmitPostId: post.id, post });
+                      return;
+                    }
                     setTimeout(() => openEditModal(), 300);
                   }}
                 >
