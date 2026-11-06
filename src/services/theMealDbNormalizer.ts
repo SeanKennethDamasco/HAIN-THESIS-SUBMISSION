@@ -65,7 +65,7 @@ const numberedStepPrefix = /^\s*(?:step\s*)?\d+\s*[.)]\s*/i;
 // TheMealDB often puts one imperative cooking step on each CRLF line without
 // numbering or blank lines. Use a deliberately small verb list instead of
 // splitting sentence punctuation, which would manufacture steps from prose.
-const cookingActionLine = /^(?:add|bake|beat|blanch|boil|bring|broil|brush|chill|chop|combine|cook|cover|crush|cut|dice|drain|fold|fry|grill|heat|knead|layer|marinate|mash|melt|mix|peel|place|pour|preheat|reduce|remove|roast|sauté|saute|season|serve|sift|simmer|slice|spread|sprinkle|stir|toast|toss|transfer|turn|whisk)\b\s+\S+/i;
+const cookingActionLine = /^(?:add|bake|beat|blanch|boil|bring|broil|brush|chill|chop|combine|cook|cover|crush|cut|dice|drain|fold|fry|grill|heat|knead|layer|marinate|mash|melt|mix|peel|place|pour|preheat|reduce|remove|roast|sauté|saute|season|serve|sift|simmer|slice|spread|sprinkle|stir|toast|toss|transfer|turn|whisk)(?=\s)\s+\S+/i;
 const openContinuation = /\b(?:and|or|to|with|of|for|from|into|onto|over|under|at|by|in|on|a|an|the|until|while|as|then)\s*$/i;
 
 /**

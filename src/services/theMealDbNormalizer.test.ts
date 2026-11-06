@@ -95,6 +95,10 @@ assert.deepEqual(normalizeInstructions("STEP 1\r\nHeat the pan.\r\nSTEP 2\r\nAdd
   "Heat the pan.",
   "Add the mixture.",
 ], "explicit step labels remain supported");
+assert.deepEqual(normalizeInstructions("Sauté the onions.\r\nAdd the redacted ingredients."), [
+  "Sauté the onions.",
+  "Add the redacted ingredients.",
+], "accented cooking verbs are recognized safely");
 assert.deepEqual(normalizeInstructions("Serve immediately."), ["Serve immediately."], "a genuine single step is not duplicated");
 assert.deepEqual(normalizeInstructions("   \r\n  "), [], "empty malformed instruction text stays empty");
 assert.equal(ingredientSimilarity(normalized.ingredients, [{ name: "chicken" }, { name: "broccoli" }]), 1);
