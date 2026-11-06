@@ -52,14 +52,13 @@ async function open(view, respond = () => ({ body: {} })) {
   return { context, page, calls, diagnostics };
 }
 
-test("Backup screen disables execution and distinguishes missing history", async () => {
+test("Settings hides the System Backup Status card", async () => {
   const { context, page } = await open("settings", url => url.pathname.endsWith("/settings/overview") ? { body: { reportTypes: [], filters: { statuses: [], defaultStartDate: "2026-11-01", defaultEndDate: "2026-11-30" }, backup: null } } : { body: { backup: null, toggles: [] } });
   try {
     await page.getByRole("button", { name: /System Status/ }).click();
-    await page.getByText("Backup execution unavailable").waitFor();
-    await page.getByText(/No approved backup service is configured/).waitFor();
-    assert.equal(await page.getByText("Backup execution unavailable").isDisabled(), true);
-    await page.getByText(/No backup history is available/).waitFor();
+    await page.getByRole("button", { name: "Export CSV" }).waitFor();
+    assert.equal(await page.getByText("System Backup Status", { exact: true }).isVisible().catch(() => false), false);
+    assert.equal(await page.getByText(/Backup health:/).isVisible().catch(() => false), false);
   } finally { await context.close(); }
 });
 
@@ -74,7 +73,7 @@ const dashboardMock = payload => url => {
   return { body: {} };
 };
 for (const [name, payload, expected] of [
-  ["healthy", { health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0, api: { status: "online" }, database: { status: "online", responseTime: 20 }, backupWarning: false }, "HEALTHY"],
+  ["operational", { health: "operational", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0, diagnosticsAvailable: true, api: { status: "online" }, database: { status: "online", responseTime: 20 }, backupWarning: false }, "OPERATIONAL"],
   ["critical", { health: "critical", activeErrors: 2, warningAlerts: 0, criticalAlerts: 2, api: { status: "online" }, database: { status: "online", responseTime: 20 } }, "CRITICAL"],
   ["missing diagnostics", { health: "unknown", activeErrors: null, warningAlerts: 0, criticalAlerts: 0, diagnosticsAvailable: false, api: { status: "online" }, database: { status: "online", responseTime: 20 } }, "UNVERIFIED"],
 ]) test(`System Health renders ${name} diagnostics`, async () => {
@@ -95,16 +94,18 @@ test("System Health failed request does not display Healthy or Operational", asy
 test("System Health distinguishes unverified backups from an unavailable health request", async () => {
   const { context, page } = await open("dashboard", url => dashboardMock({
     health: "unknown", activeErrors: 0, warningAlerts: 0, criticalAlerts: 0,
+    diagnosticsAvailable: true,
     api: { status: "online" }, database: { status: "online", responseTime: 58 },
     backupHealth: { state: "unknown", reason: "Backup records have not been independently verified.", verifiedAt: null },
   })(url));
   try {
-    await page.getByText("API/DB ONLINE", { exact: true }).waitFor();
-    await page.getByText("Backup health:").waitFor();
-    await page.getByText("Backup records have not been independently verified.", { exact: true }).waitFor();
+    await page.getByText("OPERATIONAL", { exact: true }).waitFor();
+    await page.getByText("API Status: Online").waitFor();
+    await page.getByText("Database: Online").waitFor();
+    assert.equal(await page.getByText(/Backup health:/).count(), 0);
     assert.equal(await page.getByText("HEALTHY", { exact: true }).count(), 0);
     assert.equal(await page.getByText("UNAVAILABLE", { exact: true }).count(), 0);
-    await page.getByText(/backup verification is unverified:/).waitFor();
+    assert.equal(await page.getByText(/backup verification is unverified:/).count(), 0);
   } finally { await context.close(); }
 });
 
