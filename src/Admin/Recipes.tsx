@@ -49,6 +49,7 @@ interface RecipeDetail extends RecipeSummary {
   user_post_id: string | null;
   substitution: unknown;
   substitutions: unknown;
+  archived_by?: string | number | null;
 }
 
 interface RecipeImportSource {
@@ -364,6 +365,7 @@ const Recipes = () => {
   const [importSource, setImportSource] = useState<RecipeImportSource | null>(null);
   const importSourceHref = safeExternalUrl(importSource?.source_url);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [detailReadOnly, setDetailReadOnly] = useState(false);
   const [activeRecipePanel, setActiveRecipePanel] = useState<"recipes" | "import" | "taxonomy" | "review" | "candidate-review">("recipes");
@@ -434,6 +436,7 @@ const Recipes = () => {
       if (!token) return;
 
       setDetailLoading(true);
+      setDetailError("");
       try {
         const response = await fetch(`${API_URL}/api/recipes/${recipeId}`, {
           headers: authHeaders(token),
@@ -448,7 +451,7 @@ const Recipes = () => {
         setImportSource(data.importSource ?? null);
       } catch (detailError) {
         console.error(detailError);
-        setError("Unable to load this recipe.");
+        setDetailError("Unable to load this recipe. Close the dialog and retry.");
       } finally {
         setDetailLoading(false);
       }
@@ -469,6 +472,9 @@ const Recipes = () => {
   }, [selectedRecipeId, fetchRecipeDetail]);
 
   const openDetailModal = (recipeId: string, readOnly = false) => {
+    setSelectedRecipe(null);
+    setImportSource(null);
+    setDetailError("");
     setSelectedRecipeId(recipeId);
     setDetailReadOnly(readOnly);
     setDetailModalOpen(true);
@@ -889,10 +895,10 @@ const Recipes = () => {
 
       {detailModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="recipe-detail-heading" className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
               <div>
-                <h2 className="text-lg font-bold text-primary">{detailReadOnly ? "Recipe Record Inspection" : "Recipe Record Detail"}</h2>
+                <h2 id="recipe-detail-heading" className="text-lg font-bold text-primary">{detailReadOnly ? "Recipe Record Inspection" : "Recipe Record Detail"}</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {detailReadOnly ? "Read-only inspection from Metadata Review." : "Inspect the selected database record before editing metadata or archiving it."}
                 </p>
@@ -914,19 +920,21 @@ const Recipes = () => {
                   <SkeletonBlock className="h-4 w-full" />
                   <SkeletonBlock className="h-4 w-full" />
                 </div>
+              ) : detailError ? (
+                <div role="alert" className="py-16 text-center text-sm text-red-700">{detailError}</div>
               ) : selectedRecipe ? (
                 <div className="space-y-5">
-                  <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+                  <div className="grid gap-5 lg:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]">
                     {selectedRecipe.food_image ? (
-                      <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                      <div className="h-48 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 sm:h-56 lg:h-60">
                         <img
                           src={selectedRecipe.food_image}
                           alt={recipeTitle(selectedRecipe)}
-                          className="h-64 w-full object-cover"
+                          className="h-full w-full object-cover"
                         />
                       </div>
                     ) : (
-                      <div className="flex h-64 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-400">
+                      <div className="flex h-48 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-400 sm:h-56 lg:h-60">
                         <span className="material-symbols-outlined text-5xl">
                           restaurant_menu
                         </span>
@@ -942,6 +950,13 @@ const Recipes = () => {
                         {selectedRecipe.region || "No region"} |{" "}
                         {selectedRecipe.source || "No source"}
                       </p>
+                      <span className="mt-3 inline-flex rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold capitalize text-slate-700">
+                        {selectedRecipe.status || "Unknown status"}
+                      </span>
+                      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
+                        <span>Cooking time: {selectedRecipe.cooking_time || "Not listed"}</span>
+                        <span>Servings: {selectedRecipe.servings || "Not listed"}</span>
+                      </div>
                       {importSource ? (
                         <p className="mt-2 break-all text-xs text-slate-600" data-testid="recipe-import-source">
                           Imported from {importSource.provider} #{importSource.external_recipe_id}
@@ -954,7 +969,61 @@ const Recipes = () => {
                         </p>
                       ) : null}
 
-                      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {([[
+                      "Ingredients", detailLists.ingredients,
+                    ], [
+                      "Instructions", detailLists.instructions,
+                    ]] as Array<[string, string[]]>).map(([label, items]) => (
+                      <section key={label} aria-label={label} className="rounded-lg border border-slate-200 bg-white p-4">
+                        <h4 className="text-sm font-bold text-slate-800">{label}</h4>
+                        {items.length ? (
+                          <ol className="mt-3 space-y-2 text-sm leading-6 text-slate-700">
+                            {items.map((item, index) => (
+                              <li key={`${label}-${index}`} className="flex gap-2 whitespace-pre-wrap break-words">
+                                <span className="shrink-0 font-semibold text-primary">{label === "Instructions" ? `${index + 1}.` : "•"}</span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ol>
+                        ) : <p className="mt-3 text-sm text-slate-400">No {label.toLowerCase()} listed.</p>}
+                      </section>
+                    ))}
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {([[
+                      "Allergens", detailLists.allergens,
+                    ], [
+                      "Dietary Tags", detailLists.dietaryTags,
+                    ], [
+                      "Meal Type", detailLists.mealType,
+                    ], [
+                      "Course Type", detailLists.courseType,
+                    ], [
+                      "Food Category", detailLists.foodCategory,
+                    ], [
+                      "Substitutions", detailLists.substitutions,
+                    ]] as Array<[string, string[]]>).map(([label, items]) => (
+                      <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-xs font-bold uppercase tracking-widest text-slate-500">{label}</p>
+                        {items.length ? (
+                          <ul className="mt-3 space-y-2 text-sm text-slate-600">
+                            {items.map((item, index) => <li key={`${label}-${index}`} className="whitespace-pre-wrap break-words">{item}</li>)}
+                          </ul>
+                        ) : <p className="mt-3 text-sm text-slate-400">No data listed.</p>}
+                      </div>
+                    ))}
+                  </div>
+
+                  <details className="rounded-lg border border-slate-200 bg-slate-50">
+                    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                      Technical details and record history
+                    </summary>
+                    <div className="grid gap-3 border-t border-slate-200 p-4 sm:grid-cols-2">
                         {([
                           ["Recipe ID", selectedRecipe.recipe_id],
                           ["Recipe No", selectedRecipe.recipe_no || "N/A"],
@@ -968,6 +1037,7 @@ const Recipes = () => {
                           ["Reviewed", formatDateTime(selectedRecipe.reviewed_at)],
                           ["Rejected", selectedRecipe.rejection_reason || "N/A"],
                           ["Archived", formatDateTime(selectedRecipe.archived_at)],
+                          ["Archived By", selectedRecipe.archived_by != null ? String(selectedRecipe.archived_by) : "N/A"],
                         ] as Array<[string, string]>).map(([label, value]) => (
                           <div
                             key={label}
@@ -981,40 +1051,14 @@ const Recipes = () => {
                             </p>
                           </div>
                         ))}
-                      </div>
+                      <details className="rounded-lg border border-slate-200 bg-slate-950 p-4 sm:col-span-2">
+                        <summary className="cursor-pointer text-xs font-bold uppercase tracking-widest text-slate-300">Full record snapshot</summary>
+                        <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-slate-200">
+                          {toPrettyJson(selectedRecipe)}
+                        </pre>
+                      </details>
                     </div>
-                  </div>
-
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    {([
-                      ["Ingredients", detailLists.ingredients],
-                      ["Instructions", detailLists.instructions],
-                      ["Allergens", detailLists.allergens],
-                      ["Dietary Tags", detailLists.dietaryTags],
-                      ["Meal Type", detailLists.mealType],
-                      ["Course Type", detailLists.courseType],
-                      ["Food Category", detailLists.foodCategory],
-                      ["Substitutions", detailLists.substitutions],
-                    ] as Array<[string, string[]]>).map(([label, items]) => (
-                      <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                        <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                          {label}
-                        </p>
-                        {items.length > 0 ? (
-                          <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                            {items.map((item, index) => (
-                              <li key={`${label}-${index}`} className="flex gap-2">
-                                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary" />
-                                <span>{item}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="mt-3 text-sm text-slate-400">No data listed.</p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                  </details>
 
                   <RecipeAiNormalization
                     token={token}
@@ -1034,15 +1078,6 @@ const Recipes = () => {
                     onReviewed={() => { void fetchRecipeDetail(selectedRecipe.recipe_id); }}
                     refreshKey={metadataRefreshKey}
                   />
-
-                  <div className="rounded-lg border border-slate-200 bg-slate-950 p-4">
-                    <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                      Record Snapshot
-                    </p>
-                    <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words text-xs leading-5 text-slate-200">
-                      {toPrettyJson(selectedRecipe)}
-                    </pre>
-                  </div>
 
                   {!detailReadOnly ? (
                     <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-5">
