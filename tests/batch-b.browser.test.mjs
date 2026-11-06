@@ -99,11 +99,12 @@ test("System Health distinguishes unverified backups from an unavailable health 
     backupHealth: { state: "unknown", reason: "Backup records have not been independently verified.", verifiedAt: null },
   })(url));
   try {
-    await page.getByText("UNVERIFIED", { exact: true }).waitFor();
+    await page.getByText("API/DB ONLINE", { exact: true }).waitFor();
     await page.getByText("Backup health:").waitFor();
-    await page.getByText("Backup records have not been independently verified.").waitFor();
+    await page.getByText("Backup records have not been independently verified.", { exact: true }).waitFor();
     assert.equal(await page.getByText("HEALTHY", { exact: true }).count(), 0);
     assert.equal(await page.getByText("UNAVAILABLE", { exact: true }).count(), 0);
+    await page.getByText(/backup verification is unverified:/).waitFor();
   } finally { await context.close(); }
 });
 
