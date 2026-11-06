@@ -117,8 +117,15 @@ test("import UI requires a confirmation dialog and keeps layout responsive", asy
   assert.match(source, /setConfirmOpen\(true\)/);
   assert.match(source, /role="dialog" aria-modal="true"/);
   assert.match(source, /Stage Candidates/);
+  assert.doesNotMatch(source, /id="manual-import-target"/, "manual import must not duplicate the configured target picker");
+  assert.match(source, /name="manual-import-target"/, "one configured target is selected through a single radio group");
+  assert.match(source, /postManualImport\(API_URL, token, selectedImportTarget\)/, "the selected configured target is the one sent to the import API");
+  assert.match(source, /!importTarget\?\.enabled \|\| !selectedImportTarget \|\| configurationDirty/, "manual import stays blocked for disabled targets and unsaved settings");
+  assert.match(source, /activePolicyState !== "active"/, "manual import stays blocked until an active policy is confirmed");
+  assert.match(source, /api\/recipe-desired-policy\//, "policy verification uses the JSON policy endpoint");
+  assert.match(source, /Choose a new target to add once/, "provider targets are added once through configuration");
   assert.match(source, /importError \? <p role="alert"/);
-  assert.match(source, /Ingredient targets are not selectable yet/);
+  assert.match(source, /Ingredient targets are not supported yet/);
   assert.match(source, /Promise\.allSettled/);
   assert.match(source, /sm:grid-cols/);
   assert.doesNotMatch(source, /min-w-\[/);

@@ -58,8 +58,9 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
   const [status, setStatus] = useState<ImportStatus | null>(null);
   const [configuration, setConfiguration] = useState<ImportConfiguration | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [selectedNewTarget, setSelectedNewTarget] = useState("");
   const [selectedImportTarget, setSelectedImportTarget] = useState("");
+  const [configurationDirty, setConfigurationDirty] = useState(false);
+  const [activePolicyState, setActivePolicyState] = useState<"checking" | "active" | "missing" | "unknown">("checking");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [statusError, setStatusError] = useState("");
@@ -77,10 +78,12 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
     setHistoryKey((value) => value + 1);
     if (!token) {
       setLoading(false);
+      setActivePolicyState("unknown");
       setStatusError("Sign in with an authorized administrator account to view recipe imports.");
       return;
     }
     if (quiet) setRefreshing(true); else setLoading(true);
+    setActivePolicyState("checking");
     setStatusError("");
     setCatalogError("");
     setConfigurationError("");
@@ -91,20 +94,32 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
       if (!response.ok) throw new Error(body?.message || `Request failed (${response.status}).`);
       return body as T;
     };
-    const [statusResult, configurationResult, catalogResult] = await Promise.allSettled([
+    const [statusResult, configurationResult, catalogResult, policyResult] = await Promise.allSettled([
       getJson<ImportStatus>("/api/recipe-automation"),
       getJson<{ configuration: ImportConfiguration }>("/api/recipe-automation/configuration"),
       getJson<Catalog>("/api/recipe-automation/targets/catalog"),
+      isSuperAdmin ? getJson<{ active: { version?: number } | null }>("/api/recipe-desired-policy/") : Promise.resolve(null),
     ]);
     if (statusResult.status === "fulfilled") setStatus(statusResult.value);
     else setStatusError(statusResult.reason instanceof Error ? statusResult.reason.message : "Import status is unavailable.");
-    if (configurationResult.status === "fulfilled" && configurationResult.value?.configuration) setConfiguration(configurationResult.value.configuration);
+    if (configurationResult.status === "fulfilled" && configurationResult.value?.configuration) {
+      const loadedConfiguration = configurationResult.value.configuration;
+      setConfiguration(loadedConfiguration);
+      setConfigurationDirty(false);
+      setSelectedImportTarget((current) => loadedConfiguration.targets.some((target) => target.target === current)
+        ? current
+        : loadedConfiguration.targets.find((target) => target.enabled)?.target ?? loadedConfiguration.targets[0]?.target ?? "");
+    }
     else setConfigurationError(configurationResult.status === "rejected" ? (configurationResult.reason instanceof Error ? configurationResult.reason.message : "Import configuration is unavailable.") : "The server returned an invalid import configuration.");
     if (catalogResult.status === "fulfilled" && Array.isArray(catalogResult.value?.targets)) setCatalog(catalogResult.value);
     else setCatalogError(catalogResult.status === "rejected" ? (catalogResult.reason instanceof Error ? catalogResult.reason.message : "Provider catalog is unavailable.") : "The server returned an invalid provider catalog.");
+    if (policyResult.status === "fulfilled" && policyResult.value && typeof policyResult.value === "object" && "active" in policyResult.value) {
+      const active = policyResult.value.active;
+      setActivePolicyState(active === null ? "missing" : active && typeof active === "object" && Number.isFinite(active.version) ? "active" : "unknown");
+    } else setActivePolicyState("unknown");
     setLoading(false);
     setRefreshing(false);
-  }, [token]);
+  }, [token, isSuperAdmin]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -121,13 +136,26 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
 
   const updateTarget = (targetKey: string, update: Partial<ImportTargetConfiguration>) => {
     setConfiguration((current) => current ? { ...current, targets: current.targets.map((entry) => entry.target === targetKey ? { ...entry, ...update } : entry) } : current);
+    setConfigurationDirty(true);
     setConfigurationError("");
     setNotice("");
   };
 
-  const addTarget = () => {
-    if (!configuration || !catalog || !selectedNewTarget) return;
-    const candidate = catalogTargets.find((entry) => entry.key === selectedNewTarget);
+  const moveTarget = (targetKey: string, direction: -1 | 1) => {
+    if (!configuration) return;
+    const sorted = [...orderedTargets];
+    const index = sorted.findIndex((entry) => entry.target === targetKey);
+    const other = index + direction;
+    if (index < 0 || other < 0 || other >= sorted.length) return;
+    [sorted[index], sorted[other]] = [sorted[other], sorted[index]];
+    setConfiguration({ ...configuration, targets: sorted.map((entry, position) => ({ ...entry, priority: position + 1 })) });
+    setConfigurationDirty(true);
+    setConfigurationError("");
+  };
+
+  const addTarget = (targetKey: string) => {
+    if (!configuration || !catalog || !targetKey) return;
+    const candidate = catalogTargets.find((entry) => entry.key === targetKey);
     if (!candidate) {
       setConfigurationError("Choose a category or area offered by the current provider catalog.");
       return;
@@ -148,22 +176,11 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
     }
     const enabled = enabledCount < 20;
     setConfiguration({ ...configuration, targets: [...configuration.targets, { target: candidate.key, enabled, priority, batchSize: null }] });
-    setSelectedNewTarget("");
+    setSelectedImportTarget(candidate.key);
+    setConfigurationDirty(true);
     setConfigurationError("");
-    setNotice(`${candidate.label} added${enabled ? " and enabled" : " as disabled because the 20-target enabled limit is reached"}. Save configuration to keep this target.`);
+    setNotice(`${candidate.label} added${enabled ? " and enabled" : " as disabled because the 20-target enabled limit is reached"}. Save settings before running an import.`);
   };
-
-  const moveTarget = (targetKey: string, direction: -1 | 1) => {
-    if (!configuration) return;
-    const sorted = [...orderedTargets];
-    const index = sorted.findIndex((entry) => entry.target === targetKey);
-    const other = index + direction;
-    if (index < 0 || other < 0 || other >= sorted.length) return;
-    [sorted[index], sorted[other]] = [sorted[other], sorted[index]];
-    setConfiguration({ ...configuration, targets: sorted.map((entry, position) => ({ ...entry, priority: position + 1 })) });
-    setConfigurationError("");
-  };
-
   const saveConfiguration = async () => {
     if (!token || !isSuperAdmin || !configuration || saving) return;
     const errors = configurationErrors(configuration);
@@ -184,6 +201,7 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.configuration) throw new Error(body?.message || "Unable to save provider target settings.");
       setConfiguration(body.configuration as ImportConfiguration);
+      setConfigurationDirty(false);
       setNotice("Import settings saved. Existing targets were retained so cursor and run history stay linked.");
       await refresh(true);
     } catch (error) {
@@ -214,7 +232,7 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
   };
 
   const confirmImport = async () => {
-    if (!token || !isSuperAdmin || !importTarget?.enabled || !selectedImportTarget || importing) return;
+    if (!token || !isSuperAdmin || !importTarget?.enabled || !selectedImportTarget || configurationDirty || activePolicyState !== "active" || importing) return;
     await withSingleFlight(importLock, async () => {
       setImporting(true);
       setImportError("");
@@ -241,7 +259,7 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-primary">TheMealDB import</h2>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Choose a provider target, review its saved import settings and cursor, then confirm each manual run.</p>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Configure each provider target once below. Select the saved target you want to run; Manual Import will use that same selection.</p>
           </div>
           <button type="button" onClick={() => void refresh(true)} disabled={loading || refreshing} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} aria-hidden="true" /> Refresh
@@ -256,7 +274,7 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
           <a href={catalog.provider.attribution.url} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">{catalog.provider.attribution.name}</a>
           <span className="text-xs text-slate-500">Catalog snapshot: {dateLabel(catalog.generatedAt)}</span>
         </div> : null}
-        <p className="mt-2 text-xs text-slate-500">Catalog counts are approximate. Duplicates and validation can reduce the number of new recipes in a run.</p>
+        <p className="mt-2 text-xs text-slate-500">Catalog counts are approximate. Duplicates and validation can reduce the number of new recipes in a run. Preview is informational; add a target once in Provider target setup to make it available for imports.</p>
         {catalog && catalogTargets.length === 0 ? <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600" role="status">The provider catalog returned no selectable category or area targets. Existing targets can still be reviewed.</p> : null}
         {loading ? <div className="mt-4 grid gap-3 sm:grid-cols-3"><SkeletonBlock className="h-20 rounded-lg" /><SkeletonBlock className="h-20 rounded-lg" /><SkeletonBlock className="h-20 rounded-lg" /></div> : null}
         {status ? <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -267,9 +285,9 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
         </div> : null}
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section id="provider-target-settings" className="scroll-mt-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
-          <div><h2 className="text-base font-bold text-primary">Configured targets</h2><p className="mt-1 text-sm text-slate-500">Category and area targets use the provider’s own catalog names. Disabled targets remain saved to preserve their cursor and history.</p></div>
+          <div><h2 className="text-base font-bold text-primary">Provider target setup</h2><p className="mt-1 text-sm text-slate-500">Add each provider target once, then enable and save it. These saved targets are shared by scheduled imports and the single target selector for a manual run. Disabled targets remain saved to preserve their cursor and history.</p></div>
           <div className="flex flex-wrap items-center gap-2">
             {status ? <span className="text-sm font-semibold text-slate-700" data-testid="schedule-state">Scheduled imports: {status.automation.enabled ? "On" : "Off"}</span> : null}
             {isSuperAdmin ? (status ? <button type="button" onClick={() => void updateSchedule()} disabled={saving} className="min-h-10 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{status.automation.enabled ? "Disable schedule" : "Enable schedule"}</button> : null) : <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">Read only</span>}
@@ -282,11 +300,12 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
 
         {configuration ? <>
           <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,220px)_1fr]">
-            <div><label htmlFor="import-default-batch" className="mb-1.5 block text-sm font-semibold text-slate-700">Global default batch size</label><input id="import-default-batch" type="number" min="1" max="25" step="1" value={configuration.defaultBatchSize} disabled={!isSuperAdmin || saving} onChange={(event) => setConfiguration({ ...configuration, defaultBatchSize: Number(event.target.value) })} className="min-h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-primary focus:outline-none disabled:bg-slate-50" /><p className="mt-1 text-xs text-slate-500">Used when a target has no custom size. Maximum 25.</p></div>
+            <div><label htmlFor="import-default-batch" className="mb-1.5 block text-sm font-semibold text-slate-700">Global default batch size</label><input id="import-default-batch" type="number" min="1" max="25" step="1" value={configuration.defaultBatchSize} disabled={!isSuperAdmin || saving} onChange={(event) => { setConfiguration({ ...configuration, defaultBatchSize: Number(event.target.value) }); setConfigurationDirty(true); }} className="min-h-11 w-full rounded-lg border border-slate-200 px-3 text-sm focus:border-primary focus:outline-none disabled:bg-slate-50" /><p className="mt-1 text-xs text-slate-500">Used when a target has no custom size. Maximum 25.</p></div>
             <div className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600"><p><strong className="text-slate-800">Enabled:</strong> {enabledCount} / 20</p><p className="mt-1"><strong className="text-slate-800">Configured:</strong> {configuration.targets.length} / 40</p><p className="mt-1">Targets cannot be deleted; disable them to retain their progress.</p></div>
           </div>
 
-          <div className="mt-5 space-y-3">
+          <fieldset className="mt-5 space-y-3">
+            <legend className="mb-2 text-sm font-semibold text-slate-700">Choose one saved target for Manual Import</legend>
             {orderedTargets.length ? orderedTargets.map((target, index) => {
               const progress = status?.targetStatus.find((entry) => canonicalTargetKey(entry.target) === canonicalTargetKey(target.target));
               const catalogTarget = catalogTargets.find((entry) => entry.key === canonicalTargetKey(target.target));
@@ -309,15 +328,16 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
                     <label className="col-span-2 flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 sm:col-span-1"><input type="checkbox" checked={target.enabled} disabled={saving || (!target.enabled && enabledCount >= 20)} onChange={(event) => updateTarget(target.target, { enabled: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary" />{target.enabled ? "Enabled" : "Disabled"}</label>
                     <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">Batch <input type="number" min="1" max="25" step="1" value={target.batchSize ?? ""} placeholder={String(configuration.defaultBatchSize)} disabled={!isSuperAdmin || saving} aria-label={`${targetLabel(target.target, catalogTargets)} batch size`} onChange={(event) => updateTarget(target.target, { batchSize: event.target.value === "" ? null : Number(event.target.value) })} className="min-h-10 w-20 rounded-lg border border-slate-200 px-2 text-sm focus:border-primary focus:outline-none disabled:bg-slate-50" /></label>
                     <div className="col-span-2 flex items-center gap-1 sm:col-span-1"><span className="mr-1 text-xs text-slate-500">Order {index + 1}</span><button type="button" onClick={() => moveTarget(target.target, -1)} disabled={index === 0 || saving} aria-label={`Move ${targetLabel(target.target, catalogTargets)} earlier`} className="min-h-10 min-w-10 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40">↑</button><button type="button" onClick={() => moveTarget(target.target, 1)} disabled={index === orderedTargets.length - 1 || saving} aria-label={`Move ${targetLabel(target.target, catalogTargets)} later`} className="min-h-10 min-w-10 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40">↓</button></div>
+                    <label className="col-span-2 flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 sm:col-span-1"><input type="radio" name="manual-import-target" value={target.target} checked={selectedImportTarget === target.target} onChange={() => setSelectedImportTarget(target.target)} disabled={importing} aria-label={`Select ${targetLabel(target.target, catalogTargets)} for Manual Import`} className="h-4 w-4 border-slate-300 text-primary focus:ring-primary" />Manual import target</label>
                   </div> : null}
                 </div>
               </article>;
             }) : <p className="rounded-lg bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">No import targets are configured.</p>}
-          </div>
+          </fieldset>
 
           {isSuperAdmin ? <div className="mt-5 flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-end">
-            <div className="min-w-0 flex-1"><label htmlFor="new-import-target" className="mb-1.5 block text-sm font-semibold text-slate-700">Add a provider target</label><select id="new-import-target" value={selectedNewTarget} onChange={(event) => setSelectedNewTarget(event.target.value)} disabled={saving || !catalog || configuration.targets.length >= 40} className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-primary focus:outline-none disabled:bg-slate-100"><option value="">Select a category or area</option>{addableTargets.map((entry) => <option key={entry.key} value={entry.key}>{entry.kind === "area" ? "Area" : "Category"}: {entry.label}{entry.candidateCount === null ? "" : ` · about ${numberLabel(entry.candidateCount)} candidates`}</option>)}</select><p className="mt-1 text-xs text-slate-500">Ingredient targets are not selectable yet. A target is added only from the loaded catalog.</p>{catalog && addableTargets.length === 0 ? <p className="mt-1 text-xs text-slate-500">No unconfigured category or area targets are available.</p> : null}</div>
-            <button type="button" onClick={addTarget} disabled={saving || !selectedNewTarget || !catalog || configuration.targets.length >= 40} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">Add target</button>
+            <div className="min-w-0 flex-1"><label htmlFor="new-import-target" className="mb-1.5 block text-sm font-semibold text-slate-700">Add a category or area from the provider catalog</label><select id="new-import-target" value="" onChange={(event) => addTarget(event.target.value)} disabled={saving || !catalog || configuration.targets.length >= 40} className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-primary focus:outline-none disabled:bg-slate-100"><option value="">Choose a new target to add once</option>{addableTargets.map((entry) => <option key={entry.key} value={entry.key}>{entry.kind === "area" ? "Area" : "Category"}: {entry.label}{entry.candidateCount === null ? "" : ` · about ${numberLabel(entry.candidateCount)} candidates`}</option>)}</select><p className="mt-1 text-xs text-slate-500">Adding a target does not start an import. Review its settings, enable it if appropriate, then save. Ingredient targets are not supported yet.</p>{catalog && addableTargets.length === 0 ? <p className="mt-1 text-xs text-slate-500">No unconfigured category or area targets are available.</p> : null}</div>
+
             <button type="button" onClick={() => void saveConfiguration()} disabled={saving || validation.length > 0} className="min-h-11 rounded-lg bg-[#E07B2A] px-4 py-2 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Saving…" : "Save settings"}</button>
           </div> : null}
           {validation.length > 0 ? <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-amber-800" aria-label="Configuration validation">{validation.map((message) => <li key={message}>{message}</li>)}</ul> : null}
@@ -326,12 +346,19 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
       </section>
 
       <section id="manual-import" className="scroll-mt-4 rounded-xl border-2 border-primary/30 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-base font-bold text-primary">Manual Import</h2><p className="mt-1 text-sm text-slate-600">System Administrators choose a saved, enabled target and confirm each run.</p></div></div>
+        <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-base font-bold text-primary">Manual Import</h2><p className="mt-1 text-sm text-slate-600">The selected target above is used for this run. New recipes go to Candidate Review for approval.</p></div></div>
         {!configurationError && configuration && enabledCount === 0 ? <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">No enabled target is available. Add a target from the provider catalog, enable it, and save the configuration above. Imports also remain blocked until an active desired policy is confirmed above.</p> : null}
         {configurationError ? <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">Target configuration is unavailable, so manual import cannot run. Retry the configuration request before continuing.</p> : null}
+        {isSuperAdmin && activePolicyState === "missing" ? <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">No active desired recipe policy. Activate a policy above before starting an import.</p> : null}
+        {isSuperAdmin && (activePolicyState === "unknown" || activePolicyState === "checking") ? <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">Active policy state is not confirmed. Refresh and verify the policy above before starting an import.</p> : null}
         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <div><label htmlFor="manual-import-target" className="mb-1.5 block text-sm font-semibold text-slate-700">Target</label><select id="manual-import-target" value={selectedImportTarget} onChange={(event) => setSelectedImportTarget(event.target.value)} disabled={!configuration || importing} className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-primary focus:outline-none disabled:bg-slate-50"><option value="">Choose an enabled target</option>{orderedTargets.filter((target) => target.enabled).map((target) => <option key={target.target} value={target.target}>{targetLabel(target.target, catalogTargets)} · {target.target.startsWith("area:") || target.target === "filipino" ? "Area" : "Category"}</option>)}</select></div>
-          {isSuperAdmin ? <button type="button" onClick={() => { setImportError(""); setConfirmOpen(true); }} disabled={!importTarget?.enabled || !selectedImportTarget || importing || loading || !status} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">Review import</button> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Manual imports are restricted to the System Administrator account.</p>}
+          <div className="rounded-lg bg-slate-50 p-3 text-sm">
+            <p className="font-semibold text-slate-800">One target for this manual run</p>
+            <p className="mt-1 text-slate-700">{importTarget ? `${targetLabel(importTarget.target, catalogTargets)} · ${importTarget.enabled ? "Enabled" : "Disabled"}` : "Choose one saved target in Provider target setup above."}</p>
+            {configurationDirty ? <p className="mt-1 text-amber-800">Target settings have unsaved changes. Save settings above before running.</p> : null}
+            {importTarget && !importTarget.enabled ? <p className="mt-1 text-amber-800">Enable this target and save settings before running an import.</p> : null}
+          </div>
+          {isSuperAdmin ? <button type="button" onClick={() => { setImportError(""); setConfirmOpen(true); }} disabled={!importTarget?.enabled || !selectedImportTarget || configurationDirty || activePolicyState !== "active" || importing || loading || !status} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">Review selected target</button> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Manual imports are restricted to the System Administrator account.</p>}
         </div>
         {status?.recentEvents?.length ? <div className="mt-5 border-t border-slate-100 pt-4"><h3 className="text-sm font-bold text-slate-800">Recent import activity</h3><ul className="mt-2 divide-y divide-slate-100">{status.recentEvents.slice(0, 8).map((event) => <li key={event.import_event_id} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between"><span className="min-w-0 truncate text-sm text-slate-700">{event.title || event.external_recipe_id || "Recipe"} · {event.outcome}{event.reason ? ` — ${event.reason}` : ""}</span><time className="shrink-0 text-xs text-slate-500">{dateLabel(event.created_at)}</time></li>)}</ul></div> : <p className="mt-4 text-sm text-slate-500">No recent import events are recorded.</p>}
         {status?.vectorSync.failedJobs.length ? <div className="mt-4 border-t border-slate-100 pt-4"><h3 className="text-sm font-bold text-slate-800">Failed vector sync jobs</h3><ul className="mt-2 divide-y divide-slate-100">{status.vectorSync.failedJobs.map((job) => <li key={job.recipe_id} className="py-2 text-sm"><span className="font-semibold text-slate-800">{job.title || job.recipe_id}</span><span className="ml-2 text-xs text-slate-500">Attempt {job.attempts}</span><p className="mt-1 break-words text-xs text-red-700">{job.last_error}</p></li>)}</ul></div> : null}
