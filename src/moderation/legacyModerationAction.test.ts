@@ -135,7 +135,33 @@ async function main() {
   assert.ok(rollbackFixture.calls.some(({ sql }) => sql === "ROLLBACK"), "failed audit rolls back the account mutation");
   assert.ok(!rollbackFixture.calls.some(({ sql }) => sql === "COMMIT"));
 
-  console.log("legacy moderation action tests passed (4 actions, repeat/conflict handling, NULL legacy restrictions, expiry, refresh revocation, audit failure propagation)");
+  const typedInsertFixture = fixture();
+  await act("ban", typedInsertFixture);
+  const insertSql = typedInsertFixture.calls.find(({ sql }) => sql.includes("INSERT INTO user_moderation"))?.sql ?? "";
+  assert.match(insertSql, /WHEN \$2::varchar = 'suspend'/, "the insert comparison pins the reused status parameter to varchar");
+
+  const typedUpdateFixture = fixture("banned", "ban");
+  await act("unban", typedUpdateFixture);
+  const updateSql = typedUpdateFixture.calls.find(({ sql }) => sql.includes("UPDATE user_moderation"))?.sql ?? "";
+  assert.match(updateSql, /WHEN \$1::varchar = 'suspend'/, "the update comparison pins the reused status parameter to varchar");
+
+  const parameterFailureFixture = fixture();
+  const postgresTypeError = Object.assign(new Error("inconsistent types deduced for parameter $2"), { code: "42P08" });
+  const failingClient = {
+    query: async (sql: string, values: unknown[] = []) => {
+      if (sql.includes("INSERT INTO user_moderation")) throw postgresTypeError;
+      return parameterFailureFixture.client.query(sql, values);
+    },
+    release: () => parameterFailureFixture.client.release(),
+  } as unknown as PoolClient;
+  await assert.rejects(moderateLegacyUserInTransaction({ connect: async () => failingClient }, {
+    userId: "synthetic-user", adminId: 7, action: "ban", reason: "Synthetic moderation test reason", durationDays: null,
+  }, async () => { throw new Error("Audit should not run after a database failure"); }),
+  (error: unknown) => error === postgresTypeError);
+  assert.ok(parameterFailureFixture.calls.some(({ sql }) => sql === "ROLLBACK"), "SQLSTATE 42P08 rolls back the whole moderation transaction");
+  assert.ok(!parameterFailureFixture.calls.some(({ sql }) => sql === "COMMIT"), "a SQLSTATE 42P08 transaction is never committed");
+
+  console.log("legacy moderation action tests passed (4 actions, repeat/conflict handling, NULL legacy restrictions, expiry, refresh revocation, audit failure propagation, SQLSTATE 42P08 typing and rollback)");
 }
 
 main().catch((error: unknown) => {
