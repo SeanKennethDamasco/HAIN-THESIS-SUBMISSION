@@ -6,6 +6,7 @@ import { desiredPolicyVocabulary } from "../services/recipeDesiredPolicy";
 import { CandidatePromotionBlocked } from "../services/recipeImportCandidateGate";
 import { promoteRecipeImportCandidateById } from "../services/recipeImportCandidatePromotion";
 import { CandidateReviewError, correctRecipeImportCandidate, rejectRecipeImportCandidate, withCandidateTransaction } from "../services/recipeImportCandidateReview";
+import { reconcileRecipeCandidateInstructionsById } from "../services/recipeCandidateInstructionReconciliation";
 import { getRecipeImportCandidate, getRecipeImportCandidateHistory, isCandidateId, listRecipeImportCandidates } from "../services/recipeImportCandidateStore";
 
 const router = Router();
@@ -49,6 +50,16 @@ router.get("/:candidateId", verifyToken, readers, async (req: Request, res: Resp
     const promotable = candidate.status === "matched" && candidate.evaluation_result === "MATCH" && candidate.policy_current === true;
     return res.json({ candidate, history, promotable, vocabulary: desiredPolicyVocabulary() });
   } catch (error) { return unavailable(error, res); }
+});
+
+// Explicit, revision-scoped repair of stored provider normalization. It never
+// inserts or promotes official recipes; only System Administrators may invoke it.
+router.post("/reconcile-instructions", verifyToken, promoters, async (req: Request, res: Response) => {
+  try {
+    return res.json(await reconcileRecipeCandidateInstructionsById(
+      req.body?.candidates, actor(req), getAuditRequestDetails(req),
+    ));
+  } catch (error) { handleDecisionError(error, res); }
 });
 
 router.post("/:candidateId/corrections", verifyToken, readers, async (req: Request, res: Response) => {
