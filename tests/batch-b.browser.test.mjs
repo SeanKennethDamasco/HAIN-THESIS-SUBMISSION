@@ -144,20 +144,43 @@ test("Overview KPI icons share the same top-right geometry on desktop and mobile
     await page.getByText("Total Registered Users").waitFor();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(250);
       const geometry = await page.evaluate(() => {
         return ["users", "content", "reports"].map((target) => {
-            const icon = document.querySelector(`[aria-label="${target === "users" ? "Open users module" : target === "content" ? "Open recipe moderation queue" : "Open reports module"}"] span.material-icons`);
-            if (!icon) return null;
-            const rect = icon.getBoundingClientRect();
-            const card = icon.parentElement.parentElement;
+            const container = document.querySelector(`[aria-label="${target === "users" ? "Open users module" : target === "content" ? "Open recipe moderation queue" : "Open reports module"}"] span[aria-hidden="true"]`);
+            const icon = container?.querySelector("svg");
+            if (!container || !icon) return null;
+            const rect = container.getBoundingClientRect();
+            const iconRect = icon.getBoundingClientRect();
+            const artwork = icon.getBBox();
+            const matrix = icon.getScreenCTM();
+            const points = [
+              [artwork.x, artwork.y], [artwork.x + artwork.width, artwork.y],
+              [artwork.x, artwork.y + artwork.height], [artwork.x + artwork.width, artwork.y + artwork.height],
+            ].map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix));
+            const artworkWidth = Math.max(...points.map(({ x }) => x)) - Math.min(...points.map(({ x }) => x));
+            const artworkHeight = Math.max(...points.map(({ y }) => y)) - Math.min(...points.map(({ y }) => y));
+            const card = container.closest(`[aria-label="${target === "users" ? "Open users module" : target === "content" ? "Open recipe moderation queue" : "Open reports module"}"]`);
+            if (!card) return null;
             const cardRect = card.getBoundingClientRect();
-            return { width: rect.width, height: rect.height, top: rect.top - cardRect.top, right: cardRect.right - rect.right };
+            return {
+              width: rect.width, height: rect.height, top: rect.top - cardRect.top, right: cardRect.right - rect.right,
+              svgWidth: iconRect.width, svgHeight: iconRect.height,
+              svgCenterX: iconRect.left + iconRect.width / 2 - (rect.left + rect.width / 2),
+              svgCenterY: iconRect.top + iconRect.height / 2 - (rect.top + rect.height / 2),
+              artworkWidth, artworkHeight,
+            };
           });
       });
       assert.equal(geometry.length, 3);
       assert.equal(new Set(geometry.map(({ width: w, height: h }) => `${w}x${h}`)).size, 1);
       assert.equal(new Set(geometry.map(({ top }) => Math.round(top))).size, 1);
       assert.equal(new Set(geometry.map(({ right }) => Math.round(right))).size, 1);
+      assert.equal(new Set(geometry.map(({ svgWidth: w, svgHeight: h }) => `${w}x${h}`)).size, 1);
+      assert.ok(geometry.every(({ svgWidth, svgHeight, svgCenterX, svgCenterY }) => svgWidth === 24 && svgHeight === 24 && svgCenterX === 0 && svgCenterY === 0));
+      assert.ok(geometry.every(({ artworkWidth, artworkHeight }) => Math.abs(artworkWidth - 20) < 0.1 && Math.abs(artworkHeight - 20) < 0.1));
+      assert.ok(Math.max(...geometry.map(({ artworkWidth }) => artworkWidth)) - Math.min(...geometry.map(({ artworkWidth }) => artworkWidth)) < 0.1);
+      assert.ok(Math.max(...geometry.map(({ artworkHeight }) => artworkHeight)) - Math.min(...geometry.map(({ artworkHeight }) => artworkHeight)) < 0.1);
     }
   } finally { await context.close(); }
 });
