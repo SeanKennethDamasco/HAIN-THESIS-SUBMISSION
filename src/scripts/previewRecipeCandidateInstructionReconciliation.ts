@@ -67,7 +67,8 @@ const loadCandidateRows = async (client: PoolClient) => {
           AND (c.candidate_id > COALESCE($1::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
           AND (c.reason = 'Recipe needs at least two instruction steps.'
                OR jsonb_array_length(CASE WHEN jsonb_typeof(c.normalized_candidate->'instructions') = 'array'
-                                          THEN c.normalized_candidate->'instructions' ELSE '[]'::jsonb END) < 2)
+                                          THEN c.normalized_candidate->'instructions' ELSE '[]'::jsonb END) < 2
+               OR c.raw_candidate->>'strInstructions' ~ E'\\r?\\n')
         ORDER BY c.candidate_id ASC LIMIT $2`,
       [cursor, PAGE_SIZE],
     );

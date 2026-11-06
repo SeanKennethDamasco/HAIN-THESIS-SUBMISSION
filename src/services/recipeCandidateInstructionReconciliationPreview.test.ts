@@ -43,6 +43,14 @@ const unchanged = buildCandidateInstructionPreview([row({
 })]);
 assert.equal(unchanged.counts.unchanged, 1);
 
+const multipleRawLines = { idMeal: "53394", strMeal: "Redacted fixture", strIngredient1: "redacted",
+  strInstructions: "Add [redacted].\r\nHeat until ready.\r\nServe warm." };
+const multiStepLegacy = buildCandidateInstructionPreview([row({
+  reason: "Candidate requires review.", raw_candidate: multipleRawLines,
+  normalized_candidate: { ...normalizeTheMealDbMeal(multipleRawLines), instructions: ["Add [redacted]. Heat until ready.", "Serve warm."] },
+})]);
+assert.equal(multiStepLegacy.counts.changed, 1, "newline mismatches are eligible even if the old candidate already had two steps");
+
 const empty = buildCandidateInstructionPreview([row({
   raw_candidate: { idMeal: "53394", strInstructions: "  " },
   normalized_candidate: normalizeTheMealDbMeal({ idMeal: "53394", strInstructions: "  " }),

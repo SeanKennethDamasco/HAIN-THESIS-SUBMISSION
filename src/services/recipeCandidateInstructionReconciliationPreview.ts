@@ -1,5 +1,6 @@
 import { normalizeTheMealDbMeal } from "./theMealDbNormalizer";
 import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
 
 export interface CandidatePreviewRow {
   candidate_id: string;
@@ -20,6 +21,7 @@ export interface CandidatePreviewRow {
 export interface CandidateInstructionPreview {
   candidateId: string;
   revision: string;
+  rawFingerprint: string;
   status: string;
   evaluationResult: string;
   currentStepCount: number;
@@ -38,6 +40,7 @@ const asStringArray = (value: unknown): string[] | null =>
   Array.isArray(value) && value.every((item) => typeof item === "string") ? value as string[] : null;
 const withoutInstructions = (value: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(value).filter(([key]) => key !== "instructions"));
+export const fingerprintCandidateRaw = (raw: unknown) => createHash("sha256").update(JSON.stringify(raw)).digest("hex");
 
 const redactStep = (step: string) => step
   .replace(/https?:\/\/\S+/gi, "[url]")
@@ -54,7 +57,6 @@ const exclusionReason = (row: CandidatePreviewRow, currentSteps: string[] | null
   if (row.status !== "review_required") return "ineligible_status";
   if (!/^[1-9]\d*$/.test(row.revision)) return "missing_or_invalid_revision";
   if (currentSteps === null) return "malformed_normalized_instructions";
-  if (row.reason !== warningText && currentSteps.length >= 2) return "not_instruction_warning";
   return null;
 };
 
@@ -119,6 +121,10 @@ export const buildCandidateInstructionPreview = (rows: CandidatePreviewRow[]) =>
     }
 
     const instructionsChanged = JSON.stringify(currentSteps) !== JSON.stringify(proposedSteps);
+    if (!instructionsChanged && row.reason !== warningText && currentSteps.length >= 2) {
+      excludedByReason.not_instruction_warning = (excludedByReason.not_instruction_warning ?? 0) + 1;
+      continue;
+    }
     if (instructionsChanged) changed += 1;
     else unchanged += 1;
     const incomplete = proposedSteps.length < 2;
@@ -126,6 +132,7 @@ export const buildCandidateInstructionPreview = (rows: CandidatePreviewRow[]) =>
     candidates.push({
       candidateId: row.candidate_id,
       revision: row.revision,
+      rawFingerprint: fingerprintCandidateRaw(raw),
       status: row.status,
       evaluationResult: row.evaluation_result,
       currentStepCount: currentSteps.length,
