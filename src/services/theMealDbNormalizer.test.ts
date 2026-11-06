@@ -57,6 +57,50 @@ assert.deepEqual(normalizeInstructions("1. Toss cabbage, onion, and salt. 2. Coo
   "Toss cabbage, onion, and salt.",
   "Cook until tender, then serve.",
 ]);
+assert.deepEqual(normalizeInstructions("Add the redacted ingredients to a bowl.\r\nMix until combined.\r\nBake until set."), [
+  "Add the redacted ingredients to a bowl.",
+  "Mix until combined.",
+  "Bake until set.",
+], "CRLF-separated standalone cooking actions remain separate steps");
+
+// These redacted fixtures model the confirmed single-newline format for the
+// five affected provider IDs; they do not reproduce production recipe text.
+const affectedCrLfSamples = [
+  ["53394", "Add [redacted ingredient] to a pan.\r\nHeat until [redacted]."],
+  ["53391", "Mix [redacted ingredients].\r\nBake until [redacted]."],
+  ["53395", "Bring [redacted liquid] to a boil.\r\nAdd [redacted ingredient] and cook."],
+  ["53388", "Chop [redacted ingredient].\r\nStir into [redacted mixture]."],
+  ["52769", "Pour [redacted mixture] into a dish.\r\nBake until [redacted]."],
+] as const;
+for (const [externalId, rawInstructions] of affectedCrLfSamples) {
+  const recipe = normalizeTheMealDbMeal({ idMeal: externalId, strMeal: "Redacted fixture", strInstructions: rawInstructions });
+  assert.equal(recipe.instructions.length, 2, `${externalId}: each standalone action line is retained`);
+  assert.equal(validateImportedRecipe({ ...normalized, externalId, instructions: recipe.instructions }), null);
+}
+
+assert.deepEqual(normalizeInstructions("The sauce should become glossy\r\nwhile the mixture thickens slowly."), [
+  "The sauce should become glossy while the mixture thickens slowly.",
+], "ambiguous descriptive prose and wrapped lines are not split");
+assert.deepEqual(normalizeInstructions("Stir the flour and\r\ncook for two minutes."), [
+  "Stir the flour and cook for two minutes.",
+], "a line ending in an open conjunction is treated as a wrapped continuation");
+assert.deepEqual(normalizeInstructions("Add flour to the bowl. Stir until combined."), [
+  "Add flour to the bowl. Stir until combined.",
+], "sentence periods alone do not create steps");
+assert.deepEqual(normalizeInstructions("Heat the pan.\r\n\r\nAdd the mixture."), [
+  "Heat the pan.",
+  "Add the mixture.",
+], "blank paragraphs remain separate steps");
+assert.deepEqual(normalizeInstructions("STEP 1\r\nHeat the pan.\r\nSTEP 2\r\nAdd the mixture."), [
+  "Heat the pan.",
+  "Add the mixture.",
+], "explicit step labels remain supported");
+assert.deepEqual(normalizeInstructions("Sauté the onions.\r\nAdd the redacted ingredients."), [
+  "Sauté the onions.",
+  "Add the redacted ingredients.",
+], "accented cooking verbs are recognized safely");
+assert.deepEqual(normalizeInstructions("Serve immediately."), ["Serve immediately."], "a genuine single step is not duplicated");
+assert.deepEqual(normalizeInstructions("   \r\n  "), [], "empty malformed instruction text stays empty");
 assert.equal(ingredientSimilarity(normalized.ingredients, [{ name: "chicken" }, { name: "broccoli" }]), 1);
 assert.equal(validateImportedRecipe({ ...normalized, instructions: ["Only one step"] }), "Recipe needs at least two instruction steps.");
 assert.equal(validateImportedRecipe({ ...normalized, ingredients: [] }), "Recipe needs at least one ingredient.");

@@ -62,6 +62,11 @@ export const normalizeMeasure = (value: unknown) => {
 
 const standaloneStepLabel = /^\s*(?:step\s*)?\d+\s*[:.)-]?\s*$/i;
 const numberedStepPrefix = /^\s*(?:step\s*)?\d+\s*[.)]\s*/i;
+// TheMealDB often puts one imperative cooking step on each CRLF line without
+// numbering or blank lines. Use a deliberately small verb list instead of
+// splitting sentence punctuation, which would manufacture steps from prose.
+const cookingActionLine = /^(?:add|bake|beat|blanch|boil|bring|broil|brush|chill|chop|combine|cook|cover|crush|cut|dice|drain|fold|fry|grill|heat|knead|layer|marinate|mash|melt|mix|peel|place|pour|preheat|reduce|remove|roast|sauté|saute|season|serve|sift|simmer|slice|spread|sprinkle|stir|toast|toss|transfer|turn|whisk)(?=\s)\s+\S+/i;
+const openContinuation = /\b(?:and|or|to|with|of|for|from|into|onto|over|under|at|by|in|on|a|an|the|until|while|as|then)\s*$/i;
 
 /**
  * TheMealDB uses both paragraph-separated prose and STEP 1 / STEP 2 labels.
@@ -71,9 +76,9 @@ const numberedStepPrefix = /^\s*(?:step\s*)?\d+\s*[.)]\s*/i;
 export const normalizeInstructions = (value: unknown) =>
   String(value ?? "")
     .replace(/\r\n?/g, "\n")
-    // A blank line is a source paragraph boundary. A single newline can be a
-    // visual line wrap, so it is joined unless an explicit step marker says
-    // otherwise.
+    // Blank lines are paragraph boundaries. Ordinary single newlines may be
+    // visual wraps, so split them only for explicit markers or a recognized
+    // standalone cooking-action line.
     .split(/\n\s*\n+/)
     .flatMap((paragraph) => {
       const steps: string[] = [];
@@ -93,6 +98,7 @@ export const normalizeInstructions = (value: unknown) =>
 
         const withoutPrefix = line.replace(numberedStepPrefix, "").trim();
         if (withoutPrefix !== line) flush();
+        else if (current && cookingActionLine.test(line) && !openContinuation.test(current)) flush();
         current = current ? `${current} ${withoutPrefix}` : withoutPrefix;
       }
       flush();
