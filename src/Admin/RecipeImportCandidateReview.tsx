@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { clampPage, withSingleFlight } from "./recipeImportUiModel";
 import {
   CANDIDATE_STATUS_HELP, DIMENSION_LABELS, EVIDENCE_TO_POLICY, POLICY_TO_EVIDENCE, SINGLE_VALUE, allergenWarnings, buildCorrectionPayload, canReviewCandidate,
-  candidateContentProblems, correctionErrors, evidenceSourceLabel, postCandidateDecision, promoteBlockReason, promotionMessage, reviewableDimensions, safeExternalUrl,
+  candidateContentProblems, correctionErrors, evidenceSourceLabel, loadCandidateDetail, postCandidateDecision, promoteBlockReason, promotionMessage, reviewableDimensions, safeExternalUrl,
   type CandidateDetailResponse, type EvidenceDimension,
 } from "./recipeCandidateReviewUiModel";
 
@@ -39,7 +39,12 @@ export const RecipeImportCandidateReview = ({ token }: { token: string | null })
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const lock = useRef(false);
+  const detailPanelRef = useRef<HTMLElement | null>(null);
   const limit = 10;
+
+  useEffect(() => {
+    if (detailLoading || detailError || detail) detailPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [detailLoading, detailError, detail]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,12 +72,7 @@ export const RecipeImportCandidateReview = ({ token }: { token: string | null })
     if (!token) return;
     setDetailLoading(true); setDetailError("");
     try {
-      const response = await fetch(`${API_URL}/api/recipe-import-candidates/${encodeURIComponent(id)}`, {
-        headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.message || "Candidate details are unavailable.");
-      setDetail(body as CandidateDetailResponse);
+      setDetail(await loadCandidateDetail(API_URL, token, id));
       setEdits({}); setNote(""); setRejectReason("");
     } catch (cause) { setDetailError(cause instanceof Error ? cause.message : "Candidate details are unavailable."); }
     finally { setDetailLoading(false); }
@@ -136,10 +136,10 @@ export const RecipeImportCandidateReview = ({ token }: { token: string | null })
         <button type="button" disabled={detailLoading || Boolean(busy)} onClick={() => inspect(row.candidate_id)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-primary disabled:opacity-50">Inspect</button>
       </article>)}</div> : null}
       {total > limit ? <div className="mt-4 flex items-center justify-between gap-3 text-sm"><button type="button" disabled={page === 1 || loading} onClick={() => setPage((value) => value - 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-50">Previous</button><span>Page {page} of {Math.ceil(total / limit)}</span><button type="button" disabled={page * limit >= total || loading} onClick={() => setPage((value) => value + 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-50">Next</button></div> : null}
-      {detailLoading ? <p className="mt-4 text-sm text-slate-600">Loading candidate…</p> : null}
-      {detailError ? <p role="alert" className="mt-4 text-sm text-red-700">{detailError}</p> : null}
+      {detailLoading ? <p ref={(node) => { detailPanelRef.current = node; }} className="mt-4 text-sm text-slate-600" role="status">Loading candidate…</p> : null}
+      {detailError ? <p ref={(node) => { detailPanelRef.current = node; }} role="alert" className="mt-4 text-sm text-red-700">{detailError}</p> : null}
       {notice ? <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p> : null}
-      {candidate && detail ? <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-label="Candidate detail">
+      {candidate && detail ? <div ref={(node) => { detailPanelRef.current = node; }} className="mt-5 scroll-mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-label="Candidate detail">
         <div className="flex flex-wrap items-start gap-4">
           {candidate.normalized_candidate?.foodImage ? <img src={candidate.normalized_candidate.foodImage} alt={candidate.normalized_candidate.title || "Candidate recipe"} className="h-24 w-24 shrink-0 rounded-lg object-cover" /> : null}
           <div className="min-w-0 flex-1">

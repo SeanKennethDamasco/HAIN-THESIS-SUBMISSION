@@ -7,6 +7,8 @@ import {
   canReviewCandidate,
   correctionErrors,
   evidenceSourceLabel,
+  loadCandidateDetail,
+  parseCandidateDetailResponse,
   postCandidateDecision,
   promoteBlockReason,
   promotionMessage,
@@ -15,6 +17,31 @@ import {
 import { withSingleFlight } from "./recipeImportUiModel.ts";
 
 const snapshot = { cuisine: ["Filipino"], region: ["Calabarzon"], dietaryTags: [], foodCategory: [], mealType: [], courseType: [], excludedAllergens: [] };
+
+test("candidate detail inspection rejects malformed or mismatched successful responses visibly", () => {
+  const response = { candidate: { candidate_id: "candidate-1" }, history: [], promotable: false, vocabulary: {} };
+  assert.deepEqual(parseCandidateDetailResponse(response, "candidate-1"), response);
+  assert.equal(parseCandidateDetailResponse(null, "candidate-1"), null);
+  assert.equal(parseCandidateDetailResponse({ candidate: null, history: [], promotable: false, vocabulary: {} }, "candidate-1"), null);
+  assert.equal(parseCandidateDetailResponse({ ...response, candidate: { candidate_id: "another-candidate" } }, "candidate-1"), null);
+  assert.equal(parseCandidateDetailResponse({ ...response, history: null }, "candidate-1"), null);
+});
+
+test("Inspect detail loading handles valid, malformed, missing, and failed API responses", async () => {
+  const candidateId = "11111111-1111-4111-8111-111111111111";
+  const detail = { candidate: { candidate_id: candidateId }, history: [], promotable: false, vocabulary: {} };
+  const calls = [];
+  const response = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  const fetcher = async (url, init) => { calls.push({ url, init }); return response(200, detail); };
+
+  assert.deepEqual(await loadCandidateDetail("https://api.example", "synthetic-token", candidateId, fetcher), detail);
+  assert.equal(calls[0].url, `https://api.example/api/recipe-import-candidates/${candidateId}`);
+  assert.equal(calls[0].init.headers.Authorization, "Bearer synthetic-token");
+
+  await assert.rejects(loadCandidateDetail("https://api.example", "synthetic-token", candidateId, async () => response(200, null)), /invalid details/);
+  await assert.rejects(loadCandidateDetail("https://api.example", "synthetic-token", candidateId, async () => response(404, { message: "Candidate not found." })), /Candidate not found/);
+  await assert.rejects(loadCandidateDetail("https://api.example", "synthetic-token", candidateId, async () => response(503, { message: "Import candidate review is unavailable." })), /review is unavailable/);
+});
 
 test("promote stays disabled unless the re-evaluation is MATCH, the policy is current, and the actor is a System Administrator", () => {
   assert.equal(promoteBlockReason({ status: "matched", evaluation_result: "MATCH" }, true, true), null);
@@ -81,6 +108,9 @@ test("decisions post the revision and surface server messages; duplicate submits
 
 test("the review component confirms final actions and is mounted separately from Metadata Review", async () => {
   const component = await readFile(new URL("./RecipeImportCandidateReview.tsx", import.meta.url), "utf8");
+  assert.match(component, /loadCandidateDetail\(API_URL, token, id\)/, "Inspect uses the validated detail request and rejects invalid success payloads");
+  assert.match(component, /scrollIntoView\(\{ behavior: "smooth", block: "nearest" \}\)/, "Inspect brings loading, detail, and error feedback into view");
+  assert.ok(component.includes('{detailError ? <p ref={(node) => { detailPanelRef.current = node; }} role="alert"'), "Inspect failures are announced visibly");
   assert.match(component, /act\("reject", \{ reason: rejectReason\.trim\(\) \}, "Reject this candidate\?/);
   assert.match(component, /act\("promote", \{\}, `Promote/);
   assert.match(component, /disabled=\{Boolean\(busy\) \|\| Boolean\(blockReason\)\}/);
