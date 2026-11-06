@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { loadRecipeTaxonomy, type TaxonomyDimension } from "./recipeTaxonomyUiModel";
+import { parseDesiredPolicyResponse, parseSavedDraft } from "./recipeDesiredPolicyUiModel";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const dimensions = [
@@ -52,10 +53,16 @@ const RecipeDesiredPolicyPanel = ({ token }: { token: string | null }) => {
       if (taxonomyResult.status === "fulfilled") setTaxonomy(taxonomyResult.value.dimensions);
       else setError("Recipe taxonomy is unavailable. Selection controls cannot load.");
       if (policiesResult.status === "fulfilled") {
-        setStorageReady(true);
-        setDraft(policiesResult.value.draft);
-        setActive(policiesResult.value.active);
-        setCriteria(policiesResult.value.draft?.criteria ?? policiesResult.value.active?.criteria ?? emptyCriteria());
+        const policyState = parseDesiredPolicyResponse<Stored>(policiesResult.value);
+        if (policyState) {
+          setStorageReady(true);
+          setDraft(policyState.draft);
+          setActive(policyState.active);
+          setCriteria(policyState.draft?.criteria ?? policyState.active?.criteria ?? emptyCriteria());
+        } else {
+          setStorageReady(false);
+          setNotice("The policy API returned an empty or invalid response. Policy state is unknown; imports must remain blocked until it can be confirmed.");
+        }
       } else {
         setStorageReady(false);
         const reason = policiesResult.reason instanceof Error ? policiesResult.reason.message : "Policy storage is unavailable.";
@@ -83,8 +90,10 @@ const RecipeDesiredPolicyPanel = ({ token }: { token: string | null }) => {
     if (busy || !canManage || !storageReady) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const body = await request<{ draft: Stored }>("/draft", { method: "PUT", body: JSON.stringify({ criteria, expectedDraftVersion: draft?.version ?? null }) });
-      setDraft(body.draft); setDirty(false); setNotice(`Draft version ${body.draft.version} saved. Drafts do not affect imports until activated.`);
+      const body = await request<unknown>("/draft", { method: "PUT", body: JSON.stringify({ criteria, expectedDraftVersion: draft?.version ?? null }) });
+      const savedDraft = parseSavedDraft<Stored>(body);
+      if (!savedDraft) throw new Error("The policy API returned an invalid saved draft. No changes were confirmed.");
+      setDraft(savedDraft); setDirty(false); setNotice(`Draft version ${savedDraft.version} saved. Drafts do not affect imports until activated.`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save draft."); }
     finally { setBusy(false); }
   };

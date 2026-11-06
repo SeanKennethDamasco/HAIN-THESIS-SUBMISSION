@@ -247,6 +247,10 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
             <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} aria-hidden="true" /> Refresh
           </button>
         </div>
+        <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm leading-6 text-blue-950">
+          <p><strong>Manual import workflow:</strong> configure and save an enabled target, confirm that Desired Recipe Configuration above has an active policy, then start a batch below. Catalog Preview only previews a source; it does not configure or import it. Imported recipes are staged for Candidate Review and are never published by this action.</p>
+          <a href="#manual-import" className="mt-2 inline-flex min-h-10 items-center font-semibold text-blue-800 underline underline-offset-2">Go to Manual Import</a>
+        </div>
         {catalog ? <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-4 text-sm text-slate-600">
           <span><strong className="text-slate-800">Provider:</strong> {catalog.provider.label}</span>
           <a href={catalog.provider.attribution.url} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">{catalog.provider.attribution.name}</a>
@@ -321,8 +325,10 @@ const RecipeImportPanel = ({ token }: { token: string | null }) => {
         </> : configurationError ? <p className="mt-4 text-sm text-slate-500">Configuration could not be loaded. Retry when the Admin Server is available.</p> : null}
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-base font-bold text-primary">Manual import</h2><p className="mt-1 text-sm text-slate-600">A Super Admin must choose a saved, enabled target and confirm each run.</p></div></div>
+      <section id="manual-import" className="scroll-mt-4 rounded-xl border-2 border-primary/30 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-base font-bold text-primary">Manual Import</h2><p className="mt-1 text-sm text-slate-600">System Administrators choose a saved, enabled target and confirm each run.</p></div></div>
+        {!configurationError && configuration && enabledCount === 0 ? <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">No enabled target is available. Add a target from the provider catalog, enable it, and save the configuration above. Imports also remain blocked until an active desired policy is confirmed above.</p> : null}
+        {configurationError ? <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">Target configuration is unavailable, so manual import cannot run. Retry the configuration request before continuing.</p> : null}
         <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div><label htmlFor="manual-import-target" className="mb-1.5 block text-sm font-semibold text-slate-700">Target</label><select id="manual-import-target" value={selectedImportTarget} onChange={(event) => setSelectedImportTarget(event.target.value)} disabled={!configuration || importing} className="min-h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm focus:border-primary focus:outline-none disabled:bg-slate-50"><option value="">Choose an enabled target</option>{orderedTargets.filter((target) => target.enabled).map((target) => <option key={target.target} value={target.target}>{targetLabel(target.target, catalogTargets)} · {target.target.startsWith("area:") || target.target === "filipino" ? "Area" : "Category"}</option>)}</select></div>
           {isSuperAdmin ? <button type="button" onClick={() => { setImportError(""); setConfirmOpen(true); }} disabled={!importTarget?.enabled || !selectedImportTarget || importing || loading || !status} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">Review import</button> : <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Manual imports are restricted to the System Administrator account.</p>}

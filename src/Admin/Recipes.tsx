@@ -882,7 +882,7 @@ const Recipes = () => {
           {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
           </>
           ) : activeRecipePanel === "import" ? (
-            <div><RecipeDesiredPolicyPanel token={token} /><section aria-label="Advanced Provider Execution"><h2 className="mb-3 text-lg font-bold text-primary">Advanced / Provider Execution</h2><RecipeImportPanel token={token} /></section></div>
+            <div><RecipeDesiredPolicyPanel token={token} /><section aria-label="Recipe Import"><RecipeImportPanel token={token} /></section></div>
           ) : activeRecipePanel === "taxonomy" ? (
             <RecipeTaxonomyPanel token={token} />
           ) : activeRecipePanel === "candidate-review" ? (
