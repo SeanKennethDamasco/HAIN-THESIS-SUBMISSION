@@ -1,0 +1,35 @@
+# Labels for automatic PR labeling based on changed files
+
+mobile:
+  - changed-files:
+      - any-glob-to-any-file: 'mobile/**'
+
+server:
+  - changed-files:
+      - any-glob-to-any-file: 'server/**'
+
+api:
+  - changed-files:
+      - any-glob-to-any-file: 'server/src/routes/**'
+
+ui:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'mobile/src/screens/**'
+          - 'mobile/src/components/**'
+
+navigation:
+  - changed-files:
+      - any-glob-to-any-file: 'mobile/src/navigation/**'
+
+store:
+  - changed-files:
+      - any-glob-to-any-file: 'mobile/src/store/**'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: '.github/**'
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: '**/*.md'

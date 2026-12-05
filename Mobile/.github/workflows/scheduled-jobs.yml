@@ -1,0 +1,38 @@
+name: Scheduled Jobs
+
+# Runs HAIN's hourly background jobs (finishing account deletions after the
+# 30-day grace period, expiring paid plans) by calling the API. The free
+# Render server sleeps when idle, so its own hourly timer can miss runs; this
+# wakes it up and runs the jobs on time.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   HAIN_API_URL  e.g. https://hain.onrender.com
+#   CRON_SECRET   the same value as CRON_SECRET in the Render environment
+#
+# GitHub only runs schedules from the default branch (main).
+
+on:
+  schedule:
+    - cron: "5 * * * *" # every hour at :05 (UTC)
+  workflow_dispatch: # allows a manual run from the Actions tab
+
+jobs:
+  run-jobs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call /internal/run-jobs
+        env:
+          HAIN_API_URL: ${{ secrets.HAIN_API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$HAIN_API_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "HAIN_API_URL or CRON_SECRET secret is not set — skipping."
+            exit 0
+          fi
+          # A sleeping free Render server can take about a minute to wake up,
+          # so allow a long timeout and retry a few times.
+          curl --fail --silent --show-error \
+            --max-time 180 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST -H "x-cron-secret: $CRON_SECRET" \
+            "$HAIN_API_URL/internal/run-jobs"

@@ -1,0 +1,57 @@
+{
+  "cli": {
+    "version": ">= 16.30.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK": "1",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "35939307670-kvjaan2kjg7luuq58gjdqajistiqv37o.apps.googleusercontent.com"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK": "1",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "35939307670-kvjaan2kjg7luuq58gjdqajistiqv37o.apps.googleusercontent.com"
+      }
+    },
+    "apk": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK": "1",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "35939307670-kvjaan2kjg7luuq58gjdqajistiqv37o.apps.googleusercontent.com"
+      }
+    },
+    "aab": {
+      "distribution": "internal",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK": "1",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "35939307670-kvjaan2kjg7luuq58gjdqajistiqv37o.apps.googleusercontent.com"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK": "1",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "35939307670-kvjaan2kjg7luuq58gjdqajistiqv37o.apps.googleusercontent.com"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

@@ -1,0 +1,156 @@
+# Allergen detection — DRAFT labels from each recipe's actual ingredients in the database
+# (to be reviewed by the research team). Allergen names = the ones users pick in HAIN.
+# expected: contains | safe
+recipe,allergen,expected
+Beef Papaitan,Shellfish,safe
+Beef Papaitan,Milk,safe
+Adobong Labong,Soybean,contains
+Adobong Labong,Shellfish,safe
+Pinakro,Milk,safe
+Pinakro,Peanuts,safe
+Club Salad,Shellfish,safe
+Pili Brittle,Tree Nuts,contains
+Pili Brittle,Peanuts,safe
+Kuning Rice (Turmeric Rice),Wheat,safe
+Kuning Rice (Turmeric Rice),Fish,safe
+American Chili con Carne,Milk,contains
+American Chili con Carne,Celery,safe
+Siopao,Wheat,contains
+Siopao,Egg,contains
+Siopao,Shellfish,contains
+Siopao,Soybean,contains
+Peruvian Ceviche with Sweet Potato and Corn,Fish,contains
+Peruvian Ceviche with Sweet Potato and Corn,Wheat,safe
+Insarabasab (Ilocano Style Sisig),Fish,safe
+Insarabasab (Ilocano Style Sisig),Soybean,safe
+Fried Noodles,Wheat,contains
+Fried Noodles,Peanuts,contains
+Fried Noodles,Egg,contains
+Fried Noodles,Sesame,contains
+Fried Noodles,Soybean,contains
+Batso nga Tabungao,Shellfish,contains
+Batso nga Tabungao,Fish,contains
+Pork Dinuguan sa Gata,Milk,safe
+Pork Dinuguan sa Gata,Shellfish,safe
+Brazilian Moqueca (Seafood Stew with Coconut Milk),Shellfish,contains
+Brazilian Moqueca (Seafood Stew with Coconut Milk),Fish,contains
+Brazilian Moqueca (Seafood Stew with Coconut Milk),Milk,safe
+Lechon Kawali (Crispy Pan-Fried Roasted Pork),Soybean,contains
+Lechon Kawali (Crispy Pan-Fried Roasted Pork),Shellfish,safe
+Suman Ilocano,Milk,safe
+Suman Ilocano,Wheat,safe
+Adobong Bisaya (Visayan Crispy Fried Pork Adobo),Soybean,contains
+Adobong Bisaya (Visayan Crispy Fried Pork Adobo),Egg,safe
+Argentine Chimichurri Steak with Roasted Vegetables,Celery,safe
+Argentine Chimichurri Steak with Roasted Vegetables,Wheat,safe
+Agogo,Milk,contains
+Green Bean and Mozzarella Salad,Milk,contains
+Vitello Tonnato,Fish,contains
+Vitello Tonnato,Egg,contains
+Vitello Tonnato,Celery,contains
+Lasagna,Milk,contains
+Lasagna,Wheat,contains
+Pork Chops in Adobo Sauce,Wheat,contains
+Pork Chops in Adobo Sauce,Milk,contains
+Pork Sisig,Egg,safe
+Pork Sisig,Soybean,safe
+Chicken Bicol Express,Shellfish,contains
+Chicken Bicol Express,Milk,safe
+Santan (Coco Jam with Pili Nuts),Tree Nuts,contains
+Santan (Coco Jam with Pili Nuts),Peanuts,safe
+Mexican Fish Tacos with Cabbage Slaw,Fish,contains
+Mexican Fish Tacos with Cabbage Slaw,Egg,contains
+Bibimbap-Style Spiced Rice,Sesame,contains
+Bibimbap-Style Spiced Rice,Soybean,contains
+Chivito,Milk,contains
+Chivito,Egg,contains
+Chivito,Wheat,contains
+Chicharon (Crackling Pork),Wheat,safe
+Chicharon (Crackling Pork),Shellfish,safe
+Ginabot (Visayan Deep-Fried Pork Intestines),Wheat,contains
+Ginabot (Visayan Deep-Fried Pork Intestines),Egg,safe
+Kimbap,Egg,contains
+Kimbap,Sesame,contains
+Kimbap,Fish,contains
+Napa Cabbage Tofu Soup (OC),Soybean,contains
+Napa Cabbage Tofu Soup (OC),Sesame,contains
+Tonkatsu,Wheat,contains
+Tonkatsu,Egg,contains
+Tonkatsu,Sesame,contains
+Pea Soup,Milk,contains
+Pea Soup,Celery,safe
+Paksiw na Isda (Boiled Pickled Fish and Vegetables),Fish,contains
+Paksiw na Isda (Boiled Pickled Fish and Vegetables),Soybean,safe
+Piyassak,Shellfish,safe
+Cheesy ticnap notnac,Milk,contains
+Cheesy ticnap notnac,Wheat,contains
+Korean Pork Belly BBQ (Samgyeopsal-Gui),Soybean,contains
+Korean Pork Belly BBQ (Samgyeopsal-Gui),Peanuts,safe
+Antipasto Salad,Milk,contains
+Antipasto Salad,Wheat,contains
+Chinese Sauteed Fresh Vegetables,Soybean,contains
+Chinese Sauteed Fresh Vegetables,Egg,safe
+Panyalam,Wheat,safe
+Panyalam,Milk,safe
+Curacha,Shellfish,contains
+Curacha,Milk,contains
+Beans And Macaroni (Pasta Con Fagioli) (Hearty Italian Peasant Dish),Wheat,contains
+Beans And Macaroni (Pasta Con Fagioli) (Hearty Italian Peasant Dish),Milk,safe
+Kare-Kare (Kapampangan Version),Peanuts,contains
+Kare-Kare (Kapampangan Version),Shellfish,contains
+Hawaiian Laulau (Pork Wrapped in Taro Leaves),Shellfish,safe
+Spaghetti Cacio e Pepe,Milk,contains
+Spaghetti Cacio e Pepe,Wheat,contains
+Spaghetti all' Amatriciana,Wheat,contains
+Spaghetti all' Amatriciana,Milk,contains
+Italian Stew,Milk,contains
+Italian Stew,Wheat,contains
+Italian Stew,Celery,safe
+Bisteg Damulag,Soybean,contains
+Bisteg Damulag,Fish,safe
+Vigan Chicken Pipian,Fish,contains
+Vigan Chicken Pipian,Wheat,safe
+Traditional Filipino Lumpia,Wheat,contains
+Traditional Filipino Lumpia,Soybean,contains
+Davao Humba,Shellfish,contains
+Davao Humba,Soybean,contains
+ADOBONG BABOY,Soybean,contains
+ADOBONG BABOY,Shellfish,safe
+Sisig Kapampangan,Soybean,contains
+Sisig Kapampangan,Egg,safe
+Arroz Caldo(Chix-Rice Soup),Fish,contains
+Arroz Caldo(Chix-Rice Soup),Wheat,safe
+Hotteok (Sweet Korean Pancakes),Wheat,contains
+Hotteok (Sweet Korean Pancakes),Milk,contains
+Hotteok (Sweet Korean Pancakes),Peanuts,contains
+Hotteok (Sweet Korean Pancakes),Tree Nuts,contains
+Insalata tiepida di polpo e patate,Shellfish,contains
+Insalata tiepida di polpo e patate,Fish,safe
+Ginataang Puso ng Saging,Shellfish,contains
+Ginataang Puso ng Saging,Peanuts,safe
+Laing Pasta with Grilled Prawns,Shellfish,contains
+Laing Pasta with Grilled Prawns,Milk,contains
+Laing Pasta with Grilled Prawns,Wheat,contains
+Filipino Beef Giniling (Afritada Style),Soybean,contains
+Filipino Beef Giniling (Afritada Style),Milk,safe
+Ham And Barley Soup,Celery,contains
+Ham And Barley Soup,Wheat,safe
+Adobong Utong,Soybean,contains
+Adobong Utong,Shellfish,safe
+Chicken Halang-Halang,Fish,contains
+Chicken Halang-Halang,Milk,safe
+Pancit Bato,Shellfish,contains
+Pancit Bato,Fish,contains
+Ensaladang Talong,Egg,contains
+Ensaladang Talong,Fish,contains
+Onigiri,Fish,contains
+Onigiri,Egg,contains
+Onigiri,Soybean,contains
+Cheese Rabokki (Spicy Korean Rice Cakes),Milk,contains
+Cheese Rabokki (Spicy Korean Rice Cakes),Egg,contains
+Cheese Rabokki (Spicy Korean Rice Cakes),Wheat,contains
+Cheese Rabokki (Spicy Korean Rice Cakes),Sesame,contains
+Kilawing Isda,Fish,contains
+Kilawing Isda,Milk,safe
+Beef Steak,Wheat,contains
+Beef Steak,Soybean,contains

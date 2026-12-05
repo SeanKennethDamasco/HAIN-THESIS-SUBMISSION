@@ -1,0 +1,483 @@
+[
+  {
+    "code": "T1",
+    "name": "Test 1",
+    "pantry": [
+      "tomato",
+      "egg",
+      "vinegar",
+      "carrots",
+      "chicken",
+      "onion",
+      "garlic",
+      "pork",
+      "soy sauce"
+    ],
+    "allergens": [],
+    "dislikes": [],
+    "dietary": [],
+    "mealType": null,
+    "notes": "",
+    "updatedAt": "2026-10-21T03:56:18.117Z",
+    "id": "13f8b84e-cf1e-4d42-9f4c-2cf00d89132c",
+    "createdAt": "2026-10-15T16:23:03.598Z",
+    "run": {
+      "at": "2026-10-21T04:33:24.741Z",
+      "ms": 26671,
+      "inputs": {
+        "pantry": [
+          "tomato",
+          "egg",
+          "vinegar",
+          "carrots",
+          "chicken",
+          "onion",
+          "garlic",
+          "pork",
+          "soy sauce"
+        ],
+        "allergens": [],
+        "dislikes": [],
+        "dietary": [],
+        "mealType": null
+      },
+      "dishes": [
+        {
+          "rank": 1,
+          "recipe_id": "24803193-bbd1-4b28-96c1-8597eb5068ca",
+          "name": "Igado",
+          "cuisine": "Filipino",
+          "region": "Ilocos",
+          "image": "https://panlasangpinoy.com/wp-content/uploads/2022/10/pork-igado-recipe.jpg",
+          "match_percent": 37.5,
+          "matched": [
+            "vinegar",
+            "carrots",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "atay ng baboy (pork liver)",
+            "bato ng baboy (pork kidney)",
+            "pork cube",
+            "red bell pepper",
+            "green peas",
+            "dahon ng laurel (bay leaf)",
+            "tubig (water)",
+            "mantika (cooking oil)",
+            "asin (salt)",
+            "paminta (black pepper)"
+          ],
+          "flagged": [],
+          "description": "A hearty Ilocano pork stew with vinegar, carrots, onion, garlic, pork, and soy sauce. Uses 6 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 2,
+          "recipe_id": "0ab82390-13d5-4485-a2b6-a999b8aac1ae",
+          "name": "Eggplant Adobo",
+          "cuisine": "Filipino",
+          "region": "Filipino",
+          "image": "https://www.themealdb.com/images/media/meals/y7h0lq1683208991.jpg",
+          "match_percent": 50,
+          "matched": [
+            "egg",
+            "vinegar",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "sugar",
+            "salt",
+            "pepper",
+            "olive oil",
+            "bay leaf"
+          ],
+          "flagged": [],
+          "description": "Pork and egg adobo with vinegar, garlic, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 3,
+          "recipe_id": "8342582a-6c34-4d9d-9e17-4c893dfc6a64",
+          "name": "Famous Chicken Adobo",
+          "cuisine": "Filipino",
+          "region": "Philippines",
+          "image": "https://imgs.search.brave.com/aAbyKJIH09Dq_Sgp6ZEifx6nm0cmNhCXtCFQTeXdt_0/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9hbGxk/YXlpZHJlYW1hYm91/dGZvb2QuY29tL3dw/LWNvbnRlbnQvdXBs/b2Fkcy8yMDI0LzAx/L0xvdy1DYXJiLUNo/aWNrZW4tQWRvYm8u/anBn",
+          "match_percent": 55.6,
+          "matched": [
+            "vinegar",
+            "chicken",
+            "onion",
+            "garlic",
+            "soy sauce"
+          ],
+          "missing": [
+            "mantika",
+            "garlic powder",
+            "pamintang durog",
+            "laurel"
+          ],
+          "flagged": [],
+          "description": "Classic Filipino chicken adobo with vinegar, chicken, onion, garlic, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 4,
+          "recipe_id": "96db92f1-08b5-4da7-b50b-2e32bbef7b35",
+          "name": "Kapampangan Chicken Pork Adobo",
+          "cuisine": "Filipino",
+          "region": "Pampanga",
+          "image": "https://i0.wp.com/www.mamasguiderecipes.com/wp-content/uploads/2017/06/20201028_115823_0000.jpg?ssl=1",
+          "match_percent": 50,
+          "matched": [
+            "vinegar",
+            "chicken",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "laurel",
+            "pamintang buo",
+            "tubig",
+            "oyster sauce",
+            "mantika"
+          ],
+          "flagged": [],
+          "description": "Rich adobo with chicken, pork, vinegar, garlic, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 5,
+          "recipe_id": "0d79b52c-28b0-47d2-814e-f71698c8da46",
+          "name": "Quick and Easy Pancit",
+          "cuisine": "Filipino",
+          "region": "Philippines",
+          "image": "https://imgs.search.brave.com/-gcoLpAUyeVdzzE7JnaKoi7j-xeNWAmznrqtabQXzzc/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9jbGFz/c2ljdXNhcmVjaXBl/cy5jb20vd3AtY29u/dGVudC91cGxvYWRz/LzIwMjUvMDkvMF8x/LTE3NTc3MTA3Njk1/ODkud2VicA",
+          "match_percent": 55.6,
+          "matched": [
+            "carrots",
+            "chicken",
+            "onion",
+            "garlic",
+            "soy sauce"
+          ],
+          "missing": [
+            "rice noodles",
+            "mantika",
+            "repolyo",
+            "lemon"
+          ],
+          "flagged": [],
+          "description": "Stir-fried noodles with carrots, chicken, onion, garlic, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 6,
+          "recipe_id": "07e039b8-101b-4173-9bb2-094c929dcc70",
+          "name": "Air Fryer Egg Rolls",
+          "cuisine": "Chinese",
+          "region": "Chinese",
+          "image": "https://www.themealdb.com/images/media/meals/grhn401765687086.jpg",
+          "match_percent": 42.9,
+          "matched": [
+            "egg",
+            "vinegar",
+            "carrots",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "olive oil",
+            "ginger",
+            "scallions",
+            "cabbage",
+            "oil",
+            "duck sauce",
+            "plum sauce"
+          ],
+          "flagged": [],
+          "description": "A Chinese dish that takes 45 min to prepare. Uses 6 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 7,
+          "recipe_id": "8b1b80db-2f83-4121-a0cd-e8cbbe49cb36",
+          "name": "Pochero",
+          "cuisine": "Filipino",
+          "region": "Tagalog",
+          "image": "https://imgs.search.brave.com/4OghICZspoOb2Foms5SWxVPsclfNeFdEj0Q7jK_xmRg/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly9wYW5s/YXNhbmdwaW5veS5j/b20vd3AtY29udGVu/dC91cGxvYWRzLzIw/MTkvMTEvUG9jaGVy/by13aXRoLVBvcmst/YW5kLUJlYW5zLVJl/Y2lwZS5qcGc",
+          "match_percent": 41.7,
+          "matched": [
+            "tomato",
+            "chicken",
+            "onion",
+            "garlic",
+            "pork"
+          ],
+          "missing": [
+            "garbanzos (chickpeas)",
+            "chorizo sausage",
+            "asin (salt)",
+            "pamintang buo (whole black peppercorns)",
+            "kamote (sweet potato)",
+            "pechay (bok choy)"
+          ],
+          "flagged": [],
+          "description": "Hearty stew with tomato, chicken, onion, garlic, and pork. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 8,
+          "recipe_id": "41e32c49-658b-4342-b8b4-2387d14b28fe",
+          "name": "Pork Stew Humba",
+          "cuisine": "Filipino",
+          "region": "Visayan",
+          "image": "https://www.panlasangpinoymeatrecipes.com/wp-content/uploads/humba_peanuts.jpg",
+          "match_percent": 35.7,
+          "matched": [
+            "vinegar",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "pineapple juice",
+            "oregano",
+            "salt",
+            "pepper",
+            "brown sugar",
+            "bay leaves",
+            "soybean paste",
+            "peanuts",
+            "oil"
+          ],
+          "flagged": [],
+          "description": "Slow-cooked pork stew with vinegar, onion, garlic, pork, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 9,
+          "recipe_id": "852eea00-e051-4383-b6a4-0ab9731406a0",
+          "name": "Adobong Labong",
+          "cuisine": "Filipino",
+          "region": "Ilocos",
+          "image": "https://www.pinoyrecipe.net/wp-content/uploads/2013/10/adobong-labong.jpg",
+          "match_percent": 38.5,
+          "matched": [
+            "vinegar",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "bamboo shoot",
+            "bird’s eye chili",
+            "peppercorns",
+            "bay leaf",
+            "sugar",
+            "canola cooking oil",
+            "salt",
+            "water"
+          ],
+          "flagged": [],
+          "description": "Pork and bamboo shoot adobo with vinegar, onion, garlic, pork, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 10,
+          "recipe_id": "fdf89864-7931-4ccc-baef-667f4272298b",
+          "name": "Philippine Pancit Guisado (Fried Noodles with mixed meats)",
+          "cuisine": "Filipino",
+          "region": "Tagalog",
+          "image": "https://imgs.search.brave.com/sUWn2Lr3Lo6cNNergQZSDWl4tIpQGgXSxao9FCae1Ceg/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly91cmJh/bmJsaXNzbGlmZS5j/b20vd3AtY29udGVu/dC91cGxvYWRzLzIw/MjEvMDUvRmlsaXBp/bm8tUGFuY2l0LUJp/aG9uLW1peGluZy1u/b29kbGVzLTEwMjR4/MTI4MS5qcGc",
+          "match_percent": 50,
+          "matched": [
+            "chicken",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "ham",
+            "repolyo (cabbage)",
+            "lemon wedge",
+            "prawns",
+            "noodles"
+          ],
+          "flagged": [],
+          "description": "Fried noodles with chicken, onion, garlic, pork, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 11,
+          "recipe_id": "756716be-6c94-436f-8d8a-c01c8d75d016",
+          "name": "Traditional Filipino Lumpia",
+          "cuisine": "Filipino",
+          "region": "Philippines",
+          "image": "https://imgs.search.brave.com/-IRD3ul4WW4XVVD39UqMY6_lk4CwgzH8Av2_qZPgn_g/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly93d3cu/b2hsYWxpdmluZy5j/b20vd3AtY29udGVu/dC91cGxvYWRzLzIw/MjEvMDMvYXV0aGVu/dGljLWx1bXBpYXMu/cG5n",
+          "match_percent": 38.5,
+          "matched": [
+            "carrots",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "mantika",
+            "repolyo",
+            "cilantro",
+            "pamintang durog",
+            "asin",
+            "garlic powder",
+            "lumpia wrappers"
+          ],
+          "flagged": [],
+          "description": "Savory spring rolls with carrots, onion, garlic, pork, and soy sauce. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 12,
+          "recipe_id": "431c933b-926c-4776-9e44-ad03b951afdd",
+          "name": "Beef Afritada",
+          "cuisine": "Filipino",
+          "region": "Tagalog",
+          "image": "https://www.kawalingpinoy.com/wp-content/uploads/2021/03/beef-afritada-8-1152x1536.jpg",
+          "match_percent": 35.7,
+          "matched": [
+            "tomato",
+            "vinegar",
+            "carrots",
+            "onion",
+            "garlic"
+          ],
+          "missing": [
+            "baka (beef)",
+            "pinya (pineapple)",
+            "tubig (water)",
+            "luya (ground ginger)",
+            "patatas (potato)",
+            "oregano (ground)",
+            "paminta (black pepper)",
+            "asin (salt)",
+            "ketchup"
+          ],
+          "flagged": [],
+          "description": "Tomato-based stew with vinegar, carrots, onion, and garlic. Uses 5 pantry items.",
+          "verdict": null
+        },
+        {
+          "rank": 13,
+          "recipe_id": "3b7f759e-c148-4d7c-9c0a-7b34c00090d3",
+          "name": "Adobong Pusit (Squid Adobo)",
+          "cuisine": "Filipino",
+          "region": "Philippines",
+          "image": "https://imgs.search.brave.com/O7THYj_3FGQoaseUMT8HoNQJNg1NMtA4tZFH6zruZiI/rs:fit:500:0:1:0/g:ce/aHR0cHM6Ly93d3cu/Zm94eWZvbGtzeS5j/b20vd3AtY29udGVu/dC91cGxvYWRzLzIw/MjEvMTIvYWRvYm9u/Zy1wdXNpdC1yZWNp/cGUuanBn",
+          "match_percent": 50,
+          "matched": [
+            "tomato",
+            "vinegar",
+            "onion",
+            "garlic",
+            "soy sauce"
+          ],
+          "missing": [
+            "pusit",
+            "tubig",
+            "asin",
+            "pamintang durog",
+            "mantika"
+          ],
+          "flagged": [],
+          "description": "A Philippines dish that takes 35 min to prepare. Uses 5 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 14,
+          "recipe_id": "e9a109f0-c3e9-45af-9975-1132a26e84e4",
+          "name": "Lechon Kawali (Crispy Pan-Fried Roasted Pork)",
+          "cuisine": "Filipino",
+          "region": "Visayan",
+          "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTQ5vSCMXQTi6bpB_DbX43zdlshIaWjKOeJPg&s",
+          "match_percent": 45.5,
+          "matched": [
+            "vinegar",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "bay leaves",
+            "black pepper",
+            "water",
+            "oil",
+            "lechon sauce",
+            "chili pepper"
+          ],
+          "flagged": [],
+          "description": "A Visayan dish that takes 1 hr 20 min to prepare. Uses 5 ingredients from your pantry.",
+          "verdict": null
+        },
+        {
+          "rank": 15,
+          "recipe_id": "194d7e9e-1ea5-444d-a397-7875359e3fef",
+          "name": "Guinobatan Longganisa",
+          "cuisine": "Filipino",
+          "region": "Bicol",
+          "image": "https://aphrodite.gmanetwork.com/entertainment/insideimages/Longganiza.jpg",
+          "match_percent": 41.7,
+          "matched": [
+            "vinegar",
+            "onion",
+            "garlic",
+            "pork",
+            "soy sauce"
+          ],
+          "missing": [
+            "pork fat",
+            "cornstarch",
+            "salt",
+            "black peppercorns",
+            "sugar",
+            "red pimientos",
+            "butter"
+          ],
+          "flagged": [],
+          "description": "A Bicol dish that takes 35 min to prepare. Uses 5 ingredients from your pantry.",
+          "verdict": null
+        }
+      ]
+    },
+    "extraDishes": []
+  },
+  {
+    "code": "C2",
+    "name": "Test C2",
+    "pantry": [
+      "chicken",
+      "soy sauce",
+      "suka",
+      "garlic"
+    ],
+    "allergens": [],
+    "dislikes": [],
+    "dietary": [],
+    "mealType": null,
+    "notes": "",
+    "updatedAt": "2026-10-21T04:40:58.262Z",
+    "id": "ac4c73c9-45ad-4133-b4aa-528f5b74dda1",
+    "createdAt": "2026-10-21T04:40:32.726Z",
+    "run": null,
+    "extraDishes": []
+  }
+]
