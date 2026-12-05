@@ -20,6 +20,9 @@ coverage/
 *.pfx
 *.pem
 *.key
+*.der
+*.crt
+*.cer
 **/debug.keystore
 
 # Local development files
