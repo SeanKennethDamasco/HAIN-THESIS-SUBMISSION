@@ -1,0 +1,33 @@
+{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/recipe-desired-policy",
+      "destination": "https://hain-admin-server.onrender.com/api/recipe-desired-policy"
+    },
+    {
+      "source": "/api/recipe-desired-policy/",
+      "destination": "https://hain-admin-server.onrender.com/api/recipe-desired-policy/"
+    },
+    {
+      "source": "/api/recipe-desired-policy/:path*",
+      "destination": "https://hain-admin-server.onrender.com/api/recipe-desired-policy/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://hain-admin-server.onrender.com/health"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://hain-admin-server.onrender.com/api/:path*"
+    },
+    { "source": "/(.*)", "destination": "/" }
+  ]
+}

@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "./design-tokens.css";
+
+@theme {
+  --color-primary: #1b4332;
+  --color-primary-accent: #d97706;
+  --color-secondary: #476c61;
+  --color-background-light: #e3f0f3;
+  --color-background-dark: #11261f;
+  --color-card-light: #eef8f5;
+  --color-sage: #8da399;
+  --color-amber-hain: #f59e0b;
+  --color-red-muted: #e57373;
+  --color-red-solid: #e14b38;
+
+  --font-sans: "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-family-display: "Montserrat", sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    overflow-x: clip;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--hain-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 150ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 150ms !important;
+    }
+  }
+}
+
+@utility hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility no-border {
+  border: none !important;
+}
+
+.recipe-details-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition:
+    grid-template-rows 280ms ease,
+    opacity 220ms ease,
+    transform 280ms ease;
+}
+
+.recipe-details-panel.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.recipe-details-panel > div {
+  min-height: 0;
+  overflow: hidden;
+}
