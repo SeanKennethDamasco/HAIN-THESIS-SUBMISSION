@@ -1,0 +1,104 @@
+# Pantry ingredient matching — DRAFT labels (to be reviewed by the research team).
+# ingredient = as written in a recipe; pantry = user's items split by |; expected = have | missing
+# Groups: exact/English, Tagalog<->English, plurals/forms, look-alikes that are NOT the same, and simple misses.
+ingredient,pantry,expected
+garlic,garlic|onion,have
+onion,onion|rice,have
+rice,rice|egg,have
+chicken,chicken|salt,have
+pork,pork|soy sauce,have
+beef,beef|potato,have
+egg,egg|milk,have
+salt,salt|sugar,have
+sugar,sugar|salt,have
+vinegar,vinegar|garlic,have
+soy sauce,soy sauce|vinegar,have
+potato,potato|carrot,have
+carrot,carrot|cabbage,have
+cabbage,cabbage|carrot,have
+tomato,tomato|onion,have
+ginger,ginger|garlic,have
+bawang,garlic|rice,have
+sibuyas,onion|salt,have
+manok,chicken|rice,have
+baboy,pork|garlic,have
+baka,beef|onion,have
+itlog,egg|rice,have
+kamatis,tomato|garlic,have
+asin,salt|pepper,have
+paminta,pepper|salt,have
+toyo,soy sauce|garlic,have
+suka,vinegar|salt,have
+isda,fish|rice,have
+hipon,shrimp|garlic,have
+pusit,squid|onion,have
+garlic,bawang|asin,have
+onion,sibuyas|bawang,have
+chicken,manok|bigas,have
+pork,baboy|toyo,have
+tomato,kamatis|sibuyas,have
+luya (ginger),ginger|rice,have
+sibuyas (onion),onion|garlic,have
+bawang (garlic),garlic|salt,have
+kamatis (tomatoes),tomato|onion,have
+itlog (eggs),egg|milk,have
+tomatoes,tomato,have
+eggs,egg,have
+potatoes,potato|carrot,have
+carrots,carrot,have
+onions,onion,have
+chicken thighs,chicken,have
+chicken breast,chicken|salt,have
+pork belly,pork,have
+ground beef,beef,have
+red onion,onion,have
+white rice,rice,have
+fish fillet,fish,have
+garlic cloves,garlic,have
+cooking oil,cooking oil|salt,have
+fish sauce,fish sauce|salt,have
+coconut milk,coconut milk|sugar,have
+chicken broth,chicken broth|onion,have
+oyster sauce,oyster sauce|soy sauce,have
+patis (fish sauce),fish|salt,missing
+fish sauce,fish|rice,missing
+chicken broth,chicken|onion,missing
+beef broth,beef|potato,missing
+eggplant,egg|rice,missing
+talong (eggplant),egg,missing
+coconut milk,coconut|sugar,missing
+coconut milk,milk|sugar,missing
+rice vinegar,rice|garlic,missing
+bell pepper,pepper|salt,missing
+chili powder,chili|salt,missing
+pork liver,pork|garlic,missing
+chicken liver,chicken|onion,missing
+pork blood,pork|vinegar,missing
+oyster sauce,soy sauce|garlic,missing
+peanut butter,peanut|sugar,missing
+tomato sauce,tomato|onion,missing
+garlic powder,garlic|salt,missing
+shrimp paste,shrimp|salt,missing
+bagoong (shrimp paste),shrimp|garlic,missing
+rice flour,rice|sugar,missing
+pineapple,apple|sugar,missing
+coconut,coconut milk|sugar,missing
+bihon (rice noodles),hipon|bacon,missing
+tanglad (lemongrass),ginger|garlic,missing
+malunggay (moringa leaves),cabbage|carrot,missing
+siling haba (long green chili),bell pepper|onion,missing
+patatas,carrot|onion,missing
+calamansi,lemon|salt,missing
+cheese,milk|butter,missing
+butter,milk|cheese,missing
+tofu,soy sauce|garlic,missing
+shrimp,fish|squid,missing
+squid,fish|shrimp,missing
+mushroom,onion|garlic,missing
+spinach,cabbage|lettuce,missing
+lettuce,cabbage|onion,missing
+cream,milk|sugar,missing
+brown sugar,sugar|salt,missing
+sesame oil,cooking oil|sesame seeds,missing
+noodles,rice|egg,missing
+bread crumbs,bread|egg,missing

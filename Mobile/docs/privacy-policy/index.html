@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy - HAIN</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* HAIN Brand Colors - Dark Green */
+      --primary-50: #e6ece9;
+      --primary-100: #c2d4cb;
+      --primary-200: #9bbaa9;
+      --primary-300: #749f87;
+      --primary-400: #4d856d;
+      --primary-500: #194132;
+      --primary-600: #163a2c;
+      --primary-700: #123226;
+      --primary-800: #0e2a20;
+      --primary-900: #0a221a;
+      /* Secondary - Orange Accent */
+      --secondary-500: #CD6C37;
+      --secondary-600: #b85e2f;
+      /* Grays */
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --gray-200: #e5e7eb;
+      --gray-300: #d1d5db;
+      --gray-400: #9ca3af;
+      --gray-500: #6b7280;
+      --gray-600: #4b5563;
+      --gray-700: #374151;
+      --gray-800: #1f2937;
+      --gray-900: #111827;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #ffffff;
+      color: var(--gray-800);
+      line-height: 1.6;
+    }
+
+    /* Header */
+    .header {
+      background: linear-gradient(135deg, var(--primary-500) 0%, var(--primary-700) 100%);
+      padding: 1rem 0;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+    }
+
+    .header-content {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      text-decoration: none;
+    }
+
+    .logo-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      object-fit: contain;
+    }
+
+    .logo-text {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: white;
+      letter-spacing: 1px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 1.5rem;
+    }
+
+    .nav-links a {
+      color: white;
+      text-decoration: none;
+      font-weight: 500;
+      opacity: 0.9;
+      transition: opacity 0.2s;
+    }
+
+    .nav-links a:hover {
+      opacity: 1;
+    }
+
+    /* Hero Section */
+    .hero {
+      background: linear-gradient(180deg, var(--primary-50) 0%, white 100%);
+      padding: 4rem 1.5rem;
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      color: var(--primary-500);
+      margin-bottom: 1rem;
+    }
+
+    .hero p {
+      font-size: 1.125rem;
+      color: var(--gray-600);
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .last-updated {
+      display: inline-block;
+      margin-top: 1.5rem;
+      padding: 0.5rem 1rem;
+      background: var(--primary-100);
+      color: var(--primary-700);
+      border-radius: 20px;
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+
+    /* Main Content */
+    .main {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 5rem;
+    }
+
+    .section {
+      margin-bottom: 2.5rem;
+    }
+
+    .section h2 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--primary-500);
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--primary-200);
+    }
+
+    .section h3 {
+      font-size: 1.125rem;
+      font-weight: 600;
+      color: var(--gray-800);
+      margin: 1.5rem 0 0.75rem;
+    }
+
+    .section p {
+      color: var(--gray-600);
+      margin-bottom: 1rem;
+    }
+
+    .section ul {
+      list-style: none;
+      margin-bottom: 1rem;
+    }
+
+    .section ul li {
+      color: var(--gray-600);
+      padding: 0.5rem 0 0.5rem 1.75rem;
+      position: relative;
+    }
+
+    .section ul li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 8px;
+      height: 8px;
+      background: var(--primary-400);
+      border-radius: 50%;
+    }
+
+    /* Info Box */
+    .info-box {
+      background: var(--primary-50);
+      border-left: 4px solid var(--primary-500);
+      padding: 1.25rem;
+      border-radius: 0 8px 8px 0;
+      margin: 1.5rem 0;
+    }
+
+    .info-box p {
+      margin: 0;
+      color: var(--gray-700);
+    }
+
+    .info-box strong {
+      color: var(--primary-600);
+    }
+
+    /* Contact Box */
+    .contact-box {
+      background: var(--gray-50);
+      border-radius: 12px;
+      padding: 2rem;
+      text-align: center;
+      margin-top: 3rem;
+    }
+
+    .contact-box h3 {
+      margin-top: 0;
+      color: var(--gray-900);
+    }
+
+    .contact-email {
+      display: inline-block;
+      margin-top: 0.5rem;
+      padding: 0.75rem 1.5rem;
+      background: var(--primary-500);
+      color: white;
+      text-decoration: none;
+      border-radius: 8px;
+      font-weight: 600;
+      transition: background 0.2s;
+    }
+
+    .contact-email:hover {
+      background: var(--primary-600);
+    }
+
+    /* Footer */
+    .footer {
+      background: var(--primary-800);
+      color: white;
+      padding: 3rem 1.5rem;
+    }
+
+    .footer-content {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .footer-logo {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .footer-logo-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      object-fit: contain;
+    }
+
+    .footer-logo-text {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 2rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .footer-links a {
+      color: var(--primary-200);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .footer-links a:hover {
+      color: white;
+    }
+
+    .footer-copyright {
+      color: var(--primary-300);
+      font-size: 0.875rem;
+    }
+
+    /* Responsive */
+    @media (max-width: 640px) {
+      .hero h1 {
+        font-size: 2rem;
+      }
+
+      .section h2 {
+        font-size: 1.25rem;
+      }
+
+      .header-content {
+        flex-direction: column;
+        gap: 1rem;
+      }
+
+      .nav-links {
+        gap: 1rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="header">
+    <div class="header-content">
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="HAIN Logo" class="logo-icon">
+        <span class="logo-text">HAIN</span>
+      </a>
+      <nav class="nav-links">
+        <a href="index.html">Privacy Policy</a>
+        <a href="terms.html">Terms of Service</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <h1>Privacy Policy</h1>
+    <p>At HAIN, we value your privacy and are committed to protecting your personal information. This policy explains how we collect, use, and safeguard your data.</p>
+    <span class="last-updated">Last Updated: January 31, 2026</span>
+  </section>
+
+  <!-- Main Content -->
+  <main class="main">
+    <!-- Introduction -->
+    <section class="section">
+      <h2>Introduction</h2>
+      <p>HAIN ("we", "our", or "us") is a recipe and meal suggestion application that helps users discover Filipino cuisine based on their pantry ingredients. This Privacy Policy describes how we collect, use, and share information when you use our mobile application.</p>
+      <p>By using HAIN, you agree to the collection and use of information in accordance with this policy.</p>
+    </section>
+
+    <!-- Information We Collect -->
+    <section class="section" id="information">
+      <h2>Information We Collect</h2>
+
+      <h3>Account Information</h3>
+      <p>When you create an account, we collect:</p>
+      <ul>
+        <li>Full name and display name</li>
+        <li>Email address</li>
+        <li>Password (stored securely using encryption)</li>
+        <li>Date of birth</li>
+        <li>Gender (optional)</li>
+        <li>Address (optional)</li>
+        <li>Profile photo (optional)</li>
+      </ul>
+
+      <h3>Preference Information</h3>
+      <p>To personalize your experience, we collect:</p>
+      <ul>
+        <li>Preferred language(s) for recipes</li>
+        <li>Cooking interests (e.g., Filipino Cuisine, Healthy Eating, Meal Prep)</li>
+        <li>Dietary preferences and restrictions (e.g., Vegetarian, Halal, Gluten-free)</li>
+      </ul>
+
+      <h3>Pantry Data</h3>
+      <p>To provide meal suggestions, we collect:</p>
+      <ul>
+        <li>Ingredients you add to your virtual pantry</li>
+        <li>Quantity and unit measurements</li>
+        <li>Expiry dates (optional)</li>
+        <li>Notes about ingredients</li>
+      </ul>
+
+      <h3>Usage Information</h3>
+      <p>We automatically collect:</p>
+      <ul>
+        <li>Device information (device type, operating system)</li>
+        <li>App usage patterns and feature interactions</li>
+        <li>Error logs for troubleshooting</li>
+      </ul>
+    </section>
+
+    <!-- How We Use Information -->
+    <section class="section" id="usage">
+      <h2>How We Use Your Information</h2>
+      <p>We use the information we collect to:</p>
+      <ul>
+        <li><strong>Provide meal suggestions:</strong> Analyze your pantry ingredients to recommend recipes you can make</li>
+        <li><strong>Personalize your experience:</strong> Show recipes matching your dietary preferences and interests</li>
+        <li><strong>Improve our service:</strong> Understand how users interact with HAIN to make it better</li>
+        <li><strong>Communicate with you:</strong> Send important updates about your account or the service</li>
+        <li><strong>Ensure security:</strong> Protect your account and prevent unauthorized access</li>
+      </ul>
+
+      <div class="info-box">
+        <p><strong>AI-Powered Features:</strong> HAIN uses artificial intelligence to match your pantry ingredients with recipes. Your ingredient data is processed to generate personalized meal suggestions, but this data is not used to train AI models or shared with third parties for their own purposes.</p>
+      </div>
+    </section>
+
+    <!-- Data Storage and Security -->
+    <section class="section">
+      <h2>Data Storage and Security</h2>
+      <p>We take the security of your data seriously:</p>
+      <ul>
+        <li>All data is transmitted using secure HTTPS encryption</li>
+        <li>Passwords are hashed using industry-standard bcrypt encryption</li>
+        <li>Our servers are hosted on secure, reputable cloud platforms</li>
+        <li>We implement access controls to limit who can view your data</li>
+        <li>Regular security audits are performed to identify vulnerabilities</li>
+      </ul>
+      <p>Your data is stored on secure servers located in the United States. We retain your data for as long as your account is active or as needed to provide you services.</p>
+    </section>
+
+    <!-- Third-Party Services -->
+    <section class="section">
+      <h2>Third-Party Services</h2>
+      <p>HAIN uses the following third-party services:</p>
+      <ul>
+        <li><strong>Cloud Hosting (Render, Neon):</strong> To host our application and database securely</li>
+        <li><strong>AI Services (Mistral AI):</strong> To power our recipe matching and suggestion features</li>
+        <li><strong>Analytics:</strong> To understand app usage and improve performance</li>
+      </ul>
+      <p>These services have their own privacy policies and we encourage you to review them. We only share the minimum data necessary for these services to function.</p>
+    </section>
+
+    <!-- Your Rights -->
+    <section class="section">
+      <h2>Your Rights</h2>
+      <p>You have the right to:</p>
+      <ul>
+        <li><strong>Access your data:</strong> Request a copy of the personal information we hold about you</li>
+        <li><strong>Update your data:</strong> Correct any inaccurate information in your profile</li>
+        <li><strong>Delete your data:</strong> Request deletion of your account and associated data</li>
+        <li><strong>Export your data:</strong> Receive your data in a portable format</li>
+        <li><strong>Opt-out:</strong> Choose not to provide optional information</li>
+      </ul>
+      <p>To exercise any of these rights, please contact us using the information below.</p>
+    </section>
+
+    <!-- Children's Privacy -->
+    <section class="section">
+      <h2>Children's Privacy</h2>
+      <p>HAIN is not intended for children under the age of 13. We do not knowingly collect personal information from children under 13. If you are a parent or guardian and believe your child has provided us with personal information, please contact us so we can delete it.</p>
+    </section>
+
+    <!-- Changes to This Policy -->
+    <section class="section">
+      <h2>Changes to This Policy</h2>
+      <p>We may update this Privacy Policy from time to time. We will notify you of any changes by posting the new Privacy Policy on this page and updating the "Last Updated" date. You are advised to review this Privacy Policy periodically for any changes.</p>
+    </section>
+
+    <!-- Contact -->
+    <section class="section" id="contact">
+      <h2>Contact Us</h2>
+      <p>If you have any questions about this Privacy Policy or our data practices, please contact us:</p>
+
+      <div class="contact-box">
+        <h3>Get in Touch</h3>
+        <p>We're here to help with any privacy-related questions or concerns.</p>
+        <a href="mailto:privacy@hain-app.com" class="contact-email">privacy@hain-app.com</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-content">
+      <div class="footer-logo">
+        <img src="logo.png" alt="HAIN Logo" class="footer-logo-icon">
+        <span class="footer-logo-text">HAIN</span>
+      </div>
+      <nav class="footer-links">
+        <a href="index.html">Privacy Policy</a>
+        <a href="terms.html">Terms of Service</a>
+        <a href="mailto:support@hain-app.com">Contact Us</a>
+      </nav>
+      <p class="footer-copyright">&copy; 2026 HAIN. All rights reserved.</p>
+    </div>
+  </footer>
+</body>
+</html>

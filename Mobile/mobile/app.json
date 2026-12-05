@@ -1,0 +1,94 @@
+{
+  "expo": {
+    "name": "HAIN",
+    "slug": "hain",
+    "version": "2.0.4",
+    "orientation": "portrait",
+    "icon": "./assets/images/hain_inoV3.jpeg",
+    "scheme": "mobile",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "buildNumber": "3",
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
+    },
+    "android": {
+      "versionCode": 3,
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/images/hain_inoV3.jpeg",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/hain_inoV3.jpeg"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.akhira32.hain",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "runtimeVersion": "1.0.0",
+      "googleServicesFile": "./google-services.json"
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/hain_inoV3.jpeg"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/hain_inoV3.jpeg",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff",
+          "dark": {
+            "backgroundColor": "#000000"
+          }
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-video",
+      "expo-audio",
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/hain_inoV3.jpeg",
+          "color": "#194132"
+        }
+      ],
+      "@react-native-google-signin/google-signin",
+      "expo-font",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0ebc382e-002e-420a-a636-9511f360215b"
+      }
+    },
+    "updates": {
+      "url": "https://u.expo.dev/0ebc382e-002e-420a-a636-9511f360215b"
+    }
+  }
+}

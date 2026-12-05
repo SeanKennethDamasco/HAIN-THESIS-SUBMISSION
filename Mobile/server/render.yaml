@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: hain-api
+    runtime: node
+    region: singapore  # Choose closest to your users
+    plan: free  # Change to 'starter' for production (no cold starts)
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false  # Set manually in Render dashboard
+      - key: JWT_SECRET
+        sync: false  # Set manually in Render dashboard

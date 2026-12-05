@@ -1,0 +1,27 @@
+{
+  "generatedAt": "2026-10-21T04:39:35.467Z",
+  "suggestions": {
+    "title": "Meal suggestion relevance",
+    "positive": "Relevant / suggested",
+    "negative": "Not relevant / not suggested",
+    "metrics": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "n": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "accuracy": 1
+    },
+    "cases": [
+      {
+        "case": "C1",
+        "recipe": "Adobong Utong",
+        "suggested": true,
+        "relevant": true
+      }
+    ]
+  }
+}

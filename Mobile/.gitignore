@@ -1,0 +1,67 @@
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+
+# Native builds
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# Debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+
+
+# macOS
+.DS_Store
+
+# Environment variables
+.env
+.env*.local
+
+# TypeScript
+*.tsbuildinfo
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code
+.claude/
+
+# iOS
+/mobile/ios/Pods/
+*.xcuserstate
+*.xcworkspace
+xcuserdata/
+DerivedData/
+
+# Android
+*.apk
+*.aab
+*.keystore
+!debug.keystore
+/mobile/android/.gradle/
+/mobile/android/app/build/
+local.properties
+
+# Server (for later)
+/server/node_modules/
+
+
+# Local docs
+Improvements by Calo.docx
