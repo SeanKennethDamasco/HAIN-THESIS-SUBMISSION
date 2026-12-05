@@ -1,0 +1,139 @@
+HAIN: A Smart Mobile Application for Community Recipe Sharing, Personalized Meal Planning, and Recommendation Using Mistral 7B Instruct Model
+
+PROJECT OVERVIEW
+
+HAIN is a smart mobile application developed to help Filipino households and individuals manage their daily meal planning activities. It provides a platform where users can discover and share recipes, organize pantry ingredients, receive personalized meal recommendations, create meal plans, manage grocery lists, and access an AI-powered cooking assistant.
+
+The application uses artificial intelligence to assist users in finding meal options based on available ingredients, dietary preferences, and food restrictions. It also promotes community interaction through recipe sharing and provides an Administration and Monitoring System for managing platform activities and monitoring system operations.
+
+PROJECT OBJECTIVES
+
+The general objective of the study is to design and implement HAIN as a smart mobile application that integrates AI-assisted meal planning, pantry and grocery management, community recipe sharing, cooking assistance, and personalized food recommendations to promote convenience, nutrition awareness, and creativity in everyday cooking among Filipino households.
+
+The specific objectives are:
+
+1. To design and develop a smart mobile application that enables users to manage meal planning, share recipes, manage pantry inventory, and receive AI-assisted meal recommendations tailored to Filipino households and individuals.
+
+2. To integrate the Mistral 7B Instruct Model into HAIN's meal suggestion and meal planning features, and develop an Administration and Monitoring System for data analytics, user monitoring, recipe engagement, content moderation, system performance monitoring, and audit logs.
+
+3. To evaluate user acceptance through beta testing involving qualified target users using the Technology Acceptance Model (TAM), measure task performance through Task Completion Rate, and analyze user feedback using the Weighted Mean of the Likert Scale.
+
+4. To evaluate the system's software quality through expert assessment using the ISO/IEC 25010:2020 software quality model.
+
+MAIN FEATURES
+
+HAIN provides seven main features:
+
+1. Account and Profile Management - Allows users to manage their accounts, personal information, and preferences.
+
+2. AI-Assisted Meal Recommendation - Provides personalized meal suggestions based on available pantry ingredients, dietary preferences, and allergen information.
+
+3. Community Recipe Sharing - Enables users to discover, publish, and interact with recipes shared by the community.
+
+4. Pantry Management - Allows users to record, organize, and manage available food ingredients.
+
+5. Grocery List Management - Helps users organize the ingredients they need to purchase.
+
+6. AI-Supported Meal Planning - Assists users in creating meal schedules and generating meal plans based on their preferences and available ingredients.
+
+7. AI Cooking Assistant - Provides cooking assistance and step-by-step guidance through the AI assistant named INO.
+
+SYSTEM COMPONENTS
+
+1. MOBILE APPLICATION
+
+The Mobile Application is the main user-facing component of HAIN. It allows users to access recipes, manage their pantry, receive personalized meal recommendations, create meal plans, organize grocery lists, interact with the community, and use the AI Cooking Assistant.
+
+2. MOBILE BACKEND
+
+The Mobile Backend handles the application's server-side operations, API requests, authentication, database access, meal recommendations, pantry management, meal planning, grocery lists, and AI assistant functionality. It also manages integrations with external services used by the mobile application.
+
+3. ADMIN DASHBOARD
+
+The Admin Dashboard provides an administrative interface for monitoring and managing HAIN. It includes tools for user and administrator management, recipe management, content moderation, reports, analytics, audit logs, system settings, and recipe-related operations.
+
+4. DASHBOARD BACKEND
+
+The Dashboard Backend handles the administrative dashboard's server-side operations. It provides APIs for administrative functions, user and recipe management, content moderation, metadata processing, recipe import operations, analytics, audit logging, and system monitoring.
+
+TECHNOLOGY STACK
+
+Mobile Application:
+- React Native
+- Expo
+- TypeScript
+- Expo Router
+- NativeWind
+- Zustand
+- Axios
+- AsyncStorage
+
+Mobile Backend:
+- Node.js
+- Express.js
+- JavaScript and TypeScript-based project modules
+- PostgreSQL
+- Neon Database
+- Pinecone integration
+
+Admin Dashboard:
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- React Router
+- Axios
+- Recharts
+
+Dashboard Backend:
+- Node.js
+- Express.js
+- TypeScript
+- PostgreSQL
+- JWT Authentication
+
+AI INTEGRATION
+
+HAIN integrates the Mistral 7B Instruct Model to support its AI-assisted meal recommendation, meal planning, and cooking assistance features.
+
+The meal recommendation system uses Retrieval-Augmented Generation (RAG) to retrieve relevant recipes based on user inputs, available pantry ingredients, dietary preferences, and allergen information.
+
+Mistral embeddings are used to create query embeddings, while Pinecone supports vector-based recipe retrieval. The Mobile Backend retrieves the corresponding recipe information from PostgreSQL and evaluates the results based on ingredients and user preferences. A Mistral AI Studio agent can assist in selecting from retrieved recipes, with a code-based fallback mechanism.
+
+The system recommends existing recipes from its database rather than generating entirely new recipes.
+
+The AI Cooking Assistant, INO, uses a Mistral AI Studio agent to assist users with cooking-related questions and instructions.
+
+DATABASE AND EXTERNAL SERVICE INTEGRATIONS
+
+Database:
+- PostgreSQL - Used for storing application and administrative system data.
+- Neon Database - Provides the PostgreSQL database service used by HAIN.
+- Pinecone - Supports vector-based recipe search and synchronization.
+
+External Services:
+- Mistral AI - Provides the AI model and embedding services.
+- Google Authentication - Supports Google account sign-in.
+- Cloudinary - Handles image and media storage.
+- ElevenLabs - Supports speech and voice features for the AI assistant when configured.
+- Resend - Handles system-generated emails.
+- TheMealDB - Provides access to external recipe data where configured.
+- Render - Used in the current backend deployment configuration.
+- Vercel - Used in the current Admin Dashboard deployment configuration.
+
+GROUP MEMBERS
+
+- Princess Joy M. Calo
+- Sean Kenneth M. Damasco
+- Ryan Christopher M. De Guia
+- Lorene N. Nietes
+
+ACADEMIC INFORMATION
+
+Institution: STI College Novaliches
+
+Program: Information and Communications Technology Program
+
+Degree: Bachelor of Science in Computer Science
+
+Date: December 2026
