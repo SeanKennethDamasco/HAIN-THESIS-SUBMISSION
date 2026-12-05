@@ -335,12 +335,26 @@ npm run build
 npm start
 ```
 
-## Contributors
+## Credits
 
-- Sean Kenneth Damasco
-- Lorene Nietes
-- Ryan Christopher De Guia
-- Princess Joy Calo
+This project was developed as a capstone thesis for **STI College Novaliches** under the Bachelor of Science in Computer Science program by:
+
+- **Princess Joy M. Calo** (Project Manager) - Project planning, team coordination, documentation, and overall project management.
+- **Sean Kenneth M. Damasco** (System Analyst) - System analysis, system design, architecture, and backend development.
+- **Ryan Christopher M. De Guia** (Lead Developer) - Application development, coding, implementation, and AI integration.
+- **Lorene N. Nietes** (Quality Assurance) - Software testing, quality assurance, and identification of system issues.
+
+### Technologies Used
+
+- **Mobile Application**: React Native, Expo
+- **Admin Dashboard**: React, TypeScript, Vite
+- **Backend**: Node.js, Express.js
+- **Database**: PostgreSQL, Neon
+- **AI and Recommendations**: Mistral AI, Mistral Embeddings, Pinecone
+- **Voice Integration**: ElevenLabs
+- **Cloud and Deployment**: Render, Vercel
+- **External Services**: Google Authentication, Cloudinary, Resend, TheMealDB
+- **Development Tools**: Visual Studio Code, Git, GitHub
 
 ## Project Information
 
@@ -351,3 +365,17 @@ The study was prepared for the Information and Communications Technology Program
 The repository preserves the separation between the mobile application, mobile backend, administrative dashboard, and dashboard backend while presenting them in one submission repository.
 
 Before running any database migration, seed, automation, or deployment operation, review the relevant script and confirm the target environment. Never commit local environment files or credentials to the repository.
+
+## Ownership, Rights, and Legal Notice
+
+HAIN: A Smart Mobile Application for Community Recipe Sharing, Personalized Meal Planning, and Recommendation Using Mistral 7B Instruct Model is an original capstone thesis project developed by the student authors of STI College Novaliches.
+
+The original project-specific source code, documentation, designs, and other materials created by the authors are their intellectual property, subject to applicable institutional policies and third-party licenses.
+
+© 2026 HAIN Project Authors. All rights reserved.
+
+Unauthorized reproduction, redistribution, modification, or commercial use of the authors' original project materials without proper authorization is prohibited, except where permitted for academic evaluation, research, or other applicable purposes.
+
+Third-party libraries, frameworks, APIs, services, and other external resources used in this project remain the property of their respective owners and are subject to their own licenses and terms of service.
+
+Access to this repository does not automatically grant ownership or unrestricted usage rights over the original project materials.
