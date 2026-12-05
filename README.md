@@ -337,7 +337,7 @@ npm start
 
 ## Credits
 
-This project was developed as a capstone thesis for **STI College Novaliches** under the Bachelor of Science in Computer Science program by:
+This project was developed as a thesis project for **STI College Novaliches** under the Bachelor of Science in Computer Science program by:
 
 - **Princess Joy M. Calo** (Project Manager) - Project planning, team coordination, documentation, and overall project management.
 - **Sean Kenneth M. Damasco** (System Analyst) - System analysis, system design, architecture, and backend development.
