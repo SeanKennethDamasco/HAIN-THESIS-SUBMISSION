@@ -1,0 +1,38 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build and test output
+dist/
+build/
+coverage/
+.expo/
+.gradle/
+
+# Android signing and private keys
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+**/debug.keystore
+
+# Local development files
+*.log
+*.local
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# TypeScript and tool caches
+*.tsbuildinfo
+.cache/
+
