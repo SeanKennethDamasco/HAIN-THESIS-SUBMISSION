@@ -98,7 +98,7 @@ HAIN-THESIS-SUBMISSION-FINAL/
 
 The revised thesis manuscript is included at the repository root:
 
-[Final Manuscript](./Final-CSTHESIS2-HAIN-Manuscript-12062026.pdf)
+[Final Manuscript](./CSTHESIS-HAIN-MANUSCRIPT.pdf)
 
 ## Installation and Setup
 
