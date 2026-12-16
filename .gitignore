@@ -46,3 +46,6 @@ CSTHESIS2-HAIN-Manuscript*.pdf
 FInal-CSTHESIS2-HAIN-Manuscript-*.pdf
 *signed*.pdf
 *Signed*.pdf
+
+# Firebase config with API keys
+**/google-services.json
