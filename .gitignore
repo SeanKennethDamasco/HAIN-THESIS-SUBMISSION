@@ -39,3 +39,10 @@ Thumbs.db
 *.tsbuildinfo
 .cache/
 
+
+# Signed manuscript files (keep unsigned CS_THESIS_HAIN_Manuscript.pdf)
+CS_THESIS_HAIN_Manuscript
+CSTHESIS2-HAIN-Manuscript*.pdf
+FInal-CSTHESIS2-HAIN-Manuscript-*.pdf
+*signed*.pdf
+*Signed*.pdf
